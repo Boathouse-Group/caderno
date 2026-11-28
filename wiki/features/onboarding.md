@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # Onboarding
@@ -28,6 +28,7 @@ They are for an empty notebook: they never appear to someone who already has not
 
 The guides have one source, used by the public pages and by the guide in the settings ([connections and OAuth](connections-and-oauth.md)): `connectionGuide` in `src/lib/onboarding/guides.ts` builds each guide (title, intro, notice, sections, steps, commands, fields, the link to another guide) from the messages, and `src/lib/components/guides/ConnectionGuide.svelte` renders it, with the title at level 1 on `/ligar/<client>` and at level 3 in the settings. `src/lib/server/onboarding/guides.ts` gives both the MCP address and Gemini Enterprise's OAuth values. On the public page the guide also has the video space and, signed out, the call to start; in the settings the steps that need a token or a manual client link to their forms. The onboarding step held no guide text of its own, only the list of guides; it now takes the clients and names from the same source (`GUIDE_CLIENTS` and `GUIDE_NAMES`).
 
+- **Claude (approved 2026-11-28, owner):** four steps. In Claude, open "Plugins" in the left menu and press "Add"; choose "Add a custom connector", name it after the app and paste the link; Claude detects the settings by itself, so press "Add" at the bottom; Claude opens the app's sign-in page, where the person signs in and allows the connection. The menu names are Claude's own and stay in English in both languages. A test pins the texts (`src/lib/onboarding/guides.spec.ts`).
 - **Gemini:** a notice that, for now, Gemini lets people add their own apps only in the United States, at 18 or over, with a personal Google account and Gemini in English; then Settings, Connected apps, a custom app with the link. If Gemini asks for a client ID and secret, the person creates a [manual OAuth client](connections-and-oauth.md). Links to the Gemini Enterprise guide.
 - **Antigravity:** the simplest path is the address alone in `mcp_config.json` (`serverUrl`) and a sign-in in the browser (Antigravity uses CIMD or DCR); the alternative is an [API token](api-tokens.md) in `headers`. A section for Gemini CLI: `gemini mcp add --transport http --header "Authorization: Bearer <token>" <name> <url>`, with a note that Google is replacing it with the Antigravity CLI and it no longer serves personal Pro or free accounts.
 - **Gemini Enterprise**, for administrators: create a manual client with the Gemini Enterprise redirect and HTTP Basic, then fill in Google's Custom MCP Server form (MCP Server URL, Authorization URL, Authorization URL Parameters with `&resource=<the MCP address, encoded>`, Token URL, Client ID and secret, Scopes, Enable PKCE Support on, Use HTTP Basic Authentication on), and what to ask for when the organisation's policy blocks custom MCP servers or outgoing traffic. Google's form has no field of its own for `resource`; the server defaults it anyway ([decision 0055](../decisions/0055-a-missing-resource-means-the-mcp-endpoint.md)).

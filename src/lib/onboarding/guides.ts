@@ -90,9 +90,9 @@ export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: Gu
 					{
 						steps: [
 							step(m.guide_claude_1()),
-							step(m.guide_claude_2()),
-							step(m.guide_claude_3({ app })),
-							step(m.guide_common_signin({ app }))
+							step(m.guide_claude_2({ app })),
+							step(m.guide_claude_3()),
+							step(m.guide_claude_4({ app }))
 						]
 					}
 				]

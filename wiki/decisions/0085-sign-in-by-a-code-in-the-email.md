@@ -30,7 +30,7 @@ On the hosted service the email provider rewrites the links of every email for c
 - A 6-digit code can be guessed with luck: 3 tries per code and 10 per address every 15 minutes keep the odds near one in a thousand for one address over a whole day of trying, and every try is counted and logged past the limit.
 - Asking for codes for someone else's address replaces their code (at most 5 times in 15 minutes, `signin_email`); the link of each email still works until it is used or expires.
 - The plugin's stored identifier (`sign-in-otp-<email>`) is read by our code to tell a wrong code from a spent or missing one; an upgrade of Better Auth that changes it is caught by `src/lib/server/sign-in/code.spec.ts`.
-- The texts were written for the owner's approval before any push.
+- The texts were written for the owner's approval before any push. The owner approved them with two edits to the English ones: the intro of the sign-in page ("Enter your email. We'll send you a code to sign in. No password needed.") and the field error ("Enter the {length} digits from the email."). The Portuguese texts stay as written.
 - Without scripts, "Send me a new code" that meets the limit comes back with the code field, since the code sent before still works.
 
 ## Alternatives considered

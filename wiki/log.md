@@ -930,3 +930,11 @@ Six fixes from the security review of [decision 0085](decisions/0085-sign-in-by-
 Tests: `src/lib/server/sign-in/code.spec.ts`, `src/lib/server/rate-limit/limiter.spec.ts`, `src/routes/login/login.spec.ts` (new), `tests/e2e/sign-in-code.e2e.ts`, `tests/selfhost/install.selfhost.ts`.
 
 Pages: [sign-in](features/sign-in.md), [emails](features/emails.md), [self-hosting](features/self-hosting.md), [architecture overview](architecture/overview.md), [development](operations/development.md), [decision 0040](decisions/0040-rate-limits-in-postgresql.md), [decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md).
+
+## [2026-11-28] fix | Approved texts: the sign-in intro, the code error and Claude's guide
+
+Owner-approved text edits of 2026-11-28. English: the intro of the sign-in page (`login_intro`) is "Enter your email. We'll send you a code to sign in. No password needed." and the field error of the code (`login_code_invalid`) is "Enter the {length} digits from the email."; the Portuguese texts stay as they are. Claude's connection guide (`/ligar/claude` and the settings) has four steps instead of three plus the common sign-in line: open "Plugins" in the left menu and press "Add"; choose "Add a custom connector", name it and paste the link; Claude detects the settings, press "Add" at the bottom; Claude opens the sign-in page, sign in and allow. New key `guide_claude_4` in both languages; `guide_claude_2` now takes `{app}` and `guide_claude_3` does not. No end-to-end test asserted the old steps; the connector docs do not describe Claude's steps and are unchanged.
+
+Tests: `src/lib/onboarding/guides.spec.ts` (new).
+
+Pages: [onboarding](features/onboarding.md), [decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md).
