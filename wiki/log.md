@@ -946,3 +946,9 @@ Owner decision of 2026-11-28, corrected in place in [decision 0085](decisions/00
 Tests: `src/lib/server/sign-in/code.spec.ts`, `tests/e2e/sign-in-code.e2e.ts`, `tests/e2e/sign-in-provider.e2e.ts`.
 
 Pages: [sign-in](features/sign-in.md), [decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md).
+
+## [2026-11-28] fix | The end-to-end servers raise the sign-in limit per client address
+
+CI's last end-to-end test was refused with "Too many requests": both apps share the database and every test signs in from the same address, and with the sign-in code tests the suite passed `signin_ip`'s 100 sign-in emails per 15 minutes when it ran fast. The servers Playwright starts now raise only that limit; the limit per recipient stays.
+
+Pages: [testing](operations/testing.md).

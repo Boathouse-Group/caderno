@@ -27,6 +27,13 @@ const providersURL = process.env.E2E_PROVIDERS_URL ?? `http://localhost:${testPr
 /** The tests of the second app: sign-in with a provider, and the team plan with its checkout off. */
 const providerTests = ['**/sign-in-provider.e2e.ts', '**/team-checkout-off.e2e.ts'];
 
+/**
+ * Both apps share the database, so the rate limits too, and every test signs in from the same
+ * address: the suite asks for more sign-in emails per address of the client than a person ever
+ * would. Only that limit is raised; the one per email address stays (security.e2e.ts).
+ */
+const e2eRateLimits = JSON.stringify({ signin_ip: { max: 2000, window: 15 * 60 } });
+
 export default defineConfig({
 	testDir: 'tests/e2e',
 	testMatch: '**/*.e2e.ts',
@@ -57,7 +64,8 @@ export default defineConfig({
 			url: baseURL,
 			ignoreHTTPSErrors: devHttps,
 			reuseExistingServer: !process.env.CI,
-			timeout: 300_000
+			timeout: 300_000,
+			env: { RATE_LIMITS: e2eRateLimits }
 		},
 		{
 			command: 'node tests/e2e/helpers/oidc-provider.ts',
@@ -85,6 +93,7 @@ export default defineConfig({
 				OIDC_NAME: testProvider.name,
 				SIGNUPS: 'invite-only',
 				SIGNUP_ALLOW: `@${testProvider.allowedDomain}`,
+				RATE_LIMITS: e2eRateLimits,
 				// The hosted service before it opens: the team plan cannot be bought, so no trial either.
 				PLANS_CONFIG: 'config/plans.e2e-providers.json',
 				// The main app sends the timed emails.
