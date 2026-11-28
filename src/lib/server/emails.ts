@@ -64,28 +64,17 @@ ${footer.note ? `<p style="margin:0 0 24px;color:#5A5F6B">${escapeHtml(footer.no
 
 /**
  * The sign-in email: the code first, to type on the sign-in page (on another device too), then
- * the link, which signs in on the device that opens it. Without a code, only the link.
+ * the link, which signs in on the device that opens it.
  */
 export async function sendSignInEmail(
 	to: string,
-	sign: { url: string; code: string | null }
+	sign: { url: string; code: string }
 ): Promise<void> {
 	const app = PUBLIC_APP_NAME;
 	const minutes = SIGN_IN_MINUTES;
 	const title = m.email_magic_link_title({ app });
 	const ignore = m.email_magic_link_ignore();
 	const action = { label: m.email_magic_link_action(), url: sign.url };
-	if (sign.code === null) {
-		const body = m.email_magic_link_body({ minutes });
-		await sendMail({
-			kind: 'sign-in',
-			to,
-			subject: m.email_magic_link_subject({ app }),
-			text: `${title}\n\n${body}\n\n${sign.url}\n\n${ignore}\n`,
-			html: layout(title, [body, ignore], action)
-		});
-		return;
-	}
 	const intro = m.email_sign_in_code();
 	const expiry = m.email_sign_in_expiry({ minutes });
 	const link = m.email_sign_in_link();

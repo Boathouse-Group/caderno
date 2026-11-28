@@ -21,15 +21,21 @@ export interface Cleanup {
  * go here, as `scripts/account-deletion.ts` does for one account. Other people's
  * connections through a test account's OAuth client are revoked, as deleting the client does.
  */
-export async function deleteTestAccounts(url: string): Promise<Cleanup> {
+export function deleteTestAccounts(url: string): Promise<Cleanup> {
+	return deleteAccountsWhere(url, TEST_ACCOUNT);
+}
+
+/**
+ * The same cleanup for the accounts a SQL condition on `"user"` selects. The condition is
+ * written by the caller, never taken from input.
+ */
+export async function deleteAccountsWhere(url: string, condition: string): Promise<Cleanup> {
 	const client = postgres(url, { max: 1, onnotice: () => {} });
 	try {
 		return await client.begin(async (tx) => {
 			if (!(await tx`select to_regclass('"user"') as t`)[0].t) return { deleted: 0, kept: 0 };
 			await tx`create temporary table doomed (id text primary key, em text) on commit drop`;
-			await tx.unsafe(
-				`insert into doomed select id, lower(email) from "user" where ${TEST_ACCOUNT}`
-			);
+			await tx.unsafe(`insert into doomed select id, lower(email) from "user" where ${condition}`);
 			// Team spaces with no member outside the test accounts.
 			await tx`
 				insert into doomed

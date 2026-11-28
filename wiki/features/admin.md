@@ -16,7 +16,7 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 
 ### Who sees it
 
-- **Admins only.** Admins live in the `admin` table (who, how, added by, when). Everyone else gets 404 at `/settings/admin`, and the tab is not in the settings. `/settings/instance` redirects there (308).
+- **Admins only.** Admins live in the `admin` table (who, how, added by, when). Everyone else gets 404 at `/settings/admin`, and the tab is not in the settings. `/settings/instance` has no page any more: the request hook answers it with a 308 to `/settings/admin` (`MOVED` in `src/hooks.server.ts`).
 - **The first admin.** `ADMIN_EMAIL` names an account that is always an admin: it becomes one when the app starts and whenever it signs in (for an account created after the start), and the tab cannot remove it while the variable names it. Removing it from the variable does not remove the admin; the tab can then. On a self-hosted install the setup wizard's account is an admin too (migration `0016` copied `instance.admin_user_id` into the table).
 - **Admins have no limits** on the hosted service ([plans and limits](plans-and-limits.md)).
 
@@ -52,7 +52,7 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 
 ### Status
 
-- The version (`APP_VERSION`, the image's commit; "dev" under `pnpm dev`; "Unknown" otherwise), the database (up and its size, or "Not answering"), the last daily dump (time and size, from `operation_run`; "None recorded"), totals (accounts, accounts active in the last 7 days, live notes, storage, active connections) and the last 20 email send failures: kind, time, SMTP code or error class ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). No backup line of the volumes in v1.
+- The version (`APP_VERSION`, the image's commit; "dev" under `pnpm dev`; "Unknown" otherwise), the database (up and its size, or "Not answering"), the last daily database copy (time and size, from `operation_run`; "None recorded"), totals (accounts, accounts active in the last 7 days, live notes, storage, active connections) and the last 20 email send failures: kind, time, SMTP code or error class ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). No backup line of the volumes in v1.
 
 ### Log
 

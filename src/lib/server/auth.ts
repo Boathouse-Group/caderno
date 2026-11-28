@@ -30,7 +30,7 @@ import { markFirstSignIn } from '#lib/server/onboarding/milestones.ts';
 import { emailPreferences, sendFlowEmail } from '#lib/server/emails/engine.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
-import { captureSignInLink, linkOnly } from '#lib/server/instance/sign-in-link.ts';
+import { captureSignInLink } from '#lib/server/instance/sign-in-link.ts';
 import { accountRefusal, maySendSignInLink } from '#lib/server/instance/signups.ts';
 import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
@@ -198,7 +198,7 @@ export const auth = betterAuth({
 				if (captureSignInLink(metadata, url)) return;
 				// A code for every address, sent or not (as the link's token, stored before this
 				// runs), so a typed code gets the same answers whether or not the address may sign in.
-				const code = linkOnly(metadata) ? null : await createSignInCode(email);
+				const code = await createSignInCode(email);
 				// No email for an address that may not sign up; the page looks the same either way.
 				if (!(await maySendSignInLink(email))) {
 					logger.info('sign-in email not sent: sign-ups are by invitation');

@@ -36,21 +36,6 @@ export async function signInLinkFor(
 }
 
 /**
- * Metadata for a sign-in email with only the link: the instance settings ask a signed-in admin
- * to sign in again, and their page has no field for a code.
- */
-export const LINK_ONLY = { linkOnly: true };
-
-/** Whether a sign-in email was asked for with only its link (LINK_ONLY). */
-export function linkOnly(metadata: unknown): boolean {
-	return (
-		!!metadata &&
-		typeof metadata === 'object' &&
-		(metadata as { linkOnly?: unknown }).linkOnly === true
-	);
-}
-
-/**
  * Called by the magic-link sender. Keeps the link and returns true when signInLinkFor asked
  * for it; an unknown capture id (anyone can send metadata) is ignored.
  */

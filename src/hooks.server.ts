@@ -215,6 +215,15 @@ const handleSetup: Handle = async ({ event, resolve }) => {
 	return Response.json({ error: 'setup_required' }, { status: 503 });
 };
 
+/** Addresses of pages that moved: old links and bookmarks land on the new page. */
+const MOVED: Record<string, string> = { '/settings/instance': '/settings/admin' };
+
+const handleMoved: Handle = ({ event, resolve }) => {
+	const to = MOVED[event.url.pathname.replace(/\/$/, '')];
+	if (to) return new Response(null, { status: 308, headers: { location: to } });
+	return resolve(event);
+};
+
 const trustedProxies = trustedProxyList(TRUSTED_PROXIES);
 /** A missing connection address is logged once per process. */
 let missingAddressLogged = false;
@@ -282,6 +291,7 @@ export const handle: Handle = sequence(
 	handleClientIp,
 	handleCsrf,
 	handleSetup,
+	handleMoved,
 	handleWellKnown,
 	handleParaglide,
 	handleBetterAuth

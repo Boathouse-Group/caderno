@@ -240,6 +240,9 @@ test('the Admin tab answers 404 to everyone who is not an admin', async ({ page 
 	const res = await page.goto('/settings/admin');
 	expect(res?.status()).toBe(404);
 	await expect(page.getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
+	const moved = await page.request.get('/settings/instance', { maxRedirects: 0 });
+	expect(moved.status()).toBe(308);
+	expect(moved.headers().location).toBe('/settings/admin');
 	const old = await page.goto('/settings/instance');
 	expect(old?.status()).toBe(404);
 	await expect(page).toHaveURL(/\/settings\/admin$/);

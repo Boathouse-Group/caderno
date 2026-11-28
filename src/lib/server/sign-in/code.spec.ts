@@ -10,7 +10,6 @@ import { db } from '#lib/server/db/index.ts';
 import { folder, instance, session, share, user, verification } from '#lib/server/db/schema.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
 import { completeSetup, resetSetupCacheForTests, setPendingAdmin } from '../instance/setup.ts';
-import { LINK_ONLY } from '../instance/sign-in-link.ts';
 import {
 	codeFailure,
 	createSignInCode,
@@ -145,13 +144,12 @@ describe('the sign-in email', () => {
 		expect(await db.select().from(session).where(eq(session.userId, owner.id))).toHaveLength(1);
 	});
 
-	it('has only the link when asked for so (the instance settings)', async () => {
+	it('always has the code, whatever metadata the request sends', async () => {
 		const email = await emailOf(await createUser());
-		await requestEmail(email, LINK_ONLY);
+		await requestEmail(email, { linkOnly: true });
 		expect(sentMails).toHaveLength(1);
-		expect(sentMails[0].text).not.toMatch(/^\d{6}$/m);
-		expect(sentMails[0].text).toContain('/api/auth/magic-link/verify?token=');
-		expect(await signInCodeState(email)).toBe('none');
+		expect(sentMails[0].text).toMatch(/^\d{6}$/m);
+		expect(await signInCodeState(email)).toBe('live');
 	});
 
 	it('is not sent to an address that may not sign up, which answers a typed code the same way', async () => {

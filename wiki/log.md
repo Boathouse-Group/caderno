@@ -1010,3 +1010,11 @@ Decisions: [0088](decisions/0088-admins-in-a-table-and-the-configured-admin.md),
 Tests: `src/lib/server/admin/admin.spec.ts`, `src/lib/server/admin/recent-sign-in.spec.ts`, `src/lib/server/emails/failures.spec.ts` (new), `src/lib/server/instance/instance.spec.ts`, `src/lib/server/retention.spec.ts`, `scripts/account-deletion.spec.ts`, `src/env.spec.ts`, `tests/e2e/admin.e2e.ts` (new), `tests/e2e/accessibility.e2e.ts`; the old Instance tab's test in `tests/e2e/security.e2e.ts` moved into `admin.e2e.ts`.
 
 Pages: [admin tab](features/admin.md) (new), [self-hosting](features/self-hosting.md), [plans and limits](features/plans-and-limits.md), [sign-in](features/sign-in.md), [emails](features/emails.md), [hosted service](operations/hosted-service.md), [development](operations/development.md), [testing](operations/testing.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-28] fix | The Admin tab's texts, the old Instance route and the link-only email
+
+The owner's review of the Admin tab's texts: seven pt-PT texts reworded ("Envia-me um código por email", "Data de fim (opcional)", "Última cópia diária da base de dados" and others) and the status line's English is now "Last daily database copy". The unused `admin_plan_change_title` is gone. `/settings/instance` has no route any more: the request hook answers it with a 308 to `/settings/admin`. The link-only sign-in email (`LINK_ONLY`, and the `email_magic_link_subject` and `email_magic_link_body` texts only it used) is gone: every sign-in email has the code, whatever metadata the request sends. The e2e cleanup takes a condition (`deleteAccountsWhere`), and with it the dev database kept only its two owner accounts (119 accounts before, 2 after).
+
+Tests: `src/lib/server/sign-in/code.spec.ts`, `tests/e2e/admin.e2e.ts`.
+
+Pages: [admin tab](features/admin.md), [sign-in](features/sign-in.md), [emails](features/emails.md), [teams](features/teams.md).

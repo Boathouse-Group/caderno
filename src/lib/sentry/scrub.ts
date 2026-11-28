@@ -60,7 +60,6 @@ export const ROUTE_IDS = [
 	'/settings/connections',
 	'/settings/data',
 	'/settings/folders',
-	'/settings/instance',
 	'/settings/plan',
 	'/settings/plan/cancel',
 	'/settings/sharing',
