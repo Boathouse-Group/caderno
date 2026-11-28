@@ -5,7 +5,6 @@
 	import { onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import favicon from '#lib/assets/favicon.svg';
 	import { m } from '#lib/paraglide/messages.js';
 	import SiteHeader from '#lib/components/site/SiteHeader.svelte';
 	import SiteFooter from '#lib/components/site/SiteFooter.svelte';
@@ -52,8 +51,10 @@
 </script>
 
 <svelte:head>
-	<link rel="icon" href={favicon} type="image/svg+xml" />
-	<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+	<link rel="icon" href="/favicon.svg" sizes="any" type="image/svg+xml" />
+	<link rel="icon" href="/favicon-48.png" sizes="48x48" type="image/png" />
+	<link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+	<link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" type="image/x-icon" />
 	<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
 	<link rel="manifest" href="/manifest.webmanifest" />
 	<title>{PUBLIC_APP_NAME}</title>

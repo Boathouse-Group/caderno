@@ -171,6 +171,9 @@ test('before setup, only the setup page answers', async ({ page, request }) => {
 	expect(signIn.status()).toBe(503);
 	expect((await request.post(`${firstURL}/mcp`, { data: {} })).status()).toBe(503);
 	expect(await status(`${firstURL}/.well-known/oauth-authorization-server`)).toBe(503);
+	// The icons the wizard's pages link to, bundled in the image, answer too.
+	expect(await status(`${firstURL}/favicon.ico`)).toBe(200);
+	expect(await status(`${firstURL}/favicon.svg`)).toBe(200);
 });
 
 test('behind a proxy that rewrites Host, the wizard accepts the address the browser used', async ({

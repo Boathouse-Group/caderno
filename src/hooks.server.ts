@@ -32,6 +32,7 @@ import { EMAIL_SCHEDULER, OPENAI_APPS_CHALLENGE, ORIGIN, TRUSTED_PROXIES } from 
 import { cookieName, getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import { languageTag, withOurLocales } from '#lib/locale.ts';
+import { isIconPath } from '#lib/icons.ts';
 
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -161,8 +162,8 @@ const handleCsrf: Handle = ({ event, resolve }) => {
 /**
  * Until a self-hosted install has its first admin, only the setup wizard answers: nobody
  * else can sign up, sign in or reach the notebook. The magic-link check stays open for the
- * admin the wizard signs in, /healthz for container health checks and /locale, the language
- * switch the wizard shows too.
+ * admin the wizard signs in, /healthz for container health checks, /locale, the language
+ * switch the wizard shows too, and the icons the wizard's pages link to.
  */
 const handleSetup: Handle = async ({ event, resolve }) => {
 	const path = event.url.pathname;
@@ -170,6 +171,7 @@ const handleSetup: Handle = async ({ event, resolve }) => {
 		isSetupPath(path) ||
 		path === '/healthz' ||
 		path === '/locale' ||
+		isIconPath(path) ||
 		path === '/api/auth/magic-link/verify' ||
 		!(await setupRequired())
 	) {

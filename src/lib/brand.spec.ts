@@ -54,8 +54,8 @@ describe('the Passagem mark', () => {
 		expect(MARK_CROP.steps).toBe(MARK.steps);
 		for (const file of [
 			'./assets/brand/passagem-crop.svg',
-			'./assets/favicon.svg',
-			'../../static/icon.svg'
+			'./assets/icons/favicon.svg',
+			'./assets/icons/icon.svg'
 		]) {
 			const svg = read(file);
 			expect(svg, file).toContain(`viewBox="${MARK_CROP.viewBox}"`);

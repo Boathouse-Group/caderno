@@ -2,8 +2,8 @@ import { PUBLIC_APP_NAME } from '$app/env/public';
 import type { RequestHandler } from './$types';
 
 /**
- * The web app manifest, with the name from configuration and the Passagem icons from `static/`
- * (rendered by scripts/render-icons.ts).
+ * The web app manifest, with the name from configuration and the icons the icon routes serve
+ * (the Passagem ones, or those of APP_ICON_DIR).
  */
 export const GET: RequestHandler = () =>
 	Response.json(

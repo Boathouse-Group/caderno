@@ -8,6 +8,8 @@ status: accepted
 
 Partly superseded on 2026-11-26 by [decision 0061](0061-celeste-marinho-e-sol-form-c.md): the colour roles changed (sky is the primary colour, navy the colour of links, emphasis and the highlighted card, sun the accent of tags and chips), with a new contrast table, and the small mark is now the crop of the loop instead of the upright loop below. Form C, the typography, the sizes and the full logo stand as decided here.
 
+Partly superseded on 2026-11-28 by [decision 0086](0086-real-icon-urls-and-brand-icons-from-configuration.md): the icon files moved from `static/` to `src/lib/assets/icons/` and are served by a route at real URLs, `favicon-32.png` is replaced by `favicon-48.png` and `favicon.ico`, and `APP_ICON_DIR` can replace them.
+
 Partly superseded on 2026-11-27 by [decision 0062](0062-note-type-one-typeface-and-15-px.md): inside a note, headings and the note's title are DM Sans, no longer Fraunces. Fraunces stays for every other heading.
 
 ## Context

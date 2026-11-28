@@ -1,5 +1,8 @@
+import { statSync } from 'node:fs';
+import path from 'node:path';
 import { defineEnvVars } from '@sveltejs/kit/env';
 import { z } from 'zod';
+import { ICON_NAMES } from './lib/icons.ts';
 
 const optionalString = z.string().optional();
 
@@ -63,6 +66,39 @@ export function parseTrustedProxies(value: string | undefined): string[] {
 		}
 	}
 	return entries;
+}
+
+/**
+ * APP_ICON_DIR: unset or empty (the Caderno icons), or a directory that holds every file of
+ * `ICON_NAMES`. Returns its absolute path. A missing directory or file stops the start, so a
+ * half-branded install never reaches anyone.
+ */
+export function parseIconDir(value: string | undefined): string | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	const dir = path.resolve(value.trim());
+	if (!isDirectory(dir)) throw new Error(`APP_ICON_DIR: "${dir}" is not a directory`);
+	const missing = ICON_NAMES.filter((name) => !isFile(path.join(dir, name)));
+	if (missing.length) {
+		throw new Error(`APP_ICON_DIR: "${dir}" lacks ${missing.join(', ')}`);
+	}
+	return dir;
+}
+
+function isDirectory(location: string): boolean {
+	try {
+		return statSync(location).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+function isFile(location: string): boolean {
+	try {
+		const stat = statSync(location);
+		return stat.isFile() && stat.size > 0;
+	} catch {
+		return false;
+	}
 }
 
 /** SUPPORT_EMAIL: an email address, or empty for none. */
@@ -193,6 +229,11 @@ export const variables = defineEnvVars({
 		description:
 			'Overrides the request limits (src/lib/server/rate-limit/rules.ts) as a JSON object, e.g. `{"signin_ip":{"max":60,"window":900}}`: `max` requests per `window` seconds, and for password attempts a `lockout` in seconds. `off` turns every limit off, Better Auth\'s included, except the tries at a sign-in code per address (`signin_code_email`), which stay at their defaults: they are the only bound on guessing a 6-digit code. Unset: the defaults.',
 		schema: parseRateLimits
+	},
+	APP_ICON_DIR: {
+		description:
+			'Directory on the server with the brand icons, replacing the Caderno ones: favicon.ico (16, 32 and 48 px), favicon.svg, favicon-48.png, icon.svg, icon-192.png, icon-512.png and apple-touch-icon.png. They are served at the root, and the web app manifest and the connector icons point at them. The start stops when the directory or one of the files is missing. Unset: the Caderno icons. The email logo is not part of it.',
+		schema: parseIconDir
 	},
 	OPENAI_APPS_CHALLENGE: {
 		description:

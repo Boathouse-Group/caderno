@@ -8,6 +8,8 @@ status: accepted
 
 Partly superseded on 2026-11-26 by [decision 0060](0060-marinho-e-celeste-form-c-and-the-passagem-logo.md): the logo's mark, "Passagem", is a fixed drawing in the code and the icons; the name beside it still comes from configuration.
 
+Partly superseded on 2026-11-28 by [decision 0086](0086-real-icon-urls-and-brand-icons-from-configuration.md): `APP_ICON_DIR` replaces the brand icons of an instance.
+
 ## Context
 
 The product name Cais is provisional. A new name could come at any time, and self-hosted instances may want their own name. The name was later decided as Caderno ([decision 0054](0054-product-name-caderno.md)), which also lets the wiki use it in prose; the configuration rule below still holds.

@@ -123,6 +123,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0083 The privacy policy and the terms only on the hosted service](decisions/0083-privacy-policy-and-terms-only-on-the-hosted-service.md): `/privacidade` and `/termos` answer 404 without `PLANS_CONFIG`, and no footer, page or document links them.
 - [0084 SMTP credentials only over TLS](decisions/0084-smtp-credentials-only-over-tls.md): with an SMTP user and without implicit TLS the transport requires STARTTLS, so a stripped offer fails the send instead of leaking the password.
 - [0085 Sign-in by a code in the email](decisions/0085-sign-in-by-a-code-in-the-email.md): one email with a 6-digit code first and the link second, both for 10 minutes and once, 3 tries per code, the same gate, the `emailOTP` routes closed over HTTP, our own limits on typed codes.
+- [0086 Real icon URLs, and brand icons from configuration](decisions/0086-real-icon-urls-and-brand-icons-from-configuration.md): `/favicon.ico` and the other icons served by a route at real URLs for crawlers, and `APP_ICON_DIR` to replace them on a self-hosted install.
 
 ## Operations
 

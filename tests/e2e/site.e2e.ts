@@ -834,19 +834,41 @@ test('the Passagem logo: header and footer, favicon, app icons and the email ima
 		await expect(page.locator(`head link[rel="${rel}"]`).first()).toHaveCount(1);
 	}
 	// The favicon and the app icon are the crop of the loop: the same drawing, zoomed.
-	const favicon = await page
-		.locator('head link[rel="icon"][type="image/svg+xml"]')
-		.getAttribute('href');
-	// The build may inline the favicon as a data URL, with single quotes.
-	for (const href of [favicon!, '/icon.svg']) {
-		const svg = href.startsWith('data:')
-			? decodeURIComponent(href.slice(href.indexOf(',') + 1))
-			: await (await request.get(href)).text();
+	// The head links the icons by real same-origin URLs (never a data: URL, which favicon
+	// crawlers cannot use), the SVG first, then PNGs whose size is a multiple of 48 px.
+	const icons = await page
+		.locator('head link[rel="icon"]')
+		.evaluateAll((links) =>
+			links.map((link) => [
+				link.getAttribute('href'),
+				link.getAttribute('type'),
+				link.getAttribute('sizes')
+			])
+		);
+	expect(icons).toEqual([
+		['/favicon.svg', 'image/svg+xml', 'any'],
+		['/favicon-48.png', 'image/png', '48x48'],
+		['/icon-192.png', 'image/png', '192x192'],
+		['/favicon.ico', 'image/x-icon', '16x16 32x32 48x48']
+	]);
+	expect(
+		await page.evaluate(() => {
+			const links = [...document.head.children];
+			const first = links.findIndex((el) => el.matches('link[rel="icon"]'));
+			const title = links.findIndex((el) => el.matches('title'));
+			return first >= 0 && first < title;
+		})
+	).toBe(true);
+	for (const href of ['/favicon.svg', '/icon.svg']) {
+		const response = await request.get(href);
+		expect(response.status(), href).toBe(200);
+		expect(response.headers()['content-type'], href).toContain('image/svg+xml');
+		const svg = await response.text();
 		expect(svg, href).toMatch(/viewBox=["']6 22 62 62["']/);
 		expect(svg, href).toMatch(/d=["']M12 64 C 12 40, 40 32, 38 52/);
 	}
 	for (const path of [
-		'/favicon-32.png',
+		'/favicon-48.png',
 		'/apple-touch-icon.png',
 		'/icon-192.png',
 		'/icon-512.png',
@@ -856,6 +878,12 @@ test('the Passagem logo: header and footer, favicon, app icons and the email ima
 		expect(response.status(), path).toBe(200);
 		expect(response.headers()['content-type'], path).toContain('image/png');
 	}
+	// The one the browsers and crawlers ask for without a link.
+	const ico = await request.get('/favicon.ico');
+	expect(ico.status()).toBe(200);
+	expect(ico.headers()['content-type']).toMatch(/^image\/(x-icon|vnd\.microsoft\.icon)/);
+	expect(ico.headers()['cache-control']).toContain('max-age=');
+	expect((await ico.body()).readUInt16LE(4)).toBe(3);
 	const manifest = await request.get('/manifest.webmanifest');
 	expect(manifest.status()).toBe(200);
 	const body = (await manifest.json()) as { name: string; icons: { src: string }[] };

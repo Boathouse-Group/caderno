@@ -952,3 +952,11 @@ Pages: [sign-in](features/sign-in.md), [decision 0085](decisions/0085-sign-in-by
 CI's last end-to-end test was refused with "Too many requests": both apps share the database and every test signs in from the same address, and with the sign-in code tests the suite passed `signin_ip`'s 100 sign-in emails per 15 minutes when it ran fast. The servers Playwright starts now raise only that limit; the limit per recipient stays.
 
 Pages: [testing](operations/testing.md).
+
+## [2026-11-28] feature | Real icon URLs, and brand icons from configuration
+
+Owner decision of 2026-11-28 ([decision 0086](decisions/0086-real-icon-urls-and-brand-icons-from-configuration.md)). Claude shows a generic icon for the connector: it does not read the MCP `icons`, it very probably asks Google's favicon service, which had no icon for the hosted domain (`/favicon.ico` answered 404 and the first icon link was a `data:` SVG). The app now serves `/favicon.ico` (16, 32 and 48 px), `/favicon.svg`, `/favicon-48.png` and the app icons from one route, `src/routes/[icon=icon]/+server.ts`, and the head links them first by real URLs. The files moved from `static/` to `src/lib/assets/icons/` (bundled into the server), `scripts/render-icons.ts` renders the ICO and the 48 px PNG and `favicon-32.png` is gone. A new variable, `APP_ICON_DIR`, replaces all seven files on a self-hosted install, and the start stops when the directory or a file is missing. The icons also answer before the setup of a self-hosted install.
+
+Tests: `src/lib/server/icons.spec.ts` (new), `src/lib/brand.spec.ts`, `tests/e2e/site.e2e.ts`, `tests/selfhost/install.selfhost.ts`.
+
+Pages: [design system](features/design-system.md), [self-hosting](features/self-hosting.md), [directory listing](operations/directory-listing.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [decision 0011](decisions/0011-brand-from-configuration.md), [decision 0060](decisions/0060-marinho-e-celeste-form-c-and-the-passagem-logo.md).

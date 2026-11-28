@@ -10,9 +10,13 @@ imagePullSecrets: []
 # address, email, sign-ups and name, and saves them in the persistent volume. Pinned
 # settings show read-only in the app. Keys: ORIGIN, PUBLIC_APP_NAME, SMTP_HOST, SMTP_PORT,
 # SMTP_SECURE, SMTP_USER, MAIL_FROM, SIGNUPS, SIGNUP_ALLOW, TEAM_CREATION, OIDC_ISSUER,
-# OIDC_NAME, OIDC_CLIENT_ID, SUPPORT_EMAIL.
+# OIDC_NAME, OIDC_CLIENT_ID, SUPPORT_EMAIL. APP_ICON_DIR also goes here: a directory in the
+# container that holds your brand icons (favicon.ico, favicon.svg, favicon-48.png, icon.svg,
+# icon-192.png, icon-512.png and apple-touch-icon.png), e.g. /data/icons on the persistent
+# volume. The app does not start when one of them is missing.
 settings: {}
 #  ORIGIN: https://notes.example.com
+#  APP_ICON_DIR: /data/icons
 
 # Name of an existing Secret whose keys become environment variables, for values that
 # must not sit in values.yaml (SMTP_PASS, OIDC_CLIENT_SECRET, BETTER_AUTH_SECRET).
