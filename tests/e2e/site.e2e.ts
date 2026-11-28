@@ -836,21 +836,29 @@ test('the Passagem logo: header and footer, favicon, app icons and the email ima
 	// The favicon and the app icon are the crop of the loop: the same drawing, zoomed.
 	// The head links the icons by real same-origin URLs (never a data: URL, which favicon
 	// crawlers cannot use), the SVG first, then PNGs whose size is a multiple of 48 px.
-	const icons = await page
-		.locator('head link[rel="icon"]')
-		.evaluateAll((links) =>
-			links.map((link) => [
-				link.getAttribute('href'),
-				link.getAttribute('type'),
-				link.getAttribute('sizes')
-			])
-		);
-	expect(icons).toEqual([
+	const expectedIcons = [
 		['/favicon.svg', 'image/svg+xml', 'any'],
 		['/favicon-48.png', 'image/png', '48x48'],
 		['/icon-192.png', 'image/png', '192x192'],
 		['/favicon.ico', 'image/x-icon', '16x16 32x32 48x48']
-	]);
+	];
+	// Crawlers read the server's HTML, so its links are checked exactly.
+	const html = await (await request.get('/')).text();
+	const served = [...html.matchAll(/<link rel="icon"([^>]*)>/g)].map(([, attrs]) =>
+		['href', 'type', 'sizes'].map((name) => new RegExp(`${name}="([^"]*)"`).exec(attrs)?.[1])
+	);
+	expect(served).toEqual(expectedIcons);
+	// After hydration the production build may write the same URLs in absolute form.
+	const icons = await page
+		.locator('head link[rel="icon"]')
+		.evaluateAll((links) =>
+			links.map((link) => [
+				new URL(link.getAttribute('href') ?? '', location.href).pathname,
+				link.getAttribute('type'),
+				link.getAttribute('sizes')
+			])
+		);
+	expect(icons).toEqual(expectedIcons);
 	expect(
 		await page.evaluate(() => {
 			const links = [...document.head.children];
