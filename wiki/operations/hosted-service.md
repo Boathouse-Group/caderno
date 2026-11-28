@@ -39,6 +39,8 @@ PostgreSQL 16 on an encrypted volume. The encryption key is also kept outside th
 
 The SMTP variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`) come from a secret, for the email provider the privacy policy names. `SMTP_HOST` is never left unset: without it the app writes every email, sign-in links included, to its log ([emails](../features/emails.md)).
 
+The provider's login is always sent encrypted: with `SMTP_USER` set, `SMTP_SECURE=false` (port 587) makes the app require STARTTLS, so a send fails rather than sending the login in clear text if the provider's STARTTLS offer is missing or stripped, and `SMTP_SECURE=true` (port 465) is TLS from the start ([decision 0084](../decisions/0084-smtp-credentials-only-over-tls.md)). A failing send after a provider change is the first thing to check against this.
+
 ## The periodic tick
 
 The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so any number of instances may run it ([architecture overview](../architecture/overview.md)). Besides the timed emails, the end of trials and the billing clock, its `retention` step deletes expired sessions, sign-in links and request counters ([decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)). The privacy policy's periods for a session's IP address and browser and for request counts rely on it, so at least one instance must run without `EMAIL_SCHEDULER=off`.

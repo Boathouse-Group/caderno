@@ -35,6 +35,7 @@ Built 2026-11-26: the engine and flows A, B, C, D, E, F and H, with the sign-up 
 - Notes are never deleted for lack of payment or inactivity.
 - Delays and conditions are configuration. Texts live in the repository with their ID.
 - Emails leave the app through an SMTP server given by configuration. In development all emails go to a dedicated MailPit that never delivers outside ([development](../operations/development.md)).
+- The SMTP login never goes over an unencrypted connection: with `SMTP_USER` set and `SMTP_SECURE` not `true`, the transport requires STARTTLS and a send fails when the server does not offer it. `SMTP_SECURE=true` is TLS from the start. Without `SMTP_USER` nothing is required ([decision 0084](../decisions/0084-smtp-credentials-only-over-tls.md)).
 
 ### Milestones the flows react to
 

@@ -8,6 +8,7 @@ import {
 	MAIL_FROM
 } from '$app/env/private';
 import { logger } from './logger';
+import { smtpTransportOptions } from './smtp-transport';
 
 /**
  * Without SMTP the app runs in personal-use mode: emails, sign-in links included, go to
@@ -15,12 +16,15 @@ import { logger } from './logger';
  */
 export const logOnlyMail = !SMTP_HOST;
 
-const transport = nodemailer.createTransport({
-	host: SMTP_HOST,
-	port: SMTP_PORT,
-	secure: SMTP_SECURE,
-	auth: SMTP_USER ? { user: SMTP_USER, pass: SMTP_PASS ?? '' } : undefined
-});
+const transport = nodemailer.createTransport(
+	smtpTransportOptions({
+		host: SMTP_HOST,
+		port: SMTP_PORT,
+		secure: SMTP_SECURE,
+		user: SMTP_USER,
+		pass: SMTP_PASS
+	})
+);
 
 export interface OutgoingMail {
 	to: string;

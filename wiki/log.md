@@ -906,3 +906,11 @@ The hint under the sign-in options (`login_opening_soon_hint`) and the provider 
 Tests: `src/lib/sign-in-text.spec.ts`, `tests/e2e/sign-in-provider.e2e.ts`, `src/lib/server/legal/legal.spec.ts`.
 
 Pages: [public site](features/public-site.md), [directory listing](operations/directory-listing.md), [sign-in](features/sign-in.md), [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md).
+
+## [2026-11-28] fix | SMTP credentials only over TLS
+
+Engineering decision of 2026-11-28 ([decision 0084](decisions/0084-smtp-credentials-only-over-tls.md), new). With `SMTP_SECURE=false` nodemailer upgrades to TLS only when the server offers STARTTLS, so an attacker who strips the offer received the SMTP login and password in clear text. `smtpTransportOptions` (`src/lib/server/smtp-transport.ts`) now builds the options for the mailer and for the "send test email" of the instance settings and the setup wizard: with a user and without implicit TLS it sets `requireTLS: true`; with `SMTP_SECURE=true` it is TLS from the start; without a user nothing changes (MailPit in development and CI, a relay on localhost). No new setting. The `SMTP_SECURE` description in `src/env.ts` says so.
+
+Tests: `src/lib/server/smtp-transport.spec.ts`.
+
+Pages: [emails](features/emails.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [development](operations/development.md), [architecture overview](architecture/overview.md), [index](index.md).

@@ -99,7 +99,8 @@ export const variables = defineEnvVars({
 		}
 	},
 	SMTP_SECURE: {
-		description: '`true` for implicit TLS (port 465). STARTTLS is negotiated otherwise.',
+		description:
+			'`true` for implicit TLS (port 465). Otherwise STARTTLS is negotiated, and required when SMTP_USER is set.',
 		schema: (value) => value === 'true'
 	},
 	SMTP_USER: {

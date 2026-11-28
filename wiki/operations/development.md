@@ -72,7 +72,7 @@ With `PLANS_CONFIG` set, as in the development `.env` and CI, the app behaves as
 
 ## Email in development
 
-All emails sent in development go to a dedicated MailPit and never leave it. The app sends over SMTP; the default dev setup uses no TLS and no authentication. The MailPit API (`/api/v1/`) lets the end-to-end test and the demo script read the magic link. Both look for MailPit at `http://localhost:8025`, its default web port. When it is elsewhere, set `MAILPIT_URL`: the end-to-end tests read it from the environment, `.env` or `.env.local`, and the demo script from the environment or `.env` ([sign-in](../features/sign-in.md), [emails](../features/emails.md)).
+All emails sent in development go to a dedicated MailPit and never leave it. The app sends over SMTP; the default dev setup uses no TLS and no authentication (with a username set, the app requires STARTTLS, [decision 0084](../decisions/0084-smtp-credentials-only-over-tls.md)). The MailPit API (`/api/v1/`) lets the end-to-end test and the demo script read the magic link. Both look for MailPit at `http://localhost:8025`, its default web port. When it is elsewhere, set `MAILPIT_URL`: the end-to-end tests read it from the environment, `.env` or `.env.local`, and the demo script from the environment or `.env` ([sign-in](../features/sign-in.md), [emails](../features/emails.md)).
 
 Never point a development instance at a real mail server.
 

@@ -29,6 +29,7 @@ import {
 	writeSettingsFile,
 	type EditableSetting
 } from '../../../../scripts/settings-file.ts';
+import { smtpTransportOptions } from '#lib/server/smtp-transport.ts';
 import { resolveSmtpPassword } from './smtp-password.ts';
 import { resolveProviderSecret } from './provider-secret.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
@@ -193,12 +194,13 @@ export function restartSoon(): boolean {
 /** Sends one email with the settings in the form, before they are saved. */
 export async function sendTestEmail(input: InstanceSettingsInput, to: string): Promise<void> {
 	const transport = nodemailer.createTransport({
-		host: input.smtpHost,
-		port: input.smtpPort,
-		secure: input.smtpSecurity === 'tls',
-		auth: input.smtpUser
-			? { user: input.smtpUser, pass: smtpPasswordFor(input).password }
-			: undefined,
+		...smtpTransportOptions({
+			host: input.smtpHost,
+			port: input.smtpPort,
+			secure: input.smtpSecurity === 'tls',
+			user: input.smtpUser,
+			pass: input.smtpUser ? smtpPasswordFor(input).password : undefined
+		}),
 		connectionTimeout: 10_000,
 		greetingTimeout: 10_000,
 		socketTimeout: 15_000

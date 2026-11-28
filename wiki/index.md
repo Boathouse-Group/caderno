@@ -121,6 +121,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0081 Account deletion on request](decisions/0081-account-deletion-by-an-operator-script.md): `scripts/delete-account.ts`, a dry run by default and one transaction with `--delete`, refusing the cases that need a product decision.
 - [0082 The trial emails follow the trial's length](decisions/0082-the-trial-emails-follow-the-trial-length.md): the delays of flow F are for 30 days and shrink in proportion in a shorter trial, F23 states the days left.
 - [0083 The privacy policy and the terms only on the hosted service](decisions/0083-privacy-policy-and-terms-only-on-the-hosted-service.md): `/privacidade` and `/termos` answer 404 without `PLANS_CONFIG`, and no footer, page or document links them.
+- [0084 SMTP credentials only over TLS](decisions/0084-smtp-credentials-only-over-tls.md): with an SMTP user and without implicit TLS the transport requires STARTTLS, so a stripped offer fails the send instead of leaking the password.
 
 ## Operations
 
