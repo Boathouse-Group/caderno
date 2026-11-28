@@ -66,11 +66,11 @@ export const init: ServerInit = async () => {
 	}
 	await warnTeamsWithoutCheckout();
 	if (EMAIL_SCHEDULER) startEmailScheduler();
-	shutDownOnSignal({
-		stopScheduler: stopEmailScheduler,
-		closeDatabase,
-		closeSentry: sentry?.closeSentry
-	});
+	shutDownOnSignal(
+		{ stopScheduler: stopEmailScheduler, closeDatabase, closeSentry: sentry?.closeSentry },
+		// adapter-node handles these two signals in production; `vite dev` handles its own.
+		{ signals: dev ? [] : ['SIGTERM', 'SIGINT'] }
+	);
 };
 
 /**

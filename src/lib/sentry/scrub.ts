@@ -5,12 +5,14 @@
  * browser, so they hold no server or browser code.
  *
  * - Paths become route ids (`/notes/[...path]`), and every query string and fragment goes.
- * - Text loses emails, IP addresses, URLs' paths and queries, and anything in double quotes,
- *   where our errors put the paths and section titles they name (`Note not found: "a.md"`).
+ * - Text loses the parameter list of a failed query, emails, IP addresses, URLs' paths and
+ *   queries, and anything in quotes, where our errors put the paths and section titles they
+ *   name (`Note not found: "a.md"`).
  * - Fields that carry an email's recipients, subject or text, a title or a body are replaced.
- * - Events keep no user, and of the request only its method and URL.
+ * - Events keep no user, and of the request only its method and URL; stack frames keep no local
+ *   variables and no page URL.
  */
-import type { Breadcrumb, ErrorEvent, Log } from '@sentry/sveltekit';
+import type { Breadcrumb, ErrorEvent, Log, StackFrame } from '@sentry/sveltekit';
 
 /**
  * Every route of the app, as in `src/routes` without the route groups. A unit test compares the
@@ -78,7 +80,7 @@ export const ROUTE_IDS = [
 ] as const;
 
 /** Paths outside `src/routes` whose rest names an API or a built file, never a person's data. */
-const FIXED_PREFIXES = ['/api/auth/', '/.well-known/', '/_app/'];
+const FIXED_PREFIXES = ['/.well-known/', '/_app/'];
 
 /** A file name the icon route answers for (src/params.ts lists the exact names). */
 const ICON_SEGMENT = '[\\w.-]+\\.(?:ico|svg|png)';
@@ -101,12 +103,31 @@ const PARAM_ROUTES = ROUTE_IDS.filter((id) => id.includes('['))
 	})
 	.sort((a, b) => b.id.replace(/\[[^\]]*\]/g, '').length - a.id.replace(/\[[^\]]*\]/g, '').length);
 
+/** A word of an auth endpoint's path (`callback`, `magic-link`), as opposed to an id or a token. */
+const AUTH_WORD = /^[a-z]+(?:-[a-z]+)*\d?$/;
+
+/**
+ * An `/api/auth/` path with every segment that is not a plain word replaced by `[param]`, and
+ * whatever follows `reset-password` too (its path carries the reset token).
+ */
+function authPattern(path: string): string {
+	const segments = path.slice('/api/auth/'.length).split('/');
+	return `/api/auth/${segments
+		.map((segment, i) =>
+			segment === '' || (AUTH_WORD.test(segment) && segments[i - 1] !== 'reset-password')
+				? segment
+				: '[param]'
+		)
+		.join('/')}`;
+}
+
 /** The route id of a path; a path of no route becomes `/[unknown]`. */
 export function routePattern(pathname: string): string {
 	const path = pathname.split(/[?#]/)[0] || '/';
 	if (KNOWN.has(path)) return path;
 	const trimmed = path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path;
 	if (KNOWN.has(trimmed) && !trimmed.includes('[')) return trimmed;
+	if (path.startsWith('/api/auth/')) return authPattern(path);
 	if (FIXED_PREFIXES.some((prefix) => path.startsWith(prefix))) return path;
 	return PARAM_ROUTES.find(({ pattern }) => pattern.test(path))?.id ?? '/[unknown]';
 }
@@ -123,8 +144,15 @@ export function scrubUrl(value: string): string {
 }
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s"'<>()]+/gi;
-const QUOTED = /"[^"\n]{0,2000}"/g;
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+/**
+ * Double-quoted values, and single-quoted ones that are not an apostrophe inside a word nor the
+ * property name of V8's `(reading 'x')` and `(setting 'x')`.
+ */
+const QUOTED = /"[^"\n]{0,2000}"|(?<!\w|\((?:reading|setting) )'[^'\n]{0,2000}'(?!\w)/gu;
+/** An email address, also with its `@` percent-encoded and with letters of any alphabet. */
+const EMAIL = /[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu;
+/** Drizzle ends a failed query's message with `\nparams: <values>`, which can span lines. */
+const PARAMS_PART = /\nparams: [\s\S]*$/;
 const IPV4 = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 const IPV6 =
 	/\b(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}\b|(?:\b[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6})?::(?:[0-9a-f]{1,4}(?::[0-9a-f]{1,4}){0,6}\b)?/gi;
@@ -134,12 +162,16 @@ const PRIVATE_PATH_IN_TEXT = new RegExp(
 	'g'
 );
 
-/** Text without emails, IP addresses, private paths, URLs' queries or quoted values. */
+/**
+ * Text without a failed query's parameter list, emails, IP addresses, private paths, URLs'
+ * queries or quoted values.
+ */
 export function scrubText(text: string): string {
 	return text
+		.replace(PARAMS_PART, '')
 		.replace(URL_IN_TEXT, (url) => scrubUrl(url))
 		.replace(PRIVATE_PATH_IN_TEXT, (_, before: string, path: string) => before + routePattern(path))
-		.replace(QUOTED, '"[redacted]"')
+		.replace(QUOTED, (quoted) => (quoted.startsWith('"') ? '"[redacted]"' : "'[redacted]'"))
 		.replace(EMAIL, '[email]')
 		.replace(IPV4, '[ip]')
 		.replace(IPV6, (match) => (match === '::' ? match : '[ip]'));
@@ -147,7 +179,10 @@ export function scrubText(text: string): string {
 
 /** Fields whose value is a person's data whatever it holds. */
 const PRIVATE_KEYS =
-	/^(?:to|cc|bcc|recipients?|subject|text|html|body|content|title|heading|email|emails|address|ip|ip_address|clientip|client_ip|cookies?|headers|authorization|args|arguments|data|query|q|params|query_string)$/i;
+	/^(?:to|cc|bcc|recipients?|subject|text|html|body|content|title|heading|email|emails|address|ip|ip_address|clientip|client_ip|cookies?|headers|authorization|args|arguments|data|query|q|params|query_string|notepath|paths|folder|name)$/i;
+
+/** Contexts the SDK fills in itself (`os.name`, `runtime.name`): their `name` is not ours. */
+const SDK_CONTEXTS = new Set(['os', 'runtime', 'browser', 'culture', 'app']);
 
 const MAX_DEPTH = 8;
 
@@ -197,6 +232,22 @@ function scrubTransaction(name: string): string {
 	return match ? `${match[1] ?? ''}${routePattern(match[2])}` : scrubText(name);
 }
 
+/**
+ * A stack frame without its local variables, which could hold anything, and with a page URL as
+ * its file (an inline script, or an error event that has no stack, is located by the page's
+ * address) reduced to its route id. Built files under `/_app/` keep their URL, so the source
+ * maps find them, and so do the server's file system paths.
+ */
+function scrubFrame(frame: StackFrame): StackFrame {
+	const copy = { ...frame };
+	delete copy.vars;
+	for (const key of ['filename', 'abs_path'] as const) {
+		const value = copy[key];
+		if (value && /^https?:/i.test(value)) copy[key] = scrubUrl(value);
+	}
+	return copy;
+}
+
 /** An error event for Sentry. */
 export function scrubEvent(event: ErrorEvent): ErrorEvent {
 	const out: ErrorEvent = { ...event };
@@ -231,12 +282,7 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
 					? {
 							stacktrace: {
 								...exception.stacktrace,
-								// Local variables could hold anything; the code and its lines stay.
-								frames: exception.stacktrace.frames.map((frame) => {
-									const copy = { ...frame };
-									delete copy.vars;
-									return copy;
-								})
+								frames: exception.stacktrace.frames.map(scrubFrame)
 							}
 						}
 					: {})
@@ -249,7 +295,14 @@ export function scrubEvent(event: ErrorEvent): ErrorEvent {
 			.filter((breadcrumb): breadcrumb is Breadcrumb => breadcrumb !== null);
 	}
 	if (out.extra) out.extra = scrubValue(out.extra) as ErrorEvent['extra'];
-	if (out.contexts) out.contexts = scrubValue(out.contexts) as ErrorEvent['contexts'];
+	if (out.contexts) {
+		out.contexts = Object.fromEntries(
+			Object.entries(out.contexts).map(([name, context]) => [
+				name,
+				SDK_CONTEXTS.has(name) ? context : scrubValue(context, name)
+			])
+		) as ErrorEvent['contexts'];
+	}
 	if (out.tags) out.tags = scrubValue(out.tags) as ErrorEvent['tags'];
 	return out;
 }

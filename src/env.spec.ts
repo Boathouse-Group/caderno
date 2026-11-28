@@ -1,5 +1,20 @@
 import { describe, expect, it } from 'vitest';
-import { parseDevTools, parseRateLimits, parseTrustedProxies, supportEmail } from './env';
+import {
+	parseDevTools,
+	parseRateLimits,
+	parseTrustedProxies,
+	supportEmail,
+	variables
+} from './env';
+
+describe('PUBLIC_SENTRY_DSN', () => {
+	it('is a public variable read at run time, never inlined into the build', () => {
+		const config = variables.PUBLIC_SENTRY_DSN;
+		expect(config.public).toBe(true);
+		// `static: true` would bake the value into the image, which holds none of our keys.
+		expect(config).not.toHaveProperty('static');
+	});
+});
 
 describe('RATE_LIMITS and TRUSTED_PROXIES', () => {
 	it('takes the defaults, off, or rules by name', () => {

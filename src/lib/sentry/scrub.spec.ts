@@ -94,6 +94,22 @@ describe('route patterns', () => {
 		expect(routePattern('/notes/[...path]')).toBe('/notes/[...path]');
 	});
 
+	it('keep the words of an auth path and hide its ids and reset tokens', () => {
+		expect(routePattern('/api/auth/magic-link/verify?token=tok_secret')).toBe(
+			'/api/auth/magic-link/verify'
+		);
+		expect(routePattern('/api/auth/reset-password/tok_secret')).toBe(
+			'/api/auth/reset-password/[param]'
+		);
+		expect(routePattern('/api/auth/reset-password/abcdefgh')).toBe(
+			'/api/auth/reset-password/[param]'
+		);
+		expect(routePattern('/api/auth/oauth2/callback/g0ogle-ABC123')).toBe(
+			'/api/auth/oauth2/callback/[param]'
+		);
+		expect(routePattern('/api/auth/')).toBe('/api/auth/');
+	});
+
 	it('drop the query and fragment of URLs, relative or absolute', () => {
 		expect(scrubUrl(`https://caderno.io/notes/${ENCODED}.md?q=${EMAIL}#top`)).toBe(
 			'https://caderno.io/notes/[...path]'
@@ -122,6 +138,32 @@ describe('text', () => {
 		expect(
 			scrubText("Cannot read properties of undefined (reading 'x') at 14:06:22 in v22.12.0")
 		).toBe("Cannot read properties of undefined (reading 'x') at 14:06:22 in v22.12.0");
+		expect(scrubText("it can't open, and isn't there")).toBe("it can't open, and isn't there");
+	});
+
+	it('loses single-quoted values like double-quoted ones', () => {
+		expect(scrubText(`Note not found: '${NOTE_PATH}' and No section titled '${TITLE}'`)).toBe(
+			"Note not found: '[redacted]' and No section titled '[redacted]'"
+		);
+	});
+
+	it('loses emails with letters of any alphabet and with an encoded @', () => {
+		const text = scrubText(
+			'for josé@exemplo.pt, ana.silva%40example.com, Мария@пример.рф and https://x.example/a?e=b%40c.pt'
+		);
+		expect(text).toBe('for [email], [email], [email] and https://x.example/[unknown]');
+		expect(scrubText('mailed ana@example.com.')).toBe('mailed [email].');
+	});
+
+	it("loses the parameter list of a failed query, which holds the query's values", () => {
+		const text =
+			'Failed query: select "id" from "note" where "path" = $1 and "ip" = $2\n' +
+			`params: ${NOTE_PATH},${IPV4}\n${TITLE} line two`;
+		const out = scrubText(text);
+		expectClean(out);
+		expect(out).toBe(
+			'Failed query: select "[redacted]" from "[redacted]" where "[redacted]" = $1 and "[redacted]" = $2'
+		);
 	});
 });
 
@@ -185,6 +227,101 @@ describe('events', () => {
 		const copy = structuredClone(event);
 		scrubEvent(copy);
 		expect(copy).toEqual(event);
+	});
+});
+
+describe('events from a failed query or a page', () => {
+	const failedQuery = `Failed query: insert into "note" ("path", "title") values ($1, $2)\nparams: ${NOTE_PATH},${TITLE},${EMAIL}`;
+
+	it('lose the parameter list in every exception of a cause chain, and in the message', () => {
+		const out = scrubEvent({
+			type: undefined,
+			message: failedQuery,
+			logentry: { message: failedQuery },
+			exception: {
+				values: [
+					{ type: 'PostgresError', value: `duplicate key for ${EMAIL}` },
+					{ type: 'DrizzleQueryError', value: failedQuery },
+					{ type: 'Error', value: `wrapper\n${failedQuery}` }
+				]
+			},
+			breadcrumbs: [
+				{
+					category: 'console',
+					level: 'error',
+					message: `DrizzleQueryError: ${failedQuery}\n    at x`
+				}
+			]
+		});
+		expectClean(out);
+		expect(out.exception?.values?.map((v) => v.value)).toEqual([
+			'duplicate key for [email]',
+			'Failed query: insert into "[redacted]" ("[redacted]", "[redacted]") values ($1, $2)',
+			'wrapper\nFailed query: insert into "[redacted]" ("[redacted]", "[redacted]") values ($1, $2)'
+		]);
+		expect(out.breadcrumbs?.[0].message).not.toContain('params');
+	});
+
+	it('keep the URL of a built file, and lose the query and path of a page URL', () => {
+		const out = scrubEvent({
+			type: undefined,
+			exception: {
+				values: [
+					{
+						type: 'Error',
+						value: 'boom',
+						stacktrace: {
+							frames: [
+								{ filename: `https://caderno.io/notes/${ENCODED}.md?edit=1#top` },
+								{ abs_path: `https://caderno.io/notes/Projects/${ENCODED}.md?q=${EMAIL}` },
+								{
+									filename: 'https://caderno.io/_app/immutable/chunks/abc.js?x=1',
+									abs_path: 'https://caderno.io/_app/immutable/chunks/abc.js'
+								},
+								{
+									filename: '/app/build/server/chunks/service.js',
+									abs_path: 'file:///app/build/x.js'
+								}
+							]
+						}
+					}
+				]
+			}
+		});
+		expectClean(out);
+		expect(out.exception?.values?.[0].stacktrace?.frames).toEqual([
+			{ filename: 'https://caderno.io/notes/[...path]' },
+			{ abs_path: 'https://caderno.io/notes/[...path]' },
+			{
+				filename: 'https://caderno.io/_app/immutable/chunks/abc.js',
+				abs_path: 'https://caderno.io/_app/immutable/chunks/abc.js'
+			},
+			{ filename: '/app/build/server/chunks/service.js', abs_path: 'file:///app/build/x.js' }
+		]);
+	});
+
+	it('replace the fields that name a note, a folder or a file', () => {
+		const out = scrubEvent({
+			type: undefined,
+			extra: { notePath: NOTE_PATH, paths: [NOTE_PATH], folder: 'Projects', name: TITLE },
+			contexts: {
+				os: { name: 'Linux' },
+				runtime: { name: 'node' },
+				pino: { name: TITLE, folder: 'Projects' }
+			}
+		});
+		expectClean(out);
+		expect(out.extra).toEqual({
+			notePath: '[redacted]',
+			paths: '[redacted]',
+			folder: '[redacted]',
+			name: '[redacted]'
+		});
+		expect(out.contexts).toEqual({
+			os: { name: 'Linux' },
+			runtime: { name: 'node' },
+			pino: { name: '[redacted]', folder: '[redacted]' }
+		});
 	});
 });
 

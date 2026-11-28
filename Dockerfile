@@ -16,7 +16,7 @@ ARG SENTRY_RELEASE SENTRY_ORG SENTRY_PROJECT
 RUN --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
 	DATABASE_URL=postgres://build@localhost/build ORIGIN=http://localhost \
 	BETTER_AUTH_SECRET=build-time-placeholder-never-used-at-run \
-	pnpm build && find build/client -name '*.map' -delete && pnpm prune --prod
+	pnpm build && find build/client \( -name '*.map' -o -name '*.map.br' -o -name '*.map.gz' \) -delete && pnpm prune --prod
 
 FROM node:22-slim
 WORKDIR /app

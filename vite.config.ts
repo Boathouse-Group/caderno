@@ -5,7 +5,8 @@ import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { sentrySvelteKit } from '@sentry/sveltekit/vite';
-import { readFileSync } from 'node:fs';
+import { cpSync, readFileSync, rmSync } from 'node:fs';
+import path from 'node:path';
 import { loadEnv, type Plugin } from 'vite';
 
 /**
@@ -31,15 +32,57 @@ function devHttps(): Plugin {
 	};
 }
 
+/**
+ * Only CI's image build has the token. Then the client's source maps are emitted (hidden: no
+ * `sourceMappingURL` comment), uploaded for the release by `sentrySvelteKit` and deleted by the
+ * Dockerfile. Other builds emit none.
+ */
+const uploadSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
+
+/** Where the client's built files and maps are copied for the upload. */
+const STAGED_MAPS = '.svelte-kit/sentry-source-maps';
+
+/**
+ * Copies the client's `_app` (chunks and maps) aside when the browser build ends. Sentry's CLI
+ * injects debug IDs into the files it uploads, and the files in `build/client` are served to
+ * every install: it uploads this copy instead, by release and URL prefix, so those files stay free
+ * of Sentry code.
+ */
+function stageClientMaps(): Plugin {
+	return {
+		name: 'stage-client-source-maps',
+		apply: 'build',
+		applyToEnvironment: (environment) => environment.name === 'client',
+		closeBundle() {
+			rmSync(STAGED_MAPS, { recursive: true, force: true });
+			cpSync(path.join(this.environment.config.build.outDir, '_app'), STAGED_MAPS, {
+				recursive: true
+			});
+		}
+	};
+}
+
 export default defineConfig({
+	build: { sourcemap: uploadSourceMaps ? 'hidden' : undefined },
 	plugins: [
 		devHttps(),
+		...(uploadSourceMaps ? [stageClientMaps()] : []),
 		tailwindcss(),
 		// Gives each build its release (SENTRY_RELEASE, else the git commit) and, only when
 		// SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT are set (CI's image build), uploads the
-		// source maps for it and deletes them from the output, so no map is ever served. It adds
-		// no instrumentation and sends no telemetry: without a DSN at run time nothing reports.
+		// client source maps for it (the Dockerfile then deletes them, so no map is ever served).
+		// It adds no instrumentation and sends no telemetry: without a DSN at run time nothing reports.
+		// The maps go up by release and URL prefix (`uploadLegacySourcemaps`), never by debug ID:
+		// the debug-ID snippet is Sentry code in every chunk, and the one public image serves
+		// every install, which must load no Sentry code without a DSN.
 		sentrySvelteKit({
+			autoUploadSourceMaps: uploadSourceMaps,
+			sourcemaps: { injectDebugIds: false },
+			// `uploadLegacySourcemaps` is the bundler plugin's option; SvelteKit's types leave it out.
+			release: {
+				setCommits: false,
+				uploadLegacySourcemaps: [{ paths: [STAGED_MAPS], urlPrefix: '~/_app/' }]
+			} as NonNullable<Parameters<typeof sentrySvelteKit>[0]>['release'],
 			autoInstrument: false,
 			buildTimeInstrumentation: false,
 			telemetry: false,

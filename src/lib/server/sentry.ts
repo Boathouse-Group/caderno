@@ -6,17 +6,9 @@ import * as Sentry from '@sentry/sveltekit';
 import type { HandleServerError } from '@sveltejs/kit/hooks';
 import { dev } from '$app/env';
 import { PUBLIC_SENTRY_DSN } from '$app/env/public';
-import { privacyOptions } from '#lib/sentry/options.ts';
+import { serverSentryOptions } from './sentry-options.ts';
 
-/** Server log lines sent to Sentry Logs: warnings and errors, not the routine info lines. */
-export const SENTRY_LOG_LEVELS = ['warn', 'error', 'fatal'] as const;
-
-if (PUBLIC_SENTRY_DSN) {
-	Sentry.init({
-		...privacyOptions(PUBLIC_SENTRY_DSN, dev),
-		integrations: [Sentry.pinoIntegration({ log: { levels: [...SENTRY_LOG_LEVELS] } })]
-	});
-}
+if (PUBLIC_SENTRY_DSN) Sentry.init(serverSentryOptions(PUBLIC_SENTRY_DSN, dev));
 
 /** The request hook: request isolation and the release in each page for the browser. */
 export const sentryHandle = Sentry.sentryHandle();

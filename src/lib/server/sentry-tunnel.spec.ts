@@ -2,7 +2,12 @@ import { getClient } from '@sentry/sveltekit';
 import { describe, expect, it, vi } from 'vitest';
 import { parseSentryDsn } from '../../env';
 import { fallback, POST } from '../../routes/erros/+server';
-import { forwardEnvelope, MAX_ENVELOPE_BYTES, tunnelTarget } from './sentry-tunnel';
+import {
+	forwardEnvelope,
+	MAX_ENVELOPE_BYTES,
+	tunnelTarget,
+	UPSTREAM_TIMEOUT_MS
+} from './sentry-tunnel';
 
 const DSN = 'https://0123456789abcdef0123456789abcdef@o1.ingest.de.sentry.io/42';
 const target = tunnelTarget(DSN)!;
@@ -84,9 +89,36 @@ describe('forwarding an envelope', () => {
 		expect(send).not.toHaveBeenCalled();
 	});
 
+	it('takes an envelope of 200 KB and refuses one of 300 KB', async () => {
+		expect(MAX_ENVELOPE_BYTES).toBe(256 * 1024);
+		const send = sentryAnswering();
+		const item = (kilobytes: number) => `{"type":"event"}\n${'x'.repeat(kilobytes * 1024)}`;
+		expect((await forwardEnvelope(post(envelope(DSN, item(200))), target, send)).status).toBe(200);
+		expect((await forwardEnvelope(post(envelope(DSN, item(300))), target, send)).status).toBe(413);
+		expect(send).toHaveBeenCalledOnce();
+	});
+
 	it('answers 502 when Sentry cannot be reached', async () => {
 		const send = vi.fn<typeof fetch>(() => Promise.reject(new TypeError('fetch failed')));
 		expect((await forwardEnvelope(post(envelope(DSN)), target, send)).status).toBe(502);
+	});
+
+	it('gives up on Sentry after the timeout and answers 502', async () => {
+		const timeout = new AbortController();
+		const spy = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(timeout.signal);
+		const send = vi.fn<typeof fetch>(
+			(_url, init) =>
+				new Promise((_resolve, reject) => {
+					init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+				})
+		);
+		const response = forwardEnvelope(post(envelope(DSN)), target, send);
+		await vi.waitFor(() => expect(send).toHaveBeenCalledOnce());
+		expect(spy).toHaveBeenCalledWith(UPSTREAM_TIMEOUT_MS);
+		expect(UPSTREAM_TIMEOUT_MS).toBe(10_000);
+		timeout.abort(new DOMException('timed out', 'TimeoutError'));
+		expect((await response).status).toBe(502);
+		spy.mockRestore();
 	});
 });
 
@@ -106,7 +138,8 @@ describe('without a DSN', () => {
 		}
 	});
 
-	it('answers 404 at the tunnel and starts no SDK', async () => {
+	// Loading hooks.server.ts imports the whole server graph, which takes about 3.4 s.
+	it('answers 404 at the tunnel and starts no SDK', { timeout: 30_000 }, async () => {
 		const event = { request: post(envelope(DSN)), locals: { clientIp: '127.0.0.1' } };
 		const response = await POST(event as unknown as Parameters<typeof POST>[0]);
 		expect(response.status).toBe(404);

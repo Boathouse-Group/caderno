@@ -5,8 +5,11 @@
  * person's cookies, address or browser headers.
  */
 
-/** The largest envelope taken; Sentry's own limit for one event is 1 MB. */
-export const MAX_ENVELOPE_BYTES = 1024 * 1024;
+/** The largest envelope taken: an error event and its breadcrumbs, with no replay or attachment. */
+export const MAX_ENVELOPE_BYTES = 256 * 1024;
+
+/** How long Sentry has to answer before the report is given up. */
+export const UPSTREAM_TIMEOUT_MS = 10_000;
 
 export interface TunnelTarget {
 	/** The DSN as the browser SDK writes it in the envelope header. */
@@ -88,7 +91,7 @@ const PASSED_BACK = ['retry-after', 'x-sentry-rate-limits'];
 /**
  * Checks one envelope and forwards it to `target`: 413 when it is too large, 400 when its header
  * has no DSN, 403 when the DSN is another one, and Sentry's own status otherwise (502 when
- * Sentry cannot be reached). Nothing of the request goes on but the envelope itself.
+ * Sentry cannot be reached or does not answer within `UPSTREAM_TIMEOUT_MS`). Nothing of the request goes on but the envelope itself.
  */
 export async function forwardEnvelope(
 	request: Request,
@@ -106,7 +109,8 @@ export async function forwardEnvelope(
 			method: 'POST',
 			headers: { 'content-type': 'application/x-sentry-envelope' },
 			body: body as Uint8Array<ArrayBuffer>,
-			redirect: 'error'
+			redirect: 'error',
+			signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS)
 		});
 	} catch {
 		return new Response(null, { status: 502 });

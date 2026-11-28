@@ -243,22 +243,28 @@ export async function runEmailTickLocked(
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
+/** The ticks the timer started that have not finished. */
+const ticksRunning = new Set<Promise<void>>();
+
 /** Runs the timed emails every few seconds in this process. */
 export function startEmailScheduler(): void {
 	if (timer) return;
 	timer = setInterval(() => {
-		runEmailTickLocked()
+		const tick: Promise<void> = runEmailTickLocked()
 			.then((sent) => {
 				if (sent) logger.info({ sent }, 'lifecycle emails sent');
 			})
-			.catch((err: unknown) => logger.error({ err }, 'email tick failed'));
+			.catch((err: unknown) => logger.error({ err }, 'email tick failed'))
+			.finally(() => ticksRunning.delete(tick));
+		ticksRunning.add(tick);
 	}, flowSettings().tickSeconds * 1000);
 }
 
-/** Stops the timed emails in this process; a tick already running finishes. */
-export function stopEmailScheduler(): void {
+/** Stops the timed emails in this process; resolves once a tick already running has finished. */
+export async function stopEmailScheduler(): Promise<void> {
 	if (timer) clearInterval(timer);
 	timer = null;
+	await Promise.all(ticksRunning);
 }
 
 /** Whether the timed emails run in this process. */

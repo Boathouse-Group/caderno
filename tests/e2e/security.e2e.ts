@@ -44,6 +44,9 @@ test('without a Sentry DSN, pages load no Sentry code and the report address doe
 	const scripts = await Promise.all(loading);
 	expect(scripts.length).toBeGreaterThan(0);
 	expect(scripts.filter((body) => body.includes('sentry.javascript.'))).toEqual([]);
+	// The Vite plugin's debug-ID snippet is Sentry code in every chunk: no build has it, since the
+	// source maps go up by release (vite.config.ts).
+	expect(scripts.filter((body) => body.includes('_sentryDebugIds'))).toEqual([]);
 	expect(await page.locator('meta[name="sentry-release"], meta[name="sentry-trace"]').count()).toBe(
 		0
 	);
