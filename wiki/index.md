@@ -28,6 +28,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Emails](features/emails.md): SMTP emails and the lifecycle flows A to H, their categories and how to send an issue.
 - [Visuals](features/visuals.md): Mermaid in v1, Excalidraw in phase 2, no attachments.
 - [Self-hosting](features/self-hosting.md): one-command install and a first-run setup wizard.
+- [Admin tab](features/admin.md): accounts (counts only), suspension, sign-ups, admins, limits, status and the admin log, every change behind a recent sign-in.
 - [Design system](features/design-system.md): the "Celeste, Marinho e Sol, form C" tokens, typography, the Passagem logo, the theme file and the ui-sdk components of the visual identity.
 - [Onboarding](features/onboarding.md): milestones, the three live steps, guides per assistant, starter templates, the welcome skill.
 - [Public site](features/public-site.md): homepage, landing pages and how the company is presented.
@@ -80,7 +81,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0040 Rate limits](decisions/0040-rate-limits-in-postgresql.md): one limiter in PostgreSQL, per client address (trusted proxies) and per subject, Better Auth's included.
 - [0041 Security headers](decisions/0041-security-headers-and-content-security-policy.md): headers on every response, a nonce-based Content-Security-Policy, images in notes never loaded.
 - [0042 Note size cap](decisions/0042-a-byte-cap-per-note.md): 256 KB per note on every write path, the import's per-file cap too.
-- [0043 Recent sign-in for instance settings](decisions/0043-instance-settings-need-a-recent-sign-in.md): saving needs a sign-in from the last 10 minutes.
+- [0043 Recent sign-in for instance settings](decisions/0043-instance-settings-need-a-recent-sign-in.md): saving needs a sign-in from the last 10 minutes (superseded by 0093).
 - [0044 Hidden folders answer "not found"](decisions/0044-hidden-folders-answer-writes-as-not-found.md): writes never reveal a private folder.
 - [0045 Exports are form posts](decisions/0045-exports-are-form-posts.md): notebook and team exports by POST from the site, limited.
 - [0046 Other people's connections stay unnamed](decisions/0046-other-peoples-connections-stay-unnamed.md): a neutral label in the owner's history and recycle bin.
@@ -125,6 +126,13 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0085 Sign-in by a code in the email](decisions/0085-sign-in-by-a-code-in-the-email.md): one email with a 6-digit code first and the link second, both for 10 minutes and once, 3 tries per code, the same gate, the `emailOTP` routes closed over HTTP, our own limits on typed codes.
 - [0086 Real icon URLs, and brand icons from configuration](decisions/0086-real-icon-urls-and-brand-icons-from-configuration.md): `/favicon.ico` and the other icons served by a route at real URLs for crawlers, and `APP_ICON_DIR` to replace them on a self-hosted install.
 - [0087 Error reports and server logs in Sentry](decisions/0087-error-reports-and-server-logs-in-sentry.md): on only with `PUBLIC_SENTRY_DSN`, nothing a person wrote and no address or email in any event or log, warnings and errors as logs and error lines as issues, no tracing or replay, the browser through `/erros`, one release per commit with source maps uploaded in the image build and never served, an email per new issue, and a clean exit after SIGTERM.
+- [0088 Admins in a table, and the configured admin](decisions/0088-admins-in-a-table-and-the-configured-admin.md): the `admin` table, `ADMIN_EMAIL` at start and at sign-in, never the last admin (an advisory lock), an email to every admin, not Better Auth's admin plugin.
+- [0089 The Admin tab shows counts and logs every action](decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md): no note text, titles or folder names, the account actions, deletion with the script's code, `admin_action` in each action's transaction.
+- [0090 A suspended account signs in and only exports](decisions/0090-a-suspended-account-signs-in-and-only-exports.md): the notice and the export, one central check in the request hook, 403 for its connections and tokens, nothing deleted.
+- [0091 Sign-ups held in the database](decisions/0091-sign-ups-held-in-the-database.md): `SIGNUPS` and `SIGNUP_ALLOW` only the first value, every rule reads the saved value.
+- [0092 Admins without limits, NO_LIMITS and plans by hand](decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md): all through `getPlan`, `NO_LIMITS` only in the environment, a plan's end date read on the fly.
+- [0093 A recent sign-in in a window](decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md): every action of the Admin tab, a passkey or the sign-in code by email in a window, then the action goes on; supersedes 0043.
+- [0094 The status section and email send failures](decisions/0094-the-status-section-and-email-send-failures.md): `APP_VERSION`, the database, the last dump in `operation_run`, failures kept 30 days, totals.
 
 ## Operations
 

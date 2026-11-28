@@ -5,6 +5,7 @@ import { db } from '#lib/server/db/index.ts';
 import { instance, user } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { plansEnabled } from '#lib/server/plans/plans.ts';
+import { addSetupAdmin } from '#lib/server/admin/admins.ts';
 
 export type InstanceState = typeof instance.$inferSelect;
 
@@ -119,14 +120,10 @@ export async function completeSetup(person: { id: string; email: string }): Prom
 		)
 		.returning({ id: instance.id });
 	if (done.length === 0) return false;
+	await addSetupAdmin(person.id);
 	setupDone = true;
 	logger.info({ userId: person.id }, 'setup complete: instance admin created');
 	return true;
-}
-
-export async function isInstanceAdmin(userId: string): Promise<boolean> {
-	const { adminUserId } = await instanceState();
-	return adminUserId !== null && adminUserId === userId;
 }
 
 export async function accountExists(email: string): Promise<boolean> {

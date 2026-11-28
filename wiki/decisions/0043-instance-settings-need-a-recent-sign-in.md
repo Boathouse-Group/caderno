@@ -1,10 +1,12 @@
 ---
 date: 2026-11-26
 origin: engineering (end-to-end security review 2026-11-26)
-status: accepted
+status: superseded
 ---
 
 # 0043 Changing the instance settings needs a recent sign-in
+
+Superseded on 2026-11-28 by [decision 0093](0093-a-recent-sign-in-in-a-window-with-an-email-code.md): the 10 minutes hold for every action of the Admin tab, asked in a window with a passkey or an email code instead of the card and its link.
 
 ## Context
 

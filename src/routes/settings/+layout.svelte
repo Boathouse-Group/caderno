@@ -16,9 +16,9 @@
 		{ href: resolve('/settings/data'), label: m.settings_tab_data() },
 		{ href: resolve('/settings/plan'), label: m.settings_tab_plan() },
 		...(data.teamAdmin ? [{ href: resolve('/settings/team'), label: m.settings_tab_team() }] : []),
-		// Only the instance admin of a self-hosted install.
+		// Only the admins of the installation.
 		...(data.instanceAdmin
-			? [{ href: resolve('/settings/instance'), label: m.settings_tab_instance() }]
+			? [{ href: resolve('/settings/admin'), label: m.settings_tab_admin() }]
 			: [])
 	]);
 </script>

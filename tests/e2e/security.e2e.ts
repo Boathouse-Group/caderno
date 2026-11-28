@@ -1,13 +1,11 @@
 import { expect, test } from './helpers/test';
 import { axeFindings, describeFindings } from './helpers/axe';
-import { sql } from './helpers/database';
 import { createTokenInUi, signUp } from './helpers/flows';
-import { existingEmailIds, firstLink, waitForEmail } from './helpers/mailpit';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
- * Protections a person can see: security headers, request limits with their plain message,
- * images in notes that never load, and the recent sign-in the instance settings ask for.
+ * Protections a person can see: security headers, request limits with their plain message and
+ * images in notes that never load. The Admin tab's recent sign-in is in admin.e2e.ts.
  */
 
 test('every response carries the security headers, and pages a strict policy', async ({
@@ -109,47 +107,4 @@ test('an image in a note is a placeholder with its alt text, never loaded', asyn
 		'External image not shown: Planta da sala'
 	);
 	await expect(note.locator('img')).toHaveCount(0);
-});
-
-test('changing the instance settings needs a recent sign-in', async ({ page, baseURL }) => {
-	const [instance] = await sql<{ admin_user_id: string | null }>(
-		'select admin_user_id from instance where id = 1'
-	);
-	test.skip(Boolean(instance?.admin_user_id), 'this install already has an admin');
-	const email = `e2e-admin-${Date.now()}@example.test`;
-	await signUp(page, email);
-	const [me] = await sql<{ id: string }>('select id from "user" where email = $1', [email]);
-	await sql('update instance set admin_user_id = $1 where id = 1', [me.id]);
-	const origin = new URL(baseURL!).origin;
-	try {
-		// A session from an hour ago: open, but not recent enough for these settings.
-		await sql(`update session set created_at = now() - interval '1 hour' where user_id = $1`, [
-			me.id
-		]);
-		await page.goto('/settings/instance', { waitUntil: 'networkidle' });
-		await expect(page.getByTestId('sign-in-again-card')).toBeVisible();
-		const found = await axeFindings(page, '/settings/instance (sign in again)');
-		expect(found, describeFindings(found)).toEqual([]);
-		const stale = await page.request.post('/settings/instance?/settings', {
-			form: { origin },
-			headers: { origin }
-		});
-		expect(stale.status()).toBe(403);
-
-		const before = await existingEmailIds(email);
-		await page.getByTestId('sign-in-again').click();
-		await expect(page.getByTestId('sign-in-again-sent')).toBeVisible();
-		const mail = await waitForEmail(email, 30_000, before);
-		await page.goto(firstLink(mail.text, '/magic-link/verify'));
-		await expect(page).toHaveURL(/\/settings\/instance/);
-		await expect(page.getByTestId('sign-in-again-card')).toHaveCount(0);
-		// Past the check: the form itself is looked at now (and is incomplete).
-		const fresh = await page.request.post('/settings/instance?/settings', {
-			form: { origin },
-			headers: { origin }
-		});
-		expect(fresh.status()).not.toBe(403);
-	} finally {
-		await sql('update instance set admin_user_id = null where id = 1');
-	}
 });

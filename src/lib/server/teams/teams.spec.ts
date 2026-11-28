@@ -1,9 +1,16 @@
 import { unzipSync, strFromU8 } from 'fflate';
-import { and, eq } from 'drizzle-orm';
+import { and, eq, inArray } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { instance, note, team, teamEvent, teamMember, user } from '#lib/server/db/schema.ts';
+import {
+	admin as adminTable,
+	note,
+	team,
+	teamEvent,
+	teamMember,
+	user
+} from '#lib/server/db/schema.ts';
 import { folderIdsByPath } from '#lib/server/notes/service.ts';
 import { listTrash } from '#lib/server/notes/history.ts';
 import { createApiToken, scopeForApiToken } from '#lib/server/connections.ts';
@@ -915,14 +922,15 @@ describe('renaming a team', () => {
 
 describe('teams on a self-hosted install', () => {
 	beforeEach(() => setPlansConfigForTests(null));
+	const admins: string[] = [];
 	afterEach(async () => {
-		await db.update(instance).set({ adminUserId: null }).where(eq(instance.id, 1));
+		if (admins.length) await db.delete(adminTable).where(inArray(adminTable.userId, admins));
 	});
 
 	async function instanceAdmin(): Promise<string> {
 		const id = await createUser('Instance admin');
-		await db.insert(instance).values({ id: 1 }).onConflictDoNothing();
-		await db.update(instance).set({ adminUserId: id }).where(eq(instance.id, 1));
+		await db.insert(adminTable).values({ userId: id, source: 'setup' });
+		admins.push(id);
 		return id;
 	}
 

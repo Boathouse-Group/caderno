@@ -42,7 +42,7 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 		// Carries the OAuth query, so a reviewer connecting an assistant resumes the flow.
 		reviewQuery: reviewAccountEnabled ? url.searchParams.toString() : null,
 		/** Sign-ups closed: the hosted service opens soon, a self-hosted install is by invitation. */
-		signupNotice: signupNotice(),
+		signupNotice: await signupNotice(),
 		provider: signInProvider ? { name: signInProvider.name } : null,
 		// Where the provider button posts: the OAuth query travels with it.
 		providerAction: `/login/provider${query.size ? `?${query.toString()}` : ''}`,

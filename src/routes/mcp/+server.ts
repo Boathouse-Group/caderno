@@ -3,6 +3,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { auth, mcpResource } from '#lib/server/auth.ts';
 import { API_TOKEN_PREFIX, scopeForApiToken, scopeForConnection } from '#lib/server/connections.ts';
 import { logger } from '#lib/server/logger.ts';
+import { isSuspended } from '#lib/server/admin/suspension.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
 import { listSkills } from '#lib/server/skills/skills.ts';
 import { mountsForScope } from '#lib/server/sharing/sharing.ts';
@@ -39,6 +40,19 @@ async function overLimit(scope: Scope): Promise<Response | null> {
 	}
 }
 
+/** A suspended account: every request of its connections and tokens is refused, reads too. */
+async function suspended(scope: Scope): Promise<Response | null> {
+	if (!(await isSuspended(scope.userId))) return null;
+	return Response.json(
+		{
+			jsonrpc: '2.0',
+			id: null,
+			error: { code: -32003, message: 'This account is suspended. Its notes cannot be used now.' }
+		},
+		{ status: 403 }
+	);
+}
+
 function unauthorized(message: string): Response {
 	return Response.json(
 		{ jsonrpc: '2.0', id: null, error: { code: -32001, message } },
@@ -58,6 +72,8 @@ const protectedHandler = requireMcpAuth(
 		const clientId = typeof claims.azp === 'string' ? claims.azp : '';
 		const scope = connectionId ? await scopeForConnection(connectionId, clientId) : null;
 		if (!scope) return unauthorized('This connection was revoked or does not exist');
+		const refused = await suspended(scope);
+		if (refused) return refused;
 		const limited = await overLimit(scope);
 		if (limited) return limited;
 		return mcp.fetch(request, {
@@ -78,6 +94,8 @@ const protectedHandler = requireMcpAuth(
 async function handleApiToken(request: Request, token: string): Promise<Response> {
 	const scope = await scopeForApiToken(token);
 	if (!scope) return unauthorized('This API token was revoked or does not exist');
+	const refused = await suspended(scope);
+	if (refused) return refused;
 	const limited = await overLimit(scope);
 	if (limited) return limited;
 	return mcp.fetch(request, {

@@ -34,7 +34,7 @@ import { resolveSmtpPassword } from './smtp-password.ts';
 import { resolveProviderSecret } from './provider-secret.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
 import { GOOGLE_ISSUER } from '#lib/sign-in-provider.ts';
-import { signupMode } from './signups.ts';
+import { configuredSignupMode as signupMode } from './signups.ts';
 
 /** Changes on every start, so a page waiting for a restart can tell the new process. */
 export const BOOT_ID = randomUUID();

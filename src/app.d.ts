@@ -9,6 +9,8 @@ declare global {
 			session?: Session;
 			/** The client address, resolved by the request hook with TRUSTED_PROXIES. */
 			clientIp: string;
+			/** The signed-in account is suspended: the request hook let this request through. */
+			suspended?: boolean;
 		}
 
 		// interface Error {}

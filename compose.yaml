@@ -51,6 +51,8 @@ services:
       SMTP_PASS: ${SMTP_PASS:-}
       MAIL_FROM: ${MAIL_FROM:-}
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      # Optional: an account that is always an admin (the Admin tab), besides the wizard's.
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
       # Your own brand icons: a directory with the files of wiki/features/self-hosting.md, e.g.
       # /data/icons inside the app-data volume.
       APP_ICON_DIR: ${APP_ICON_DIR:-}

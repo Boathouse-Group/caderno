@@ -279,11 +279,13 @@ test('the setup wizard leads to a signed-in admin', async ({ page }) => {
 	await expect(page).toHaveURL(`${publicURL}/notes`);
 	await expect(page).toHaveTitle(new RegExp(brand));
 
+	// The old Instance tab's address leads to the Admin tab, which holds the same settings.
 	await page.goto(`${publicURL}/settings/instance`);
+	await expect(page).toHaveURL(`${publicURL}/settings/admin`);
 	await expect(page.getByRole('heading', { name: 'This notebook' })).toBeVisible();
 	await expect(page.getByLabel('Name of the notebook')).toHaveValue(brand);
 	await expect(page.getByLabel('Public address')).toHaveValue(publicURL);
-	await expectAccessible(page, '/settings/instance');
+	await expectAccessible(page, '/settings/admin');
 	await page.screenshot({ path: 'test-results/selfhost/instance-settings.png', fullPage: true });
 });
 

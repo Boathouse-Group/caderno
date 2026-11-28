@@ -3,7 +3,7 @@ import { inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { rateLimit, session, verification } from '#lib/server/db/schema.ts';
+import { emailFailure, rateLimit, session, verification } from '#lib/server/db/schema.ts';
 import { runEmailTick } from '#lib/server/emails/engine.ts';
 import { pruneExpired } from './retention';
 
@@ -104,6 +104,27 @@ describe('expired rows', () => {
 		await pruneExpired(at(now, 60));
 
 		expect(await countersLeft([live, ended])).toEqual([live]);
+	});
+
+	it('deletes email send failures older than their retention window', async () => {
+		const now = new Date();
+		const [old] = await db
+			.insert(emailFailure)
+			.values({ kind: 'A1', errorClass: 'EAUTH', at: at(now, -31 * 24 * 60) })
+			.returning({ id: emailFailure.id });
+		const [recent] = await db
+			.insert(emailFailure)
+			.values({ kind: 'A1', smtpCode: 550, errorClass: 'EENVELOPE', at: at(now, -29 * 24 * 60) })
+			.returning({ id: emailFailure.id });
+
+		const pruned = await pruneExpired(now);
+
+		expect(pruned.emailFailures).toBeGreaterThanOrEqual(1);
+		const left = await db
+			.select({ id: emailFailure.id })
+			.from(emailFailure)
+			.where(inArray(emailFailure.id, [old.id, recent.id]));
+		expect(left.map((r) => r.id)).toEqual([recent.id]);
 	});
 
 	it('runs in every tick of the scheduler, but not in a tick for one person', async () => {

@@ -32,6 +32,7 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
 import { captureSignInLink, linkOnly } from '#lib/server/instance/sign-in-link.ts';
 import { accountRefusal, maySendSignInLink } from '#lib/server/instance/signups.ts';
+import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
 import { EMAIL_UNVERIFIED, SIGNUP_CLOSED } from '#lib/server/sign-in/errors.ts';
 import { accountLinking, maySignIn } from '#lib/server/sign-in/rules.ts';
@@ -148,8 +149,14 @@ export const auth = betterAuth({
 					}
 					return Promise.resolve();
 				},
-				// Signing in by the code ends the links of that address.
-				after: (session, ctx) => discardSignInLinks(session.userId, ctx?.path)
+				// Signing in by the code ends the links of that address. The account ADMIN_EMAIL
+				// names becomes an admin when it signs in, if it was created after the start.
+				after: async (session, ctx) => {
+					await discardSignInLinks(session.userId, ctx?.path);
+					await ensureConfiguredAdmin(session.userId).catch((err: unknown) =>
+						logger.error({ err }, 'admin from the configuration not added')
+					);
+				}
 			}
 		}
 	},

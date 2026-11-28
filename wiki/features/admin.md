@@ -1,0 +1,77 @@
+---
+status: done
+phase: v1
+updated: 2026-11-28
+---
+
+# Admin tab
+
+## Summary
+
+The admins of an installation, on the hosted service and on a self-hosted install alike, run it from one tab, `/settings/admin` ("Admin", "Administração"): accounts, sign-ups, admins, limits, status and a log of every change. It replaces the self-hosted Instance tab, whose email server and sign-in provider settings are one more section here. An admin never sees what people write: an account shows only counts.
+
+Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md), [decision 0089](../decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md), [decision 0090](../decisions/0090-a-suspended-account-signs-in-and-only-exports.md), [decision 0091](../decisions/0091-sign-ups-held-in-the-database.md), [decision 0092](../decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md), [decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md), [decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). Code in `src/lib/server/admin/` and `src/routes/settings/admin/`; proved by `src/lib/server/admin/admin.spec.ts`, `src/lib/server/admin/recent-sign-in.spec.ts`, `src/lib/server/instance/instance.spec.ts` and `tests/e2e/admin.e2e.ts`.
+
+## Behaviour
+
+### Who sees it
+
+- **Admins only.** Admins live in the `admin` table (who, how, added by, when). Everyone else gets 404 at `/settings/admin`, and the tab is not in the settings. `/settings/instance` redirects there (308).
+- **The first admin.** `ADMIN_EMAIL` names an account that is always an admin: it becomes one when the app starts and whenever it signs in (for an account created after the start), and the tab cannot remove it while the variable names it. Removing it from the variable does not remove the admin; the tab can then. On a self-hosted install the setup wizard's account is an admin too (migration `0016` copied `instance.admin_user_id` into the table).
+- **Admins have no limits** on the hosted service ([plans and limits](plans-and-limits.md)).
+
+### Every change needs a recent sign-in
+
+- Viewing needs the admin role; every action (every post of the tab, the email server and provider settings included) needs a session created in the last 10 minutes (`FRESH_SIGN_IN_MINUTES`). A line under the tab's intro says so: "Changes here need a sign-in from the last 10 minutes."
+- When an admin starts an action and the sign-in is older, a window opens on the page ("Confirm it is you"). With a passkey on the account it offers the passkey first and a code by email as the other choice; without one, the code. The code is the sign-in page's ([sign-in](sign-in.md)): 6 digits, 10 minutes, once, 3 tries, the same limits per address and per client, the same answer for a wrong, used or expired code. Its email ("Your code to confirm it is you on {app}") has the code and no link or button.
+- A right code or passkey is a new session; the window closes and the action goes on with what was typed or chosen (a plan, an end date, an email). Nothing opens a new tab or leaves the page. When the server still finds the sign-in old (the page was open past the 10 minutes), the window opens and the same form posts again.
+- **Without JavaScript** the action answers with the code's steps on the page itself ("Confirm it is you", the code by email, the code field); after the code the page says "Confirmed. Make the change again." and the admin posts the action again. The choices typed into the action are not kept on that path.
+
+### Accounts
+
+- **Search by email**, part of it in any case, up to 20 results; team spaces' own accounts are never listed. Choosing one opens its card (`?account=<id>`).
+- **The card** shows the email, the join date, active or "Suspended since …", whether it is an admin, the counts of live notes, storage (bytes of every note it owns), connections and API tokens not revoked, and live sessions, and the plan with its end date ("Personal until 30 December 2026", "…, from a team", and a line when no limit applies). Never a note's text or title, a path, a folder name or a tree.
+- **Change the plan** (with plans): any configured plan, with an optional end date (00:00 UTC of that day). From that day the account is on the default plan again; `getPlan` reads the date, no job runs. A person cannot cancel a plan an admin set; any checkout or other plan change ends the hand-set one.
+- **Suspend and reactivate.** A suspended person still signs in, but sees only the suspension notice with the export of the whole notebook and "Sign out" ([decision 0090](../decisions/0090-a-suspended-account-signs-in-and-only-exports.md)). Nothing is deleted; reactivating restores everything. An admin cannot be suspended.
+- **End all sessions** deletes every session of the account (signed out on the next request). **Revoke all connections** revokes every connection and API token, as the person can one by one. Both ask first.
+- **Delete the account on request**, with two confirmations: the account's email typed, then "Delete … for good?". It runs the operator script's deletion (`scripts/account-deletion.ts`, [decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)) in one transaction with the log row, and shows its refusals as an error: a team space's own account, an admin of the installation (remove it from the admins first), the only admin of a team, folders other people accepted.
+
+### Sign-ups
+
+- One switch, "Anyone can sign up", and the allow list (emails and `@domain`). The database holds them once an admin saves; until then `SIGNUPS` and `SIGNUP_ALLOW` give the first value and the section says so ([decision 0091](../decisions/0091-sign-ups-held-in-the-database.md)). Every sign-up rule and the sign-in page's notices read the value in force ([sign-in](sign-in.md)).
+
+### Admins
+
+- The list, with how each became one (the configuration, the first setup, or "Added by … on …") and "you". Add an admin by the email of an existing account; remove one. The last admin cannot be removed, and the admin `ADMIN_EMAIL` names cannot be removed here. Changes take one PostgreSQL advisory lock, so two removals at once cannot leave none.
+- **Every admin gets an email** when an admin is added or removed, the removed one too, in their own language ([emails](emails.md)). The setup wizard's first admin gets none.
+
+### Limits
+
+- With plans: when `NO_LIMITS=on` the section shows "No limits for everyone" as a checked switch that cannot be changed, with "Set in the server's configuration: no plan limit applies to anyone."; with it off the option is not shown. Then every plan of `PLANS_CONFIG`, read-only: its limits ("No limit" for none, the storage cap included) and its prices from `PRICING_CONFIG` when there are any.
+- On a self-hosted install: "This installation has no plans and no limits."
+
+### Status
+
+- The version (`APP_VERSION`, the image's commit; "dev" under `pnpm dev`; "Unknown" otherwise), the database (up and its size, or "Not answering"), the last daily dump (time and size, from `operation_run`; "None recorded"), totals (accounts, accounts active in the last 7 days, live notes, storage, active connections) and the last 20 email send failures: kind, time, SMTP code or error class ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). No backup line of the volumes in v1.
+
+### Log
+
+- Every action of the tab, newest first, 10 a page. "Newer entries" and "Older entries" are plain links (`?newer=<row id>`, `?older=<row id>`, read by the page's load), so paging works without scripts; the page is found by keyset on the row's time and id, and neither link shows past its end. Each row says what, about which account (its email, or "a deleted account"), counts or the plan where they apply, when and who ("the server's configuration" for `ADMIN_EMAIL`). Written in the action's transaction (`admin_action`), with an id and safe details only: no content, titles, folder names or allow-list addresses. Saving the self-hosted settings writes its row right after the file is saved.
+
+### The installation's settings (self-hosted)
+
+- The name, public address, teams, email server and sign-in provider of the Instance tab, with the same behaviour (restart after a save, the address proof, the saved secrets), under the same recent sign-in. Who may sign up moved to the Sign-ups section ([self-hosting](self-hosting.md)).
+
+## Open questions
+
+- Not in v1: team views, extending a trial, previewing email templates, a site banner.
+- Whether a suspended owner's shared folders should stop accepting their recipients' writes too.
+
+## Related
+
+- [Self-hosting](self-hosting.md)
+- [Plans and limits](plans-and-limits.md)
+- [Sign-in](sign-in.md)
+- [Emails](emails.md)
+- [Hosted service](../operations/hosted-service.md)
+- [Architecture overview](../architecture/overview.md)

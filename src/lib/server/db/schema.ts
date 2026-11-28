@@ -1,5 +1,6 @@
 import { sql } from 'drizzle-orm';
 import {
+	bigint,
 	boolean,
 	check,
 	customType,
@@ -302,6 +303,10 @@ export const userPlan = pgTable('user_plan', {
 	refusedCreates: integer('refused_creates').notNull().default(0),
 	/** Code for links that invite friends (/convite/<code>). */
 	inviteCode: text('invite_code').unique(),
+	/** A plan an admin set by hand ends here: from then on the person is on the default plan. */
+	planEndsAt: timestamp('plan_ends_at', { withTimezone: true }),
+	/** The admin who set the plan by hand; null for a plan that came any other way. */
+	planSetBy: text('plan_set_by').references(() => user.id, { onDelete: 'set null' }),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 
@@ -410,11 +415,100 @@ export const instance = pgTable(
 		settingsSavedAt: timestamp('settings_saved_at', { withTimezone: true }),
 		/** The address the setup wizard is signing in as the admin. */
 		adminEmail: text('admin_email'),
+		/** The account the setup wizard made the first admin. Admins live in `admin`. */
 		adminUserId: text('admin_user_id').references(() => user.id, { onDelete: 'set null' }),
 		setupCompletedAt: timestamp('setup_completed_at', { withTimezone: true }),
+		/**
+		 * Who may sign up, as an admin saved it in the Admin tab. Null until then: SIGNUPS and
+		 * SIGNUP_ALLOW give the value.
+		 */
+		signups: text('signups'),
+		signupAllow: text('signup_allow'),
 		...timestamps
 	},
-	(t) => [check('instance_single_row', sql`${t.id} = 1`)]
+	(t) => [
+		check('instance_single_row', sql`${t.id} = 1`),
+		check('instance_signups', sql`${t.signups} in ('open', 'invite-only')`)
+	]
+);
+
+/**
+ * The admins of the installation, who see the Admin tab. `source` says how each became one:
+ * `configuration` (ADMIN_EMAIL), `setup` (the setup wizard) or `admin` (added in the tab).
+ */
+export const admin = pgTable('admin', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	source: text('source').notNull(),
+	addedBy: text('added_by').references(() => user.id, { onDelete: 'set null' }),
+	addedAt: timestamp('added_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * One row per admin action, written in the action's transaction. `targetUserId` holds no
+ * reference, so a row outlives the account it was about. `details` never hold note text,
+ * titles, folder names or other people's content.
+ */
+export const adminAction = pgTable(
+	'admin_action',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+		/** Null when the configuration did it (ADMIN_EMAIL). */
+		actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
+		action: text('action').notNull(),
+		targetUserId: text('target_user_id'),
+		details: jsonb('details')
+			.$type<Record<string, string | number | boolean | null>>()
+			.notNull()
+			.default({})
+	},
+	(t) => [index('admin_action_at_idx').on(t.at)]
+);
+
+/**
+ * A suspended account: the person still signs in, but sees only a notice and the export, and
+ * every write is refused. Nothing is deleted; removing the row restores everything.
+ */
+export const userSuspension = pgTable('user_suspension', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	suspendedBy: text('suspended_by').references(() => user.id, { onDelete: 'set null' }),
+	suspendedAt: timestamp('suspended_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * An email the SMTP server did not take: what kind it was, when, and the SMTP reply code or
+ * the error's class. Never the recipient, the subject or the body. The tick deletes old rows.
+ */
+export const emailFailure = pgTable(
+	'email_failure',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+		kind: text('kind').notNull(),
+		smtpCode: integer('smtp_code'),
+		errorClass: text('error_class')
+	},
+	(t) => [index('email_failure_at_idx').on(t.at)]
+);
+
+/**
+ * Runs of operations outside the app, such as the nightly database dump, which inserts a row
+ * after each successful run.
+ */
+export const operationRun = pgTable(
+	'operation_run',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		/** `db_dump`. */
+		kind: text('kind').notNull(),
+		finishedAt: timestamp('finished_at', { withTimezone: true }).notNull().defaultNow(),
+		bytes: bigint('bytes', { mode: 'number' })
+	},
+	(t) => [index('operation_run_kind_idx').on(t.kind, t.finishedAt)]
 );
 
 /** `lapsed`: a paid team whose payment failed for 14 days, read-only like an ended trial. */

@@ -22,6 +22,14 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 - An optional `teams` section enables the team plan: `memberPlan` (the plan whose limits members' personal notebooks and the team space have while the team is live), `minSeats` (the fewest seats a team may buy, 1 when absent), `maxSeats` (null for no maximum), `trial` (`days` and `seats`; absent, no trial) and `checkout` (whether the team plan can be bought: a paid team, the purchase after a trial or a lapse, seat changes; absent or `false`, no team can be started, not even a trial, [decision 0077](../decisions/0077-team-checkout-by-configuration.md), [decision 0080](../decisions/0080-no-team-trial-without-the-team-checkout.md)). The hosted values of the minimum and the trial live only in the hosted configuration ([decision 0079](../decisions/0079-team-numbers-in-configuration.md), [teams](teams.md)).
 - A member of a live team who is on `defaultPlan` gets `memberPlan`; the plan page says the plan comes from the team. Leaving the team, or a trial that ends, puts them back on their own plan, and nothing is deleted.
 
+### No limits, and plans by hand (decided 2026-11-28, owner)
+
+[Decision 0092](../decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md); every limit check reads `getPlan` in `src/lib/server/plans/plans.ts`, which applies these.
+
+- **Admins of the installation never have limits** ([admin tab](admin.md)): every limit is off for them, the storage cap included; their plan id stays.
+- **`NO_LIMITS=on`** (an environment variable, optional) removes every limit for everyone. The Admin tab shows it read-only while it is on and does not offer it otherwise.
+- **An admin sets a plan by hand** in the Admin tab, any configured plan, with an optional end date (`user_plan.plan_ends_at`, 00:00 UTC of that day). From then on the person is on `defaultPlan`; nothing runs to change the row. A checkout or any other plan change ends the hand-set plan, and the person cannot cancel it.
+
 ### Enforcement (decided 2026-11-26, engineering)
 
 - **Notes:** creating a note (by an assistant, the site, an import, or restoring from the recycle bin) fails with a `limit` error once the owner has as many live notes as the limit. Editing, moving, reading and exporting never stop. Notes from a starter vault (`is_template`) and the recycle bin do not count; deleting frees a place; notes written by a recipient in a shared folder count for the owner.
@@ -113,6 +121,7 @@ Answered in the behaviour above: notes in a shared folder count for its owner, v
 
 ## Related
 
+- [Admin tab](admin.md)
 - [Self-hosting](self-hosting.md)
 - [Teams](teams.md)
 - [Versions and activity](versions-and-activity.md)

@@ -27,6 +27,8 @@ import { warnTeamsWithoutCheckout } from '#lib/server/teams/checkout-warning.ts'
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
+import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
+import { isSuspended, suspendedResponse } from '#lib/server/admin/suspension.ts';
 import { normalizeStoredMountNames } from '#lib/server/sharing/sharing.ts';
 import {
 	CLIENT_IP_HEADER,
@@ -53,6 +55,7 @@ export const init: ServerInit = async () => {
 	const renamed = await normalizeStoredMountNames();
 	if (renamed) logger.info({ renamed }, 'mount names brought to the safe form');
 	await ensureReviewAccount();
+	await ensureConfiguredAdmin();
 	await announceSetup();
 	if (logOnlyMail) {
 		logger.warn(
@@ -124,6 +127,14 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 		// Emails follow the language the person picked in the footer's switch.
 		emailLocales.set(session.user.id, chosen);
 		await setEmailLocale(session.user.id, chosen);
+	}
+
+	// A suspended account sees only the notice and the export; every write is refused here,
+	// before any route or Better Auth's own handler runs.
+	if (session && (await isSuspended(session.user.id))) {
+		event.locals.suspended = true;
+		const refused = suspendedResponse({ path: event.url.pathname, method: event.request.method });
+		if (refused) return refused;
 	}
 
 	return svelteKitHandler({ event, resolve, auth, building });
@@ -236,7 +247,7 @@ const httpsOrigin = new URL(ORIGIN).protocol === 'https:';
  * Pages that check a new public address read `<address>/healthz` from the browser, so their
  * policy lets the page connect to other origins; every other page connects only to this one.
  */
-const ADDRESS_CHECK_PAGES = new Set(['/setup', '/settings/instance']);
+const ADDRESS_CHECK_PAGES = new Set(['/setup', '/settings/admin']);
 
 /** Headers on every response; the Content-Security-Policy of pages comes from `kit.csp`. */
 const handleSecurityHeaders: Handle = async ({ event, resolve }) => {

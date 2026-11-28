@@ -14,6 +14,13 @@ export function parseDevTools(value: string | undefined): boolean | undefined {
 	throw new Error('DEV_TOOLS must be `on` or `off`');
 }
 
+/** An `on`/`off` switch that is off when unset. Anything else is an error. */
+export function parseOnOff(name: string, value: string | undefined): boolean {
+	if (value === undefined || value.trim() === '' || value.trim() === 'off') return false;
+	if (value.trim() === 'on') return true;
+	throw new Error(`${name} must be \`on\` or \`off\``);
+}
+
 const rateRule = z.object({
 	max: z.int().positive(),
 	window: z.int().positive(),
@@ -175,12 +182,30 @@ export const variables = defineEnvVars({
 	},
 	SIGNUPS: {
 		description:
-			'Who may create an account: `open` (anyone) or `invite-only` (people a member shared a folder with, and the addresses in SIGNUP_ALLOW). Unset: open on the hosted service, invite-only on a self-hosted install.',
+			'Who may create an account: `open` (anyone) or `invite-only` (people a member shared a folder with, and the addresses in SIGNUP_ALLOW). Unset: open on the hosted service, invite-only on a self-hosted install. Only the first value: once an admin saves the sign-ups in the Admin tab, the database wins.',
 		schema: z.preprocess((value) => value || undefined, z.enum(['open', 'invite-only']).optional())
 	},
 	SIGNUP_ALLOW: {
 		description:
-			'With invite-only sign-ups: emails and `@domain` entries, separated by commas, that may create an account.',
+			'With invite-only sign-ups: emails and `@domain` entries, separated by commas, that may create an account. Like SIGNUPS, only the first value: once an admin saves the sign-ups in the Admin tab, the saved list wins.',
+		schema: optionalString
+	},
+	ADMIN_EMAIL: {
+		description:
+			'Optional. The email of an account that is always an admin of the installation (the Admin tab in the settings). It becomes an admin when the app starts and whenever it signs in, and cannot be removed in the tab while it is set here. Unset: admins come only from the setup wizard and the Admin tab.',
+		schema: z.preprocess(
+			(value: string | undefined) => value?.trim() || undefined,
+			z.email().optional()
+		)
+	},
+	NO_LIMITS: {
+		description:
+			'Optional. `on` removes every plan limit for everyone (the Admin tab shows it, and cannot change it). `off` or unset: the plans in PLANS_CONFIG apply. Any other value stops the start. Admins never have limits either way.',
+		schema: (value) => parseOnOff('NO_LIMITS', value)
+	},
+	APP_VERSION: {
+		description:
+			'The version of the running app, shown in the Admin tab. The image sets it to the commit it was built from. Unset: the tab shows "dev" under `pnpm dev` and that the version is unknown in a build.',
 		schema: optionalString
 	},
 	TEAM_CREATION: {

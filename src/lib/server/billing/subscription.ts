@@ -181,7 +181,8 @@ export async function cancellableSubscription(
 	const sub = await getSubscription(userId);
 	if (sub) return CANCELLABLE.includes(sub.status) ? { sub } : null;
 	const plan = await getPlan(userId);
-	const paid = plan && !plan.fromTeam && plan.id !== plansConfig()?.defaultPlan;
+	// A plan an admin set by hand is not the person's to cancel.
+	const paid = plan && !plan.fromTeam && !plan.byAdmin && plan.id !== plansConfig()?.defaultPlan;
 	return paid ? { sub: null } : null;
 }
 

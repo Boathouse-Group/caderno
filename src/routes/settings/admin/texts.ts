@@ -1,0 +1,83 @@
+import { m } from '#lib/paraglide/messages.js';
+import { formatDate } from '#lib/format.ts';
+
+/** A plan's name in the reader's language; the plan id when it has none. */
+export function planLabel(id: string): string {
+	const names: Record<string, () => string> = {
+		free: m.plan_name_free,
+		personal: m.plan_name_personal,
+		team: m.plan_name_team
+	};
+	return names[id]?.() ?? id;
+}
+
+/** What an action that did not go through says, by its error code. */
+export function adminErrorText(code: string): string {
+	const texts: Record<string, () => string> = {
+		not_found: m.admin_error_not_found,
+		admin_account: m.admin_error_admin_account,
+		email_mismatch: m.admin_error_email_mismatch,
+		plan: m.admin_error_plan,
+		invalid: m.admin_error_invalid,
+		allow: m.instance_allow_invalid,
+		no_account: m.admin_error_no_account,
+		already_admin: m.admin_error_already_admin,
+		not_admin: m.admin_error_not_admin,
+		last_admin: m.admin_error_last_admin,
+		configured: m.admin_error_configured,
+		team_space: m.admin_refusal_team_space,
+		instance_admin: m.admin_refusal_instance_admin,
+		shared_folders: m.admin_refusal_shared_folders,
+		ambiguous: m.admin_refusal_ambiguous
+	};
+	return (texts[code] ?? m.admin_error_invalid)();
+}
+
+/** The deletion's refusals: a team's last admin reads differently from the tab's own. */
+export function deletionRefusalText(code: string): string {
+	return code === 'last_admin' ? m.admin_refusal_last_admin() : adminErrorText(code);
+}
+
+const ACTIONS: Record<string, () => string> = {
+	admin_added: m.admin_log_admin_added,
+	admin_removed: m.admin_log_admin_removed,
+	plan_changed: m.admin_log_plan_changed,
+	account_suspended: m.admin_log_account_suspended,
+	account_reactivated: m.admin_log_account_reactivated,
+	sessions_ended: m.admin_log_sessions_ended,
+	connections_revoked: m.admin_log_connections_revoked,
+	account_deleted: m.admin_log_account_deleted,
+	signups_changed: m.admin_log_signups_changed,
+	instance_settings_saved: m.admin_log_instance_settings_saved
+};
+
+export function adminActionText(action: string): string {
+	return ACTIONS[action]?.() ?? action;
+}
+
+type Details = Record<string, string | number | boolean | null>;
+
+/** The safe details of a log row, in words; null when there is nothing to add. */
+export function adminDetailsText(action: string, details: Details): string | null {
+	switch (action) {
+		case 'plan_changed': {
+			const plan = planLabel(String(details.plan ?? ''));
+			return typeof details.endsAt === 'string'
+				? m.admin_account_plan_until({ plan, date: formatDate(details.endsAt) })
+				: plan;
+		}
+		case 'sessions_ended':
+			return String(details.sessions ?? 0);
+		case 'connections_revoked':
+			return String(details.connections ?? 0);
+		case 'signups_changed':
+			return details.mode === 'open' ? m.admin_log_open() : m.instance_signups_invite();
+		case 'admin_added':
+		case 'admin_removed':
+			if (details.source === 'configuration') return m.admin_admin_source_configuration();
+			if (details.source === 'setup') return m.admin_admin_source_setup();
+			return null;
+		default:
+			return null;
+	}
+}

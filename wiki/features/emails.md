@@ -39,7 +39,7 @@ Built 2026-11-26: the engine and flows A, B, C, D, E, F and H, with the sign-up 
 
 ### The sign-in email (decided 2026-11-28, owner)
 
-One transactional email per request ([sign-in](sign-in.md), [decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md)), `sendSignInEmail` in `src/lib/server/emails.ts`: subject "Your sign-in code for {app}", then "Type this code on the sign-in page:", the 6-digit code shown large, "The code and the link work once and expire in 10 minutes.", "Or sign in on this device with the link:" with the "Sign in" button, and "If you did not ask for this, you can ignore this email." under it. The plain-text part has the code alone on its line and the link's address. The instance settings' new sign-in sends the earlier email with only the link (`email_magic_link_*`, now stating 10 minutes). Neither is sent to an address that may not sign up. Both go out in the background, so the answer to the request is the same for every address and an SMTP failure is only logged.
+One transactional email per request ([sign-in](sign-in.md), [decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md)), `sendSignInEmail` in `src/lib/server/emails.ts`: subject "Your sign-in code for {app}", then "Type this code on the sign-in page:", the 6-digit code shown large, "The code and the link work once and expire in 10 minutes.", "Or sign in on this device with the link:" with the "Sign in" button, and "If you did not ask for this, you can ignore this email." under it. The plain-text part has the code alone on its line and the link's address. The earlier email with only the link (`email_magic_link_*`, stating 10 minutes) stays in the code for `LINK_ONLY`, which the app no longer asks for since the Admin tab sends a code (below). Neither is sent to an address that may not sign up. Both go out in the background, so the answer to the request is the same for every address and an SMTP failure is only logged.
 
 ### Milestones the flows react to
 
@@ -123,6 +123,17 @@ Only for teams with a trial, on the hosted service; a team on a self-hosted inst
 
 F0, F1, F23, F28, F30 and F37 are service emails; F3, F7 and F14 are marketing. F1 goes only to admins: invitees get the one invitation email ([decision 0033](../decisions/0033-email-review-and-team-billing.md)).
 
+### The Admin tab's emails (decided 2026-11-28, owner)
+
+Transactional, in `src/lib/server/admin/emails.ts` ([admin tab](admin.md)):
+
+- **The code to confirm it is you**, when an action of the tab needs a recent sign-in ([decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md)): subject "Your code to confirm it is you on {app}", title "Confirm it is you", "Type this code in the Admin tab to confirm it is you:", the code shown large, "The code works once and expires in 10 minutes." and "If you did not ask for this, you can ignore this email." No link and no button. In the language of the page that asked.
+- **An admin added or removed**, to every admin, the removed one too, each in their own language ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md)): subject "{app}: {email} is now an admin" or "{app}: {email} is no longer an admin"; who did it ("{actor} made {email} an admin of {app}. …", "{actor} removed {email} from the admins of {app}.", or "as the server's configuration says" for `ADMIN_EMAIL`), "Every admin gets this email. If you did not expect this change, look at the admin log in the Admin tab." and the button "Open the Admin tab". The setup wizard's first admin sends none.
+
+### Send failures (decided 2026-11-28, owner)
+
+Every `sendMail` names its kind (`sign-in`, a flow id, `team-invitation`, `share-invitation`, `contact`, `admin-change`, `admin-code`). A send the SMTP server refuses is recorded in `email_failure` with the kind, the time and the SMTP reply code or the error's class, never the recipient, subject, body or message; the Admin tab shows the last 20 and the tick deletes them after 30 days ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)).
+
 ### Folder shares (S1)
 
 S1, a service email, when someone shares a folder with a person who has an account ([decision 0049](../decisions/0049-share-acceptance-and-fifth-milestone-answers.md), [decision 0050](../decisions/0050-share-acceptance-as-built.md)): "{owner} wants to share the folder … with you", what the access allows, that the folder stays out of the notebook and away from the assistant until accepted, and that a decline keeps this folder quiet for 30 days. One button, "Accept or decline", to `/shared`. Once per share (key `S1:<share>:<moment it was made>`). Not sent when the person declined the same folder in the last 30 days. An address without an account gets the share invitation email instead, which asks them to accept the folder after signing in.
@@ -152,6 +163,7 @@ The audience comes from the issue's list: news goes to people with the marketing
 - [Decision 0034](../decisions/0034-team-billing-and-the-marketing-pause.md): how team billing and the marketing pause are built
 - [Decision 0051](../decisions/0051-seat-changes-and-lapsed-team-emails.md): the emails of a lapsed team
 - [Folder sharing](folder-sharing.md): S1
+- [Admin tab](admin.md): the code to confirm it is you, the admin change email, send failures
 - [Sign-in](sign-in.md) and [decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md): the sign-in email
 - [i18n](i18n.md)
 - [Plans and limits](plans-and-limits.md)

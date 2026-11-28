@@ -7,6 +7,8 @@ import { createUser } from '../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import {
 	account,
+	admin,
+	adminAction,
 	billingProfile,
 	connection,
 	connectionUsage,
@@ -14,7 +16,6 @@ import {
 	emailPreference,
 	favourite,
 	folder,
-	instance,
 	inviteRedemption,
 	note,
 	noteVersion,
@@ -35,6 +36,7 @@ import {
 	user,
 	userMilestone,
 	userPlan,
+	userSuspension,
 	verification
 } from '#lib/server/db/schema.ts';
 import { enforce } from '#lib/server/rate-limit/limiter.ts';
@@ -136,6 +138,7 @@ describe('deleting an account', () => {
 		const live = await addNote(id, 'Projects/Plan.md');
 		await addNote(id, 'Old.md', true);
 		await db.insert(favourite).values({ userId: id, noteId: live.id });
+		await db.insert(userSuspension).values({ userId: id });
 		// A pending share made, and one received and accepted from someone else.
 		await db.insert(share).values({
 			folderId: own.id,
@@ -317,10 +320,11 @@ describe('deleting an account', () => {
 			teamMembership: 1,
 			teamInvitations: 1,
 			teamTrial: 1,
+			suspension: 1,
 			signInLinks: 1,
 			requestCounters: 3
 		});
-		expect(plan.keeps).toEqual({ teamEvents: 2, versionsInOthersNotes: 1 });
+		expect(plan.keeps).toEqual({ teamEvents: 2, versionsInOthersNotes: 1, adminActions: 0 });
 		const text = formatPlan(plan);
 		expect(text).toContain(`<${email}>`);
 		expect(text).toMatch(/1 {2}notes in the recycle bin/);
@@ -473,18 +477,37 @@ describe('deleting an account', () => {
 		expect(await db.select().from(team).where(eq(team.id, t.id))).toHaveLength(1);
 	});
 
-	it("refuses the installation's admin", async () => {
+	it('refuses an admin of the installation', async () => {
 		const id = await createUser();
-		await db.insert(instance).values({ id: 1 }).onConflictDoNothing();
-		const [before] = await db.select().from(instance).where(eq(instance.id, 1));
-		await db.update(instance).set({ adminUserId: id }).where(eq(instance.id, 1));
+		await db.insert(admin).values({ userId: id, source: 'admin' });
 		try {
 			const plan = await planAccountDeletion(client, await emailOf(id));
 			expect(plan.refusals.map((r) => r.code)).toEqual(['instance_admin']);
 			await expect(deleteAccount(client, await emailOf(id))).rejects.toThrow(AccountDeletionError);
 		} finally {
-			await db.update(instance).set({ adminUserId: before.adminUserId }).where(eq(instance.id, 1));
+			await db.delete(admin).where(eq(admin.userId, id));
 		}
+	});
+
+	it('runs the caller’s record step in the same transaction, and keeps the admin log rows', async () => {
+		const id = await createUser();
+		await db.insert(adminAction).values({ action: 'account_suspended', targetUserId: id });
+		const plan = await deleteAccount(client, await emailOf(id), {
+			record: (tx) =>
+				tx`insert into admin_action (action, target_user_id) values ('account_deleted', ${id})`
+		});
+		expect(plan.keeps.adminActions).toBe(1);
+		const rows = await db.select().from(adminAction).where(eq(adminAction.targetUserId, id));
+		expect(rows.map((r) => r.action).sort()).toEqual(['account_deleted', 'account_suspended']);
+
+		// A failing record step undoes the delete.
+		const other = await createUser();
+		await expect(
+			deleteAccount(client, await emailOf(other), {
+				record: () => Promise.reject(new Error('log refused'))
+			})
+		).rejects.toThrow('log refused');
+		expect(await db.select().from(user).where(eq(user.id, other))).toHaveLength(1);
 	});
 
 	it('says when no account has the email', async () => {

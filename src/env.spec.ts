@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	parseDevTools,
+	parseOnOff,
 	parseRateLimits,
 	parseTrustedProxies,
 	supportEmail,
@@ -13,6 +14,27 @@ describe('PUBLIC_SENTRY_DSN', () => {
 		expect(config.public).toBe(true);
 		// `static: true` would bake the value into the image, which holds none of our keys.
 		expect(config).not.toHaveProperty('static');
+	});
+});
+
+describe('NO_LIMITS', () => {
+	it('is on only with `on`, off when unset or `off`, and stops the start otherwise', () => {
+		expect(parseOnOff('NO_LIMITS', 'on')).toBe(true);
+		expect(parseOnOff('NO_LIMITS', ' on ')).toBe(true);
+		expect(parseOnOff('NO_LIMITS', 'off')).toBe(false);
+		expect(parseOnOff('NO_LIMITS', '')).toBe(false);
+		expect(parseOnOff('NO_LIMITS', undefined)).toBe(false);
+		expect(() => parseOnOff('NO_LIMITS', 'true')).toThrow('NO_LIMITS must be `on` or `off`');
+	});
+});
+
+describe('ADMIN_EMAIL', () => {
+	it('is an optional email address', () => {
+		const schema = variables.ADMIN_EMAIL.schema as { parse: (v: unknown) => unknown };
+		expect(schema.parse(undefined)).toBeUndefined();
+		expect(schema.parse('  ')).toBeUndefined();
+		expect(schema.parse(' admin@example.test ')).toBe('admin@example.test');
+		expect(() => schema.parse('not an email')).toThrow();
 	});
 });
 

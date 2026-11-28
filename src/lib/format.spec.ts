@@ -3,9 +3,20 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const locale = vi.hoisted(() => ({ current: 'pt-pt' }));
 vi.mock('#lib/paraglide/runtime.js', () => ({ getLocale: () => locale.current }));
 
-import { formatShortDateTime } from './format.ts';
+import { formatBytes, formatShortDateTime } from './format.ts';
 
 const now = new Date('2026-11-27T12:00:00Z');
+
+describe('formatBytes', () => {
+	it('uses the largest unit below 1024, in the reader’s language', () => {
+		locale.current = 'en';
+		expect(formatBytes(0)).toBe('0 bytes');
+		expect(formatBytes(1536)).toBe('1.5 kB');
+		expect(formatBytes(7.5 * 1024 * 1024)).toBe('7.5 MB');
+		locale.current = 'pt-pt';
+		expect(formatBytes(7.5 * 1024 * 1024)).toBe('7,5 MB');
+	});
+});
 
 describe('formatShortDateTime', () => {
 	beforeEach(() => {

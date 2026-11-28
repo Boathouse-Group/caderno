@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeEach, describe, expect, it } from 'vitest';
+import { desc, eq } from 'drizzle-orm';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { folder, instance, share } from '#lib/server/db/schema.ts';
+import { admin, adminAction, folder, instance, share } from '#lib/server/db/schema.ts';
+import { isAdmin } from '#lib/server/admin/admins.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
 import {
 	allowListMatches,
@@ -13,7 +15,6 @@ import {
 } from '#lib/schemas/instance.ts';
 import {
 	completeSetup,
-	isInstanceAdmin,
 	resetSetupCacheForTests,
 	setPendingAdmin,
 	setupCode,
@@ -23,21 +24,75 @@ import {
 import { addressAccepted, browserOrigin, isSameOrigin } from './browser-origin.ts';
 import { resolveSmtpPassword } from './smtp-password.ts';
 import { captureSignInLink } from './sign-in-link.ts';
-import { mayCreateAccount, maySendSignInLink, signupMode, signupNotice } from './signups.ts';
+import {
+	configuredSignupMode,
+	mayCreateAccount,
+	maySendSignInLink,
+	saveSignupSettings,
+	signupNotice,
+	signupNoticeFor,
+	signupSettings
+} from './signups.ts';
 
 describe('the sign-in page notice for people without an account', () => {
 	it('says the hosted service opens soon, and a self-hosted install that accounts are by invitation', () => {
-		expect(signupNotice('invite-only', true)).toBe('opening-soon');
-		expect(signupNotice('invite-only', false)).toBe('by-invitation');
-		expect(signupNotice('open', true)).toBeNull();
-		expect(signupNotice('open', false)).toBeNull();
+		expect(signupNoticeFor('invite-only', true)).toBe('opening-soon');
+		expect(signupNoticeFor('invite-only', false)).toBe('by-invitation');
+		expect(signupNoticeFor('open', true)).toBeNull();
+		expect(signupNoticeFor('open', false)).toBeNull();
 	});
 
-	it('follows the plans in use and SIGNUPS when nothing is given', () => {
+	it('follows the plans in use and the sign-ups in force', async () => {
+		await db.update(instance).set({ signups: null, signupAllow: null });
 		setPlansConfigForTests(null);
-		expect(signupNotice()).toBe(signupMode() === 'invite-only' ? 'by-invitation' : null);
+		const mode = (await signupSettings()).mode;
+		expect(await signupNotice()).toBe(mode === 'invite-only' ? 'by-invitation' : null);
 		setPlansConfigForTests(undefined);
-		expect(signupNotice()).toBe(signupMode() === 'invite-only' ? 'opening-soon' : null);
+		const hosted = (await signupSettings()).mode;
+		expect(await signupNotice()).toBe(hosted === 'invite-only' ? 'opening-soon' : null);
+	});
+});
+
+describe('sign-ups held in the database', () => {
+	afterEach(async () => {
+		await db.update(instance).set({ signups: null, signupAllow: null });
+	});
+
+	it('use the configuration until an admin saves them, then only what was saved', async () => {
+		await db.update(instance).set({ signups: null, signupAllow: null });
+		const first = await signupSettings();
+		expect(first.saved).toBe(false);
+		expect(first.mode).toBe(configuredSignupMode());
+
+		const actor = await createUser('Admin');
+		const guest = `${randomUUID()}@example.test`;
+		await saveSignupSettings(actor, {
+			mode: 'invite-only',
+			allowText: ` ${guest.toUpperCase()}, @allowed.example `
+		});
+		const saved = await signupSettings();
+		expect(saved).toMatchObject({ mode: 'invite-only', saved: true });
+		expect(saved.allow).toEqual([guest, '@allowed.example']);
+		expect(await mayCreateAccount(guest)).toBe(true);
+		expect(await mayCreateAccount('ana@allowed.example')).toBe(true);
+		expect(await mayCreateAccount(`${randomUUID()}@elsewhere.example`)).toBe(false);
+		expect(await signupNotice()).toBe('opening-soon');
+
+		const [row] = await db
+			.select()
+			.from(adminAction)
+			.where(eq(adminAction.actorId, actor))
+			.orderBy(desc(adminAction.at));
+		expect(row).toMatchObject({
+			action: 'signups_changed',
+			details: { mode: 'invite-only', allowEntries: 2 }
+		});
+		// The log keeps counts, never the addresses.
+		expect(JSON.stringify(row.details)).not.toContain('allowed.example');
+
+		await saveSignupSettings(actor, { mode: 'open', allowText: '' });
+		expect(await mayCreateAccount(`${randomUUID()}@elsewhere.example`)).toBe(true);
+		expect(await signupNotice()).toBeNull();
 	});
 });
 
@@ -197,7 +252,7 @@ describe('first-run setup', () => {
 	it('never runs on the hosted service', async () => {
 		setPlansConfigForTests(undefined);
 		expect(await setupRequired()).toBe(false);
-		expect(signupMode()).toBe('open');
+		expect(configuredSignupMode()).toBe('open');
 	});
 
 	it('accepts the setup code however it is typed, and nothing else', async () => {
@@ -231,8 +286,10 @@ describe('first-run setup', () => {
 		expect(await completeSetup({ id: ownerId, email: 'OWNER@example.test' })).toBe(true);
 		expect(await completeSetup({ id: ownerId, email: 'owner@example.test' })).toBe(false);
 		expect(await setupRequired()).toBe(false);
-		expect(await isInstanceAdmin(ownerId)).toBe(true);
-		expect(await isInstanceAdmin(strangerId)).toBe(false);
+		expect(await isAdmin(ownerId)).toBe(true);
+		expect(await isAdmin(strangerId)).toBe(false);
+		const [added] = await db.select().from(admin).where(eq(admin.userId, ownerId));
+		expect(added.source).toBe('setup');
 		// The code dies with the setup.
 		resetSetupCacheForTests();
 		expect(await setupCodeMatches('anything')).toBe(false);
@@ -242,7 +299,7 @@ describe('first-run setup', () => {
 		await setPendingAdmin('admin@example.test');
 		const adminId = await createUser('Admin');
 		await completeSetup({ id: adminId, email: 'admin@example.test' });
-		expect(signupMode()).toBe('invite-only');
+		expect((await signupSettings()).mode).toBe('invite-only');
 
 		const guest = `${randomUUID()}@example.test`;
 		expect(await mayCreateAccount(guest)).toBe(false);

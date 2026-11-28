@@ -31,7 +31,7 @@ import {
 } from '#lib/server/notes/history.ts';
 import { normalizeNotePath } from '#lib/server/notes/scope.ts';
 import { teamNameSchema } from '#lib/schemas/settings.ts';
-import { isInstanceAdmin } from '#lib/server/instance/setup.ts';
+import { isAdmin } from '#lib/server/admin/admins.ts';
 import { exportNotebook } from '#lib/server/notes/transfer.ts';
 import { plansConfig } from '#lib/server/plans/config.ts';
 import { periodAmount, pricingConfig } from '#lib/server/site/pricing.ts';
@@ -138,7 +138,7 @@ export async function mayCreateTeam(
 ): Promise<boolean> {
 	if (!teamsEnabled()) return false;
 	if (teamPlans() || mode === 'everyone') return true;
-	return mode === 'admin' && (await isInstanceAdmin(userId));
+	return mode === 'admin' && (await isAdmin(userId));
 }
 
 /** Seats of a team, or null where there is no limit. */

@@ -39,6 +39,23 @@ export function formatDate(date: Date | string): string {
 	return new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long' }).format(new Date(date));
 }
 
+/** A size in bytes in the reader's language, in the largest unit below 1024 ("1.5 MB"). */
+export function formatBytes(bytes: number): string {
+	const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
+	let value = bytes;
+	let unit = 0;
+	while (value >= 1024 && unit < units.length - 1) {
+		value /= 1024;
+		unit++;
+	}
+	return new Intl.NumberFormat(getLocale(), {
+		style: 'unit',
+		unit: units[unit],
+		unitDisplay: unit === 0 ? 'long' : 'short',
+		maximumFractionDigits: unit === 0 ? 0 : 1
+	}).format(value);
+}
+
 /** An amount of money in the reader's language, e.g. "€12.50" or "12,50 €". */
 export function formatMoney(amount: number, currency: string): string {
 	return new Intl.NumberFormat(getLocale(), { style: 'currency', currency }).format(amount);

@@ -37,7 +37,8 @@ function paragraph(p: Paragraph): string {
 export function layout(
 	title: string,
 	paragraphs: Paragraph[] | { html: string },
-	action: Link,
+	/** The email's one button; null for an email with none (a code to type). */
+	action: Link | null,
 	footer: { links?: Link[]; note?: string; signature?: string; unsubscribe?: Link } = {}
 ): string {
 	const body = Array.isArray(paragraphs)
@@ -56,7 +57,7 @@ export function layout(
 ${brand()}
 <h1 style="font-family:'Fraunces',Georgia,serif;font-size:28px;font-weight:600;line-height:1.2;margin:0 0 16px">${escapeHtml(title)}</h1>
 ${body}${links}
-<p style="margin:32px 0"><a href="${escapeHtml(action.url)}" style="display:inline-block;background:#89CDFC;color:#1A1D24;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:8px;border:1px solid #89CDFC">${escapeHtml(action.label)}</a></p>
+${action ? `<p style="margin:32px 0"><a href="${escapeHtml(action.url)}" style="display:inline-block;background:#89CDFC;color:#1A1D24;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:8px;border:1px solid #89CDFC">${escapeHtml(action.label)}</a></p>` : ''}
 ${footer.note ? `<p style="margin:0 0 24px;color:#5A5F6B">${escapeHtml(footer.note)}</p>` : ''}${footer.signature ? `<p style="margin:0 0 24px">${escapeHtml(footer.signature)}</p>` : ''}${footer.unsubscribe ? `<p style="margin:0;font-size:13px;color:#5A5F6B"><a href="${escapeHtml(footer.unsubscribe.url)}" style="color:#5A5F6B">${escapeHtml(footer.unsubscribe.label)}</a></p>` : ''}
 </div></body></html>`;
 }
@@ -77,6 +78,7 @@ export async function sendSignInEmail(
 	if (sign.code === null) {
 		const body = m.email_magic_link_body({ minutes });
 		await sendMail({
+			kind: 'sign-in',
 			to,
 			subject: m.email_magic_link_subject({ app }),
 			text: `${title}\n\n${body}\n\n${sign.url}\n\n${ignore}\n`,
@@ -88,6 +90,7 @@ export async function sendSignInEmail(
 	const expiry = m.email_sign_in_expiry({ minutes });
 	const link = m.email_sign_in_link();
 	await sendMail({
+		kind: 'sign-in',
 		to,
 		subject: m.email_sign_in_subject({ app }),
 		text: `${title}\n\n${intro}\n\n${sign.code}\n\n${expiry}\n\n${link}\n${sign.url}\n\n${ignore}\n`,
@@ -110,6 +113,7 @@ export async function sendTeamInvitationEmail(input: {
 		input.hasAccount ? m.email_team_invite_where() : m.email_team_invite_signup({ app })
 	];
 	await sendMail({
+		kind: 'team-invitation',
 		to: input.to,
 		subject: title,
 		text: `${title}\n\n${lines.join('\n\n')}\n\n${input.url}\n`,
@@ -135,6 +139,7 @@ export async function sendShareInvitationEmail(input: {
 		m.email_share_signup({ app })
 	];
 	await sendMail({
+		kind: 'share-invitation',
 		to: input.to,
 		subject: title,
 		text: `${title}\n\n${lines.join('\n\n')}\n\n${input.url}\n`,

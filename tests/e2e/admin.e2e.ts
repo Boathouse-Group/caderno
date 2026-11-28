@@ -1,0 +1,246 @@
+import { expect, test, type Page } from './helpers/test';
+import { CallbackServer } from './helpers/callback-server';
+import { sql } from './helpers/database';
+import { authorizeInBrowser, createTokenInUi, signUp } from './helpers/flows';
+import { existingEmailIds, signInCode, waitForEmail } from './helpers/mailpit';
+import {
+	BrowserOAuthProvider,
+	connect,
+	connectWithToken,
+	finishAuthorization,
+	startAuthorization
+} from './helpers/mcp-client';
+
+/**
+ * The Admin tab, end to end: an account card that shows counts and never what the person
+ * wrote, a suspension that every path respects, and the recent sign-in window.
+ */
+
+const callbacks = new CallbackServer(31692);
+test.beforeAll(() => callbacks.start());
+test.afterAll(() => callbacks.stop());
+
+/** Words only the seeded note and folder hold: the admin's pages must never show them. */
+const TITLE = 'Zebraplano secreto';
+const FOLDER = 'Pasta Quokka';
+
+async function userId(email: string): Promise<string> {
+	const [row] = await sql<{ id: string }>('select id from "user" where email = $1', [email]);
+	return row.id;
+}
+
+/** Signs up an account and makes it an admin. */
+async function admin(page: Page, email: string): Promise<string> {
+	await signUp(page, email);
+	const id = await userId(email);
+	await sql(`insert into admin (user_id, source) values ($1, 'admin') on conflict do nothing`, [
+		id
+	]);
+	return id;
+}
+
+/** The status of a call to the connector, without the MCP client's retries. */
+async function mcpStatus(baseURL: string, token: string): Promise<number> {
+	const res = await fetch(new URL('/mcp', baseURL), {
+		method: 'POST',
+		headers: {
+			authorization: `Bearer ${token}`,
+			'content-type': 'application/json',
+			accept: 'application/json, text/event-stream'
+		},
+		body: JSON.stringify({
+			jsonrpc: '2.0',
+			id: 1,
+			method: 'initialize',
+			params: {
+				protocolVersion: '2025-06-18',
+				capabilities: {},
+				clientInfo: { name: 'e2e', version: '1' }
+			}
+		})
+	});
+	return res.status;
+}
+
+test('an admin suspends an account, sees only counts, and every path respects it', async ({
+	page,
+	browser,
+	baseURL
+}) => {
+	const stamp = Date.now();
+	const adminEmail = `e2e-admin-${stamp}@example.test`;
+	const personEmail = `e2e-person-${stamp}@example.test`;
+	const serverUrl = new URL('/mcp', baseURL);
+
+	const personContext = await browser.newContext({ baseURL });
+	const person = await personContext.newPage();
+	await signUp(person, personEmail);
+	// A plan without a limit on assistants, whatever plans the server runs with: a token and an
+	// OAuth connection.
+	await sql(
+		`insert into user_plan (user_id, plan) values ($1, 'personal')
+		on conflict (user_id) do update set plan = 'personal'`,
+		[await userId(personEmail)]
+	);
+	const token = await createTokenInUi(person, 'Admin e2e token');
+	const client = await connectWithToken(serverUrl, token);
+	await client.callTool({
+		name: 'write_note',
+		arguments: { path: `${FOLDER}/${TITLE}.md`, content: `# ${TITLE}\n\nNada para o admin.` }
+	});
+	await client.close();
+	// An assistant connected through OAuth too.
+	const oauth = new BrowserOAuthProvider(callbacks.url, 'Admin e2e client');
+	const url = await startAuthorization(serverUrl, oauth);
+	const cb = await authorizeInBrowser(person, callbacks, url, {
+		name: 'Claude admin test',
+		access: 'write',
+		folders: 'all'
+	});
+	await finishAuthorization(serverUrl, oauth, cb);
+	const oauthClient = await connect(serverUrl, oauth);
+	await oauthClient.listTools();
+
+	await admin(page, adminEmail);
+	const personId = await userId(personEmail);
+
+	await test.step('the account card shows counts, never titles or folder names', async () => {
+		await page.goto(`/settings/admin?q=${encodeURIComponent(personEmail)}`, {
+			waitUntil: 'networkidle'
+		});
+		await page.getByTestId('admin-search-results').getByRole('link', { name: personEmail }).click();
+		const card = page.getByTestId('admin-account');
+		await expect(card.getByTestId('admin-account-email')).toHaveText(personEmail);
+		await expect(card.getByTestId('admin-account-counts')).toContainText('1');
+	});
+
+	await test.step('suspending asks first, then the person sees only the notice', async () => {
+		await page.getByTestId('admin-suspend').click();
+		await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Suspend' }).click();
+		await expect(page.getByTestId('admin-done')).toHaveText('Account suspended.');
+		await expect(page.getByTestId('admin-account')).toContainText('Suspended since');
+
+		await person.goto('/notes', { waitUntil: 'networkidle' });
+		await expect(person).toHaveURL(/\/suspended$/);
+		await expect(person.getByTestId('suspended-notice')).toBeVisible();
+		const download = person.waitForEvent('download');
+		await person.getByTestId('export-zip').click();
+		expect((await download).suggestedFilename()).toMatch(/\.zip$/);
+	});
+
+	await test.step('every write path is refused while it lasts', async () => {
+		const origin = new URL(baseURL!).origin;
+		// A site action (a new note), the import and sharing: all form posts, all 403.
+		for (const path of ['/notes?/create', '/settings/data?/import', '/settings/sharing']) {
+			const res = await person.request.post(path, { form: { path: 'x.md' }, headers: { origin } });
+			expect(res.status(), path).toBe(403);
+		}
+		expect(await mcpStatus(baseURL!, token)).toBe(403);
+		await expect(oauthClient.listTools()).rejects.toThrow();
+	});
+
+	await test.step('the admin pages hold no content of the account', async () => {
+		const pageHtml = await page.content();
+		const served = await (
+			await page.request.get(
+				`/settings/admin?q=${encodeURIComponent(personEmail)}&account=${personId}`
+			)
+		).text();
+		for (const html of [pageHtml, served]) {
+			expect(html).toContain(personEmail);
+			expect(html).not.toContain('Zebraplano');
+			expect(html).not.toContain('Quokka');
+		}
+		await expect(page.getByTestId('admin-log-rows')).toContainText('Account suspended');
+		await expect(page.getByTestId('admin-status')).not.toContainText('Quokka');
+	});
+
+	await test.step('reactivating restores everything', async () => {
+		await page.getByTestId('admin-reactivate').click();
+		await expect(page.getByTestId('admin-done')).toHaveText('Account reactivated.');
+		expect(await mcpStatus(baseURL!, token)).toBe(200);
+		await person.goto('/notes', { waitUntil: 'networkidle' });
+		await expect(person).toHaveURL(/\/notes/);
+	});
+
+	await oauthClient.close();
+	await personContext.close();
+});
+
+test('an action with an old sign-in asks for a code in a window, then goes on', async ({
+	page,
+	baseURL
+}) => {
+	const stamp = Date.now();
+	const adminEmail = `e2e-admin-code-${stamp}@example.test`;
+	const personEmail = `e2e-person-code-${stamp}@example.test`;
+	await signUp(page, personEmail);
+	await page.context().clearCookies();
+	const adminId = await admin(page, adminEmail);
+	const personId = await userId(personEmail);
+	// A session from an hour ago: open, but not recent enough for the tab's actions.
+	await sql(`update session set created_at = now() - interval '1 hour' where user_id = $1`, [
+		adminId
+	]);
+
+	const address = `/settings/admin?q=${encodeURIComponent(personEmail)}&account=${personId}`;
+	await page.goto(address, { waitUntil: 'networkidle' });
+	await expect(
+		page.getByText('Changes here need a sign-in from the last 10 minutes.')
+	).toBeVisible();
+
+	// The server refuses the action outright with an old sign-in.
+	const origin = new URL(baseURL!).origin;
+	const stale = await page.request.post('/settings/admin?/setPlan', {
+		form: { userId: personId, plan: 'personal', endsOn: '' },
+		headers: { origin }
+	});
+	expect(stale.status()).toBe(403);
+
+	// What the admin chose stays chosen across the window.
+	const card = page.getByTestId('admin-account');
+	await card.getByText('Personal', { exact: true }).click();
+	const ends = new Date(Date.now() + 30 * 86_400_000).toISOString().slice(0, 10);
+	await card.locator('input[name="endsOn"]').fill(ends);
+	await card.getByTestId('admin-set-plan').click();
+
+	const dialog = page.getByTestId('recent-sign-in-dialog');
+	await expect(dialog).toBeVisible();
+	const before = await existingEmailIds(adminEmail);
+	await dialog.getByTestId('recent-sign-in-send').click();
+	await expect(dialog.getByTestId('recent-sign-in-sent')).toContainText(adminEmail);
+	const mail = await waitForEmail(adminEmail, 30_000, before);
+	expect(mail.text).not.toMatch(/https?:\/\//);
+
+	// A wrong code reads as the sign-in page's.
+	const code = signInCode(mail.text);
+	await dialog.locator('input[name="code"]').fill(code === '000000' ? '111111' : '000000');
+	await dialog.getByTestId('recent-sign-in-confirm').click();
+	await expect(dialog).toContainText('That code is not right or no longer valid.');
+
+	await dialog.locator('input[name="code"]').fill(code);
+	await dialog.getByTestId('recent-sign-in-confirm').click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByTestId('admin-done')).toHaveText('Plan changed.');
+	await expect(page).toHaveURL(new RegExp(`account=${personId}`));
+
+	const [plan] = await sql<{ plan: string; plan_ends_at: Date }>(
+		'select plan, plan_ends_at from user_plan where user_id = $1',
+		[personId]
+	);
+	expect(plan.plan).toBe('personal');
+	expect(new Date(plan.plan_ends_at).toISOString().slice(0, 10)).toBe(ends);
+	await expect(card.getByTestId('admin-account-plan')).toContainText('Personal until');
+	// The form shows the end date in force.
+	await expect(card.locator('input[name="endsOn"]')).toHaveValue(ends);
+});
+
+test('the Admin tab answers 404 to everyone who is not an admin', async ({ page }) => {
+	await signUp(page, `e2e-not-admin-${Date.now()}@example.test`);
+	const res = await page.goto('/settings/admin');
+	expect(res?.status()).toBe(404);
+	await expect(page.getByRole('link', { name: 'Admin', exact: true })).toHaveCount(0);
+	const old = await page.goto('/settings/instance');
+	expect(old?.status()).toBe(404);
+	await expect(page).toHaveURL(/\/settings\/admin$/);
+});

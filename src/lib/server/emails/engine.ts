@@ -72,7 +72,7 @@ export async function runEmailTick(now = new Date(), userId?: string): Promise<n
 	if (!userId) {
 		await step('retention', async () => {
 			const pruned = await pruneExpired(now);
-			if (pruned.sessions + pruned.verifications + pruned.rateLimits > 0) {
+			if (Object.values(pruned).some((n) => n > 0)) {
 				logger.debug({ pruned }, 'expired rows deleted');
 			}
 			return 0;

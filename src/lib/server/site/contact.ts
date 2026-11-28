@@ -37,6 +37,7 @@ export async function sendContactMessage(input: ContactInput, locale: string): P
 		fields.map(([k, v]) => `<p><strong>${k}:</strong> ${escapeHtml(v)}</p>`).join('') +
 		`<p style="white-space:pre-wrap">${escapeHtml(input.message)}</p>`;
 	await sendMail({
+		kind: 'contact',
 		to: CONTACT_EMAIL,
 		subject: `[${PUBLIC_APP_NAME}] ${oneLine(input.company)}: talk to us`,
 		text,

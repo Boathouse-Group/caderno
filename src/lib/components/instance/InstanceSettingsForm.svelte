@@ -49,9 +49,19 @@
 			hasProviderSecret: boolean;
 		};
 		submitLabel: string;
+		/** Show who may sign up; the Admin tab has its own section for it. */
+		signups?: boolean;
+		/**
+		 * The Admin tab's recent sign-in: asked for before a post when the sign-in is old, and
+		 * again when the server still finds it old, after which the same post goes again.
+		 */
+		recent?: { ensure: () => Promise<boolean>; confirm: () => Promise<boolean> };
 	}
 
-	let { data, submitLabel }: Props = $props();
+	let { data, submitLabel, signups = true, recent }: Props = $props();
+
+	/** The last post, to send it again after a new sign-in. */
+	let lastPost: { form: HTMLFormElement; submitter: HTMLElement | null } | null = null;
 
 	let slow = $state(false);
 	/** The new address did not answer as this app. */
@@ -101,8 +111,16 @@
 			invalidateAll: false,
 			// A different public address is only saved with proof that it reaches this very
 			// app: its /healthz must answer with the boot id the server will compare.
-			onSubmit: async ({ action, formData, cancel }) => {
+			onSubmit: async ({ action, formData, cancel, formElement, submitter }) => {
 				unreachable = false;
+				if (recent && !(await recent.ensure())) {
+					cancel();
+					return;
+				}
+				lastPost = {
+					form: formElement,
+					submitter: submitter instanceof HTMLElement ? submitter : null
+				};
 				if (!action.search.startsWith('?/settings')) return;
 				const address = get(form).origin.trim();
 				// An invalid address is left to the form's own validation.
@@ -115,9 +133,12 @@
 					cancel();
 				}
 			},
-			onUpdated: ({ form: updated }) => {
+			onUpdated: async ({ form: updated }) => {
 				const result = updated.message;
 				if (result?.kind === 'restarting') void waitForRestart(result.boot, result.next);
+				if (result?.kind === 'sign-in-again' && recent && lastPost && (await recent.confirm())) {
+					lastPost.form.requestSubmit(lastPost.submitter);
+				}
 			}
 		}
 	);
@@ -219,52 +240,58 @@
 			<p class="text-ink-muted">{m.instance_origin_change_note()}</p>
 		</Card>
 
-		<Card padding="lg" class="flex flex-col gap-6">
-			<h2 class="flex items-center gap-3 text-2xl">
-				<Users aria-hidden="true" class="size-6 text-navy" />
-				{m.instance_section_signups()}
-			</h2>
-			<FieldSet>
-				<FieldLegend>{m.instance_signups_label()}</FieldLegend>
-				{@render pinnedNote('signups')}
-				<div class="grid max-w-choices gap-4 sm:grid-cols-2">
-					<RadioCard
-						name="signups"
-						value="invite-only"
-						bind:group={$form.signups}
-						disabled={pinned.has('signups')}
-						title={m.instance_signups_invite()}
-						description={m.instance_signups_invite_hint()}
-					/>
-					<RadioCard
-						name="signups"
-						value="open"
-						bind:group={$form.signups}
-						disabled={pinned.has('signups')}
-						title={m.instance_signups_open()}
-						description={m.instance_signups_open_hint()}
-					/>
-				</div>
-			</FieldSet>
-			{#if $form.signups === 'invite-only'}
-				<Field invalid={!!problem('signupAllow')}>
-					<FieldLabel>{m.instance_allow_label()}</FieldLabel>
-					<FieldDescription>{m.instance_allow_hint()}</FieldDescription>
-					{@render pinnedNote('signupAllow')}
-					<Textarea
-						name="signupAllow"
-						rows={3}
-						class="min-h-24 max-w-field-long"
-						readOnly={pinned.has('signupAllow')}
-						placeholder="ana@example.com, @example.org"
-						bind:value={$form.signupAllow}
-					/>
-					{@render fieldError(problem('signupAllow'))}
-				</Field>
-			{:else}
-				<input type="hidden" name="signupAllow" value={$form.signupAllow} />
-			{/if}
-		</Card>
+		{#if !signups}
+			<!-- The Admin tab saves the sign-ups apart; these keep the configured first value. -->
+			<input type="hidden" name="signups" value={$form.signups} />
+			<input type="hidden" name="signupAllow" value={$form.signupAllow} />
+		{:else}
+			<Card padding="lg" class="flex flex-col gap-6">
+				<h2 class="flex items-center gap-3 text-2xl">
+					<Users aria-hidden="true" class="size-6 text-navy" />
+					{m.instance_section_signups()}
+				</h2>
+				<FieldSet>
+					<FieldLegend>{m.instance_signups_label()}</FieldLegend>
+					{@render pinnedNote('signups')}
+					<div class="grid max-w-choices gap-4 sm:grid-cols-2">
+						<RadioCard
+							name="signups"
+							value="invite-only"
+							bind:group={$form.signups}
+							disabled={pinned.has('signups')}
+							title={m.instance_signups_invite()}
+							description={m.instance_signups_invite_hint()}
+						/>
+						<RadioCard
+							name="signups"
+							value="open"
+							bind:group={$form.signups}
+							disabled={pinned.has('signups')}
+							title={m.instance_signups_open()}
+							description={m.instance_signups_open_hint()}
+						/>
+					</div>
+				</FieldSet>
+				{#if $form.signups === 'invite-only'}
+					<Field invalid={!!problem('signupAllow')}>
+						<FieldLabel>{m.instance_allow_label()}</FieldLabel>
+						<FieldDescription>{m.instance_allow_hint()}</FieldDescription>
+						{@render pinnedNote('signupAllow')}
+						<Textarea
+							name="signupAllow"
+							rows={3}
+							class="min-h-24 max-w-field-long"
+							readOnly={pinned.has('signupAllow')}
+							placeholder="ana@example.com, @example.org"
+							bind:value={$form.signupAllow}
+						/>
+						{@render fieldError(problem('signupAllow'))}
+					</Field>
+				{:else}
+					<input type="hidden" name="signupAllow" value={$form.signupAllow} />
+				{/if}
+			</Card>
+		{/if}
 
 		<Card padding="lg" class="flex flex-col gap-6">
 			<h2 class="flex items-center gap-3 text-2xl">
@@ -582,7 +609,7 @@
 			<Alert kind="info">{m.instance_restart_by_hand()}</Alert>
 		{:else if $message?.kind === 'not-savable'}
 			<Alert kind="error">{m.instance_not_savable()}</Alert>
-		{:else if $message?.kind === 'sign-in-again'}
+		{:else if $message?.kind === 'sign-in-again' && !recent}
 			<Alert kind="error" data-testid="settings-sign-in-again">{m.instance_reauth_needed()}</Alert>
 		{/if}
 		{#if unreachable || $message?.kind === 'address-unverified'}

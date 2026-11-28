@@ -4,7 +4,13 @@ import { sentMails } from '../../../../tests/setup/mail';
 import { createUser } from '../../../../tests/helpers/users';
 import { createNote } from '../../../../tests/helpers/notebook';
 import { db } from '#lib/server/db/index.ts';
-import { emailLog, instance, team, teamInvitation, teamMember } from '#lib/server/db/schema.ts';
+import {
+	admin as adminTable,
+	emailLog,
+	team,
+	teamInvitation,
+	teamMember
+} from '#lib/server/db/schema.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { createTeam } from '#lib/server/teams/teams.ts';
 import { closeEndedTrials } from '#lib/server/teams/trial.ts';
@@ -201,8 +207,7 @@ describe('team trial emails (flow F)', () => {
 		setPlansConfigForTests(null);
 		const admin = await createUser('Instance admin');
 		await setMarketingConsent(admin, true);
-		await db.insert(instance).values({ id: 1 }).onConflictDoNothing();
-		await db.update(instance).set({ adminUserId: admin }).where(eq(instance.id, 1));
+		await db.insert(adminTable).values({ userId: admin, source: 'setup' });
 		const t = await createTeam({ creatorId: admin, name: 'Casa', trial: false, selfHosted: true });
 		// Even with trial dates on the row, nothing goes without the hosted team plan.
 		await db

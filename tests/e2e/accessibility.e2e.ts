@@ -312,17 +312,15 @@ for (const size of WIDTHS) {
 					await audit(page, '/connect', found);
 				});
 
-				await test.step('the instance settings, as the admin of an install', async () => {
-					const [before] = await sql<{ admin_user_id: string | null }>(
-						'select admin_user_id from instance where id = 1'
-					);
-					if (before && before.admin_user_id !== null) return;
-					await sql('update instance set admin_user_id = $1 where id = 1', [people.ownerId]);
+				await test.step('the Admin tab, as an admin', async () => {
+					await sql(`insert into admin (user_id, source) values ($1, 'admin')`, [people.ownerId]);
 					try {
-						await page.goto('/settings/instance');
-						await audit(page, '/settings/instance', found);
+						await page.goto('/settings/admin');
+						await audit(page, '/settings/admin', found);
+						await page.goto(`/settings/admin?q=e2e&account=${people.ownerId}`);
+						await audit(page, '/settings/admin (an account)', found);
 					} finally {
-						await sql('update instance set admin_user_id = null where id = 1');
+						await sql('delete from admin where user_id = $1', [people.ownerId]);
 					}
 				});
 				await context.close();

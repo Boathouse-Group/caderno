@@ -1,34 +1,80 @@
 import { and, eq, isNull } from 'drizzle-orm';
 import { SIGNUP_ALLOW, SIGNUPS } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
-import { share, teamInvitation } from '#lib/server/db/schema.ts';
+import { instance, share, teamInvitation } from '#lib/server/db/schema.ts';
+import { recordAdminAction } from '#lib/server/admin/log.ts';
 import { plansEnabled } from '#lib/server/plans/plans.ts';
 import { isTeamOwnerEmail } from '#lib/server/teams/state.ts';
 import { isReviewAccount } from '#lib/server/review-account.ts';
 import { allowListMatches, parseAllowList } from '#lib/schemas/instance.ts';
 import type { SignupNotice } from '#lib/sign-in-text.ts';
-import { accountExists, isPendingAdmin, setupRequired } from './setup.ts';
+import { accountExists, instanceState, isPendingAdmin, setupRequired } from './setup.ts';
 
 export type SignupMode = 'open' | 'invite-only';
 
-/** Open on the hosted service and invite-only on a self-hosted install, unless SIGNUPS says. */
-export function signupMode(): SignupMode {
+/**
+ * The first value of who may sign up, from the configuration: open on the hosted service and
+ * invite-only on a self-hosted install, unless SIGNUPS says. It holds until an admin saves the
+ * sign-ups in the Admin tab.
+ */
+export function configuredSignupMode(): SignupMode {
 	return SIGNUPS ?? (plansEnabled() ? 'open' : 'invite-only');
 }
 
-export const signupAllowList = parseAllowList(SIGNUP_ALLOW);
+/** The first allow list, from SIGNUP_ALLOW, as written. */
+export const configuredSignupAllow = SIGNUP_ALLOW ?? '';
+
+export interface SignupSettings {
+	mode: SignupMode;
+	/** The allow list as the admin wrote it. */
+	allowText: string;
+	allow: string[];
+	/** An admin saved them in the Admin tab: the configuration no longer counts. */
+	saved: boolean;
+}
+
+/** Who may sign up now: what an admin saved in the Admin tab, else the configuration. */
+export async function signupSettings(): Promise<SignupSettings> {
+	const state = await instanceState();
+	const saved = state.signups !== null;
+	const mode = (state.signups as SignupMode | null) ?? configuredSignupMode();
+	const allowText = saved ? (state.signupAllow ?? '') : configuredSignupAllow;
+	return { mode, allowText, allow: parseAllowList(allowText), saved };
+}
+
+/** Saves who may sign up, with its row in the admin log, in one transaction. */
+export async function saveSignupSettings(
+	actorId: string,
+	input: { mode: SignupMode; allowText: string }
+): Promise<void> {
+	await instanceState();
+	const allowText = parseAllowList(input.allowText).join(', ');
+	await db.transaction(async (tx) => {
+		await tx
+			.update(instance)
+			.set({ signups: input.mode, signupAllow: allowText, updatedAt: new Date() })
+			.where(eq(instance.id, 1));
+		await recordAdminAction(tx, {
+			actorId,
+			action: 'signups_changed',
+			details: { mode: input.mode, allowEntries: parseAllowList(allowText).length }
+		});
+	});
+}
 
 /**
  * What the sign-in page tells people who have no account yet. With invite-only sign-ups, the
  * hosted service says that it opens soon and a self-hosted install that accounts are by
  * invitation; with open sign-ups, nothing. It never depends on the address typed.
  */
-export function signupNotice(
-	mode: SignupMode = signupMode(),
-	hosted: boolean = plansEnabled()
-): SignupNotice {
+export function signupNoticeFor(mode: SignupMode, hosted: boolean = plansEnabled()): SignupNotice {
 	if (mode !== 'invite-only') return null;
 	return hosted ? 'opening-soon' : 'by-invitation';
+}
+
+/** The sign-in page's notice for the sign-ups in force. */
+export async function signupNotice(): Promise<SignupNotice> {
+	return signupNoticeFor((await signupSettings()).mode);
 }
 
 async function invitedByMember(email: string): Promise<boolean> {
@@ -56,8 +102,9 @@ export async function mayCreateAccount(email: string): Promise<boolean> {
 	if (isTeamOwnerEmail(email)) return false;
 	if (isReviewAccount(email)) return true;
 	if (await setupRequired()) return isPendingAdmin(email);
-	if (signupMode() === 'open') return true;
-	if (allowListMatches(signupAllowList, email)) return true;
+	const signups = await signupSettings();
+	if (signups.mode === 'open') return true;
+	if (allowListMatches(signups.allow, email)) return true;
 	return invitedByMember(email);
 }
 

@@ -130,8 +130,17 @@ function passwordRequired(form: Awaited<ReturnType<typeof postedForm>>) {
 	return setError(form, 'smtpPass', 'password_required', { status: 400 });
 }
 
-export async function testEmailAction(request: Request) {
+export async function testEmailAction(
+	request: Request,
+	/** False when the admin's sign-in is not recent enough: nothing is sent. */
+	freshSignIn = true
+) {
 	const form = await postedForm(request);
+	if (!freshSignIn) {
+		form.data.smtpPass = '';
+		form.data.oidcClientSecret = '';
+		return message(form, { kind: 'sign-in-again' } satisfies SettingsMessage, { status: 403 });
+	}
 	if (!form.valid) return fail(400, { form });
 	if (form.data.mail === 'smtp' && smtpPasswordFor(form.data).missing) {
 		return passwordRequired(form);

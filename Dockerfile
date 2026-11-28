@@ -37,6 +37,10 @@ RUN mkdir -p /data && chown node:node /data
 USER node
 VOLUME /data
 EXPOSE 3000
+# The commit this image was built from (CI passes it as SENTRY_RELEASE), shown in the Admin tab.
+# Empty in a build without it: the tab then says the version is unknown.
+ARG SENTRY_RELEASE
+ENV APP_VERSION=${SENTRY_RELEASE}
 HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
 	CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
 CMD ["node", "scripts/start.ts"]

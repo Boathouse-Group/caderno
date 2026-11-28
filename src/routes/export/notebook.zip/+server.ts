@@ -13,7 +13,9 @@ export const POST: RequestHandler = async ({ locals }) => {
 	try {
 		await enforce([['export_user', locals.user.id]]);
 	} catch (err) {
-		if (err instanceof RateLimitError) redirect(303, '/settings/data?export=limited');
+		if (err instanceof RateLimitError) {
+			redirect(303, `${locals.suspended ? '/suspended' : '/settings/data'}?export=limited`);
+		}
 		throw err;
 	}
 	const root = `notebook-${new Date().toISOString().slice(0, 10)}`;

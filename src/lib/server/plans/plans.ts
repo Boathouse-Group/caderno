@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
+import { NO_LIMITS } from '$app/env/private';
 import { and, count, countDistinct, eq, isNull, or, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import {
+	admin,
 	billingProfile,
 	connection,
 	inviteRedemption,
@@ -11,6 +13,7 @@ import {
 	teamMember,
 	userPlan
 } from '#lib/server/db/schema.ts';
+import { recordAdminAction } from '#lib/server/admin/log.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
 import { teamState } from '#lib/server/teams/state.ts';
 import { plansConfig, type PlanLimits } from './config';
@@ -25,6 +28,52 @@ export interface EffectivePlan {
 	acceptedInvites: number;
 	/** The plan comes from a live team the person is in. */
 	fromTeam: boolean;
+	/** An admin set this plan by hand (and it has not ended). */
+	byAdmin: boolean;
+	/** When a plan an admin set by hand ends; null for none. */
+	endsAt: Date | null;
+	/**
+	 * No limit applies: the person is an admin, or the configuration removes every limit for
+	 * everyone (NO_LIMITS). `limits` then has every limit off.
+	 */
+	unlimited: 'admin' | 'everyone' | null;
+}
+
+let noLimitsOverride: boolean | undefined;
+
+/** "No limits for everyone", from NO_LIMITS: no plan limit applies to anyone. */
+export function noLimitsForEveryone(): boolean {
+	return noLimitsOverride ?? NO_LIMITS;
+}
+
+/** Tests only: replaces NO_LIMITS (undefined: back to the configuration). */
+export function setNoLimitsForTests(on: boolean | undefined): void {
+	noLimitsOverride = on;
+}
+
+/** The limits of a plan with every limit off. */
+function withoutLimits(limits: PlanLimits): PlanLimits {
+	return {
+		...limits,
+		notes: null,
+		notesMax: null,
+		assistants: null,
+		historyDays: null,
+		sharedFolders: null,
+		storageBytes: null,
+		warnAtNotes: []
+	};
+}
+
+/** Whether no limit applies to the person: admins never have any, and NO_LIMITS removes them for everyone. */
+async function limitExemption(userId: string, q: Q): Promise<'admin' | 'everyone' | null> {
+	if (noLimitsForEveryone()) return 'everyone';
+	const [row] = await q
+		.select({ id: admin.userId })
+		.from(admin)
+		.where(eq(admin.userId, userId))
+		.limit(1);
+	return row ? 'admin' : null;
 }
 
 /** Cookie set by an invite link (/convite/<code>) and read at sign-up. */
@@ -35,11 +84,22 @@ export function plansEnabled(): boolean {
 	return plansConfig() !== null;
 }
 
-export async function getPlan(userId: string, q: Q = db): Promise<EffectivePlan | null> {
+/**
+ * The plan in force for a person, the one place every limit check reads. Null without plans
+ * (a self-hosted install, where nothing is limited).
+ */
+export async function getPlan(
+	userId: string,
+	q: Q = db,
+	now = new Date()
+): Promise<EffectivePlan | null> {
 	const config = plansConfig();
 	if (!config) return null;
 	const [row] = await q.select().from(userPlan).where(eq(userPlan.userId, userId));
-	let id = row && config.plans[row.plan] ? row.plan : config.defaultPlan;
+	// A plan set by hand until a date is over at that date: the default plan again.
+	const endsAt = row?.planEndsAt ?? null;
+	const ended = endsAt !== null && endsAt <= now;
+	let id = row && config.plans[row.plan] && !ended ? row.plan : config.defaultPlan;
 	let fromTeam = false;
 	// Members of a live team, and the team space itself, have the team's member plan. When the
 	// team ends or the person leaves, they are back on their own plan; nothing is deleted.
@@ -47,14 +107,24 @@ export async function getPlan(userId: string, q: Q = db): Promise<EffectivePlan 
 		id = config.teams.memberPlan;
 		fromTeam = true;
 	}
-	const limits = config.plans[id];
+	const unlimited = await limitExemption(userId, q);
+	const limits = unlimited ? withoutLimits(config.plans[id]) : config.plans[id];
 	const invites = row?.acceptedInvites ?? 0;
 	let noteLimit = limits.notes;
 	if (noteLimit !== null) {
 		noteLimit += invites * limits.notesPerAcceptedInvite;
 		if (limits.notesMax !== null) noteLimit = Math.min(noteLimit, limits.notesMax);
 	}
-	return { id, limits, noteLimit, acceptedInvites: invites, fromTeam };
+	return {
+		id,
+		limits,
+		noteLimit,
+		acceptedInvites: invites,
+		fromTeam,
+		byAdmin: !ended && !fromTeam && (row?.planSetBy ?? null) !== null,
+		endsAt: ended ? null : endsAt,
+		unlimited
+	};
 }
 
 /** Whether the person is in a team, or owns a team space, whose trial or plan is running. */
@@ -284,11 +354,44 @@ export async function changePlan(userId: string, plan: string): Promise<void> {
 	await setPlan(db, userId, plan);
 }
 
+/** Any plan change but an admin's ends a plan set by hand. */
 async function setPlan(q: Pick<typeof db, 'insert'>, userId: string, plan: string): Promise<void> {
 	await q
 		.insert(userPlan)
 		.values({ userId, plan })
-		.onConflictDoUpdate({ target: userPlan.userId, set: { plan, updatedAt: new Date() } });
+		.onConflictDoUpdate({
+			target: userPlan.userId,
+			set: { plan, planEndsAt: null, planSetBy: null, updatedAt: new Date() }
+		});
+}
+
+/**
+ * An admin puts the person on a plan by hand, until `endsAt` (then the default plan) or with
+ * no end, with its row in the admin log in the same transaction.
+ */
+export async function setPlanByAdmin(
+	actorId: string,
+	userId: string,
+	plan: string,
+	endsAt: Date | null
+): Promise<void> {
+	const config = plansConfig();
+	if (!config?.plans[plan]) throw new Error(`Plan "${plan}" is not configured`);
+	await db.transaction(async (tx) => {
+		await tx
+			.insert(userPlan)
+			.values({ userId, plan, planEndsAt: endsAt, planSetBy: actorId })
+			.onConflictDoUpdate({
+				target: userPlan.userId,
+				set: { plan, planEndsAt: endsAt, planSetBy: actorId, updatedAt: new Date() }
+			});
+		await recordAdminAction(tx, {
+			actorId,
+			action: 'plan_changed',
+			targetUserId: userId,
+			details: { plan, endsAt: endsAt ? endsAt.toISOString() : null }
+		});
+	});
 }
 
 /** The person's invitation code, created on first use. */

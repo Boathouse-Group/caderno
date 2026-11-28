@@ -1,12 +1,14 @@
 import { lt, sql, type SQLWrapper } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { rateLimit, session, verification } from '#lib/server/db/schema.ts';
+import { emailFailure, rateLimit, session, verification } from '#lib/server/db/schema.ts';
+import { expiredEmailFailures } from '#lib/server/emails/failures.ts';
 
 /** How many rows one pass deleted, per table. */
 export interface Pruned {
 	sessions: number;
 	verifications: number;
 	rateLimits: number;
+	emailFailures: number;
 }
 
 /** Runs a delete and returns how many rows it removed, without sending the rows back. */
@@ -23,11 +25,12 @@ async function countDeleted(remove: SQLWrapper): Promise<number> {
  * (a sign-in link holds an email) and request counters whose window has ended (keyed by IP
  * address, email or account). Better Auth deletes a session or a verification only when it
  * reads it, so a row nobody reads again would stay. A counter whose window ended starts from
- * zero on its next request, so deleting it changes no limit.
+ * zero on its next request, so deleting it changes no limit. Email send failures go after
+ * their retention window too.
  *
- * Sessions and verifications compare with `now`, the app's clock that Better Auth writes
- * them with. Counters compare with the database's clock, which the limiter sets and reads
- * them with (`#lib/server/rate-limit/limiter.ts`).
+ * Sessions, verifications and email failures compare with `now`, the app's clock that wrote
+ * them. Counters compare with the database's clock, which the limiter sets and reads them
+ * with (`#lib/server/rate-limit/limiter.ts`).
  */
 export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	const sessions = await countDeleted(db.delete(session).where(lt(session.expiresAt, now)));
@@ -37,5 +40,8 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	const rateLimits = await countDeleted(
 		db.delete(rateLimit).where(sql`${rateLimit.resetAt} <= now()`)
 	);
-	return { sessions, verifications, rateLimits };
+	const emailFailures = await countDeleted(
+		db.delete(emailFailure).where(expiredEmailFailures(now))
+	);
+	return { sessions, verifications, rateLimits, emailFailures };
 }

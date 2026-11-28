@@ -286,6 +286,7 @@ export async function sendFlowEmailResult(
 	}
 	try {
 		await sendMail({
+			kind: id,
 			to: person.email,
 			subject,
 			text: [plain, '', signature, unsubscribe ? `\n${unsubscribe.label}: ${unsubscribe.url}` : '']

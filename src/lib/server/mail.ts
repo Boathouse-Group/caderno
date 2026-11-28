@@ -7,6 +7,7 @@ import {
 	SMTP_PASS,
 	MAIL_FROM
 } from '$app/env/private';
+import { recordEmailFailure } from './emails/failures';
 import { logger } from './logger';
 import { smtpTransportOptions } from './smtp-transport';
 
@@ -27,6 +28,8 @@ const transport = nodemailer.createTransport(
 );
 
 export interface OutgoingMail {
+	/** What the email is (`sign-in`, a flow id such as `A1`…), stored when the send fails. */
+	kind: string;
 	to: string;
 	subject: string;
 	text: string;
@@ -34,7 +37,7 @@ export interface OutgoingMail {
 	headers?: Record<string, string>;
 }
 
-export async function sendMail(mail: OutgoingMail): Promise<void> {
+export async function sendMail({ kind, ...mail }: OutgoingMail): Promise<void> {
 	if (logOnlyMail) {
 		logger.warn(
 			{ to: mail.to, subject: mail.subject, text: mail.text },
@@ -42,6 +45,13 @@ export async function sendMail(mail: OutgoingMail): Promise<void> {
 		);
 		return;
 	}
-	const info = await transport.sendMail({ from: MAIL_FROM, ...mail });
-	logger.info({ messageId: info.messageId, subject: mail.subject }, 'mail sent');
+	try {
+		const info = await transport.sendMail({ from: MAIL_FROM, ...mail });
+		logger.info({ messageId: info.messageId, subject: mail.subject }, 'mail sent');
+	} catch (err) {
+		await recordEmailFailure(kind, err).catch((recordErr: unknown) =>
+			logger.warn({ err: recordErr }, 'email failure not recorded')
+		);
+		throw err;
+	}
 }

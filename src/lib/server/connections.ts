@@ -336,6 +336,23 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 	}));
 }
 
+/**
+ * Revokes every connection and API token of a person that is not revoked yet, inside the
+ * caller's transaction. Returns how many.
+ */
+export async function revokeAllConnectionsIn(tx: Tx, userId: string): Promise<number> {
+	const rows = await tx
+		.select({ id: connection.id })
+		.from(connection)
+		.where(and(eq(connection.userId, userId), ne(connection.status, 'revoked')));
+	await revokeIn(
+		tx,
+		userId,
+		rows.map((r) => r.id)
+	);
+	return rows.length;
+}
+
 export async function revokeConnection(userId: string, connectionId: string): Promise<void> {
 	await db.transaction((tx) => revokeIn(tx, userId, [connectionId]));
 }

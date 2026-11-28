@@ -12,8 +12,10 @@ Boathouse Group runs the hosted service at https://caderno.io from the published
 - `ORIGIN=https://caderno.io`. It is the OAuth issuer and the MCP resource, so changing it breaks every connection.
 - `BETTER_AUTH_SECRET` comes from the secret store. It signs the sessions and encrypts the keys of Better Auth's JWT plugin, so it must survive every restart; with it in the environment, `scripts/start.ts` never generates one.
 - `PLANS_CONFIG` and `PRICING_CONFIG` name the plans file and the pricing file, mounted read-only ([plans and limits](../features/plans-and-limits.md)). No plan has `checkout`, and the `teams` section holds the team keys (`memberPlan`, `minSeats`, `maxSeats`, `trial`) without `checkout`, so nothing in the app simulates a payment or starts a team ([decision 0077](../decisions/0077-team-checkout-by-configuration.md), [decision 0079](../decisions/0079-team-numbers-in-configuration.md), [decision 0080](../decisions/0080-no-team-trial-without-the-team-checkout.md)). The pricing file gives the amounts the pricing page shows. With the team checkout off, the app warns once at start if teams in trial or ended exist, since they cannot buy or change seats.
-- With `PLANS_CONFIG` set the app is the hosted service: the setup wizard never runs (`setupRequired()` in `src/lib/server/instance/setup.ts`), so there is no instance admin and `/settings/instance` answers 404.
-- `SIGNUPS=invite-only` and `SIGNUP_ALLOW` with the people who may sign up. It must be set: unset, sign-ups are open where plans exist. The sign-in page then says that the service opens soon ([decision 0078](../decisions/0078-the-hosted-service-says-it-opens-soon.md)); `SIGNUPS=open` opens it.
+- With `PLANS_CONFIG` set the app is the hosted service: the setup wizard never runs (`setupRequired()` in `src/lib/server/instance/setup.ts`). `ADMIN_EMAIL` names the owner's account, which is always an admin and sees the Admin tab (`/settings/admin`, [admin tab](../features/admin.md), [decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md)); other admins are added there.
+- `SIGNUPS=invite-only` and `SIGNUP_ALLOW` with the people who may sign up. They are the first value only: once an admin saves the sign-ups in the Admin tab, the database wins and these change nothing ([decision 0091](../decisions/0091-sign-ups-held-in-the-database.md)). Unset, sign-ups are open where plans exist. With invite-only the sign-in page says that the service opens soon ([decision 0078](../decisions/0078-the-hosted-service-says-it-opens-soon.md)).
+- `NO_LIMITS` stays unset (off). `on` lifts every plan limit for everyone, shown read-only in the Admin tab; admins never have limits anyway ([decision 0092](../decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md)).
+- `APP_VERSION` comes from the image (the commit it was built from) and shows in the Admin tab's Status.
 - `DEV_TOOLS=off`. A build already has them off when unset; the explicit value documents it, and the app warns at start if they are on.
 - `REVIEW_ACCOUNT_EMAIL` and `REVIEW_ACCOUNT_PASSWORD` unset: no account signs in with a password ([sign-in](../features/sign-in.md)).
 - `CONTACT_EMAIL` receives the business contact form, where the pricing page's team card leads while the team checkout is off; without it the form is hidden.
@@ -56,13 +58,13 @@ The provider's login is always sent encrypted: with `SMTP_USER` set, `SMTP_SECUR
 
 ## The periodic tick
 
-The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so any number of instances may run it ([architecture overview](../architecture/overview.md)). Besides the timed emails, the end of trials and the billing clock, its `retention` step deletes expired sessions, sign-in links and request counters ([decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)). The privacy policy's periods for a session's IP address and browser and for request counts rely on it, so at least one instance must run without `EMAIL_SCHEDULER=off`.
+The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so any number of instances may run it ([architecture overview](../architecture/overview.md)). Besides the timed emails, the end of trials and the billing clock, its `retention` step deletes expired sessions, sign-in links and request counters ([decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)), and email send failures older than 30 days ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). The privacy policy's periods for a session's IP address and browser and for request counts rely on it, so at least one instance must run without `EMAIL_SCHEDULER=off`.
 
 ## Backups
 
 Two layers, both on encrypted volumes on the company's own servers in Portugal, as the privacy policy says:
 
-- **A nightly logical dump.** A job runs `pg_dump -Fc` shortly before the volume backups, writes to a temporary name, reads the whole archive back with `pg_restore` and only then gives it its final name, so a half-written dump never counts. It keeps two weeks of dumps and removes old ones only after a successful new one.
+- **A nightly logical dump.** A job runs `pg_dump -Fc` shortly before the volume backups, writes to a temporary name, reads the whole archive back with `pg_restore` and only then gives it its final name, so a half-written dump never counts. It keeps two weeks of dumps and removes old ones only after a successful new one. After each successful dump it inserts a row (time and size) into `operation_run`, which the Admin tab's Status shows as the last daily dump; a failed insert leaves the dump as it is ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)).
 - **Nightly volume backups** of the database's volume and of the dump volume, kept for a week. They copy the encrypted blocks, so they are as encrypted as the volumes and need the same key to restore.
 
 **The 30-day promise.** A deleted row leaves the database at once and each copy when the last backup holding it expires. The dumps and the volume backups together take a few weeks at worst, inside the 30 days, and the margin covers failed nights, which keep older copies a day longer. Blocks freed inside an encrypted volume can keep old bytes until they are overwritten, unreadable without the key.
@@ -73,7 +75,7 @@ Two layers, both on encrypted volumes on the company's own servers in Portugal, 
 
 ## Deleting an account on request
 
-The privacy policy tells people to write to the privacy address from the account's email address and promises to delete the account and everything in it within 30 days. The app has no self-service deletion, so an operator runs `scripts/delete-account.ts` inside the running image ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)):
+The privacy policy tells people to write to the privacy address from the account's email address and promises to delete the account and everything in it within 30 days. The app has no self-service deletion. An admin deletes the account from the Admin tab (type the account's email, then confirm), which runs the same code as the script and shows the same refusals ([decision 0089](../decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md)), or an operator runs `scripts/delete-account.ts` inside the running image ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)):
 
 1. Check that the request comes from the account's address: reply to that address and wait for the answer, since a sender line can be forged.
 2. Dry run, which changes nothing: `kubectl exec deploy/<app> -- node scripts/delete-account.ts --email <address>`. It prints the account, a count of everything that goes with it, what stays, and the cases that need a decision first.
@@ -84,12 +86,12 @@ The same command works in a Compose install (`docker compose exec app node scrip
 
 **What goes.** The account and every row that references it: notes (the recycle bin included) with their versions, folders, the shares the person made and received, favourites, connections and API tokens with their activity, manual OAuth clients, OAuth tokens and consents, sessions, passkeys, sign-in methods, the email log and preferences, milestones, the plan, the simulated subscription and billing profile, invitation records, the team membership and the team trial record. Rows that hold the email without referencing the account go too: shares and team invitations addressed to it, remembered declines, pending sign-in links and request counters whose key holds the email, the account's id or the id of one of its connections, in any case. Other people's connections made through the person's manual OAuth clients are revoked, as deleting such a client does ([decision 0056](../decisions/0056-manual-oauth-clients-per-person.md)).
 
-**What stays.** Versions the person wrote in other people's notes (a shared folder or a team space) stay with those notes, without the author. The team audit log keeps its rows, which copy the person's name and email ([decision 0028](../decisions/0028-team-audit-log-and-revocation.md)); the dry run counts them. The privacy policy says both ("What stays", in the account deletion bullet). The server's logs and the backups are outside the script; the backups lose the account within the 30 days (see "Backups").
+**What stays.** Versions the person wrote in other people's notes (a shared folder or a team space) stay with those notes, without the author. The team audit log keeps its rows, which copy the person's name and email ([decision 0028](../decisions/0028-team-audit-log-and-revocation.md)); the dry run counts them. The admin log keeps its rows about the account, with its id and no email. The privacy policy says both ("What stays", in the account deletion bullet). The server's logs and the backups are outside the script; the backups lose the account within the 30 days (see "Backups").
 
 **What it refuses**, with a message and exit code 1:
 
 - A team space's own account, which goes only with its team.
-- The instance admin of a self-hosted install.
+- An admin of the installation (the `admin` table): remove it from the admins first.
 - The only admin of a team, whatever its size: a team always keeps one admin.
 - An account that owns folders other people accepted, since their shares and the notes they wrote there would go with it. Pending and declined shares do not stop it.
 
@@ -99,6 +101,7 @@ The same command works in a Compose install (`docker compose exec app node scrip
 
 ## Related
 
+- [Admin tab](../features/admin.md)
 - [Kubernetes](kubernetes.md)
 - [Plans and limits](../features/plans-and-limits.md)
 - [Sign-in](../features/sign-in.md)

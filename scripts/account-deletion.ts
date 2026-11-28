@@ -38,6 +38,7 @@ export const DELETED = {
 	teamMembership: 'team membership',
 	teamInvitations: 'team invitations to the email',
 	teamTrial: 'team trial record',
+	suspension: 'suspension',
 	signInLinks: 'pending sign-in links',
 	requestCounters: 'request counters with the email, the account id or a connection id in the key'
 } as const;
@@ -45,7 +46,8 @@ export const DELETED = {
 /** What stays, and why it is shown: it still names or came from the person. */
 export const KEPT = {
 	teamEvents: 'team audit log rows that name the person (decision 0028 keeps them)',
-	versionsInOthersNotes: "versions the person wrote in other people's notes (author removed)"
+	versionsInOthersNotes: "versions the person wrote in other people's notes (author removed)",
+	adminActions: 'admin log rows about the account (its id only, no email)'
 } as const;
 
 export type RefusalCode = 'team_space' | 'instance_admin' | 'last_admin' | 'shared_folders';
@@ -161,13 +163,15 @@ async function countsFor(
 			(select count(*) from team_member where user_id = ${id})::int as "teamMembership",
 			(select count(*) from team_invitation where lower(email) = ${em})::int as "teamInvitations",
 			(select count(*) from team_trial where user_id = ${id})::int as "teamTrial",
+			(select count(*) from user_suspension where user_id = ${id})::int as "suspension",
 			(select count(*) from verification
 				where position(${`"${em}"`} in lower(value)) > 0)::int as "signInLinks",
 			(select count(*) from rate_limit where ${counterKeyIsTheirs(sql, id, em)})::int as "requestCounters",
 			(select count(*) from team_event where actor_id = ${id} or lower(subject) = ${em}
 				or position(${`<${em}>`} in lower(actor_label)) > 0)::int as "teamEvents",
 			(select count(*) from note_version v join note n on n.id = v.note_id
-				where v.actor_user_id = ${id} and n.owner_id <> ${id})::int as "versionsInOthersNotes"`;
+				where v.actor_user_id = ${id} and n.owner_id <> ${id})::int as "versionsInOthersNotes",
+			(select count(*) from admin_action where target_user_id = ${id})::int as "adminActions"`;
 	const deletes = {} as AccountDeletionPlan['deletes'];
 	for (const key of Object.keys(DELETED) as (keyof typeof DELETED)[]) deletes[key] = row[key];
 	const keeps = {} as AccountDeletionPlan['keeps'];
@@ -186,12 +190,12 @@ async function refusalsFor(sql: Sql, id: string): Promise<Refusal[]> {
 		];
 	}
 	const refusals: Refusal[] = [];
-	const [admin] = await sql`select 1 from instance where admin_user_id = ${id}`;
+	const [admin] = await sql`select 1 from admin where user_id = ${id}`;
 	if (admin) {
 		refusals.push({
 			code: 'instance_admin',
 			message:
-				"This account is the installation's admin. The installation would have no admin left."
+				'This account is an admin of the installation. Remove it from the admins in the Admin tab first.'
 		});
 	}
 	const lastAdmin = await sql<{ name: string; members: number }[]>`
@@ -228,11 +232,15 @@ export async function planAccountDeletion(sql: Sql, email: string): Promise<Acco
 /**
  * Deletes the account of `email` and everything in it, in one transaction, or throws and
  * changes nothing. The account's row, its team and its shares are locked first, so nobody
- * becomes the last admin or accepts a share between the checks and the delete.
+ * becomes the last admin or accepts a share between the checks and the delete. `record`
+ * runs in the same transaction after the delete (the Admin tab writes its log row there).
  */
 export async function deleteAccount(
 	sql: postgres.Sql,
-	email: string
+	email: string,
+	opts: {
+		record?: (tx: postgres.TransactionSql, plan: AccountDeletionPlan) => Promise<unknown>;
+	} = {}
 ): Promise<AccountDeletionPlan> {
 	return sql.begin(async (tx): Promise<AccountDeletionPlan> => {
 		const account = await findAccount(tx, email, true);
@@ -265,6 +273,7 @@ export async function deleteAccount(
 		// Everything else references the account and goes with it (on delete cascade); versions
 		// in other people's notes and the team audit log keep their rows without the reference.
 		await tx`delete from "user" where id = ${id}`;
+		if (opts.record) await opts.record(tx, plan);
 		return plan;
 	});
 }
