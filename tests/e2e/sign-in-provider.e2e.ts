@@ -170,7 +170,7 @@ test('the magic link says that the service opens soon, the same way for every ad
 		await page.getByLabel('Code from the email').fill('123456');
 		await page.getByTestId('sign-in-code-submit').click();
 		await expect(page.getByTestId('code-error')).toHaveText(
-			'That code is not right. Check the email and try again.'
+			'That code is not right or no longer valid. Check the email or ask for a new one.'
 		);
 	});
 

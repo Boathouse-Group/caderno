@@ -938,3 +938,11 @@ Owner-approved text edits of 2026-11-28. English: the intro of the sign-in page 
 Tests: `src/lib/onboarding/guides.spec.ts` (new).
 
 Pages: [onboarding](features/onboarding.md), [decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md).
+
+## [2026-11-28] fix | One answer for a sign-in code that does not work
+
+Owner decision of 2026-11-28, corrected in place in [decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md) because it is not public yet. A wrong code and an expired, used or missing one gave different texts, which told a stranger whether a code had been asked for an address in the last 10 minutes. `codeFailure` now returns one kind, `invalid`, for all of them, and the page shows one text for it: "That code is not right or no longer valid. Check the email or ask for a new one." / "Esse código não está certo ou já não é válido. Confirma o email ou pede um novo." The keys `login_code_wrong` and `login_code_expired` are replaced by `login_code_invalid_or_expired`. "Too many tries" stays, and still shows that a code exists after three wrong tries; the decision says so.
+
+Tests: `src/lib/server/sign-in/code.spec.ts`, `tests/e2e/sign-in-code.e2e.ts`, `tests/e2e/sign-in-provider.e2e.ts`.
+
+Pages: [sign-in](features/sign-in.md), [decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md).

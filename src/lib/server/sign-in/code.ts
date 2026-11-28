@@ -81,24 +81,23 @@ export async function signInCodeState(
 }
 
 /** What the sign-in page says when a code does not sign in. */
-export type CodeFailure = 'wrong' | 'expired' | 'attempts' | 'closed';
+export type CodeFailure = 'invalid' | 'attempts' | 'closed';
 
 /**
  * The reason a code was refused, from Better Auth's error and the state the code is left in,
- * or null for any other failure. A missing code (used, expired and deleted, or never sent)
- * reads as expired. A wrong code that used the last try reads as too many tries at once, so
- * the person asks for a new code instead of typing a fourth one.
+ * or null for any other failure. A wrong, expired, used or missing code (never sent, or sent
+ * for an address no one asked a code for) all read as invalid, so the answer does not tell
+ * whether a code was asked for an address. A wrong code that used the last try reads as too
+ * many tries at once, so the person asks for a new code instead of typing a fourth one.
  */
 export async function codeFailure(err: unknown, email: string): Promise<CodeFailure | null> {
 	if (!(err instanceof APIError)) return null;
 	const code = (err.body as { code?: unknown } | undefined)?.code;
 	if (code === SIGNUP_CLOSED) return 'closed';
-	if (code === 'OTP_EXPIRED') return 'expired';
+	if (code === 'OTP_EXPIRED') return 'invalid';
 	if (code === 'TOO_MANY_ATTEMPTS') return 'attempts';
 	if (code !== 'INVALID_OTP') return null;
-	const state = await signInCodeState(email);
-	if (state === 'none') return 'expired';
-	return state === 'spent' ? 'attempts' : 'wrong';
+	return (await signInCodeState(email)) === 'spent' ? 'attempts' : 'invalid';
 }
 
 /**

@@ -160,7 +160,7 @@ describe('the sign-in email', () => {
 		expect(sentMails).toHaveLength(0);
 		// A code exists all the same, so its tries look like anyone's.
 		expect(await signInCodeState(stranger)).toBe('live');
-		expect(await typeCode(stranger, '123456')).toBe('wrong');
+		expect(await typeCode(stranger, '123456')).toBe('invalid');
 	});
 });
 
@@ -171,7 +171,7 @@ describe('a sign-in code', () => {
 		await requestEmail(email);
 		const code = codeIn(sentMails[0].text);
 		expect(await typeCode(email, code)).toBeNull();
-		expect(await typeCode(email, code)).toBe('expired');
+		expect(await typeCode(email, code)).toBe('invalid');
 	});
 
 	it('stops working 10 minutes after it was sent', async () => {
@@ -179,7 +179,26 @@ describe('a sign-in code', () => {
 		await requestEmail(email);
 		const code = codeIn(sentMails[0].text);
 		vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 10 * 60_000 + 1_000 });
-		expect(await typeCode(email, code)).toBe('expired');
+		expect(await typeCode(email, code)).toBe('invalid');
+	});
+
+	it('gives the same answer for a wrong code, an expired code and no code at all', async () => {
+		const live = await emailOf(await createUser());
+		await requestEmail(live);
+		const wrong = await typeCode(live, otherCode(codeIn(sentMails[0].text)));
+
+		const expired = await emailOf(await createUser());
+		await requestEmail(expired);
+		const expiredCode = codeIn(sentMails[1].text);
+		await db
+			.update(verification)
+			.set({ expiresAt: new Date(Date.now() - 1_000) })
+			.where(eq(verification.identifier, `sign-in-otp-${expired}`));
+		const late = await typeCode(expired, expiredCode);
+
+		const none = await typeCode(`${randomUUID()}@example.test`, '123456');
+
+		expect([wrong, late, none]).toEqual(['invalid', 'invalid', 'invalid']);
 	});
 
 	it(`allows ${SIGN_IN_CODE_ATTEMPTS} tries, then only a new code signs in`, async () => {
@@ -187,11 +206,11 @@ describe('a sign-in code', () => {
 		await requestEmail(email);
 		const code = codeIn(sentMails[0].text);
 		const wrong = otherCode(code);
-		expect(await typeCode(email, wrong)).toBe('wrong');
-		expect(await typeCode(email, wrong)).toBe('wrong');
+		expect(await typeCode(email, wrong)).toBe('invalid');
+		expect(await typeCode(email, wrong)).toBe('invalid');
 		// The last try: the page says to ask for a new code at once.
 		expect(await typeCode(email, wrong)).toBe('attempts');
-		expect(await typeCode(email, code)).toMatch(/^(attempts|expired)$/);
+		expect(await typeCode(email, code)).toMatch(/^(attempts|invalid)$/);
 
 		await requestEmail(email);
 		const fresh = codeIn(sentMails[1].text);
@@ -203,7 +222,7 @@ describe('a sign-in code', () => {
 		await requestEmail(email);
 		await requestEmail(email);
 		const [first, second] = sentMails.map((m) => codeIn(m.text));
-		if (first !== second) expect(await typeCode(email, first)).toBe('wrong');
+		if (first !== second) expect(await typeCode(email, first)).toBe('invalid');
 		expect(await typeCode(email, second)).toBeNull();
 	});
 

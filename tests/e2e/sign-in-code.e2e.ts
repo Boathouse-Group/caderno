@@ -24,6 +24,10 @@ test.afterAll(() => callbacks.stop());
 
 const stamp = Date.now();
 
+/** What the page says for a wrong, expired, used or missing code: the same for all. */
+const INVALID_OR_EXPIRED =
+	'That code is not right or no longer valid. Check the email or ask for a new one.';
+
 /** Asks for the sign-in email on the page that is open, and returns the email's text. */
 async function requestCode(page: Page, email: string): Promise<string> {
 	await page.locator('input[name="email"]').fill(email);
@@ -94,7 +98,7 @@ test('a wrong code, too many tries, an expired code and a new code', async ({ pa
 
 	await test.step('a wrong code says so, and the field is empty again', async () => {
 		await typeCode(page, otherCode(first));
-		await expect(error).toHaveText('That code is not right. Check the email and try again.');
+		await expect(error).toHaveText(INVALID_OR_EXPIRED);
 		await expect(page.getByLabel('Code from the email')).toHaveValue('');
 		const found = await axeFindings(page, '/login (wrong code)');
 		expect(found, describeFindings(found)).toEqual([]);
@@ -102,7 +106,7 @@ test('a wrong code, too many tries, an expired code and a new code', async ({ pa
 
 	await test.step('the third wrong try asks for a new code, and the right one no longer works', async () => {
 		await typeCode(page, otherCode(first));
-		await expect(error).toHaveText('That code is not right. Check the email and try again.');
+		await expect(error).toHaveText(INVALID_OR_EXPIRED);
 		await typeCode(page, otherCode(first));
 		await expect(error).toHaveText('Too many wrong tries for this code. Ask for a new one.');
 		await typeCode(page, first);
@@ -125,7 +129,7 @@ test('a wrong code, too many tries, an expired code and a new code', async ({ pa
 			[`sign-in-otp-${email}`]
 		);
 		await typeCode(page, second);
-		await expect(error).toHaveText('That code has expired or was already used. Ask for a new one.');
+		await expect(error).toHaveText(INVALID_OR_EXPIRED);
 	});
 
 	await test.step('the next new code signs in', async () => {
@@ -153,9 +157,7 @@ test('the code works without JavaScript', async ({ browser }) => {
 	await page.goto('/login');
 	const text = await requestCode(page, email);
 	await typeCode(page, otherCode(signInCode(text)));
-	await expect(page.getByTestId('code-error')).toHaveText(
-		'That code is not right. Check the email and try again.'
-	);
+	await expect(page.getByTestId('code-error')).toHaveText(INVALID_OR_EXPIRED);
 
 	await test.step('a new code, then "Use another email", both by form posts', async () => {
 		const before = await existingEmailIds(email);

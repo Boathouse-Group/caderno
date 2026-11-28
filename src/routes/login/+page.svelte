@@ -27,7 +27,7 @@
 	type LoginMessage =
 		{ kind: 'sent'; email: string; again: boolean } | { kind: 'error' } | { kind: 'limited' };
 	type CodeMessage = {
-		kind: 'wrong' | 'expired' | 'attempts' | 'closed' | 'failed' | 'limited';
+		kind: 'invalid' | 'attempts' | 'closed' | 'failed' | 'limited';
 	};
 
 	let { data }: PageProps = $props();
@@ -56,10 +56,8 @@
 
 	const codeErrorText = $derived.by(() => {
 		switch ($codeMessage?.kind) {
-			case 'wrong':
-				return m.login_code_wrong();
-			case 'expired':
-				return m.login_code_expired();
+			case 'invalid':
+				return m.login_code_invalid_or_expired();
 			case 'attempts':
 				return m.login_code_attempts();
 			case 'closed':
