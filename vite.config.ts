@@ -4,6 +4,7 @@ import { defineConfig } from 'vitest/config';
 import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
+import { sentrySvelteKit } from '@sentry/sveltekit/vite';
 import { readFileSync } from 'node:fs';
 import { loadEnv, type Plugin } from 'vite';
 
@@ -34,6 +35,21 @@ export default defineConfig({
 	plugins: [
 		devHttps(),
 		tailwindcss(),
+		// Gives each build its release (SENTRY_RELEASE, else the git commit) and, only when
+		// SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT are set (CI's image build), uploads the
+		// source maps for it and deletes them from the output, so no map is ever served. It adds
+		// no instrumentation and sends no telemetry: without a DSN at run time nothing reports.
+		sentrySvelteKit({
+			autoInstrument: false,
+			buildTimeInstrumentation: false,
+			telemetry: false,
+			bundleSizeOptimizations: {
+				excludeTracing: true,
+				excludeReplayIframe: true,
+				excludeReplayShadowDom: true,
+				excludeReplayWorker: true
+			}
+		}),
 		sveltekit({
 			compilerOptions: {
 				// Force runes mode for the project, except for libraries. Can be removed in svelte 6.

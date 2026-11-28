@@ -254,3 +254,14 @@ export function startEmailScheduler(): void {
 			.catch((err: unknown) => logger.error({ err }, 'email tick failed'));
 	}, flowSettings().tickSeconds * 1000);
 }
+
+/** Stops the timed emails in this process; a tick already running finishes. */
+export function stopEmailScheduler(): void {
+	if (timer) clearInterval(timer);
+	timer = null;
+}
+
+/** Whether the timed emails run in this process. */
+export function emailSchedulerRunning(): boolean {
+	return timer !== null;
+}

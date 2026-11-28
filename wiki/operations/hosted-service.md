@@ -20,6 +20,7 @@ Boathouse Group runs the hosted service at https://caderno.io from the published
 - `SUPPORT_EMAIL` is the support address the connector documentation names; without it the page has no support section.
 - `EMAIL_SCHEDULER` stays unset (on) in at least one instance (see the tick below).
 - `BODY_SIZE_LIMIT` keeps the image's value, enough for the zip import ([decision 0048](../decisions/0048-self-hosted-port-and-body-size.md)).
+- `PUBLIC_SENTRY_DSN` is the DSN of the Sentry project, in Sentry's EU region (see "Error reports" below).
 
 ### Client addresses
 
@@ -30,6 +31,17 @@ Boathouse Group runs the hosted service at https://caderno.io from the published
 
 - The container has a memory limit, and `NODE_OPTIONS=--max-old-space-size=<MiB>` keeps V8's heap below it, so the server collects garbage before the kernel stops it. `scripts/start.ts` passes its environment to the server it starts, so the option reaches both processes.
 - No settings volume. The settings file is written only when the start script generates an auth secret or someone saves the wizard or the instance settings, and none of these happens here; a missing file reads as no saved settings.
+
+## Error reports
+
+Server and browser errors, and the server's warnings and errors as logs, go to a Sentry project in Sentry's EU region, which the privacy policy names ([decision 0087](../decisions/0087-error-reports-and-server-logs-in-sentry.md)). The browser sends its reports to `/erros` on the app, which forwards them only to that DSN.
+
+- **Release.** Each event carries the commit of the image it ran in: the image build in CI passes the commit of the `sha-` tag as `SENTRY_RELEASE`.
+- **Source maps.** The repository's Actions secret `SENTRY_AUTH_TOKEN` (an org token with the `org:ci` scope) is mounted as a BuildKit secret in the image build only, which uploads the source maps for the release and deletes them before the image layer is written. A build without it uploads nothing.
+- **Alert.** One issue alert rule in the project emails the owner for each new issue.
+- **What Sentry receives.** Technical error reports and log lines with route ids instead of paths, and no note content, title, path, IP address or email address. Events reach Sentry from the app's own address, the browser's through `/erros` too, so Sentry never sees a visitor's address.
+- **Not built.** No tracing and no Session Replay.
+- **On SIGTERM** the process ends by itself within the shutdown timeout: the server closes, then the email scheduler stops, the database pool closes and Sentry sends what it holds.
 
 ## Database
 

@@ -960,3 +960,13 @@ Owner decision of 2026-11-28 ([decision 0086](decisions/0086-real-icon-urls-and-
 Tests: `src/lib/server/icons.spec.ts` (new), `src/lib/brand.spec.ts`, `tests/e2e/site.e2e.ts`, `tests/selfhost/install.selfhost.ts`.
 
 Pages: [design system](features/design-system.md), [self-hosting](features/self-hosting.md), [directory listing](operations/directory-listing.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [decision 0011](decisions/0011-brand-from-configuration.md), [decision 0060](decisions/0060-marinho-e-celeste-form-c-and-the-passagem-logo.md).
+
+## [2026-11-28] feature | Error reports and server logs in Sentry, and a clean exit after SIGTERM
+
+Owner decision of 2026-11-28 ([decision 0087](decisions/0087-error-reports-and-server-logs-in-sentry.md)). `@sentry/sveltekit` 11.20.0, set up by hand, on only with the new variable `PUBLIC_SENTRY_DSN`: without it neither the server nor the browser loads any Sentry code and `/erros` answers 404. Server and browser errors and the server's warnings and errors (pino, through `pinoIntegration`) reach Sentry with every `dataCollection` category off and every event, breadcrumb and log scrubbed by `src/lib/sentry/scrub.ts` (route ids instead of paths, no query strings, emails, IP addresses or quoted values, no user, no click breadcrumbs). No tracing and no Session Replay. The browser reports to `/erros`, which forwards only envelopes for the configured DSN, up to 1 MB, under the new `error_report_ip` limit. The release is the commit: CI's image build passes it as `SENTRY_RELEASE` and mounts `SENTRY_AUTH_TOKEN` as a BuildKit secret, so the source maps are uploaded for it and deleted, and the Dockerfile deletes any map left in `build/client`. One issue alert rule in the Sentry project emails the owner for each new issue. Found during the zero-downtime work: nothing handled `sveltekit:shutdown`, so the scheduler's timer and the database pool kept the server alive after SIGTERM; `shutDownOnSignal` now stops the scheduler, closes the pool and closes Sentry.
+
+Verified against the project with a local production build: a server and a browser error arrived scrubbed (route ids, `[email]`, `[ip]`, `"[redacted]"`, no user and no request headers), with the release, and a warning arrived in Sentry Logs; `node build` exited with code 0 a quarter of a second after SIGTERM.
+
+Tests: `src/lib/sentry/scrub.spec.ts`, `src/lib/server/sentry-tunnel.spec.ts`, `src/lib/server/shutdown.spec.ts` (new), `tests/e2e/security.e2e.ts`.
+
+Pages: [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [self-hosting](features/self-hosting.md), [testing](operations/testing.md).

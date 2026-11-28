@@ -32,6 +32,27 @@ test('every response carries the security headers, and pages a strict policy', a
 	expect(csp).not.toContain('unsafe-eval');
 });
 
+test('without a Sentry DSN, pages load no Sentry code and the report address does not exist', async ({
+	page,
+	request
+}) => {
+	const loading: Promise<string>[] = [];
+	page.on('response', (response) => {
+		if (response.request().resourceType() === 'script') loading.push(response.text());
+	});
+	await page.goto('/login', { waitUntil: 'networkidle' });
+	const scripts = await Promise.all(loading);
+	expect(scripts.length).toBeGreaterThan(0);
+	expect(scripts.filter((body) => body.includes('sentry.javascript.'))).toEqual([]);
+	expect(await page.locator('meta[name="sentry-release"], meta[name="sentry-trace"]').count()).toBe(
+		0
+	);
+	const origin = new URL(page.url()).origin;
+	const posted = await request.post('/erros', { data: '{}\n{}', headers: { origin } });
+	expect(posted.status()).toBe(404);
+	expect((await request.get('/erros')).status()).toBe(404);
+});
+
 test('too many sign-in links for one address get a plain message', async ({ page, baseURL }) => {
 	const email = `e2e-limit-${Date.now()}@example.test`;
 	const origin = new URL(baseURL!).origin;

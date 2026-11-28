@@ -101,6 +101,26 @@ function isFile(location: string): boolean {
 	}
 }
 
+/**
+ * PUBLIC_SENTRY_DSN: unset or empty (no error reporting), or a Sentry DSN,
+ * `https://<public key>@<host>/<project id>`. Anything else stops the start.
+ */
+export function parseSentryDsn(value: string | undefined): string | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	const message = 'PUBLIC_SENTRY_DSN must be a Sentry DSN, https://<key>@<host>/<project id>';
+	let url: URL;
+	try {
+		url = new URL(value.trim());
+	} catch {
+		throw new Error(message);
+	}
+	if (url.protocol !== 'https:' || !url.username || url.password || url.search || url.hash) {
+		throw new Error(message);
+	}
+	if (!/^(\/[\w.-]+)*\/\d+$/.test(url.pathname)) throw new Error(message);
+	return url.href;
+}
+
 /** SUPPORT_EMAIL: an email address, or empty for none. */
 export const supportEmail = z.preprocess(
 	(value: string | undefined) => value || undefined,
@@ -283,5 +303,11 @@ export const variables = defineEnvVars({
 		description: 'Product name shown in the UI, emails and connector instructions.',
 		public: true,
 		schema: z.string().min(1).default('Caderno')
+	},
+	PUBLIC_SENTRY_DSN: {
+		description:
+			'Sentry DSN for error reports and server logs, e.g. `https://<key>@o1.ingest.de.sentry.io/2`. Unset or empty: off, and the app loads no Sentry code and sends nothing. Public: the browser reports through the app (`/erros`), which forwards only to this DSN.',
+		public: true,
+		schema: parseSentryDsn
 	}
 });

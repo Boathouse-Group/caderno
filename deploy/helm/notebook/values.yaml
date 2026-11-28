@@ -13,7 +13,8 @@ imagePullSecrets: []
 # OIDC_NAME, OIDC_CLIENT_ID, SUPPORT_EMAIL. APP_ICON_DIR also goes here: a directory in the
 # container that holds your brand icons (favicon.ico, favicon.svg, favicon-48.png, icon.svg,
 # icon-192.png, icon-512.png and apple-touch-icon.png), e.g. /data/icons on the persistent
-# volume. The app does not start when one of them is missing.
+# volume. The app does not start when one of them is missing. PUBLIC_SENTRY_DSN also goes
+# here to send error reports and server logs to your own Sentry project; unset, nothing is sent.
 settings: {}
 #  ORIGIN: https://notes.example.com
 #  APP_ICON_DIR: /data/icons

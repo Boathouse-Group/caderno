@@ -127,11 +127,21 @@ jobs:
           tags: |
             type=raw,value=main
             type=sha,format=long
+      # The Sentry release is the commit of the image's `sha-` tag. The build uploads its source
+      # maps for that release with the org token, mounted as a BuildKit secret only in the build
+      # step, so it is in no layer, cache entry or log; the maps are deleted before the layer is
+      # written. Pull requests build no image and upload nothing.
       - uses: docker/build-push-action@v6
         with:
           context: .
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            SENTRY_RELEASE=${{ github.sha }}
+            SENTRY_ORG=boathousegroup
+            SENTRY_PROJECT=caderno
+          secrets: |
+            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           cache-from: type=gha
           cache-to: type=gha,mode=max

@@ -45,6 +45,8 @@ export const DEFAULT_RATE_LIMITS = {
 	import_user: { max: 10, window: 60 * 60 },
 	/** MCP requests, per connection or API token. */
 	mcp_connection: { max: 600, window: 60 },
+	/** Error reports the browser sends through `/erros`, per client address. */
+	error_report_ip: { max: 60, window: 60 },
 	/*
 	 * Better Auth's routes, per client address, where its own defaults do not fit. The OAuth
 	 * token, registration, introspection and revocation endpoints are called server to server

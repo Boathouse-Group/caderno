@@ -13,9 +13,15 @@ import {
 	anonymousRegistration,
 	REGISTRATION_PATH
 } from '#lib/server/oauth-clients/registration.ts';
-import { runMigrations } from '#lib/server/db/index.ts';
+import { closeDatabase, runMigrations } from '#lib/server/db/index.ts';
 import { logger } from '#lib/server/logger.ts';
-import { setEmailLocale, startEmailScheduler } from '#lib/server/emails/engine.ts';
+import {
+	setEmailLocale,
+	startEmailScheduler,
+	stopEmailScheduler
+} from '#lib/server/emails/engine.ts';
+import { shutDownOnSignal } from '#lib/server/shutdown.ts';
+import { PUBLIC_SENTRY_DSN } from '$app/env/public';
 import { logOnlyMail } from '#lib/server/mail.ts';
 import { warnTeamsWithoutCheckout } from '#lib/server/teams/checkout-warning.ts';
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
@@ -33,6 +39,12 @@ import { cookieName, getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import { languageTag, withOurLocales } from '#lib/locale.ts';
 import { isIconPath } from '#lib/icons.ts';
+
+/**
+ * Sentry, only with a DSN: without one its code is never loaded and nothing is sent (decision
+ * 0087). It starts here, before the first request; `sentryHandle` comes first in `handle`.
+ */
+const sentry = PUBLIC_SENTRY_DSN && !building ? await import('#lib/server/sentry.ts') : undefined;
 
 export const init: ServerInit = async () => {
 	if (building) return;
@@ -54,21 +66,30 @@ export const init: ServerInit = async () => {
 	}
 	await warnTeamsWithoutCheckout();
 	if (EMAIL_SCHEDULER) startEmailScheduler();
+	shutDownOnSignal({
+		stopScheduler: stopEmailScheduler,
+		closeDatabase,
+		closeSentry: sentry?.closeSentry
+	});
 };
 
 /**
  * Unexpected errors are logged through our logger, which keeps the values of a failed query
  * (client addresses among them) out of the line; SvelteKit's default would print the raw error.
  * Expected ones (404s, `error()` calls) stay unlogged, as by default. The page's answer is
- * SvelteKit's own.
+ * SvelteKit's own. With Sentry, unexpected errors and 5xx errors are also reported there.
  */
-export const handleError: HandleServerError = ({ kind, error, event }) => {
+const logUnexpected: HandleServerError = ({ kind, error, event }) => {
 	if (kind !== 'unknown') return;
 	logger.error(
 		{ err: error, method: event.request.method, path: event.url.pathname },
 		'unhandled error'
 	);
 };
+
+export const handleError: HandleServerError = sentry
+	? sentry.withSentry(logUnexpected)
+	: logUnexpected;
 
 /**
  * The language: the switch's cookie, else the browser's language when it is one of ours in any
@@ -245,6 +266,7 @@ const handleSecurityHeaders: Handle = async ({ event, resolve }) => {
 };
 
 export const handle: Handle = sequence(
+	...(sentry ? [sentry.sentryHandle] : []),
 	handleSecurityHeaders,
 	handleClientIp,
 	handleCsrf,
