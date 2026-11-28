@@ -4,7 +4,8 @@ import { db } from '#lib/server/db/index.ts';
 import {
 	emailSchedulerRunning,
 	startEmailScheduler,
-	stopEmailScheduler
+	stopEmailScheduler,
+	TICK_STOP_WAIT_MS
 } from '#lib/server/emails/engine.ts';
 import { EXIT_AFTER_MS, shutDown, shutDownOnSignal } from './shutdown';
 
@@ -119,7 +120,7 @@ describe('on a signal', () => {
 		expect(run.stopScheduler).toHaveBeenCalledOnce();
 	});
 
-	it('ends a process that is still alive a moment after the steps, with an unref timer', async () => {
+	it('ends a process that something still holds open once the steps are done, with an unref timer', async () => {
 		vi.useFakeTimers();
 		const emitter = new EventEmitter();
 		const exit = vi.fn();
@@ -129,13 +130,63 @@ describe('on a signal', () => {
 			{ target: emitter, exit }
 		);
 		emitter.emit('sveltekit:shutdown', 'SIGTERM');
-		await vi.advanceTimersByTimeAsync(0);
+		// Set as soon as the event arrives, not after the steps.
 		expect(setTimeoutSpy).toHaveBeenCalledExactlyOnceWith(expect.any(Function), EXIT_AFTER_MS);
 		const timer = setTimeoutSpy.mock.results[0].value as NodeJS.Timeout;
 		expect(timer.hasRef()).toBe(false);
+		await vi.advanceTimersByTimeAsync(EXIT_AFTER_MS - 1);
 		expect(exit).not.toHaveBeenCalled();
+		await vi.advanceTimersByTimeAsync(1);
+		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+	});
+
+	it('ends the process with code 1 when a step never finishes', async () => {
+		vi.useFakeTimers();
+		const emitter = new EventEmitter();
+		const exit = vi.fn();
+		const closeDatabase = vi.fn(async () => {});
+		shutDownOnSignal(
+			{ stopScheduler: () => new Promise<void>(() => {}), closeDatabase },
+			{ target: emitter, exit }
+		);
+		emitter.emit('sveltekit:shutdown', 'SIGTERM');
+		await vi.advanceTimersByTimeAsync(EXIT_AFTER_MS);
+		expect(exit).toHaveBeenCalledExactlyOnceWith(1);
+		expect(closeDatabase).not.toHaveBeenCalled();
+	});
+
+	it('closes the pool and Sentry once a stuck email tick is given up on, within the budget', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+		const order: string[] = [];
+		let finishTick: () => void = () => {};
+		vi.spyOn(db, 'transaction').mockImplementation(
+			() =>
+				new Promise<never>((resolve) => {
+					finishTick = () => resolve(null as never);
+				})
+		);
+		startEmailScheduler();
+		await vi.advanceTimersByTimeAsync(60_000);
+		const emitter = new EventEmitter();
+		const exit = vi.fn();
+		shutDownOnSignal(
+			{
+				stopScheduler: stopEmailScheduler,
+				closeDatabase: () => Promise.resolve(void order.push('database')),
+				closeSentry: () => Promise.resolve(void order.push('sentry'))
+			},
+			{ target: emitter, signals: ['SIGTERM'], exit }
+		);
+		emitter.emit('SIGTERM', 'SIGTERM');
+		emitter.emit('sveltekit:shutdown', 'SIGTERM');
+		await vi.advanceTimersByTimeAsync(TICK_STOP_WAIT_MS - 1);
+		expect(order).toEqual([]);
+		await vi.advanceTimersByTimeAsync(1);
+		expect(order).toEqual(['database', 'sentry']);
+		expect(TICK_STOP_WAIT_MS).toBeLessThan(EXIT_AFTER_MS);
 		await vi.advanceTimersByTimeAsync(EXIT_AFTER_MS);
 		expect(exit).toHaveBeenCalledExactlyOnceWith(0);
+		finishTick();
 	});
 });
 
@@ -169,5 +220,29 @@ describe('the email scheduler', () => {
 		finishTick();
 		await stopping;
 		expect(stopped).toBe(true);
+	});
+
+	it('stops after a few seconds when a tick never finishes', async () => {
+		vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+		let finishTick: () => void = () => {};
+		vi.spyOn(db, 'transaction').mockImplementation(
+			() =>
+				new Promise<never>((resolve) => {
+					finishTick = () => resolve(null as never);
+				})
+		);
+		startEmailScheduler();
+		await vi.advanceTimersByTimeAsync(60_000);
+		let stopped = false;
+		const stopping = stopEmailScheduler().then(() => {
+			stopped = true;
+		});
+		await vi.advanceTimersByTimeAsync(TICK_STOP_WAIT_MS - 1);
+		expect(stopped).toBe(false);
+		await vi.advanceTimersByTimeAsync(1);
+		await stopping;
+		expect(stopped).toBe(true);
+		expect(emailSchedulerRunning()).toBe(false);
+		finishTick();
 	});
 });

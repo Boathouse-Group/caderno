@@ -5,9 +5,10 @@ import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { sentrySvelteKit } from '@sentry/sveltekit/vite';
-import { cpSync, readFileSync, rmSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadEnv, type Plugin } from 'vite';
+import { uploadBuiltSourceMaps } from './scripts/sentry-upload.ts';
 
 /**
  * `vite dev` over HTTPS on every interface, for a review from another machine at an https
@@ -34,64 +35,77 @@ function devHttps(): Plugin {
 
 /**
  * Only CI's image build has the token. Then the client's source maps are emitted (hidden: no
- * `sourceMappingURL` comment), uploaded for the release by `sentrySvelteKit` and deleted by the
- * Dockerfile. Other builds emit none.
+ * `sourceMappingURL` comment), uploaded for the release by `uploadClientMaps` and deleted by the
+ * Dockerfile. Other builds emit none, and no build emits the server's: it is not minified and
+ * nothing reads its maps.
  */
-const uploadSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
+const emitSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
+
+/** The directory of the built client files in the URL (SvelteKit's `appDir`). */
+const APP_DIR = '_app';
 
 /** Where the client's built files and maps are copied for the upload. */
 const STAGED_MAPS = '.svelte-kit/sentry-source-maps';
 
 /**
- * Copies the client's `_app` (chunks and maps) aside when the browser build ends. Sentry's CLI
- * injects debug IDs into the files it uploads, and the files in `build/client` are served to
- * every install: it uploads this copy instead, by release and URL prefix, so those files stay free
- * of Sentry code.
+ * When the browser build ends, copies the client's `APP_DIR` (chunks and maps) aside and uploads
+ * the copy for the release, by URL prefix, as it is: the files in `build/client` are served to
+ * every install, so they stay free of Sentry code (no debug IDs), and the upload adds none to
+ * the copy either, which would shift the map by a line and no longer match the served file.
  */
-function stageClientMaps(): Plugin {
+function uploadClientMaps(): Plugin {
 	return {
-		name: 'stage-client-source-maps',
+		name: 'upload-client-source-maps',
 		apply: 'build',
 		applyToEnvironment: (environment) => environment.name === 'client',
-		closeBundle() {
-			rmSync(STAGED_MAPS, { recursive: true, force: true });
-			cpSync(path.join(this.environment.config.build.outDir, '_app'), STAGED_MAPS, {
-				recursive: true
+		async closeBundle(error?: Error) {
+			// A failed build shows its own error.
+			if (error) return;
+			await uploadBuiltSourceMaps(path.join(this.environment.config.build.outDir, APP_DIR), {
+				directory: STAGED_MAPS,
+				// CI passes the commit of the image (SENTRY_RELEASE, as the Dockerfile says).
+				release: process.env.SENTRY_RELEASE ?? '',
+				urlPrefix: `~/${APP_DIR}/`,
+				token: process.env.SENTRY_AUTH_TOKEN ?? '',
+				org: process.env.SENTRY_ORG,
+				project: process.env.SENTRY_PROJECT,
+				url: process.env.SENTRY_URL
 			});
 		}
 	};
 }
 
 export default defineConfig({
-	build: { sourcemap: uploadSourceMaps ? 'hidden' : undefined },
+	// The flags that strip tracing and Session Replay code from the SDK (decision 0087, point 5),
+	// set here and not by the Sentry plugin's `bundleSizeOptimizations`: given only those, the
+	// plugin stays in every build, dev server and test run and reports its own usage to Sentry,
+	// whatever `telemetry` says. Without them and the token there is no Sentry plugin at all.
+	define: {
+		__SENTRY_TRACING__: false,
+		__RRWEB_EXCLUDE_IFRAME__: true,
+		__RRWEB_EXCLUDE_SHADOW_DOM__: true,
+		__SENTRY_EXCLUDE_REPLAY_WORKER__: true
+	},
+	build: { sourcemap: emitSourceMaps ? 'hidden' : undefined },
+	// SvelteKit would otherwise emit the server's maps too, and nothing reads them.
+	environments: { ssr: { build: { sourcemap: false } } },
 	plugins: [
 		devHttps(),
-		...(uploadSourceMaps ? [stageClientMaps()] : []),
+		...(emitSourceMaps ? [uploadClientMaps()] : []),
 		tailwindcss(),
-		// Gives each build its release (SENTRY_RELEASE, else the git commit) and, only when
-		// SENTRY_AUTH_TOKEN, SENTRY_ORG and SENTRY_PROJECT are set (CI's image build), uploads the
-		// client source maps for it (the Dockerfile then deletes them, so no map is ever served).
-		// It adds no instrumentation and sends no telemetry: without a DSN at run time nothing reports.
-		// The maps go up by release and URL prefix (`uploadLegacySourcemaps`), never by debug ID:
-		// the debug-ID snippet is Sentry code in every chunk, and the one public image serves
-		// every install, which must load no Sentry code without a DSN.
+		// Gives each build its release (SENTRY_RELEASE, else the git commit). With
+		// SENTRY_AUTH_TOKEN (CI's image build) it also creates and finalizes the release; the maps
+		// go up from `uploadClientMaps`, by release and URL prefix and never by debug ID: the
+		// debug-ID snippet is Sentry code in every chunk, and the one public image serves every
+		// install, which must load no Sentry code without a DSN. It adds no instrumentation:
+		// without a DSN at run time nothing reports.
 		sentrySvelteKit({
-			autoUploadSourceMaps: uploadSourceMaps,
+			autoUploadSourceMaps: emitSourceMaps,
 			sourcemaps: { injectDebugIds: false },
-			// `uploadLegacySourcemaps` is the bundler plugin's option; SvelteKit's types leave it out.
-			release: {
-				setCommits: false,
-				uploadLegacySourcemaps: [{ paths: [STAGED_MAPS], urlPrefix: '~/_app/' }]
-			} as NonNullable<Parameters<typeof sentrySvelteKit>[0]>['release'],
+			release: { setCommits: false },
 			autoInstrument: false,
 			buildTimeInstrumentation: false,
-			telemetry: false,
-			bundleSizeOptimizations: {
-				excludeTracing: true,
-				excludeReplayIframe: true,
-				excludeReplayShadowDom: true,
-				excludeReplayWorker: true
-			}
+			telemetry: false
 		}),
 		sveltekit({
 			compilerOptions: {
@@ -100,6 +114,7 @@ export default defineConfig({
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
 			adapter: adapter(),
+			appDir: APP_DIR,
 			// The built-in check also refuses OAuth token requests, which servers send without an
 			// Origin header. hooks.server.ts applies the same check with that exception.
 			csrf: { trustedOrigins: ['*'] },

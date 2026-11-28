@@ -115,7 +115,9 @@ export async function forwardEnvelope(
 	} catch {
 		return new Response(null, { status: 502 });
 	}
-	await upstream.body?.cancel();
+	// The timeout's signal is still on the body: when it fires first, the cancel rejects, and
+	// Sentry's answer stands.
+	await upstream.body?.cancel().catch(() => {});
 	const headers = new Headers();
 	for (const name of PASSED_BACK) {
 		const value = upstream.headers.get(name);

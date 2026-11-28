@@ -103,18 +103,99 @@ const PARAM_ROUTES = ROUTE_IDS.filter((id) => id.includes('['))
 	})
 	.sort((a, b) => b.id.replace(/\[[^\]]*\]/g, '').length - a.id.replace(/\[[^\]]*\]/g, '').length);
 
-/** A word of an auth endpoint's path (`callback`, `magic-link`), as opposed to an id or a token. */
-const AUTH_WORD = /^[a-z]+(?:-[a-z]+)*\d?$/;
+/**
+ * The words of the paths Better Auth serves under `/api/auth/` in this app (`callback`,
+ * `magic-link`), as opposed to an id, a provider or a token. A unit test compares the list with
+ * the endpoints of `auth`, so a new plugin or endpoint has to be added here.
+ */
+export const AUTH_WORDS: ReadonlySet<string> = new Set([
+	'.well-known',
+	'account-info',
+	'admin',
+	'authorize',
+	'callback',
+	'change-email',
+	'change-password',
+	'check-verification-otp',
+	'client',
+	'clients',
+	'confirm',
+	'consent',
+	'continue',
+	'create-client',
+	'delete-client',
+	'delete-consent',
+	'delete-passkey',
+	'delete-user',
+	'email',
+	'email-otp',
+	'end-session',
+	'error',
+	'forget-password',
+	'generate-authenticate-options',
+	'generate-register-options',
+	'get-access-token',
+	'get-client',
+	'get-clients',
+	'get-consent',
+	'get-consents',
+	'get-session',
+	'introspect',
+	'jwks',
+	'link-social',
+	'list-accounts',
+	'list-sessions',
+	'list-user-passkeys',
+	'magic-link',
+	'oauth-authorization-server',
+	'oauth2',
+	'ok',
+	'openid-configuration',
+	'passkey',
+	'public-client',
+	'public-client-prelogin',
+	'refresh-token',
+	'register',
+	'request-email-change',
+	'request-password-reset',
+	'reset-password',
+	'resources',
+	'revoke',
+	'revoke-other-sessions',
+	'revoke-session',
+	'revoke-sessions',
+	'rotate-keys',
+	'rotate-secret',
+	'send-verification-email',
+	'send-verification-otp',
+	'sign-in',
+	'sign-out',
+	'sign-up',
+	'social',
+	'token',
+	'unlink-account',
+	'update-client',
+	'update-consent',
+	'update-passkey',
+	'update-session',
+	'update-user',
+	'userinfo',
+	'verify',
+	'verify-authentication',
+	'verify-email',
+	'verify-password',
+	'verify-registration'
+]);
 
 /**
- * An `/api/auth/` path with every segment that is not a plain word replaced by `[param]`, and
- * whatever follows `reset-password` too (its path carries the reset token).
+ * An `/api/auth/` path with every segment that is not one of `AUTH_WORDS` replaced by `[param]`,
+ * and whatever follows `reset-password` too (its path carries the reset token).
  */
 function authPattern(path: string): string {
 	const segments = path.slice('/api/auth/'.length).split('/');
 	return `/api/auth/${segments
 		.map((segment, i) =>
-			segment === '' || (AUTH_WORD.test(segment) && segments[i - 1] !== 'reset-password')
+			segment === '' || (AUTH_WORDS.has(segment) && segments[i - 1] !== 'reset-password')
 				? segment
 				: '[param]'
 		)
@@ -145,10 +226,15 @@ export function scrubUrl(value: string): string {
 
 const URL_IN_TEXT = /\bhttps?:\/\/[^\s"'<>()]+/gi;
 /**
- * Double-quoted values, and single-quoted ones that are not an apostrophe inside a word nor the
- * property name of V8's `(reading 'x')` and `(setting 'x')`.
+ * Quoted values. First V8's `(reading 'x')` and `(setting 'x')` with an identifier-like property
+ * name, matched whole so that they stay (any other name there can come from data). Then
+ * double-quoted values, and single-quoted ones, which start at a quote that does not follow a
+ * word character (so not an apostrophe inside a word) and run to the last quote of the line that
+ * is not followed by a word character, inner apostrophes included (`'Caderno d'Ana.md'`); with
+ * no such quote, to the last quote of the line (`'secret'x`).
  */
-const QUOTED = /"[^"\n]{0,2000}"|(?<!\w|\((?:reading|setting) )'[^'\n]{0,2000}'(?!\w)/gu;
+const QUOTED =
+	/\((?:reading|setting) '[A-Za-z_$][\w$]{0,40}'\)|"[^"\n]{0,2000}"|(?<!\w)'(?:[^\n]{0,2000}'(?!\w)|[^\n]{0,2000}')/gu;
 /** An email address, also with its `@` percent-encoded and with letters of any alphabet. */
 const EMAIL = /[\p{L}\p{N}._%+-]+(?:@|%40)[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/giu;
 /** Drizzle ends a failed query's message with `\nparams: <values>`, which can span lines. */
@@ -171,7 +257,10 @@ export function scrubText(text: string): string {
 		.replace(PARAMS_PART, '')
 		.replace(URL_IN_TEXT, (url) => scrubUrl(url))
 		.replace(PRIVATE_PATH_IN_TEXT, (_, before: string, path: string) => before + routePattern(path))
-		.replace(QUOTED, (quoted) => (quoted.startsWith('"') ? '"[redacted]"' : "'[redacted]'"))
+		.replace(QUOTED, (quoted) => {
+			if (quoted.startsWith('(')) return quoted;
+			return quoted.startsWith('"') ? '"[redacted]"' : "'[redacted]'";
+		})
 		.replace(EMAIL, '[email]')
 		.replace(IPV4, '[ip]')
 		.replace(IPV6, (match) => (match === '::' ? match : '[ip]'));

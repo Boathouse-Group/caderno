@@ -260,11 +260,25 @@ export function startEmailScheduler(): void {
 	}, flowSettings().tickSeconds * 1000);
 }
 
-/** Stops the timed emails in this process; resolves once a tick already running has finished. */
+/** How long a stop waits for the ticks that are still running before it gives up on them. */
+export const TICK_STOP_WAIT_MS = 3000;
+
+/**
+ * Stops the timed emails in this process; resolves once a tick already running has finished, or
+ * after `TICK_STOP_WAIT_MS` when one does not, so a stuck tick cannot hold up the shutdown.
+ */
 export async function stopEmailScheduler(): Promise<void> {
 	if (timer) clearInterval(timer);
 	timer = null;
-	await Promise.all(ticksRunning);
+	if (ticksRunning.size === 0) return;
+	let giveUp: ReturnType<typeof setTimeout> | undefined;
+	const stuck = new Promise<true>((resolve) => {
+		giveUp = setTimeout(resolve, TICK_STOP_WAIT_MS, true);
+		giveUp.unref();
+	});
+	const gaveUp = await Promise.race([Promise.all(ticksRunning).then(() => false), stuck]);
+	clearTimeout(giveUp);
+	if (gaveUp) logger.warn({ ticks: ticksRunning.size }, 'email tick still running at shutdown');
 }
 
 /** Whether the timed emails run in this process. */

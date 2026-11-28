@@ -8,15 +8,19 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 # The Sentry release of this build (CI passes the commit) and, for the source map upload, the
 # organization and project. The upload also needs the `sentry_auth_token` secret, mounted only
-# for this step: without it (pull requests, self-hosted builds) nothing is uploaded. No source
-# map stays in build/client, which the server serves.
+# for this step: without it (pull requests, self-hosted builds) nothing is uploaded. Only the
+# client emits source maps (the build, with the token), the line after the build deletes them, and
+# scripts/check-build.ts then fails the build if any map is left in build/ or if a client chunk
+# holds Sentry's debug-ID snippet, so the image that every install runs has no map and no Sentry
+# code but the lazy browser SDK.
 ARG SENTRY_RELEASE SENTRY_ORG SENTRY_PROJECT
 # The build loads the server code, which validates src/env.ts. These placeholders exist only
 # during the build: none of these variables is inlined, and the real values are read at start.
 RUN --mount=type=secret,id=sentry_auth_token,env=SENTRY_AUTH_TOKEN \
 	DATABASE_URL=postgres://build@localhost/build ORIGIN=http://localhost \
 	BETTER_AUTH_SECRET=build-time-placeholder-never-used-at-run \
-	pnpm build && find build/client \( -name '*.map' -o -name '*.map.br' -o -name '*.map.gz' \) -delete && pnpm prune --prod
+	pnpm build && find build/client \( -name '*.map' -o -name '*.map.br' -o -name '*.map.gz' \) -delete \
+	&& node scripts/check-build.ts build && pnpm prune --prod
 
 FROM node:22-slim
 WORKDIR /app

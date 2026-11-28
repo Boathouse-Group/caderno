@@ -120,6 +120,18 @@ describe('forwarding an envelope', () => {
 		expect((await response).status).toBe(502);
 		spy.mockRestore();
 	});
+
+	it("answers with Sentry's status when the timeout fires on the body it still has open", async () => {
+		const failing = new ReadableStream({
+			start: (controller) => controller.error(new DOMException('timed out', 'TimeoutError'))
+		});
+		const send = vi.fn<typeof fetch>(() =>
+			Promise.resolve(new Response(failing, { status: 429, headers: { 'retry-after': '30' } }))
+		);
+		const response = await forwardEnvelope(post(envelope(DSN)), target, send);
+		expect(response.status).toBe(429);
+		expect(response.headers.get('retry-after')).toBe('30');
+	});
 });
 
 describe('without a DSN', () => {

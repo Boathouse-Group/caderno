@@ -88,7 +88,7 @@ describe('route patterns', () => {
 		expect(routePattern('/notes')).toBe('/notes');
 		expect(routePattern('/settings/team/')).toBe('/settings/team');
 		expect(routePattern('/export/notebook.zip')).toBe('/export/notebook.zip');
-		expect(routePattern('/api/auth/callback/google')).toBe('/api/auth/callback/google');
+		expect(routePattern('/api/auth/callback/google')).toBe('/api/auth/callback/[param]');
 		expect(routePattern('/_app/immutable/entry/app.js')).toBe('/_app/immutable/entry/app.js');
 		expect(routePattern(`/${ENCODED}`)).toBe('/[unknown]');
 		expect(routePattern('/notes/[...path]')).toBe('/notes/[...path]');
@@ -142,8 +142,48 @@ describe('text', () => {
 	});
 
 	it('loses single-quoted values like double-quoted ones', () => {
-		expect(scrubText(`Note not found: '${NOTE_PATH}' and No section titled '${TITLE}'`)).toBe(
-			"Note not found: '[redacted]' and No section titled '[redacted]'"
+		expect(scrubText(`Note not found: '${NOTE_PATH}'\nNo section titled '${TITLE}'`)).toBe(
+			"Note not found: '[redacted]'\nNo section titled '[redacted]'"
+		);
+	});
+
+	it('loses a single-quoted value with an apostrophe inside or a letter right after it', () => {
+		expect(scrubText("Note not found: 'Projetos/Caderno d'Ana.md'")).toBe(
+			"Note not found: '[redacted]'"
+		);
+		expect(scrubText("No section titled 'Sant'Ana'")).toBe("No section titled '[redacted]'");
+		expect(scrubText("'Plano_secreto'x")).toBe("'[redacted]'x");
+		// Where a line holds several, the redaction runs to the last one: privacy over a clean line.
+		expect(scrubText("No section titled 'Sant'Ana' in 'Casa d'Ana.md' (line 4)")).toBe(
+			"No section titled '[redacted]' (line 4)"
+		);
+	});
+
+	it('keeps the apostrophes of ordinary sentences', () => {
+		for (const text of [
+			"it can't open, and isn't there",
+			"Ana's note wasn't saved; the user's folder doesn't exist",
+			"the dev's 'tis season"
+		]) {
+			expect(scrubText(text)).toBe(text);
+		}
+		expect(scrubText("Failed to parse 'foo' (it can't be empty)")).toBe(
+			"Failed to parse '[redacted]' (it can't be empty)"
+		);
+	});
+
+	it('keeps the identifier of a failed property access and loses any other name there', () => {
+		expect(scrubText("Cannot read properties of undefined (reading 'length')")).toBe(
+			"Cannot read properties of undefined (reading 'length')"
+		);
+		expect(scrubText("Cannot set properties of null (setting '$state')")).toBe(
+			"Cannot set properties of null (setting '$state')"
+		);
+		expect(scrubText("Cannot read properties of undefined (reading 'Plano secreto')")).toBe(
+			"Cannot read properties of undefined (reading '[redacted]')"
+		);
+		expect(scrubText("Cannot read properties of undefined (reading 'a/b.md')")).toBe(
+			"Cannot read properties of undefined (reading '[redacted]')"
 		);
 	});
 
