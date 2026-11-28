@@ -50,6 +50,14 @@ describe("the Admin tab's recent sign-in", () => {
 		expect(await confirmRecentSignInCode(admin, code, ip, new Headers())).toBe('invalid');
 	});
 
+	it('names the tab the code is typed in', async () => {
+		await sendAndRead();
+		expect(sentMails.at(-1)!.text).toContain('in the Admin tab');
+		expect(await sendRecentSignInCode(admin, ip, 'en', 'connections')).toBe('sent');
+		expect(sentMails.at(-1)!.text).toContain('in the Assistants and tokens tab');
+		expect(sentMails.at(-1)!.text).not.toMatch(/https?:\/\//);
+	});
+
 	it('answers a wrong code as the sign-in page does, and ends the code after its tries', async () => {
 		const code = await sendAndRead();
 		const wrong = code === '000000' ? '111111' : '000000';

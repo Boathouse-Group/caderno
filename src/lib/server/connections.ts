@@ -3,6 +3,7 @@ import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-
 import { db } from '#lib/server/db/index.ts';
 import {
 	connection,
+	connectionChange,
 	connectionFolder,
 	folder,
 	share,
@@ -188,23 +189,33 @@ async function scopeFromRow(row: Connection): Promise<Scope> {
 		folderPaths = rows.filter((r) => r.ownerId === row.userId).map((r) => r.path);
 		sharedFolderIds = rows.filter((r) => r.ownerId !== row.userId).map((r) => r.id);
 	}
-	// A team admin revoked this person's connections: those made until then lose the team space.
-	const hidden = await db
-		.select({ id: team.folderId })
-		.from(teamMember)
-		.innerJoin(team, eq(team.id, teamMember.teamId))
-		.where(
-			and(eq(teamMember.userId, row.userId), gte(teamMember.connectionsRevokedAt, row.createdAt))
-		);
 	return {
 		userId: row.userId,
 		connectionId: row.id,
 		canWrite: row.access === 'write',
 		folderPaths,
 		sharedFolderIds,
-		hiddenFolderIds: hidden.map((h) => h.id),
+		hiddenFolderIds: await hiddenTeamFolders(db, row),
 		agent: true
 	};
+}
+
+/**
+ * Team spaces a connection no longer sees: a team admin revoked the person's connections, and
+ * those made until then lose the space. An edit keeps the connection, so it keeps this too.
+ */
+async function hiddenTeamFolders(
+	q: Tx | typeof db,
+	row: Pick<Connection, 'userId' | 'createdAt'>
+): Promise<string[]> {
+	const hidden = await q
+		.select({ id: team.folderId })
+		.from(teamMember)
+		.innerJoin(team, eq(team.id, teamMember.teamId))
+		.where(
+			and(eq(teamMember.userId, row.userId), gte(teamMember.connectionsRevokedAt, row.createdAt))
+		);
+	return hidden.map((h) => h.id);
 }
 
 /**
@@ -281,6 +292,110 @@ export async function createApiToken(
 	return { connection: row, token };
 }
 
+/** The edit adds access and the person's sign-in is not recent: nothing changed. */
+export class RecentSignInRequired extends Error {}
+
+/** The connection is not one of the person's active connections (revoked, or never theirs). */
+export class ConnectionGone extends Error {}
+
+export interface ConnectionEdit {
+	userId: string;
+	connectionId: string;
+	access: 'read' | 'write';
+	folderIds: FolderChoice;
+	/** The person signed in within the last few minutes; needed to add access. */
+	recentSignIn: boolean;
+}
+
+/** What an edit changed, by folder id; nothing when the choice was the one in force. */
+export interface ScopeChange {
+	access: 'read' | 'write' | null;
+	allFolders: boolean | null;
+	foldersAdded: string[];
+	foldersRemoved: string[];
+	/** It gave the connection more than it had: write access, or more folders. */
+	addsAccess: boolean;
+}
+
+/**
+ * Changes the access and the folders of an active connection or API token in place, logged for
+ * the person's activity view. The scope is read from the database on every request, so the
+ * change applies at the next request with the same token. Adding access needs a recent sign-in;
+ * removing it does not. An edit is not a new connection, so no plan limit applies.
+ */
+export async function editConnection(input: ConnectionEdit): Promise<ScopeChange> {
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.select()
+			.from(connection)
+			.where(
+				and(
+					eq(connection.id, input.connectionId),
+					eq(connection.userId, input.userId),
+					eq(connection.status, 'active')
+				)
+			)
+			.for('update');
+		if (!row) throw new ConnectionGone('Connection not found or revoked');
+
+		const before = row.allFolders
+			? []
+			: (
+					await tx
+						.select({ id: connectionFolder.folderId })
+						.from(connectionFolder)
+						.where(eq(connectionFolder.connectionId, row.id))
+				).map((r) => r.id);
+		const allFolders = input.folderIds === 'all';
+		const after = input.folderIds === 'all' ? [] : [...new Set(input.folderIds)];
+		// From all folders to some, the chosen ones are listed as added, but that narrows access.
+		const someToSome = !row.allFolders && !allFolders;
+		const foldersAdded = row.allFolders ? after : after.filter((id) => !before.includes(id));
+		const foldersRemoved = someToSome ? before.filter((id) => !after.includes(id)) : [];
+		const change: ScopeChange = {
+			access: input.access === row.access ? null : input.access,
+			allFolders: allFolders === row.allFolders ? null : allFolders,
+			foldersAdded,
+			foldersRemoved,
+			addsAccess: false
+		};
+		change.addsAccess =
+			change.access === 'write' ||
+			change.allFolders === true ||
+			(someToSome && foldersAdded.length > 0);
+
+		const changed =
+			change.access !== null ||
+			change.allFolders !== null ||
+			change.foldersAdded.length > 0 ||
+			change.foldersRemoved.length > 0;
+		if (!changed) return change;
+		if (change.addsAccess && !input.recentSignIn) {
+			throw new RecentSignInRequired('Adding access needs a recent sign-in');
+		}
+
+		// A team admin's cut stays: an edit never gives a connection its team space back.
+		const hidden = new Set(await hiddenTeamFolders(tx, row));
+		if (after.some((id) => hidden.has(id))) {
+			throw new InvalidScopeError('Folder hidden from this connection');
+		}
+		await tx.delete(connectionFolder).where(eq(connectionFolder.connectionId, row.id));
+		await attachFolders(tx, input.userId, row.id, input.folderIds);
+		await tx
+			.update(connection)
+			.set({ access: input.access, allFolders, updatedAt: new Date() })
+			.where(eq(connection.id, row.id));
+		await tx.insert(connectionChange).values({
+			connectionId: row.id,
+			access: change.access,
+			allFolders: change.allFolders,
+			foldersAdded: change.foldersAdded,
+			foldersRemoved: change.foldersRemoved
+		});
+		return change;
+	});
+}
+
 export interface ConnectionSummary {
 	id: string;
 	name: string;
@@ -289,6 +404,10 @@ export interface ConnectionSummary {
 	access: 'read' | 'write';
 	clientName: string | null;
 	folders: string[] | null;
+	/** The chosen folders by id, for the edit form; empty with all folders. */
+	folderIds: string[];
+	/** Team spaces this connection no longer sees, left out of its edit form. */
+	hiddenFolderIds: string[];
 	tokenHint: string | null;
 	createdAt: Date;
 	lastUsedAt: Date | null;
@@ -311,11 +430,20 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 	const ids = shown.filter(({ c }) => !c.allFolders).map(({ c }) => c.id);
 	const folderRows = ids.length
 		? await db
-				.select({ connectionId: connectionFolder.connectionId, path: folder.path })
+				.select({
+					connectionId: connectionFolder.connectionId,
+					id: folder.id,
+					path: folder.path
+				})
 				.from(connectionFolder)
 				.innerJoin(folder, eq(folder.id, connectionFolder.folderId))
 				.where(inArray(connectionFolder.connectionId, ids))
 		: [];
+	const cuts = await db
+		.select({ id: team.folderId, at: teamMember.connectionsRevokedAt })
+		.from(teamMember)
+		.innerJoin(team, eq(team.id, teamMember.teamId))
+		.where(and(eq(teamMember.userId, userId), isNotNull(teamMember.connectionsRevokedAt)));
 	return shown.map(({ c, clientName }) => ({
 		id: c.id,
 		name: c.name,
@@ -329,6 +457,10 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 					.filter((f) => f.connectionId === c.id)
 					.map((f) => f.path)
 					.sort(),
+		folderIds: c.allFolders
+			? []
+			: folderRows.filter((f) => f.connectionId === c.id).map((f) => f.id),
+		hiddenFolderIds: cuts.filter((t) => t.at && t.at >= c.createdAt).map((t) => t.id),
 		tokenHint: c.tokenHint,
 		createdAt: c.createdAt,
 		lastUsedAt: c.lastUsedAt,

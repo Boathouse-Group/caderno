@@ -46,10 +46,31 @@
 	} from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
+	import RecentSignInDialog from '../admin/RecentSignInDialog.svelte';
+	import { RecentSignIn } from '../admin/recent-sign-in.svelte';
+	import ConnectionEdit from './ConnectionEdit.svelte';
 	import type { PageProps } from './$types';
-	import type { ClientMessage, TokenMessage } from './+page.server';
+	import type { ClientMessage, EditOutcome, TokenMessage } from './+page.server';
 
 	let { data, form: actionForm }: PageProps = $props();
+
+	// An edit that adds access waits for this window when the sign-in is not recent.
+	const recent = new RecentSignIn(
+		untrack(() => data.signIn.freshUntil),
+		untrack(() => data.signIn.freshMinutes)
+	);
+	const editOutcome = $derived(
+		actionForm && 'edit' in actionForm ? (actionForm as EditOutcome) : null
+	);
+	const recentAnswer = $derived(
+		actionForm && 'recent' in actionForm ? (actionForm.recent as RecentAnswer) : null
+	);
+	/** The connection whose edit is open, from `?edit=`, so the edit works without scripts. */
+	const editing = $derived(page.url.searchParams.get('edit'));
+	const saved = $derived(page.url.searchParams.get('saved'));
+	const editHref = (id: string) =>
+		`${resolve('/settings/connections')}?edit=${id}#connection-${id}`;
 
 	const {
 		form,
@@ -129,7 +150,12 @@
 </svelte:head>
 
 {#snippet connectionCard(c: (typeof data.connections)[number])}
-	<Card as="li" class="flex flex-col gap-4" data-testid="connection-card">
+	<Card
+		as="li"
+		id="connection-{c.id}"
+		class="flex scroll-mt-6 flex-col gap-4"
+		data-testid="connection-card"
+	>
 		<div class="flex flex-wrap items-start justify-between gap-4">
 			<div class="flex min-w-0 flex-col gap-2">
 				<h3 class="text-2xl break-words">{c.name}</h3>
@@ -149,21 +175,43 @@
 				</div>
 			</div>
 			{#if c.status === 'active'}
-				<form
-					method="POST"
-					action="?/revoke"
-					use:enhance={askFirst(ask, {
-						title: m.settings_revoke_confirm_title(),
-						description: m.settings_revoke_confirm_body({ name: c.name }),
-						action: m.settings_revoke(),
-						danger: true
-					})}
-				>
-					<input type="hidden" name="id" value={c.id} />
-					<Button type="submit" data-variant="danger">{m.settings_revoke()}</Button>
-				</form>
+				<div class="flex flex-wrap gap-3">
+					{#if editing !== c.id}
+						<Button data-variant="secondary">
+							{#snippet render({ props })}
+								<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() -->
+								<a
+									{...props}
+									type={undefined}
+									href={editHref(c.id)}
+									data-sveltekit-replacestate
+									data-testid="connection-edit-open"
+								>
+									{m.settings_edit()}<span class="sr-only"> {c.name}</span>
+								</a>
+								<!-- eslint-enable svelte/no-navigation-without-resolve -->
+							{/snippet}
+						</Button>
+					{/if}
+					<form
+						method="POST"
+						action="?/revoke"
+						use:enhance={askFirst(ask, {
+							title: m.settings_revoke_confirm_title(),
+							description: m.settings_revoke_confirm_body({ name: c.name }),
+							action: m.settings_revoke(),
+							danger: true
+						})}
+					>
+						<input type="hidden" name="id" value={c.id} />
+						<Button type="submit" data-variant="danger">{m.settings_revoke()}</Button>
+					</form>
+				</div>
 			{/if}
 		</div>
+		{#if saved === c.id && editing !== c.id}
+			<Alert kind="success" data-testid="connection-edit-saved">{m.settings_edit_saved()}</Alert>
+		{/if}
 		<p class="text-ink-muted">
 			{#if c.status === 'revoked' && c.revokedAt}
 				{m.settings_revoked_on({ date: formatDateTime(c.revokedAt) })}
@@ -174,6 +222,17 @@
 			{/if}
 			· {m.settings_created_on({ date: formatDateTime(c.createdAt) })}
 		</p>
+		{#if c.status === 'active' && editing === c.id}
+			<ConnectionEdit
+				connection={c}
+				folderList={data.folders}
+				{recent}
+				freshMinutes={data.signIn.freshMinutes}
+				email={data.signIn.email}
+				outcome={editOutcome?.edit.id === c.id ? editOutcome : null}
+				{recentAnswer}
+			/>
+		{/if}
 	</Card>
 {/snippet}
 
@@ -520,6 +579,8 @@
 		{@render revokedList()}
 	{/if}
 </div>
+
+<RecentSignInDialog {recent} email={data.signIn.email} hasPasskey={data.signIn.hasPasskey} />
 
 <AlertDialog controller={ask.controller}>
 	<AlertDialogBackdrop />

@@ -2,8 +2,9 @@ import type { SubmitFunction } from '$app/forms';
 import type { Question } from '#lib/confirm.ts';
 
 /**
- * The Admin tab's recent sign-in in the browser: whether the sign-in is recent, and the window
- * that makes it recent again. An action that needs it waits for the window, then goes on.
+ * The recent sign-in in the browser (the Admin tab, and connection edits that add access):
+ * whether the sign-in is recent, and the window that makes it recent again. An action that
+ * needs it waits for the window, then goes on.
  */
 export class RecentSignIn {
 	open = $state(false);
@@ -54,13 +55,15 @@ const posting = new WeakSet<HTMLFormElement>();
 export function guarded(
 	recent: RecentSignIn,
 	ask?: (question: Question) => Promise<boolean>,
-	question?: Question
+	question?: Question,
+	/** Whether this post needs the recent sign-in; every post does without it. */
+	needed: () => boolean = () => true
 ): SubmitFunction {
 	return async ({ cancel, formElement, submitter }) => {
 		if (posting.has(formElement)) {
 			posting.delete(formElement);
 		} else {
-			if (!(await recent.ensure())) return cancel();
+			if (needed() && !(await recent.ensure())) return cancel();
 			if (question && ask && !(await ask(question))) return cancel();
 		}
 		return async ({ result, update }) => {

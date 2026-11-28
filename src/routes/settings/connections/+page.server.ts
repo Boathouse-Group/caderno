@@ -1,12 +1,21 @@
-import { error, fail } from '@sveltejs/kit';
+import { error, fail, redirect } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import {
+	ConnectionGone,
 	createApiToken,
+	editConnection,
 	InvalidScopeError,
 	listConnections,
+	RecentSignInRequired,
 	revokeConnection
 } from '#lib/server/connections.ts';
+import {
+	confirmCodeAction,
+	recentSignInState,
+	sendCodeAction
+} from '#lib/server/admin/recent-sign-in.ts';
+import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { sendFlowEmail } from '#lib/server/emails/engine.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
@@ -14,6 +23,7 @@ import { listFolders, recentNotes, scopeChoices } from '#lib/server/notes/worksp
 import {
 	apiTokenSchema,
 	clientIdSchema,
+	connectionEditSchema,
 	connectionIdSchema,
 	manualClientSchema
 } from '#lib/schemas/auth.ts';
@@ -40,16 +50,23 @@ export type ClientMessage =
 	| { kind: 'not_found' }
 	| { kind: 'failed' };
 
+/** Why an edit changed nothing; `reauth` when it adds access and the sign-in is not recent. */
+export interface EditOutcome {
+	edit: { id: string; error?: 'invalid' | 'folders' | 'gone' };
+	reauth?: boolean;
+}
+
 export const load: PageServerLoad = async ({ locals, request }) => {
 	if (!locals.user) error(401, 'not_signed_in');
 	const scope = siteScope(locals.user.id);
-	const [connections, folders, recent, clients, guide] = await Promise.all([
+	const [connections, folders, recent, clients, guide, signIn] = await Promise.all([
 		listConnections(locals.user.id),
 		listFolders(scope),
 		recentNotes(scope, 500),
 		listManualClients(request.headers),
 		// Every guide, Gemini Enterprise's included: the choice is read in the page, not here.
-		guideContext(true)
+		guideContext(true),
+		recentSignInState(locals)
 	]);
 	const tokenForm = await superValidate(
 		{ name: '', access: 'read', folders: 'all', folderIds: [] },
@@ -68,7 +85,8 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 		clients,
 		clientForm,
 		connectorUrl: guide.connectorUrl,
-		guide
+		guide,
+		signIn
 	};
 };
 
@@ -104,6 +122,47 @@ export const actions: Actions = {
 		}
 		return { form };
 	},
+
+	/**
+	 * New access and folders for a connection or token, in place. Adding access needs a recent
+	 * sign-in (the window on the page); removing it does not.
+	 */
+	edit: async ({ request, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const body = await request.formData();
+		const posted = body.get('id');
+		const id = typeof posted === 'string' ? posted : '';
+		const input = connectionEditSchema.safeParse({
+			...Object.fromEntries(body),
+			folderIds: body.getAll('folderIds')
+		});
+		if (!input.success) return fail(400, { edit: { id, error: 'invalid' } } satisfies EditOutcome);
+		try {
+			await editConnection({
+				userId: locals.user.id,
+				connectionId: input.data.id,
+				access: input.data.access,
+				folderIds: input.data.folders === 'all' ? 'all' : input.data.folderIds,
+				recentSignIn: isFreshSignIn(locals.session)
+			});
+		} catch (err) {
+			if (err instanceof RecentSignInRequired) {
+				return fail(403, { edit: { id }, reauth: true } satisfies EditOutcome);
+			}
+			if (err instanceof InvalidScopeError) {
+				return fail(400, { edit: { id, error: 'folders' } } satisfies EditOutcome);
+			}
+			if (err instanceof ConnectionGone) {
+				return fail(404, { edit: { id, error: 'gone' } } satisfies EditOutcome);
+			}
+			throw err;
+		}
+		redirect(303, `/settings/connections?saved=${input.data.id}#connection-${input.data.id}`);
+	},
+
+	/** The recent sign-in's two steps, for an edit that adds access. */
+	sendCode: (event) => sendCodeAction(event, 'connections'),
+	confirmCode: (event) => confirmCodeAction(event),
 
 	createToken: async ({ request, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');

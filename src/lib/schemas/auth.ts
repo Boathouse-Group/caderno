@@ -65,6 +65,16 @@ export const apiTokenSchema = z
 
 export const connectionIdSchema = z.object({ id: z.uuid() });
 
+/** A new access and folder choice for an existing connection or API token. */
+export const connectionEditSchema = z
+	.object({
+		id: z.uuid(),
+		access: scopeShape.access,
+		folders: scopeShape.folders,
+		folderIds: scopeShape.folderIds
+	})
+	.refine(someFoldersNeedOne.check, someFoldersNeedOne.params);
+
 /** A manual OAuth client: a name, its redirect addresses (one per line) and how it signs in. */
 export const manualClientSchema = z.object({
 	name: z.string().trim().min(1).max(60),

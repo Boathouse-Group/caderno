@@ -13,7 +13,13 @@ import {
 } from '#lib/server/db/schema.ts';
 import { folderIdsByPath } from '#lib/server/notes/service.ts';
 import { listTrash } from '#lib/server/notes/history.ts';
-import { createApiToken, scopeForApiToken } from '#lib/server/connections.ts';
+import {
+	createApiToken,
+	editConnection,
+	InvalidScopeError,
+	listConnections,
+	scopeForApiToken
+} from '#lib/server/connections.ts';
 import { maySendSignInLink, mayCreateAccount } from '#lib/server/instance/signups.ts';
 import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
@@ -536,6 +542,33 @@ describe('administration', () => {
 		});
 		expect((await mountsForScope((await scopeForApiToken(fresh))!)).length).toBe(1);
 		expect(await kinds(teamId)).toContain('connections_revoked');
+	});
+
+	it('keeps the cut when the person edits a connection made before it', async () => {
+		const { admin, members, teamId } = await teamWith(1);
+		const [ana] = members;
+		const [space] = await db
+			.select({ folderId: team.folderId })
+			.from(team)
+			.where(eq(team.id, teamId));
+		const { token, connection: made } = await createApiToken({
+			userId: ana,
+			name: 'laptop',
+			access: 'read',
+			folderIds: [space.folderId]
+		});
+		await revokeMemberConnections(admin, ana);
+		const edit = { userId: ana, connectionId: made.id, recentSignIn: true };
+		await expect(
+			editConnection({ ...edit, access: 'write', folderIds: [space.folderId] })
+		).rejects.toBeInstanceOf(InvalidScopeError);
+		const listed = (await listConnections(ana)).find((c) => c.id === made.id)!;
+		expect(listed.hiddenFolderIds).toEqual([space.folderId]);
+		// All folders: the edit applies, and the team space stays hidden.
+		await editConnection({ ...edit, access: 'write', folderIds: 'all' });
+		const scope = (await scopeForApiToken(token))!;
+		expect(scope.canWrite).toBe(true);
+		expect(await mountsForScope(scope)).toEqual([]);
 	});
 
 	it('never loses its last admin', async () => {

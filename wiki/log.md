@@ -1018,3 +1018,13 @@ The owner's review of the Admin tab's texts: seven pt-PT texts reworded ("Envia-
 Tests: `src/lib/server/sign-in/code.spec.ts`, `tests/e2e/admin.e2e.ts`.
 
 Pages: [admin tab](features/admin.md), [sign-in](features/sign-in.md), [emails](features/emails.md), [teams](features/teams.md).
+
+## [2026-11-28] feature | Editing a connection
+
+The owner's criteria for editing a connection or an API token: "Edit" in each card of `/settings/connections` with the consent screen's choices through the same `ScopeFields`, at `?edit=<id>` so it works without scripts; the change applies at the next request with the same token; more access needs a recent sign-in through the Admin tab's window (now `RecentSignInDialog.svelte`, with the server steps shared from `src/lib/server/admin/recent-sign-in.ts`), less access needs none; every change in `connection_change` (migration `0017`) by folder id, shown in the activity view with the person's own folder names. Checked between the token and the access decision: the JWT carries only `cid` and `azp` (its `scope` claim holds OpenID scopes no tool reads), API tokens resolve by hash, `/mcp` reads the scope from the database on every request, and nothing caches it. Edge cases: no plan limit, revoked connections refused, a folder gone while chosen refused, a team space an admin hid stays hidden, shared folders as mounts.
+
+Decision: [0095](decisions/0095-editing-a-connection-in-place.md).
+
+Tests: `src/lib/server/connections.spec.ts` (the same OAuth connection and the same API token before and after an edit, every tool refusing a removed folder), `src/lib/server/teams/teams.spec.ts`, `src/lib/server/admin/recent-sign-in.spec.ts`, `tests/e2e/connection-edit.e2e.ts` (new: the same OAuth access token before and after, the window and its code, the no-script path, a revoked connection).
+
+Pages: [connections and OAuth](features/connections-and-oauth.md), [API tokens](features/api-tokens.md), [versions and activity](features/versions-and-activity.md), [sign-in](features/sign-in.md), [architecture overview](architecture/overview.md), [index](index.md).

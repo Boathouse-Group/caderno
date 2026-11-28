@@ -1,6 +1,12 @@
 import { and, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { connection, connectionUsage, note, noteVersion } from '#lib/server/db/schema.ts';
+import {
+	connection,
+	connectionChange,
+	connectionUsage,
+	note,
+	noteVersion
+} from '#lib/server/db/schema.ts';
 import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
 import { ensureFolders, recordVersion, updateContent, type NoteRow, type Tx } from './service';
@@ -267,6 +273,15 @@ export interface ConnectionActivity {
 	reads: number;
 	writes: number;
 	recent: { path: string; kind: VersionSummary['kind']; createdAt: Date; version: number }[];
+	/** Changes the person made to its access, newest first; folders by id. */
+	changes: {
+		id: string;
+		createdAt: Date;
+		access: 'read' | 'write' | null;
+		allFolders: boolean | null;
+		foldersAdded: string[];
+		foldersRemoved: string[];
+	}[];
 }
 
 /** Reads and writes per connection over the last `days` days, with the latest changes each made. */
@@ -309,8 +324,22 @@ export async function listActivity(userId: string, days = 30): Promise<Connectio
 			.where(and(eq(noteVersion.connectionId, c.id), gte(noteVersion.createdAt, since)))
 			.orderBy(desc(noteVersion.createdAt))
 			.limit(10);
-		if (usage.reads + usage.writes + recent.length === 0 && c.status !== 'active') continue;
-		result.push({ ...c, reads: usage.reads, writes: usage.writes, recent });
+		const changes = await db
+			.select({
+				id: connectionChange.id,
+				createdAt: connectionChange.createdAt,
+				access: connectionChange.access,
+				allFolders: connectionChange.allFolders,
+				foldersAdded: connectionChange.foldersAdded,
+				foldersRemoved: connectionChange.foldersRemoved
+			})
+			.from(connectionChange)
+			.where(and(eq(connectionChange.connectionId, c.id), gte(connectionChange.createdAt, since)))
+			.orderBy(desc(connectionChange.createdAt))
+			.limit(10);
+		const quiet = usage.reads + usage.writes + recent.length + changes.length === 0;
+		if (quiet && c.status !== 'active') continue;
+		result.push({ ...c, reads: usage.reads, writes: usage.writes, recent, changes });
 	}
 	return result;
 }

@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # Connections and OAuth
@@ -41,7 +41,7 @@ Every authorization creates a new connection, even for a client the person conne
 
 ### The connection record
 
-Table `connection`: name, kind (`oauth` now, `api_token` later), access (`read` or `write`), all folders or the rows of `connection_folder`, status (`pending`, `active`, `revoked`), client id, last use. On every MCP request the server loads the connection and resolves the scope from it, so a revocation takes effect on the next call, even for an access token that has not expired.
+Table `connection`: name, kind (`oauth` now, `api_token` later), access (`read` or `write`), all folders or the rows of `connection_folder`, status (`pending`, `active`, `revoked`), client id, last use. On every MCP request the server loads the connection and resolves the scope from it, so a revocation or an edit takes effect on the next call, even for an access token that has not expired. The access token carries only the connection id (`cid`) and the client (`azp`), never the access or the folders.
 
 ### Enforcement
 
@@ -50,6 +50,17 @@ The scope applies inside every tool ([MCP connector](mcp-connector.md)). Private
 ### Settings
 
 `/settings/connections` opens with the block "Connected assistants" when there is at least one assistant connection: the list of active connections with name, client, access, folders, last use and creation date, and a button to revoke each (with a confirmation). The block has no connector link and no Copy button, since the guide below holds the link. With no connection the block is absent and the page opens straight on "Connect an assistant". Revoked connections stay visible for 30 days in a collapsed list ("N revoked in the last 30 days") directly under the list of connections, or at the end of the page when there is no active assistant connection. Revoking marks the connection revoked and revokes its refresh tokens in the authorization server; its access tokens are refused at `/mcp` from the next request. Last use is recorded at most once a minute.
+
+### Editing a connection
+
+Built 2026-11-28 ([decision 0095](../decisions/0095-editing-a-connection-in-place.md)); proved by `src/lib/server/connections.spec.ts`, `src/lib/server/teams/teams.spec.ts` and `tests/e2e/connection-edit.e2e.ts`.
+
+- Each active connection's card has "Edit" beside "Revoke" (the button's accessible name includes the connection's name). It opens the edit in the card at `?edit=<id>`, with or without JavaScript: "Change its access", the line "To give it more access, you need a sign-in from the last 10 minutes.", the consent screen's choices through the same `ScopeFields` (read only or read and write; all folders or only some, with the same folder picker and search), "Save" and "Cancel". It opens on what the connection has now; a folder that is no longer on offer (deleted, private, no longer shared) is not shown and drops out when saved.
+- **The change applies at the assistant's next request**, with the same access token or refresh token: no reconnect and no new sign-in in the assistant. The scope is read from the database on every request and no token carries it (see "The connection record").
+- **More access needs a recent sign-in** (10 minutes): read only to read and write, "only some" to "all folders", or a folder that was not chosen. With an older sign-in, "Save" opens the Admin tab's window ("Confirm it is you"): a passkey first when the account has one, else "Send me a code by email"; after the code the edit saves with what was chosen, and nothing opens a new tab. The code's email says to type it in the Assistants and tokens tab and has no link. Without JavaScript, the card shows the code's steps; after "Confirmed. Make the change again." the person saves again. **Less access needs nothing**, "all folders" to some folders included. The server checks it in the edit's transaction.
+- A saved edit lands on `?saved=<id>` with "Saved. The change applies from its next request." in the card. A folder that went away while chosen answers "A folder you chose is no longer available. Check the list and save again."; a connection revoked meanwhile answers "This connection was revoked or no longer exists." Nothing changes in either case.
+- An edit is not a new connection: it never meets the assistant limit, and keeps the connection's id, client, history and creation date. A team space hidden from the connection by a team admin's "Revoke all connections" stays hidden: the edit does not offer it ([teams](teams.md)).
+- Each change is recorded for the activity view: access, folder choice, folders added and removed, by folder id ([versions and activity](versions-and-activity.md)).
 
 Below the connections, the section "Connect an assistant" lets the person choose an assistant and shows its step-by-step guide, the same guide as the public page `/ligar/<client>` ([onboarding](onboarding.md)):
 
@@ -76,7 +87,7 @@ One person often runs several assistants with different needs: a read-only one f
 ## Open questions
 
 - Lifetime of access and refresh tokens (today the library defaults).
-- Whether a person can edit the scope of an existing connection or must create a new one.
+- Decided 2026-11-28: a person edits the access and folders of a connection in place ([decision 0095](../decisions/0095-editing-a-connection-in-place.md)). Renaming a connection is not part of the edit.
 - How the connect page presents folders other people shared.
 - Whether revoking should also delete the refresh tokens of that connection in the authorization server, in addition to refusing them at `/mcp`.
 

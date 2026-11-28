@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-28
 ---
 
 # Versions and activity
@@ -22,7 +22,7 @@ Built 2026-11-26 and proved by `tests/e2e/history.e2e.ts` and `src/lib/server/no
 - **History page** (`/history/<note path>`, "History" button on the note): every version with its kind (created, edited, moved, deleted, restored), who made it (the name of one of the person's own connections, "you, on the site", or "A person you share this folder with" for a change by someone else, whose connection names stay theirs, [decision 0046](../decisions/0046-other-peoples-connections-stay-unnamed.md)) and when; any version opens rendered and "Restore this version" makes it the current content as a new version. A version larger than the note cap (saved before it existed) is refused with the plain "too long" message ([decision 0042](../decisions/0042-a-byte-cap-per-note.md)).
 - **Recycle bin** (`/trash`, linked under the notes list): deleted notes with when and by whom, with the same labels as the history.
 - The team space's history and recycle bin, for its admins, keep the member's name and the connection's name ([teams](teams.md)). Restore puts the note back at its path, or at `<name> (restored).md` when that path is taken again. "Delete for good" removes the note and its history.
-- **Activity** (`/settings/activity`): per connection, reads and changes in the last 30 days and its latest changes with links to the version. Every successful tool call of a connection counts once per day in `connection_usage` (reads: the read tools; changes: the write tools).
+- **Activity** (`/settings/activity`): per connection, reads and changes in the last 30 days and its latest changes with links to the version. Every successful tool call of a connection counts once per day in `connection_usage` (reads: the read tools; changes: the write tools). Under "Changes to its access" each card lists the person's edits of the connection's scope in the period, newest first, up to 10: "Access: Read and write", "Folders: All folders", "Folders added: …", "Folders removed: …" ([decision 0095](../decisions/0095-editing-a-connection-in-place.md)). The table `connection_change` keeps folders by id; the page shows the person's own name for each (an own path, or a mount's `@name`), or "a folder no longer available".
 - Changes made on the site ([notes and folders](notes-and-folders.md)) are versions like any other, made by "you, on the site". Renaming a folder writes a move version for each of its notes and moves its notes in the recycle bin with it; deleting a folder sends each of its notes to the recycle bin with a delete version ([decision 0035](../decisions/0035-notes-and-folders-on-the-site.md)).
 - The recycle bin does not count toward the note limit ([plans and limits](plans-and-limits.md)).
 - A note in the recycle bin leaves every person's favourites and comes back to them when restored; "Delete for good" deletes its favourites ([home and favourites](home-and-favourites.md)).

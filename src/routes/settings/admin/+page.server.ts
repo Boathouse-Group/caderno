@@ -1,9 +1,7 @@
 import { error, fail, type ActionFailure } from '@sveltejs/kit';
-import { count, eq } from 'drizzle-orm';
 import type { z } from 'zod';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { db } from '#lib/server/db/index.ts';
-import { passkey } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import {
 	AdminError,
@@ -26,8 +24,12 @@ import {
 import { adminLog, recordAdminAction } from '#lib/server/admin/log.ts';
 import { ACTIVE_DAYS, instanceStatus } from '#lib/server/admin/status.ts';
 import { EMAIL_FAILURE_RETENTION_DAYS } from '#lib/server/emails/failures.ts';
-import { FRESH_SIGN_IN_MINUTES, isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
-import { confirmRecentSignInCode, sendRecentSignInCode } from '#lib/server/admin/recent-sign-in.ts';
+import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
+import {
+	confirmCodeAction,
+	recentSignInState,
+	sendCodeAction
+} from '#lib/server/admin/recent-sign-in.ts';
 import {
 	saveSettingsAction,
 	settingsFormData,
@@ -39,7 +41,6 @@ import { noLimitsForEveryone, plansEnabled, setPlanByAdmin } from '#lib/server/p
 import { pricesIn, pricingConfig } from '#lib/server/site/pricing.ts';
 import {
 	accountDeletionSchema,
-	recentSignInCodeSchema,
 	accountTargetSchema,
 	addAdminSchema,
 	planChangeSchema,
@@ -51,17 +52,7 @@ import type { Actions, PageServerLoad, RequestEvent } from './$types';
 
 const PAGE = '/settings/admin';
 
-/** What the recent sign-in's two steps answer. */
-export type RecentAnswer =
-	| 'sent'
-	| 'confirmed'
-	| 'limited'
-	| 'error'
-	| 'failed'
-	| 'malformed'
-	| 'invalid'
-	| 'attempts'
-	| 'closed';
+export type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
 
 /** The part of the page an action belongs to: its outcome shows there. */
 export type AdminSection = 'accounts' | 'signups' | 'admins';
@@ -149,30 +140,18 @@ export const load: PageServerLoad = async (event) => {
 	const prices = pricesIn(pricingConfig(), getLocale());
 
 	const noLimits = noLimitsForEveryone();
-	const [results, card, admins, signups, status, log, passkeys] = await Promise.all([
+	const [results, card, admins, signups, status, log, recent] = await Promise.all([
 		searchAccounts(q),
 		selected ? accountCard(selected) : null,
 		listAdmins(),
 		signupSettings(),
 		instanceStatus(),
 		adminLog(logCursor),
-		db
-			.select({ n: count() })
-			.from(passkey)
-			.where(eq(passkey.userId, me))
-			.then(([r]) => r.n)
+		recentSignInState(event.locals)
 	]);
 
-	const session = event.locals.session;
 	return {
-		/** Until when the sign-in is recent (ms since the epoch), 0 when it is not. */
-		freshUntil:
-			session && isFreshSignIn(session)
-				? new Date(session.createdAt).getTime() + FRESH_SIGN_IN_MINUTES * 60_000
-				: 0,
-		freshMinutes: FRESH_SIGN_IN_MINUTES,
-		email: event.locals.user!.email,
-		hasPasskey: passkeys > 0,
+		...recent,
 		hosted,
 		search: { q, results, more: results.length >= SEARCH_LIMIT, limit: SEARCH_LIMIT },
 		account: card,
@@ -206,31 +185,13 @@ export const actions: Actions = {
 	/** The recent sign-in, step one: a code by email to the signed-in admin. */
 	sendCode: async (event) => {
 		await requireAdmin(event);
-		const sent = await sendRecentSignInCode(
-			event.locals.user!,
-			event.locals.clientIp,
-			getLocale() === 'en' ? 'en' : 'pt-pt'
-		);
-		if (sent === 'sent') return { recent: 'sent' as const };
-		return fail(sent === 'limited' ? 429 : 500, { recent: sent });
+		return sendCodeAction(event, 'admin');
 	},
 
 	/** Step two: the typed code signs in again, and the page's next request is recent. */
 	confirmCode: async (event) => {
 		await requireAdmin(event);
-		const input = recentSignInCodeSchema.safeParse(
-			Object.fromEntries(await event.request.formData())
-		);
-		if (!input.success) return fail(400, { recent: 'malformed' as const });
-		const checked = await confirmRecentSignInCode(
-			event.locals.user!,
-			input.data.code,
-			event.locals.clientIp,
-			event.request.headers
-		);
-		if (checked === 'confirmed') return { recent: 'confirmed' as const };
-		const status = checked === 'limited' ? 429 : checked === 'failed' ? 500 : 400;
-		return fail(status, { recent: checked });
+		return confirmCodeAction(event);
 	},
 
 	setPlan: adminAction('accounts', async ({ request }, actorId) => {

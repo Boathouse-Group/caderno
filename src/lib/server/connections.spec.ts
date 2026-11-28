@@ -1,19 +1,32 @@
 import { randomUUID } from 'node:crypto';
+import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createUser } from '../../../tests/helpers/users';
+import { shareAccepted } from '../../../tests/helpers/sharing';
 import { db } from './db/index';
-import { connection, oauthClient } from './db/schema';
+import { connection, connectionChange, connectionFolder, oauthClient, user } from './db/schema';
 import {
 	API_TOKEN_PREFIX,
+	ConnectionGone,
 	connectionsOfSameApp,
 	createApiToken,
+	editConnection,
 	InvalidScopeError,
 	listConnections,
+	RecentSignInRequired,
 	revokeConnection,
-	scopeForApiToken
+	scopeForApiToken,
+	scopeForConnection
 } from './connections';
+import { buildMcpServer } from './mcp/server';
+import { listActivity } from './notes/history';
 import { siteScope } from './notes/scope';
 import * as notes from './notes/service';
+import { setPlansConfigForTests } from './plans/config';
+import { LimitError } from './plans/plans';
+import { mountsForScope } from './sharing/sharing';
+import { listSkills } from './skills/skills';
 
 let userId: string;
 
@@ -130,5 +143,321 @@ describe('replacing a connection of the same app', () => {
 		expect((await connectionsOfSameApp(userId, real)).map((c) => c.id)).toEqual([existing.id]);
 		expect(await connectionsOfSameApp(userId, impostor)).toEqual([]);
 		expect(await connectionsOfSameApp(userId, cimd)).toEqual([]);
+	});
+});
+
+/** One MCP request made with an API token, built as `/mcp` builds it: a scope read now. */
+async function withToken<T>(token: string, run: (client: Client) => Promise<T>): Promise<T> {
+	const scope = await scopeForApiToken(token);
+	if (!scope) throw new Error('token refused');
+	const [skills, mounts] = await Promise.all([listSkills(scope), mountsForScope(scope)]);
+	const server = buildMcpServer(scope, skills, mounts);
+	const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+	await server.connect(serverSide);
+	const client = new Client({ name: 'edit-test', version: '1.0.0' });
+	await client.connect(clientSide);
+	try {
+		return await run(client);
+	} finally {
+		await client.close();
+		await server.close();
+	}
+}
+
+function callWithToken(token: string, name: string, args: Record<string, unknown>) {
+	return withToken(token, async (client) => {
+		const result = (await client.callTool({ name, arguments: args })) as {
+			isError?: boolean;
+			content: { type: string; text?: string }[];
+		};
+		return { isError: Boolean(result.isError), text: result.content.map((c) => c.text).join('') };
+	});
+}
+
+function toolsWithToken(token: string) {
+	return withToken(token, async (client) => (await client.listTools()).tools.map((t) => t.name));
+}
+
+describe('editing a connection', () => {
+	async function oauthConnection(access: 'read' | 'write', folderIds: string[] | 'all') {
+		const clientId = `client-${randomUUID()}`;
+		const [row] = await db
+			.insert(connection)
+			.values({
+				userId,
+				name: 'Claude',
+				kind: 'oauth',
+				access,
+				allFolders: folderIds === 'all',
+				status: 'active',
+				clientId
+			})
+			.returning();
+		if (folderIds !== 'all') {
+			await db
+				.insert(connectionFolder)
+				.values(folderIds.map((folderId) => ({ connectionId: row.id, folderId })));
+		}
+		return { id: row.id, clientId };
+	}
+
+	const changesOf = (connectionId: string) =>
+		db.select().from(connectionChange).where(eq(connectionChange.connectionId, connectionId));
+
+	it('applies at the next request with the same token: OAuth', async () => {
+		const work = await folderId('Work');
+		const home = await folderId('Home');
+		const { id, clientId } = await oauthConnection('read', [work]);
+		// The token's claims name only the connection (cid) and the client (azp).
+		const before = (await scopeForConnection(id, clientId))!;
+		expect(before).toMatchObject({ canWrite: false, folderPaths: ['Work'] });
+
+		const change = await editConnection({
+			userId,
+			connectionId: id,
+			access: 'write',
+			folderIds: [work, home],
+			recentSignIn: true
+		});
+		expect(change).toMatchObject({ access: 'write', foldersAdded: [home], addsAccess: true });
+		const after = (await scopeForConnection(id, clientId))!;
+		expect(after.canWrite).toBe(true);
+		expect(after.folderPaths?.sort()).toEqual(['Home', 'Work']);
+	});
+
+	it('applies at the next request with the same token: API token, every tool', async () => {
+		const work = await folderId('Work');
+		const home = await folderId('Home');
+		const { token, connection: made } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'write',
+			folderIds: [work, home]
+		});
+		expect((await callWithToken(token, 'read_note', { path: 'Home/list.md' })).isError).toBe(false);
+
+		await editConnection({
+			userId,
+			connectionId: made.id,
+			access: 'write',
+			folderIds: [work],
+			recentSignIn: false
+		});
+		const read = await callWithToken(token, 'read_note', { path: 'Home/list.md' });
+		expect(read.isError).toBe(true);
+		const listed = await callWithToken(token, 'list_folders', {});
+		expect(listed.text).toContain('Work');
+		expect(listed.text).not.toContain('Home');
+		const notesListed = await callWithToken(token, 'list_notes', {});
+		expect(notesListed.text).not.toContain('Home/list.md');
+		const found = await callWithToken(token, 'search_notes', { query: 'home' });
+		expect(found.text).not.toContain('Home/list.md');
+		const written = await callWithToken(token, 'write_note', {
+			path: 'Home/new.md',
+			content: 'x'
+		});
+		expect(written.isError).toBe(true);
+		expect((await callWithToken(token, 'read_note', { path: 'Work/plan.md' })).isError).toBe(false);
+
+		// Write to read only: the write tools are gone at the next request.
+		await editConnection({
+			userId,
+			connectionId: made.id,
+			access: 'read',
+			folderIds: [work],
+			recentSignIn: false
+		});
+		expect(await toolsWithToken(token)).not.toContain('write_note');
+		await expect(
+			callWithToken(token, 'write_note', { path: 'Work/x.md', content: 'x' })
+		).rejects.toThrow('Tool write_note not found');
+	});
+
+	it('needs a recent sign-in to add access, and none to remove it', async () => {
+		const work = await folderId('Work');
+		const home = await folderId('Home');
+		const { connection: made } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'read',
+			folderIds: [work]
+		});
+		const edit = { userId, connectionId: made.id, recentSignIn: false };
+		for (const more of [
+			{ access: 'write' as const, folderIds: [work] },
+			{ access: 'read' as const, folderIds: [work, home] },
+			{ access: 'read' as const, folderIds: 'all' as const }
+		]) {
+			await expect(editConnection({ ...edit, ...more })).rejects.toBeInstanceOf(
+				RecentSignInRequired
+			);
+		}
+		// Nothing changed and nothing was logged.
+		expect((await listConnections(userId))[0]).toMatchObject({
+			access: 'read',
+			folderIds: [work]
+		});
+		expect(await changesOf(made.id)).toEqual([]);
+
+		// Swapping one folder for another adds one: it needs the sign-in too.
+		await expect(
+			editConnection({ ...edit, access: 'read', folderIds: [home] })
+		).rejects.toBeInstanceOf(RecentSignInRequired);
+		await editConnection({ ...edit, recentSignIn: true, access: 'write', folderIds: 'all' });
+		// From all folders to some, and from write to read: both narrow it.
+		const narrowed = await editConnection({ ...edit, access: 'read', folderIds: [home] });
+		expect(narrowed).toMatchObject({
+			access: 'read',
+			allFolders: false,
+			foldersAdded: [home],
+			addsAccess: false
+		});
+	});
+
+	it('logs what changed by folder id, and nothing for an edit that changes nothing', async () => {
+		const work = await folderId('Work');
+		const home = await folderId('Home');
+		const { connection: made } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'read',
+			folderIds: [work, home]
+		});
+		const edit = { userId, connectionId: made.id, recentSignIn: false };
+		await editConnection({ ...edit, access: 'read', folderIds: [home, work] });
+		expect(await changesOf(made.id)).toEqual([]);
+		await editConnection({ ...edit, access: 'read', folderIds: [work] });
+		const [row] = await changesOf(made.id);
+		expect(row).toMatchObject({
+			access: null,
+			allFolders: null,
+			foldersAdded: [],
+			foldersRemoved: [home]
+		});
+		const [activity] = (await listActivity(userId)).filter((c) => c.id === made.id);
+		expect(activity.changes).toHaveLength(1);
+		expect(JSON.stringify(activity.changes)).not.toContain('Home');
+	});
+
+	it('refuses a revoked or another person’s connection, and a folder deleted while chosen', async () => {
+		const work = await folderId('Work');
+		const { connection: made } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'read',
+			folderIds: 'all'
+		});
+		const other = await createUser();
+		await expect(
+			editConnection({
+				userId: other,
+				connectionId: made.id,
+				access: 'read',
+				folderIds: 'all',
+				recentSignIn: true
+			})
+		).rejects.toBeInstanceOf(ConnectionGone);
+
+		await notes.setFolderFlags(userId, 'Work', { isPrivate: true });
+		await expect(
+			editConnection({
+				userId,
+				connectionId: made.id,
+				access: 'read',
+				folderIds: [work],
+				recentSignIn: true
+			})
+		).rejects.toBeInstanceOf(InvalidScopeError);
+		await expect(
+			editConnection({
+				userId,
+				connectionId: made.id,
+				access: 'read',
+				folderIds: [randomUUID()],
+				recentSignIn: true
+			})
+		).rejects.toBeInstanceOf(InvalidScopeError);
+
+		await revokeConnection(userId, made.id);
+		await expect(
+			editConnection({
+				userId,
+				connectionId: made.id,
+				access: 'write',
+				folderIds: 'all',
+				recentSignIn: true
+			})
+		).rejects.toBeInstanceOf(ConnectionGone);
+	});
+
+	it('is not a new connection: the plan limit does not apply', async () => {
+		setPlansConfigForTests({
+			defaultPlan: 'free',
+			plans: {
+				free: {
+					notes: null,
+					notesPerAcceptedInvite: 0,
+					notesMax: null,
+					assistants: 1,
+					historyDays: null,
+					sharedFolders: null,
+					warnAtNotes: [],
+					checkout: false
+				}
+			}
+		});
+		try {
+			const { connection: made } = await createApiToken({
+				userId,
+				name: 'Only one',
+				access: 'read',
+				folderIds: 'all'
+			});
+			await expect(
+				createApiToken({ userId, name: 'Two', access: 'read', folderIds: 'all' })
+			).rejects.toBeInstanceOf(LimitError);
+			await editConnection({
+				userId,
+				connectionId: made.id,
+				access: 'write',
+				folderIds: 'all',
+				recentSignIn: true
+			});
+			expect((await listConnections(userId))[0].access).toBe('write');
+		} finally {
+			setPlansConfigForTests(undefined);
+		}
+	});
+
+	it('adds and removes a folder someone shared, as a mount', async () => {
+		const owner = await createUser();
+		await notes.writeNote(siteScope(owner), 'Shared/doc.md', 'shared text');
+		const [ownerEmail] = await db
+			.select({ email: user.email })
+			.from(user)
+			.where(eq(user.id, userId));
+		const [sharedId] = await notes.folderIdsByPath(owner, ['Shared']);
+		await shareAccepted({
+			ownerId: owner,
+			folderId: sharedId,
+			email: ownerEmail.email,
+			access: 'write'
+		});
+		const work = await folderId('Work');
+		const { token, connection: made } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'read',
+			folderIds: [work]
+		});
+		expect(await mountsForScope((await scopeForApiToken(token))!)).toEqual([]);
+		const edit = { userId, connectionId: made.id, access: 'read' as const };
+		await expect(
+			editConnection({ ...edit, folderIds: [work, sharedId], recentSignIn: false })
+		).rejects.toBeInstanceOf(RecentSignInRequired);
+		await editConnection({ ...edit, folderIds: [work, sharedId], recentSignIn: true });
+		expect(await mountsForScope((await scopeForApiToken(token))!)).toHaveLength(1);
+		await editConnection({ ...edit, folderIds: [work], recentSignIn: false });
+		expect(await mountsForScope((await scopeForApiToken(token))!)).toEqual([]);
 	});
 });

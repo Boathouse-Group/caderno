@@ -21,6 +21,37 @@
 			delete: m.history_kind_delete(),
 			restore: m.history_kind_restore()
 		})[kind] ?? kind;
+
+	type Change = (typeof data.activity)[number]['changes'][number];
+
+	const folderList = (ids: string[]) =>
+		ids.map((id) => data.folderNames[id] ?? m.activity_folder_gone()).join(', ');
+
+	/** One line per part of a change: the access, the folder choice, and the folders that moved. */
+	function changeParts(change: Change): string[] {
+		const parts: string[] = [];
+		if (change.access) {
+			parts.push(
+				m.activity_change_access({
+					access: change.access === 'write' ? m.connect_access_write() : m.connect_access_read()
+				})
+			);
+		}
+		if (change.allFolders !== null) {
+			parts.push(
+				m.activity_change_folders({
+					folders: change.allFolders ? m.connect_folders_all() : m.connect_folders_some()
+				})
+			);
+		}
+		if (change.foldersAdded.length) {
+			parts.push(m.activity_change_added({ folders: folderList(change.foldersAdded) }));
+		}
+		if (change.foldersRemoved.length) {
+			parts.push(m.activity_change_removed({ folders: folderList(change.foldersRemoved) }));
+		}
+		return parts;
+	}
 </script>
 
 <svelte:head>
@@ -75,6 +106,19 @@
 						</ul>
 					{:else}
 						<p class="text-ink-muted">{m.activity_no_changes()}</p>
+					{/if}
+					{#if c.changes.length > 0}
+						<div class="flex flex-col gap-2" data-testid="activity-access-changes">
+							<h3 class="text-xl font-semibold">{m.activity_changes_title()}</h3>
+							<ul class="flex flex-col gap-1">
+								{#each c.changes as change (change.id)}
+									<li class="flex flex-wrap items-baseline gap-x-3 text-lg">
+										<span class="text-ink-muted">{formatRelative(change.createdAt)}</span>
+										<span class="break-words">{changeParts(change).join(' · ')}</span>
+									</li>
+								{/each}
+							</ul>
+						</div>
 					{/if}
 				</Card>
 			{/each}

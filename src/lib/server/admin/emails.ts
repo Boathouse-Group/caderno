@@ -14,6 +14,9 @@ export interface AdminChange {
 	actorEmail: string | null;
 }
 
+/** The tab the recent sign-in's code is typed in, named by its email. */
+export type CodePlace = 'admin' | 'connections';
+
 export interface Recipient {
 	id: string;
 	email: string;
@@ -50,12 +53,15 @@ export function adminChangeEmail(change: AdminChange, locale: Locale) {
  * The email with the code that makes an admin's sign-in recent: the code only, no link and no
  * button, so it is typed in the tab that asked for it.
  */
-export function adminCodeEmail(code: string, locale: Locale) {
+export function adminCodeEmail(code: string, locale: Locale, place: CodePlace = 'admin') {
 	const app = PUBLIC_APP_NAME;
 	const options = { locale };
 	const subject = m.email_admin_code_subject({ app }, options);
 	const title = m.instance_reauth_title({}, options);
-	const intro = m.email_admin_code_intro({}, options);
+	const intro =
+		place === 'connections'
+			? m.email_connections_code_intro({}, options)
+			: m.email_admin_code_intro({}, options);
 	const expiry = m.email_admin_code_expiry({ minutes: SIGN_IN_MINUTES }, options);
 	const ignore = m.email_magic_link_ignore({}, options);
 	return {
@@ -65,8 +71,13 @@ export function adminCodeEmail(code: string, locale: Locale) {
 	};
 }
 
-export async function sendAdminCodeEmail(to: string, code: string, locale: Locale): Promise<void> {
-	await sendMail({ kind: 'admin-code', to, ...adminCodeEmail(code, locale) });
+export async function sendAdminCodeEmail(
+	to: string,
+	code: string,
+	locale: Locale,
+	place: CodePlace = 'admin'
+): Promise<void> {
+	await sendMail({ kind: 'admin-code', to, ...adminCodeEmail(code, locale, place) });
 }
 
 /**

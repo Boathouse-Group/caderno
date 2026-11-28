@@ -120,6 +120,13 @@
       "when": 1795901902639,
       "tag": "0016_admin_tab",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795907893873,
+      "tag": "0017_connection_change",
+      "breakpoints": true
     }
   ]
 }

@@ -185,6 +185,34 @@ export const connectionFolder = pgTable(
 	(t) => [primaryKey({ columns: [t.connectionId, t.folderId] })]
 );
 
+/**
+ * A change the person made to a connection's access or folders, for their activity view.
+ * Folders by id only: their names are resolved for the person when shown.
+ */
+export const connectionChange = pgTable(
+	'connection_change',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		connectionId: uuid('connection_id')
+			.notNull()
+			.references(() => connection.id, { onDelete: 'cascade' }),
+		/** The new access level, null when it did not change. */
+		access: connectionAccess('access'),
+		/** The new folder choice (true for all folders), null when it did not change. */
+		allFolders: boolean('all_folders'),
+		foldersAdded: uuid('folders_added')
+			.array()
+			.notNull()
+			.default(sql`'{}'::uuid[]`),
+		foldersRemoved: uuid('folders_removed')
+			.array()
+			.notNull()
+			.default(sql`'{}'::uuid[]`),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('connection_change_connection_idx').on(t.connectionId, t.createdAt)]
+);
+
 export const shareAccess = pgEnum('share_access', ['read', 'write']);
 
 /** A share waits for the recipient's answer (decision 0049); only an accepted one is mounted. */

@@ -5,7 +5,6 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import X from '@lucide/svelte/icons/x';
 	import Activity from '@lucide/svelte/icons/activity';
 	import Gauge from '@lucide/svelte/icons/gauge';
 	import ScrollText from '@lucide/svelte/icons/scroll-text';
@@ -22,15 +21,7 @@
 		AlertDialogTitle,
 		createConfirm
 	} from '@ui-sdk/svelte/alert-dialog';
-	import {
-		Dialog,
-		DialogBackdrop,
-		DialogClose,
-		DialogContent,
-		DialogDescription,
-		DialogTitle,
-		type DialogContentState
-	} from '@ui-sdk/svelte/dialog';
+	import type { DialogContentState } from '@ui-sdk/svelte/dialog';
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
@@ -44,6 +35,7 @@
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
 	import InstanceSettingsForm from '#lib/components/instance/InstanceSettingsForm.svelte';
 	import AccountPanel from './AccountPanel.svelte';
+	import RecentSignInDialog from './RecentSignInDialog.svelte';
 	import RecentSignInSteps from './RecentSignInSteps.svelte';
 	import { guarded, RecentSignIn } from './recent-sign-in.svelte';
 	import { actionOn } from './action-url';
@@ -517,27 +509,7 @@
 	{/if}
 </div>
 
-<!-- The recent sign-in, in place: the action waits for it, then goes on. -->
-<Dialog
-	bind:open={recent.open}
-	onOpenChange={(open) => {
-		if (!open) recent.finish(false);
-	}}
->
-	<DialogBackdrop />
-	<DialogContent data-testid="recent-sign-in-dialog">
-		<DialogTitle>{m.instance_reauth_title()}</DialogTitle>
-		<DialogDescription>{m.admin_reauth_dialog_body()}</DialogDescription>
-		<RecentSignInSteps
-			email={data.email}
-			hasPasskey={data.hasPasskey}
-			onconfirmed={() => recent.finish(true)}
-		/>
-		<DialogClose data-variant="icon" aria-label={m.common_close()}>
-			<X aria-hidden="true" />
-		</DialogClose>
-	</DialogContent>
-</Dialog>
+<RecentSignInDialog {recent} email={data.email} hasPasskey={data.hasPasskey} />
 
 <AlertDialog controller={ask.controller}>
 	<AlertDialogBackdrop />

@@ -14,7 +14,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Notes and folders](features/notes-and-folders.md): markdown notes with front matter, wikilinks, folders and tags, created, renamed and deleted on the site too.
 - [Home and favourites](features/home-and-favourites.md): "Home" at the top of the sidebar, the start page with Favourites and Recent, and a star that marks a note for each person.
 - [MCP connector](features/mcp-connector.md): the tools, economical reads, optimistic concurrency and scope enforcement.
-- [Connections and OAuth](features/connections-and-oauth.md): OAuth 2.1, consent with scope, the connection record, settings and manual OAuth clients.
+- [Connections and OAuth](features/connections-and-oauth.md): OAuth 2.1, consent with scope, the connection record, settings, editing a connection's access and folders, and manual OAuth clients.
 - [API tokens](features/api-tokens.md): scoped tokens for agents without OAuth.
 - [Private folders and protected notes](features/private-folders-and-protected-notes.md): content that agents cannot see or cannot change.
 - [Folder sharing](features/folder-sharing.md): sharing a folder with another user, who accepts or declines it, without re-sharing in v1.
@@ -133,6 +133,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0092 Admins without limits, NO_LIMITS and plans by hand](decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md): all through `getPlan`, `NO_LIMITS` only in the environment, a plan's end date read on the fly.
 - [0093 A recent sign-in in a window](decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md): every action of the Admin tab, a passkey or the sign-in code by email in a window, then the action goes on; supersedes 0043.
 - [0094 The status section and email send failures](decisions/0094-the-status-section-and-email-send-failures.md): `APP_VERSION`, the database, the last dump in `operation_run`, failures kept 30 days, totals.
+- [0095 Editing a connection in place](decisions/0095-editing-a-connection-in-place.md): access and folders of a connection or token changed in the settings, at the next request with the same token, a recent sign-in only to add access, each change in the activity view by folder id.
 
 ## Operations
 
