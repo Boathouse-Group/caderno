@@ -1,0 +1,426 @@
+/**
+ * A person's whole workspace: their own notebook plus the folders shared with them,
+ * which appear as `@<mount>/…`. Same API as the notes service; paths of shared notes
+ * are translated to and from the owner's notebook here, and nowhere else.
+ */
+import {
+	MOUNT_PREFIX,
+	mountPath,
+	mountKey,
+	mountsForScope,
+	resolveMount,
+	scopeInMount,
+	splitMountPath,
+	type Mount
+} from '#lib/server/sharing/sharing.ts';
+import { NoteError, isWithin, type Scope } from './scope';
+import * as service from './service';
+
+export type {
+	EditInput,
+	FolderRenameResult,
+	FolderSummary,
+	ListFilters,
+	NoteMetadata,
+	NoteSummary,
+	NoteWithContent,
+	ReadResult,
+	SearchHit,
+	WriteResult
+} from './service';
+export { applyEdit } from './service';
+
+/*
+ * Skills in a shared folder give instructions to the owner's assistants, so only the owner
+ * changes them; team skills are active for every member without acceptance, so only team
+ * admins change them. The notes service enforces this on the normalised path
+ * (`Scope.skillsLocked`), for writes and for the links a move rewrites.
+ */
+
+async function inMount<T>(
+	scope: Scope,
+	path: string,
+	own: () => Promise<T>,
+	shared: (target: { mount: Mount; ownerPath: string; scope: Scope }) => Promise<T>
+): Promise<T> {
+	const target = await resolveMount(scope, path);
+	return target ? shared(target) : own();
+}
+
+export async function readNote(
+	scope: Scope,
+	path: string,
+	opts: { section?: string; outline?: boolean } = {}
+): Promise<service.ReadResult> {
+	return inMount(
+		scope,
+		path,
+		() => service.readNote(scope, path, opts),
+		async (t) => {
+			const r = await service.readNote(t.scope, t.ownerPath, opts);
+			return { ...r, path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
+export async function writeNote(
+	scope: Scope,
+	path: string,
+	content: string,
+	opts: { expectedVersion?: number } = {}
+): Promise<service.WriteResult> {
+	return inMount(
+		scope,
+		path,
+		() => service.writeNote(scope, path, content, opts),
+		async (t) => {
+			const r = await service.writeNote(t.scope, t.ownerPath, content, opts);
+			return { ...r, path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
+export async function editNote(
+	scope: Scope,
+	path: string,
+	input: service.EditInput
+): Promise<service.WriteResult> {
+	return inMount(
+		scope,
+		path,
+		() => service.editNote(scope, path, input),
+		async (t) => {
+			const r = await service.editNote(t.scope, t.ownerPath, input);
+			return { ...r, path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
+export async function deleteNote(scope: Scope, path: string): Promise<{ path: string }> {
+	return inMount(
+		scope,
+		path,
+		() => service.deleteNote(scope, path),
+		async (t) => {
+			const r = await service.deleteNote(t.scope, t.ownerPath);
+			return { path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
+export async function moveNote(
+	scope: Scope,
+	from: string,
+	to: string
+): Promise<service.MoveResult> {
+	const pair = await samePlace(scope, from, to);
+	if (!pair) return service.moveNote(scope, from, to);
+	const { source, target } = pair;
+	const r = await service.moveNote(source.scope, source.ownerPath, target.ownerPath);
+	return {
+		...r,
+		from: mountPath(source.mount, r.from),
+		to: mountPath(source.mount, r.to),
+		updatedLinks: r.updatedLinks.map((p) => mountPath(source.mount, p))
+	};
+}
+
+type Resolved = NonNullable<Awaited<ReturnType<typeof resolveMount>>>;
+
+/** Both paths in the own notebook (null), or both in the same mount; anything else is refused. */
+async function samePlace(
+	scope: Scope,
+	from: string,
+	to: string
+): Promise<{ source: Resolved; target: Resolved } | null> {
+	const source = await resolveMount(scope, from);
+	const target = await resolveMount(scope, to);
+	if (!source && !target) return null;
+	if (!source || !target || source.mount.shareId !== target.mount.shareId) {
+		throw new NoteError(
+			'invalid_request',
+			'A note can only move inside the same notebook or the same shared folder',
+			'across'
+		);
+	}
+	return { source, target };
+}
+
+/** The root of a mount belongs to its owner (or is the team space): it is never renamed or deleted from inside. */
+function assertNotMountRoot(t: Resolved): void {
+	if (t.ownerPath === t.mount.folderPath) {
+		throw new NoteError(
+			'forbidden',
+			'A shared folder or a team space cannot be renamed or deleted from inside it',
+			'mount_root'
+		);
+	}
+}
+
+/** Whose recycle bin a deleted note of this path goes to: the person's, a share owner's or the team's. */
+export async function binOf(scope: Scope, path: string): Promise<'own' | 'share' | 'team'> {
+	return (await resolveMount(scope, path))?.mount.kind ?? 'own';
+}
+
+export async function canChangeNote(scope: Scope, path: string): Promise<boolean> {
+	return inMount(
+		scope,
+		path,
+		() => service.canChangeNote(scope, path),
+		(t) => service.canChangeNote(t.scope, t.ownerPath)
+	);
+}
+
+export async function createFolder(scope: Scope, path: string): Promise<{ path: string }> {
+	return inMount(
+		scope,
+		path,
+		() => service.createFolder(scope, path),
+		async (t) => {
+			const r = await service.createFolder(t.scope, t.ownerPath);
+			return { path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
+export async function renameFolder(
+	scope: Scope,
+	from: string,
+	to: string
+): Promise<service.FolderRenameResult> {
+	const pair = await samePlace(scope, from, to);
+	if (!pair) return service.renameFolder(scope, from, to);
+	const { source, target } = pair;
+	assertNotMountRoot(source);
+	assertNotMountRoot(target);
+	const r = await service.renameFolder(source.scope, source.ownerPath, target.ownerPath);
+	return {
+		...r,
+		from: mountPath(source.mount, r.from),
+		to: mountPath(source.mount, r.to),
+		updatedLinks: r.updatedLinks.map((p) => mountPath(source.mount, p))
+	};
+}
+
+export async function deleteFolder(
+	scope: Scope,
+	path: string
+): Promise<{ path: string; deleted: number }> {
+	return inMount(
+		scope,
+		path,
+		() => service.deleteFolder(scope, path),
+		async (t) => {
+			assertNotMountRoot(t);
+			const r = await service.deleteFolder(t.scope, t.ownerPath);
+			return { ...r, path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
+export async function getNoteMetadata(scope: Scope, path: string): Promise<service.NoteMetadata> {
+	return inMount(
+		scope,
+		path,
+		() => service.getNoteMetadata(scope, path),
+		async (t) => {
+			const r = await service.getNoteMetadata(t.scope, t.ownerPath);
+			return {
+				...r,
+				path: mountPath(t.mount, r.path),
+				backlinks: r.backlinks.map((p) => mountPath(t.mount, p))
+			};
+		}
+	);
+}
+
+/** Mounts a listing may cover, and the folder filter translated into each owner's notebook. */
+async function mountsFor(
+	scope: Scope,
+	folder: string | undefined
+): Promise<{ mount: Mount; folder: string }[]> {
+	const parts = folder ? splitMountPath(folder) : null;
+	if (folder && !parts) return [];
+	const mounts = await mountsForScope(scope);
+	if (!parts) return mounts.map((m) => ({ mount: m, folder: m.folderPath }));
+	const m = mounts.find((x) => mountKey(x.mount) === mountKey(parts.mount));
+	if (!m) return [];
+	return [{ mount: m, folder: parts.rest ? `${m.folderPath}/${parts.rest}` : m.folderPath }];
+}
+
+export async function listNotes(
+	scope: Scope,
+	filters: service.ListFilters = {}
+): Promise<service.NoteSummary[]> {
+	const own =
+		filters.folder && splitMountPath(filters.folder) ? [] : await service.listNotes(scope, filters);
+	const shared = await Promise.all(
+		(await mountsFor(scope, filters.folder)).map(async ({ mount, folder }) =>
+			(await service.listNotes(scopeInMount(scope, mount), { ...filters, folder })).map((n) => ({
+				...n,
+				path: mountPath(mount, n.path)
+			}))
+		)
+	);
+	const all = [...own, ...shared.flat()];
+	all.sort((a, b) =>
+		filters.sortBy === 'modified'
+			? b.updatedAt.getTime() - a.updatedAt.getTime()
+			: a.path.localeCompare(b.path)
+	);
+	return all.slice(0, Math.min(Math.max(filters.limit ?? 100, 1), 500));
+}
+
+export interface WorkspaceFolder extends service.FolderSummary {
+	/** Set on shared folders: who owns them and what the person may do. */
+	shared?: {
+		ownerName: string;
+		access: 'read' | 'write';
+		shareId: string;
+		kind: 'share' | 'team';
+		/** The person may not change the skills here (see `scopeInMount`). */
+		skillsLocked: boolean;
+	};
+}
+
+export async function listFolders(scope: Scope): Promise<WorkspaceFolder[]> {
+	const own = await service.listFolders(scope);
+	const shared = await Promise.all(
+		(await mountsForScope(scope)).map(async (m) => {
+			const folders = await service.listFolders(scopeInMount(scope, m));
+			return folders
+				.filter((f) => isWithin(f.path, m.folderPath))
+				.map((f) => ({
+					...f,
+					path: mountPath(m, f.path),
+					isProtected: f.isProtected || m.access === 'read',
+					shared: {
+						ownerName: m.ownerName,
+						access: m.access,
+						shareId: m.shareId,
+						kind: m.kind,
+						skillsLocked: Boolean(scopeInMount(scope, m).skillsLocked)
+					}
+				}));
+		})
+	);
+	return [...own, ...shared.flat()];
+}
+
+export async function listTags(scope: Scope): Promise<{ tag: string; count: number }[]> {
+	const counts = new Map<string, number>();
+	const add = (rows: { tag: string; count: number }[]) =>
+		rows.forEach((r) => counts.set(r.tag, (counts.get(r.tag) ?? 0) + r.count));
+	add(await service.listTags(scope));
+	for (const m of await mountsForScope(scope)) add(await service.listTags(scopeInMount(scope, m)));
+	return [...counts]
+		.map(([tag, count]) => ({ tag, count }))
+		.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
+}
+
+export async function searchNotes(
+	scope: Scope,
+	query: string,
+	limit = 20
+): Promise<service.SearchHit[]> {
+	const own = await service.searchNotes(scope, query, limit);
+	const shared = await Promise.all(
+		(await mountsForScope(scope)).map(async (m) =>
+			(await service.searchNotes(scopeInMount(scope, m), query, limit)).map((h) => ({
+				...h,
+				path: mountPath(m, h.path)
+			}))
+		)
+	);
+	// Ranks are per query, so take results in turns: own first, then each share.
+	const lists = [own, ...shared];
+	const merged: service.SearchHit[] = [];
+	for (let i = 0; merged.length < limit && lists.some((l) => i < l.length); i++) {
+		for (const l of lists) if (i < l.length && merged.length < limit) merged.push(l[i]);
+	}
+	return merged;
+}
+
+export async function notesWithContent(
+	scope: Scope,
+	filter: { folder?: string; folderNamed?: string; limit?: number } = {}
+): Promise<service.NoteWithContent[]> {
+	const own =
+		filter.folder && splitMountPath(filter.folder)
+			? []
+			: await service.notesWithContent(scope, filter);
+	const shared = await Promise.all(
+		(await mountsFor(scope, filter.folder)).map(async ({ mount, folder }) =>
+			(await service.notesWithContent(scopeInMount(scope, mount), { ...filter, folder })).map(
+				(n) => ({ ...n, path: mountPath(mount, n.path) })
+			)
+		)
+	);
+	return [...own, ...shared.flat()]
+		.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
+		.slice(0, filter.limit ?? 200);
+}
+
+/** True for paths inside a folder shared by someone else. */
+export function isSharedPath(path: string): boolean {
+	return path.trim().startsWith(MOUNT_PREFIX);
+}
+
+export async function recentNotes(scope: Scope, limit = 10): Promise<service.NoteSummary[]> {
+	return listNotes(scope, { sortBy: 'modified', limit });
+}
+
+/** The id of a note the scope can read, own or in a mount; not_found otherwise. */
+export async function noteIdAt(scope: Scope, path: string): Promise<string> {
+	return inMount(
+		scope,
+		path,
+		() => service.noteIdAt(scope, path),
+		(t) => service.noteIdAt(t.scope, t.ownerPath)
+	);
+}
+
+/**
+ * The notes among `ids` that the scope can read now, at the path the person sees: own notes,
+ * and notes of the mounts it may use (private sub-folders and the recycle bin left out).
+ */
+export async function notesByIds(
+	scope: Scope,
+	ids: string[]
+): Promise<(service.NoteSummary & { id: string })[]> {
+	if (ids.length === 0) return [];
+	const own = await service.notesByIds(scope, ids);
+	const shared = await Promise.all(
+		(await mountsForScope(scope)).map(async (m) =>
+			(await service.notesByIds(scopeInMount(scope, m), ids)).map((n) => ({
+				...n,
+				path: mountPath(m, n.path)
+			}))
+		)
+	);
+	const seen = new Set<string>();
+	return [...own, ...shared.flat()].filter((n) => !seen.has(n.id) && seen.add(n.id));
+}
+
+/**
+ * Folders a connection or token can be limited to: own folders that are not private,
+ * and the root of each folder shared with the person (by its owner's folder id). `recent` are
+ * the notes changed last (`recentNotes`): each choice says when one of its notes last changed.
+ */
+export function scopeChoices(
+	folders: WorkspaceFolder[],
+	recent: { path: string; updatedAt: Date }[] = []
+): { id: string; path: string; notes: number; lastUsed: Date | null }[] {
+	return folders
+		.filter((f) => (f.shared ? !f.path.includes('/') : !f.isPrivate))
+		.map(({ id, path, notes }) => ({ id, path, notes, lastUsed: lastChange(recent, path) }));
+}
+
+/** When a note in the folder or its sub-folders last changed, among `notes`. */
+function lastChange(notes: { path: string; updatedAt: Date }[], folder: string): Date | null {
+	let last: Date | null = null;
+	for (const n of notes) {
+		if (n.path.startsWith(`${folder}/`) && (!last || n.updatedAt > last)) last = n.updatedAt;
+	}
+	return last;
+}

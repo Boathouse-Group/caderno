@@ -1,0 +1,62 @@
+# Image built from the repository's Dockerfile and pushed to a registry the cluster can pull
+# from, e.g. `docker build -t registry.example.com/notebook:0.1.0 .`. Required.
+image:
+  repository: ''
+  tag: ''
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# Settings pinned in the environment. Without them, the setup wizard asks for the public
+# address, email, sign-ups and name, and saves them in the persistent volume. Pinned
+# settings show read-only in the app. Keys: ORIGIN, PUBLIC_APP_NAME, SMTP_HOST, SMTP_PORT,
+# SMTP_SECURE, SMTP_USER, MAIL_FROM, SIGNUPS, SIGNUP_ALLOW, TEAM_CREATION, OIDC_ISSUER,
+# OIDC_NAME, OIDC_CLIENT_ID, SUPPORT_EMAIL.
+settings: {}
+#  ORIGIN: https://notes.example.com
+
+# Name of an existing Secret whose keys become environment variables, for values that
+# must not sit in values.yaml (SMTP_PASS, OIDC_CLIENT_SECRET, BETTER_AUTH_SECRET).
+existingSecret: ''
+
+# Holds the settings file: the wizard's choices and the generated auth secret. Keep it.
+persistence:
+  size: 1Gi
+  storageClass: ''
+
+service:
+  type: ClusterIP
+  port: 80
+
+# The reverse proxies whose X-Forwarded-For the app believes (TRUSTED_PROXIES), as IP
+# addresses or CIDR ranges separated by commas: the addresses of your ingress controller's
+# pods, e.g. the cluster's pod range `10.42.0.0/16` on k3s. Empty: none, and every request
+# counts as coming from the ingress itself, so all people share one set of request limits.
+trustedProxies: ''
+
+# The largest request body (BODY_SIZE_LIMIT): the zip import needs 50 MB and its form.
+bodySizeLimit: 52M
+
+ingress:
+  enabled: false
+  className: ''
+  host: ''
+  annotations: {}
+  # A TLS Secret for the host, e.g. issued by cert-manager.
+  tlsSecretName: ''
+
+resources: {}
+
+# PostgreSQL inside the release. Set enabled to false and externalDatabase.url to use your own.
+postgresql:
+  enabled: true
+  image: postgres:16
+  # Generated on install when empty and kept on upgrades, if the chart can ask the cluster.
+  # Required when it cannot (helm template, Argo CD). Any characters.
+  password: ''
+  storage:
+    size: 5Gi
+    storageClass: ''
+
+externalDatabase:
+  # postgres://user:password@host:5432/database
+  url: ''

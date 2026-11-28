@@ -1,0 +1,118 @@
+import { error, fail, redirect } from '@sveltejs/kit';
+import { message, setError, superValidate } from 'sveltekit-superforms/server';
+import { LimitError } from '#lib/server/plans/plans.ts';
+import { zod4 } from 'sveltekit-superforms/adapters';
+import { auth } from '#lib/server/auth.ts';
+import {
+	connectionsOfSameApp,
+	createPendingOAuthConnection,
+	InvalidScopeError
+} from '#lib/server/connections.ts';
+import { logger } from '#lib/server/logger.ts';
+import { clientInfo, signedOAuthQuery } from '#lib/server/oauth-flow.ts';
+import { siteScope } from '#lib/server/notes/scope.ts';
+import { listFolders, recentNotes, scopeChoices } from '#lib/server/notes/workspace.ts';
+import { connectSchema } from '#lib/schemas/auth.ts';
+import { appPaths } from '#lib/paths.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+/**
+ * Where an assistant's authorization is turned into a connection: the user names it
+ * and picks its access and folders. Better Auth sends the user here after sign-in
+ * (postLogin page) with a signed copy of the authorization request.
+ */
+export const load: PageServerLoad = async ({ url, locals }) => {
+	const query = await signedOAuthQuery(url);
+	if (!query) error(400, 'invalid_oauth_request');
+	if (!locals.user) redirect(303, `${appPaths.login}?${query.toString()}`);
+
+	const client = await clientInfo(query.get('client_id')!);
+	const scope = siteScope(locals.user.id);
+	const [all, recent] = await Promise.all([listFolders(scope), recentNotes(scope, 500)]);
+	const folders = scopeChoices(all, recent);
+	const form = await superValidate(
+		{
+			name: client.name.slice(0, 60),
+			access: 'write',
+			folders: 'all',
+			folderIds: [],
+			replace: true
+		},
+		zod4(connectSchema),
+		{ errors: false }
+	);
+	// Shown on the page: a dynamically registered client can pick any name, the address it returns to is harder to fake.
+	const returnHost = new URL(query.get('redirect_uri')!).host;
+	const sameApp = await connectionsOfSameApp(locals.user.id, client.clientId);
+	return { form, client, folders, returnHost, sameApp };
+};
+
+function resultUrl(result: unknown): string | null {
+	const r = result as { url?: unknown } | null;
+	return r && typeof r.url === 'string' ? r.url : null;
+}
+
+export const actions: Actions = {
+	allow: async ({ request, url, locals }) => {
+		if (!locals.user || !locals.session) error(401, 'not_signed_in');
+		const query = await signedOAuthQuery(url);
+		if (!query) error(400, 'invalid_oauth_request');
+		const form = await superValidate(request, zod4(connectSchema));
+		if (!form.valid) return fail(400, { form });
+
+		const sameName = (await connectionsOfSameApp(locals.user.id, query.get('client_id')!)).filter(
+			(c) => c.name.trim().toLowerCase() === form.data.name.trim().toLowerCase()
+		);
+		try {
+			await createPendingOAuthConnection({
+				userId: locals.user.id,
+				sessionId: locals.session.id,
+				clientId: query.get('client_id')!,
+				name: form.data.name,
+				access: form.data.access,
+				folderIds: form.data.folders === 'all' ? 'all' : form.data.folderIds,
+				replaceIds: form.data.replace ? sameName.map((c) => c.id) : []
+			});
+		} catch (err) {
+			if (err instanceof InvalidScopeError) return setError(form, 'folderIds._errors', err.message);
+			if (err instanceof LimitError) {
+				return message(form, { kind: 'limit', limit: err.limit, max: err.max }, { status: 403 });
+			}
+			throw err;
+		}
+
+		let next: string | null;
+		try {
+			const continued = await auth.api.oauth2Continue({
+				body: { postLogin: true, oauth_query: query.toString() },
+				headers: request.headers
+			});
+			next = resultUrl(continued);
+			// The scope was chosen above, so the consent step is answered right away.
+			if (next && new URL(next, url).pathname === appPaths.connect) {
+				const consented = await auth.api.oauth2Consent({
+					body: { accept: true, oauth_query: new URL(next, url).searchParams.toString() },
+					headers: request.headers
+				});
+				next = resultUrl(consented);
+			}
+		} catch (err) {
+			logger.error({ err }, 'oauth continue failed');
+			error(400, 'oauth_flow_failed');
+		}
+		if (!next) error(500, 'oauth_flow_failed');
+		// The authorization server already checked this against the client's registered redirect URIs.
+		redirect(303, next, { external: true });
+	},
+
+	deny: async ({ request, url, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const query = await signedOAuthQuery(url);
+		if (!query) error(400, 'invalid_oauth_request');
+		const denied = await auth.api.oauth2Consent({
+			body: { accept: false, oauth_query: query.toString() },
+			headers: request.headers
+		});
+		redirect(303, resultUrl(denied) ?? appPaths.notes, { external: true });
+	}
+};

@@ -1,0 +1,319 @@
+/*
+ * The cascade layers, lowest first (decision 0059). `ui-sdk` holds the behaviour CSS the library
+ * adds to the page once a component mounts (closed popups hidden, the browser's popover box
+ * removed); declared here first, it loses to everything else wherever its CSS lands, constructed
+ * style sheets included, which come after every sheet of the page. Then Tailwind's own order:
+ * `theme` (tokens), `base` (preflight and our element defaults), `components` (the look of the
+ * ui-sdk parts, in theme.css) and `utilities`, so a class still wins. A `@layer` statement may
+ * come before `@import`.
+ */
+@layer ui-sdk, theme, base, components, utilities;
+
+@import 'tailwindcss';
+@import './theme.css';
+@plugin '@tailwindcss/forms';
+@plugin '@tailwindcss/typography';
+
+/*
+ * Rendered notes: the typography plugin, tuned to our tokens. Always used with `prose`, and
+ * written as `.prose-note.prose` so it wins over the plugin's own sizes and grey colours.
+ */
+@utility prose-note {
+	&.prose {
+		--tw-prose-body: var(--color-ink);
+		--tw-prose-headings: var(--color-ink);
+		--tw-prose-lead: var(--color-ink-soft);
+		--tw-prose-links: var(--color-navy);
+		--tw-prose-bold: var(--color-ink);
+		--tw-prose-counters: var(--color-ink-soft);
+		--tw-prose-bullets: var(--color-ink-muted);
+		--tw-prose-hr: var(--color-line);
+		--tw-prose-quotes: var(--color-ink);
+		--tw-prose-quote-borders: var(--color-sky);
+		--tw-prose-captions: var(--color-ink-muted);
+		--tw-prose-code: var(--color-ink);
+		--tw-prose-pre-code: var(--color-ink);
+		--tw-prose-pre-bg: var(--color-wash);
+		--tw-prose-th-borders: var(--color-line-strong);
+		--tw-prose-td-borders: var(--color-line);
+		/* The reading column: 715 px, whatever the type size. */
+		max-width: 44.6875rem;
+		/*
+		 * 15 px at every width, so the long notes an assistant writes fit (decision 0062). Headings
+		 * are in `em` and scale with it.
+		 */
+		font-size: var(--text-note);
+		line-height: var(--text-note--line-height);
+		/* A long word or address wraps instead of widening the page on a phone. */
+		overflow-wrap: anywhere;
+	}
+
+	/*
+	 * A note in the notebook, from 1024 px (decision 0063): every block takes the whole note
+	 * column, open or collapsed, so all end at one right edge and collapsing the sidebar gives
+	 * the note all the room it frees. The page's 1280 px limit caps the column. The layout's
+	 * `data-sidebar` is in the first HTML, so nothing jumps.
+	 */
+	@media (width >= 64rem) {
+		[data-sidebar] &.prose {
+			max-width: none;
+		}
+	}
+
+	/* List markers in the tertiary text colour, a little larger than the plugin's, so they show. */
+	& :where(ul > li)::marker {
+		font-size: 1.15em;
+	}
+
+	& :where(ol > li)::marker {
+		font-weight: 600;
+	}
+
+	/* A task item shows its checkbox where the bullet would be, and no bullet. */
+	& :where(li.task-list-item) {
+		list-style: none;
+	}
+
+	& :where(li.task-list-item input[type='checkbox']) {
+		width: 1em;
+		height: 1em;
+		margin: 0 0.5em 0 -1.5em;
+		vertical-align: -0.125em;
+		border: 1px solid var(--color-ink-muted);
+		border-radius: var(--radius-check);
+	}
+
+	/* Checked: the theme's sky fill and ink mark, inside a navy outline. */
+	& :where(li.task-list-item input[type='checkbox']:checked) {
+		border-color: var(--color-navy);
+	}
+
+	/*
+	 * A table fills the column, like the text. One wider than the column scrolls sideways inside
+	 * its box, the `.table-scroll` the renderer puts around every table, which the reader makes
+	 * reachable by keyboard and labels with a line below it. The box takes the table's margins,
+	 * since margins do not reach out of a scroll box.
+	 */
+	& :where(.table-scroll) {
+		max-width: 100%;
+		margin-block: 1.75em;
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+	}
+
+	& > :where(.table-scroll:first-child) {
+		margin-top: 0;
+	}
+
+	& > :where(.table-scroll:last-child) {
+		margin-bottom: 0;
+	}
+
+	& :where(.table-scroll > table) {
+		margin-block: 0;
+		overflow-wrap: normal;
+	}
+
+	& :where(.table-scroll[data-wide]) {
+		margin-bottom: 0.5em;
+	}
+
+	& :where(pre) {
+		overflow-wrap: normal;
+	}
+
+	/* One typeface inside a note: headings differ from the text by size and weight only. */
+	& :where(h1, h2, h3, h4, h5, h6) {
+		font-family: var(--font-note);
+		font-variation-settings: normal;
+		letter-spacing: normal;
+	}
+
+	& :where(h1, h2) {
+		font-weight: 700;
+	}
+
+	& :where(h3, h4, h5, h6) {
+		font-weight: 600;
+	}
+
+	& :where(a) {
+		text-underline-offset: 3px;
+		text-decoration-thickness: 1px;
+	}
+
+	& :where(code):not(:where(pre code)) {
+		background-color: var(--color-wash);
+		border-radius: var(--radius-tag);
+		padding: 0.1em 0.35em;
+		font-weight: 500;
+	}
+
+	& :where(code):not(:where(pre code))::before,
+	& :where(code):not(:where(pre code))::after {
+		content: none;
+	}
+
+	& :where(pre) {
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-card);
+	}
+
+	& :where(.wikilink-missing) {
+		color: var(--color-ink-muted);
+		text-decoration: underline dashed;
+		text-underline-offset: 3px;
+		cursor: help;
+	}
+
+	/* An image in a note: never loaded, its alt text in a dashed box instead. */
+	& :where(.image-placeholder) {
+		display: inline-block;
+		padding: 0.1em 0.5em;
+		border: 1px dashed var(--color-line-strong);
+		border-radius: var(--radius-tag);
+		color: var(--color-ink-soft);
+		font-style: normal;
+	}
+
+	/* The link that opens a blocked image in a new tab: small, beside the placeholder. */
+	& :where(.image-link) {
+		font-size: 0.875em;
+		color: var(--color-ink-muted);
+		text-decoration: underline;
+		text-underline-offset: 3px;
+		overflow-wrap: anywhere;
+	}
+
+	/*
+	 * A diagram keeps its natural size (mermaid.ts). One wider than the column scrolls sideways
+	 * inside its box, centred while it fits, and from its left edge when it does not.
+	 */
+	& :where(.mermaid-diagram) {
+		display: flex;
+		margin-block: 1.75em;
+		padding: 1.25rem;
+		border: 1px solid var(--color-line);
+		border-radius: var(--radius-card);
+		background-color: var(--color-surface);
+		overflow-x: auto;
+		overscroll-behavior-x: contain;
+	}
+
+	& :where(.mermaid-diagram > svg) {
+		flex-shrink: 0;
+		margin-inline: auto;
+	}
+
+	& :where(.mermaid-diagram[data-wide]) {
+		margin-bottom: 0.5em;
+	}
+
+	& :where(.diagram-hint, .table-hint) {
+		margin-top: 0;
+		font-size: 0.85em;
+		color: var(--color-ink-muted);
+	}
+}
+
+/*
+ * The legal and docs pages of the site, rendered like notes (`NoteHtml kind="page"`): they keep
+ * the site's large reading type, 19 px on a phone and 20 px from 640 px (decision 0052), and its
+ * Fraunces headings. Three classes, so it wins over `prose-note`.
+ */
+@utility prose-page {
+	&.prose-note.prose {
+		font-size: 1.1875rem;
+		line-height: 1.7;
+
+		@media (width >= 40rem) {
+			font-size: 1.25rem;
+			line-height: 1.75;
+		}
+	}
+
+	&.prose-note.prose :where(h1, h2, h3, h4, h5, h6) {
+		font-family: var(--font-display);
+		font-weight: 600;
+		font-variation-settings: 'opsz' 72;
+		letter-spacing: -0.01em;
+	}
+}
+
+/*
+ * Page transitions, with the View Transitions API (`onNavigate` in +layout.svelte and
+ * `src/lib/components/site/page-transition.ts`). While one runs, `<html>` carries
+ * `data-page-transition`: `section` names the whole content area and the header's marker,
+ * `inner` only the area of the section marked `data-page-transition-inner`. Everything else,
+ * the header and the logo line included, swaps at once. The layout starts none with reduced
+ * motion, and a browser without the API swaps at once.
+ */
+@layer base {
+	:root {
+		--page-transition-duration: 300ms;
+		--page-transition-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+	}
+
+	:root[data-page-transition='section'] #main,
+	:root[data-page-transition='inner'] [data-page-transition-inner] {
+		view-transition-name: page;
+	}
+
+	:root[data-page-transition='section'] .nav-marker {
+		view-transition-name: nav-marker;
+	}
+
+	::view-transition-old(root),
+	::view-transition-new(root) {
+		animation: none;
+	}
+
+	/*
+	 * The new page appears where it belongs at once, so a page left scrolled down does not slide
+	 * in from where the old one was.
+	 */
+	::view-transition-group(page) {
+		animation: none;
+	}
+
+	/* The old page fades out in 40 % of the time; the new one rises 12 px into place. */
+	::view-transition-old(page) {
+		animation: page-out calc(var(--page-transition-duration) * 0.4) var(--page-transition-ease) both;
+	}
+
+	::view-transition-new(page) {
+		animation: page-in var(--page-transition-duration) var(--page-transition-ease) both;
+	}
+
+	/* Inside a section the old page goes at once, so two pages never show through each other. */
+	:root[data-page-transition='inner']::view-transition-old(page) {
+		animation: none;
+		opacity: 0;
+	}
+
+	/* The marker slides over the header's labels, multiplied so they show through it. */
+	::view-transition-group(nav-marker) {
+		animation-duration: var(--page-transition-duration);
+		animation-timing-function: var(--page-transition-ease);
+		mix-blend-mode: multiply;
+	}
+
+	::view-transition-old(nav-marker),
+	::view-transition-new(nav-marker) {
+		animation-duration: var(--page-transition-duration);
+		animation-timing-function: var(--page-transition-ease);
+	}
+
+	@keyframes page-out {
+		to {
+			opacity: 0;
+		}
+	}
+
+	@keyframes page-in {
+		from {
+			opacity: 0;
+			transform: translateY(12px);
+		}
+	}
+}

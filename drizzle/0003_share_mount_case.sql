@@ -1,0 +1,2 @@
+DROP INDEX "share_grantee_mount_idx";--> statement-breakpoint
+CREATE UNIQUE INDEX "share_grantee_mount_idx" ON "share" USING btree ("grantee_id",lower("mount_name")) WHERE "share"."grantee_id" is not null;

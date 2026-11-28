@@ -1,0 +1,120 @@
+/**
+ * What a caller may see and change. Every note operation takes one.
+ * The site user gets `siteScope`; agents get the scope of their connection.
+ */
+export interface Scope {
+	/** Whose notes this scope reads and writes. */
+	userId: string;
+	/** Who acts, when it is not the owner: the recipient working in a shared folder. */
+	actorId?: string;
+	/** Null when the caller is the user on the site. */
+	connectionId: string | null;
+	canWrite: boolean;
+	/** Folder paths the caller is limited to (sub-folders included). Null means every folder. */
+	folderPaths: string[] | null;
+	/**
+	 * Folders shared with this user that the caller may use, when `folderPaths` is set.
+	 * With `folderPaths` null every share is in scope.
+	 */
+	sharedFolderIds?: string[];
+	/** Mounted folders this connection no longer sees: a team space whose admin revoked the person's connections. */
+	hiddenFolderIds?: string[];
+	/** For a recipient inside a shared folder: the owner's path of that folder, never shown to them. */
+	pathBase?: string;
+	/**
+	 * Inside a mounted folder whose skills the actor may not change: skills give instructions
+	 * to the assistants of the owner (`share`) or of every member (`team`).
+	 */
+	skillsLocked?: 'share' | 'team';
+	/** Agents never see private folders and never write protected notes. */
+	agent: boolean;
+}
+
+export function siteScope(userId: string): Scope {
+	return { userId, connectionId: null, canWrite: true, folderPaths: null, agent: false };
+}
+
+/**
+ * Why a change was refused, for callers that explain it in their own words (the site):
+ * `access` read-only access, `protected` a protected note or folder, `skills_team` and
+ * `skills_share` a skills folder the caller may not change, `marked` a folder that is or
+ * holds a private or protected folder, `shared` a folder that is or holds a shared folder,
+ * `hidden` a folder that holds content the caller cannot see or change, `mount_root` the
+ * root of a mounted folder, `across` a move between two notebooks.
+ */
+export type NoteErrorReason =
+	| 'access'
+	| 'protected'
+	| 'skills_team'
+	| 'skills_share'
+	| 'marked'
+	| 'shared'
+	| 'hidden'
+	| 'mount_root'
+	| 'across';
+
+export class NoteError extends Error {
+	constructor(
+		readonly code:
+			| 'not_found'
+			| 'forbidden'
+			| 'read_only'
+			| 'conflict'
+			| 'exists'
+			| 'invalid_path'
+			| 'invalid_request'
+			| 'limit'
+			| 'storage_full'
+			| 'too_large',
+		message: string,
+		readonly reason?: NoteErrorReason
+	) {
+		super(message);
+	}
+}
+
+/**
+ * Normalises a user or agent supplied path. Adds `.md` when missing.
+ * Rejects empty segments, `.` and `..`, and control characters.
+ */
+export function normalizeNotePath(input: string): string {
+	const path = normalizeFolderPath(input);
+	if (!path) throw new NoteError('invalid_path', 'A note path is required');
+	return /\.md$/i.test(path) ? path : `${path}.md`;
+}
+
+export function normalizeFolderPath(input: string): string {
+	const trimmed = input
+		.trim()
+		.replace(/\\/g, '/')
+		.replace(/^\/+|\/+$/g, '');
+	if (trimmed === '') return '';
+	const segments = trimmed.split('/').map((s) => s.trim());
+	// A leading "@" names a folder shared by someone else (see sharing); own paths never start with it.
+	if (segments[0].startsWith('@')) throw new NoteError('invalid_path', `Invalid path: "${input}"`);
+	for (const s of segments) {
+		// Control characters, and the characters that wikilinks use as syntax.
+		// eslint-disable-next-line no-control-regex
+		if (s === '' || s === '.' || s === '..' || /[\u0000-\u001f[\]|#^]/.test(s)) {
+			throw new NoteError('invalid_path', `Invalid path: "${input}"`);
+		}
+	}
+	const path = segments.join('/');
+	if (path.length > 512) throw new NoteError('invalid_path', 'Path is too long');
+	return path;
+}
+
+export function parentFolder(path: string): string {
+	const i = path.lastIndexOf('/');
+	return i === -1 ? '' : path.slice(0, i);
+}
+
+/** Every ancestor folder of a path, outermost first ("a/b/c.md" -> ["a", "a/b"]). */
+export function ancestorFolders(path: string): string[] {
+	const parts = path.split('/').slice(0, -1);
+	return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+
+export function isWithin(path: string, folderPath: string): boolean {
+	return folderPath === '' || path === folderPath || path.startsWith(`${folderPath}/`);
+}

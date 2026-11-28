@@ -1,0 +1,544 @@
+import { sql } from 'drizzle-orm';
+import {
+	boolean,
+	check,
+	customType,
+	date,
+	index,
+	integer,
+	jsonb,
+	pgEnum,
+	pgTable,
+	primaryKey,
+	text,
+	timestamp,
+	uniqueIndex,
+	uuid
+} from 'drizzle-orm/pg-core';
+import { user } from './auth.schema';
+
+const tsvector = customType<{ data: string }>({
+	dataType: () => 'tsvector'
+});
+
+const timestamps = {
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+};
+
+/**
+ * Folder paths have no leading or trailing slash ("Projects/Work").
+ * A folder exists explicitly so it can be empty and carry flags.
+ */
+export const folder = pgTable(
+	'folder',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		path: text('path').notNull(),
+		/** Visible on the site, invisible to every agent. Applies to sub-folders. */
+		isPrivate: boolean('is_private').notNull().default(false),
+		/** Agents can read but not write. Applies to sub-folders. */
+		isProtected: boolean('is_protected').notNull().default(false),
+		...timestamps
+	},
+	(t) => [uniqueIndex('folder_owner_path_idx').on(t.ownerId, t.path)]
+);
+
+/** Note paths include the `.md` extension ("Projects/Work/Plan.md"). */
+export const note = pgTable(
+	'note',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		path: text('path').notNull(),
+		content: text('content').notNull(),
+		frontmatter: jsonb('frontmatter').$type<Record<string, unknown>>().notNull().default({}),
+		tags: text('tags')
+			.array()
+			.notNull()
+			.default(sql`'{}'::text[]`),
+		/** Wikilink targets as written, without alias or heading. */
+		links: text('links')
+			.array()
+			.notNull()
+			.default(sql`'{}'::text[]`),
+		/** Agents can read but not write. */
+		isProtected: boolean('is_protected').notNull().default(false),
+		/** Came from a starter vault: never counts toward the note limit. */
+		isTemplate: boolean('is_template').notNull().default(false),
+		version: integer('version').notNull().default(1),
+		search: tsvector('search').generatedAlwaysAs(
+			sql`to_tsvector('simple', coalesce(path, '') || ' ' || coalesce(content, ''))`
+		),
+		/** Bytes of `content`, summed per owner for the storage cap. */
+		sizeBytes: integer('size_bytes').generatedAlwaysAs(sql`octet_length(content)`),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }),
+		...timestamps
+	},
+	(t) => [
+		uniqueIndex('note_owner_path_live_idx')
+			.on(t.ownerId, t.path)
+			.where(sql`${t.deletedAt} is null`),
+		// Every note of an owner, the recycle bin included: the storage total is an index-only sum.
+		index('note_owner_size_idx').on(t.ownerId, t.sizeBytes),
+		index('note_search_idx').using('gin', t.search),
+		index('note_tags_idx').using('gin', t.tags),
+		index('note_links_idx').using('gin', t.links)
+	]
+);
+
+export const changeKind = pgEnum('change_kind', ['create', 'update', 'move', 'delete', 'restore']);
+
+/** One row per write. `content` is the state after the change. */
+export const noteVersion = pgTable(
+	'note_version',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		noteId: uuid('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		version: integer('version').notNull(),
+		kind: changeKind('kind').notNull(),
+		path: text('path').notNull(),
+		content: text('content').notNull(),
+		actorUserId: text('actor_user_id').references(() => user.id, { onDelete: 'set null' }),
+		/** Null when the change came from the site. */
+		connectionId: uuid('connection_id').references(() => connection.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [uniqueIndex('note_version_note_version_idx').on(t.noteId, t.version)]
+);
+
+/**
+ * A note a person marked as a favourite: their own, or one of a shared folder or team space.
+ * It follows the note (same id) through renames, moves and the recycle bin, and goes with the
+ * note or the person. Read only through `favourites.ts`, which shows notes the person can read.
+ */
+export const favourite = pgTable(
+	'favourite',
+	{
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		noteId: uuid('note_id')
+			.notNull()
+			.references(() => note.id, { onDelete: 'cascade' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [primaryKey({ columns: [t.userId, t.noteId] }), index('favourite_note_idx').on(t.noteId)]
+);
+
+export const connectionKind = pgEnum('connection_kind', ['oauth', 'api_token']);
+export const connectionAccess = pgEnum('connection_access', ['read', 'write']);
+export const connectionStatus = pgEnum('connection_status', ['pending', 'active', 'revoked']);
+
+/**
+ * One authorization of one agent: an OAuth consent (referenced by its
+ * consent reference id) or an API token. Holds the scope every tool enforces.
+ */
+export const connection = pgTable(
+	'connection',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		kind: connectionKind('kind').notNull(),
+		access: connectionAccess('access').notNull(),
+		allFolders: boolean('all_folders').notNull(),
+		status: connectionStatus('status').notNull().default('pending'),
+		/** OAuth client id, for display and audit. */
+		clientId: text('client_id'),
+		/** Browser session that is completing the OAuth consent. */
+		pendingSessionId: text('pending_session_id'),
+		/** SHA-256 of the API token. The token itself is shown once. */
+		tokenHash: text('token_hash').unique(),
+		tokenHint: text('token_hint'),
+		lastUsedAt: timestamp('last_used_at', { withTimezone: true }),
+		revokedAt: timestamp('revoked_at', { withTimezone: true }),
+		...timestamps
+	},
+	(t) => [
+		index('connection_user_idx').on(t.userId),
+		index('connection_pending_idx').on(t.pendingSessionId)
+	]
+);
+
+/** Folders a connection may see when `allFolders` is false. Sub-folders included. */
+export const connectionFolder = pgTable(
+	'connection_folder',
+	{
+		connectionId: uuid('connection_id')
+			.notNull()
+			.references(() => connection.id, { onDelete: 'cascade' }),
+		folderId: uuid('folder_id')
+			.notNull()
+			.references(() => folder.id, { onDelete: 'cascade' })
+	},
+	(t) => [primaryKey({ columns: [t.connectionId, t.folderId] })]
+);
+
+export const shareAccess = pgEnum('share_access', ['read', 'write']);
+
+/** A share waits for the recipient's answer (decision 0049); only an accepted one is mounted. */
+export const shareStatus = pgEnum('share_status', ['pending', 'accepted', 'declined']);
+
+/**
+ * A folder shared by its owner with another person (option A: the folder keeps its
+ * owner). Once the recipient accepts it, they see it as `@<mountName>/…`. Until the
+ * invited email has an account, `granteeId` is null.
+ */
+export const share = pgTable(
+	'share',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		folderId: uuid('folder_id')
+			.notNull()
+			.references(() => folder.id, { onDelete: 'cascade' }),
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		granteeEmail: text('grantee_email').notNull(),
+		granteeId: text('grantee_id').references(() => user.id, { onDelete: 'cascade' }),
+		access: shareAccess('access').notNull(),
+		status: shareStatus('status').notNull().default('pending'),
+		/** When the recipient accepted or declined. */
+		respondedAt: timestamp('responded_at', { withTimezone: true }),
+		/** Set when the share is accepted; null while it is pending or declined. */
+		mountName: text('mount_name'),
+		/** Fingerprint of the folder's skills the recipient accepted; other skills stay inactive. */
+		skillsAcceptedHash: text('skills_accepted_hash'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		uniqueIndex('share_folder_email_idx').on(t.folderId, t.granteeEmail),
+		uniqueIndex('share_grantee_mount_idx')
+			.on(t.granteeId, sql`lower(${t.mountName})`)
+			.where(sql`${t.granteeId} is not null`),
+		index('share_grantee_idx').on(t.granteeId),
+		index('share_email_idx').on(t.granteeEmail)
+	]
+);
+
+/**
+ * The last time a person declined a folder. It outlives the share, so sharing the same
+ * folder with them again within the quiet period sends no email (decision 0049).
+ */
+export const shareDecline = pgTable(
+	'share_decline',
+	{
+		folderId: uuid('folder_id')
+			.notNull()
+			.references(() => folder.id, { onDelete: 'cascade' }),
+		granteeEmail: text('grantee_email').notNull(),
+		declinedAt: timestamp('declined_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [primaryKey({ columns: [t.folderId, t.granteeEmail] })]
+);
+
+/**
+ * Moments in a person's start, for onboarding and lifecycle emails. Activation: the
+ * assistant's first note opened in the browser. Habit: the assistant reads the notebook
+ * on a later day.
+ */
+export const userMilestone = pgTable('user_milestone', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	firstSignInAt: timestamp('first_sign_in_at', { withTimezone: true }),
+	firstCallAt: timestamp('first_call_at', { withTimezone: true }),
+	firstAgentNoteAt: timestamp('first_agent_note_at', { withTimezone: true }),
+	firstAgentNotePath: text('first_agent_note_path'),
+	activatedAt: timestamp('activated_at', { withTimezone: true }),
+	habitAt: timestamp('habit_at', { withTimezone: true }),
+	templateUsed: text('template_used')
+});
+
+/**
+ * Email preferences: language, the separate marketing consent, the opt-in list of releases
+ * and security notices, and the unsubscribe token.
+ */
+export const emailPreference = pgTable('email_preference', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	locale: text('locale').notNull().default('pt-pt'),
+	marketing: boolean('marketing').notNull().default(false),
+	releases: boolean('releases').notNull().default(false),
+	unsubscribeToken: text('unsubscribe_token').notNull().unique(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** Every lifecycle email sent. `key` makes each one go at most once (e.g. "A2", or "B1:2026-11-23"). */
+export const emailLog = pgTable(
+	'email_log',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		emailId: text('email_id').notNull(),
+		key: text('key').notNull(),
+		sentAt: timestamp('sent_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [uniqueIndex('email_log_user_key_idx').on(t.userId, t.key)]
+);
+
+/** The plan of a person on the hosted service. No row: the default plan. */
+export const userPlan = pgTable('user_plan', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	plan: text('plan').notNull(),
+	/** Accepted invitations so far; each adds notes up to the plan's ceiling. */
+	acceptedInvites: integer('accepted_invites').notNull().default(0),
+	/** Creations refused by the note limit since it was reached (for the C4 email). */
+	refusedCreates: integer('refused_creates').notNull().default(0),
+	/** Code for links that invite friends (/convite/<code>). */
+	inviteCode: text('invite_code').unique(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** Who brought whom: one row per new account, so an invitation only counts once. */
+export const inviteRedemption = pgTable('invite_redemption', {
+	newUserId: text('new_user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	inviterId: text('inviter_id')
+		.notNull()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+export const billingInterval = pgEnum('billing_interval', ['month', 'year']);
+export const subscriptionStatus = pgEnum('subscription_status', [
+	'active',
+	'past_due',
+	'paused',
+	'ended'
+]);
+
+/**
+ * The simulated billing of a person's paid plan (there is no payment provider yet): its
+ * period, a failed payment, a cancellation, a pause and its end. Flow D reads it.
+ */
+export const subscription = pgTable('subscription', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	plan: text('plan').notNull(),
+	interval: billingInterval('interval').notNull(),
+	status: subscriptionStatus('status').notNull(),
+	/** End of the paid period: the next renewal, the end of a cancelled plan or of a pause. */
+	periodEnd: timestamp('period_end', { withTimezone: true }).notNull(),
+	/** Cancelled: the plan ends at `periodEnd` instead of renewing. */
+	cancelAtPeriodEnd: boolean('cancel_at_period_end').notNull().default(false),
+	cancelReason: text('cancel_reason'),
+	cancelledAt: timestamp('cancelled_at', { withTimezone: true }),
+	/** A pause of this many months starts at `periodEnd`. */
+	pauseMonths: integer('pause_months'),
+	pausedUntil: timestamp('paused_until', { withTimezone: true }),
+	/** The renewal charge failed at this moment. */
+	paymentFailedAt: timestamp('payment_failed_at', { withTimezone: true }),
+	endedAt: timestamp('ended_at', { withTimezone: true }),
+	/** `cancelled` or `payment_failed`. */
+	endReason: text('end_reason'),
+	...timestamps
+});
+
+export interface EmailIssueText {
+	subject: string;
+	/** Markdown. */
+	body: string;
+	button: { label: string; url: string } | null;
+}
+
+/** An issue of an opt-in list (flow H), written by people and queued by `scripts/send-issue.ts`. */
+export const emailIssue = pgTable('email_issue', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	/** `news` (the marketing consent) or `releases` (the list of releases and security notices). */
+	list: text('list').notNull(),
+	content: jsonb('content').$type<Record<'en' | 'pt-pt', EmailIssueText>>().notNull(),
+	createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+	/** Every opted-in person has it. */
+	completedAt: timestamp('completed_at', { withTimezone: true }),
+	sent: integer('sent').notNull().default(0)
+});
+
+/** Data collected at (simulated) checkout. */
+export const billingProfile = pgTable('billing_profile', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	name: text('name').notNull(),
+	country: text('country').notNull(),
+	vatNumber: text('vat_number'),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/** Tool calls per connection and day: the activity view and the habit signals read it. */
+export const connectionUsage = pgTable(
+	'connection_usage',
+	{
+		connectionId: uuid('connection_id')
+			.notNull()
+			.references(() => connection.id, { onDelete: 'cascade' }),
+		day: date('day').notNull(),
+		reads: integer('reads').notNull().default(0),
+		writes: integer('writes').notNull().default(0)
+	},
+	(t) => [primaryKey({ columns: [t.connectionId, t.day] })]
+);
+
+/**
+ * The install itself, one row (id 1): the first-run setup of a self-hosted instance and its
+ * admin. The settings live in the environment and the settings file, not here.
+ */
+export const instance = pgTable(
+	'instance',
+	{
+		id: integer('id').primaryKey().default(1),
+		/** Printed to the server log while setup is pending. Whoever has it may run the setup. */
+		setupCode: text('setup_code'),
+		/** The setup wizard saved the settings: its account step is next. */
+		settingsSavedAt: timestamp('settings_saved_at', { withTimezone: true }),
+		/** The address the setup wizard is signing in as the admin. */
+		adminEmail: text('admin_email'),
+		adminUserId: text('admin_user_id').references(() => user.id, { onDelete: 'set null' }),
+		setupCompletedAt: timestamp('setup_completed_at', { withTimezone: true }),
+		...timestamps
+	},
+	(t) => [check('instance_single_row', sql`${t.id} = 1`)]
+);
+
+/** `lapsed`: a paid team whose payment failed for 14 days, read-only like an ended trial. */
+export const teamStatus = pgEnum('team_status', ['trial', 'active', 'lapsed']);
+export const teamRole = pgEnum('team_role', ['admin', 'member']);
+
+/**
+ * A team on the team plan. Its space is a folder of `ownerUserId`, an account nobody signs
+ * in as, so the notes belong to the team and stay when people leave (decision 0027). Every
+ * member sees the folder as a mount.
+ */
+export const team = pgTable('team', {
+	id: uuid('id').primaryKey().defaultRandom(),
+	name: text('name').notNull(),
+	ownerUserId: text('owner_user_id')
+		.notNull()
+		.unique()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	folderId: uuid('folder_id')
+		.notNull()
+		.references(() => folder.id, { onDelete: 'cascade' }),
+	/**
+	 * `trial` until the simulated checkout; a trial past `trialEndsAt` is read-only, and so is
+	 * a `lapsed` team until a payment goes through. A paid team's billing is the
+	 * `subscription` row of `ownerUserId`.
+	 */
+	status: teamStatus('status').notNull(),
+	seats: integer('seats').notNull(),
+	createdBy: text('created_by').references(() => user.id, { onDelete: 'set null' }),
+	trialStartedAt: timestamp('trial_started_at', { withTimezone: true }),
+	trialEndsAt: timestamp('trial_ends_at', { withTimezone: true }),
+	/** Set once when a trial ends without payment (by the scheduler or the first read after it). */
+	trialEndedAt: timestamp('trial_ended_at', { withTimezone: true }),
+	paidAt: timestamp('paid_at', { withTimezone: true }),
+	...timestamps
+});
+
+/** A person in a team. One team per account. */
+export const teamMember = pgTable(
+	'team_member',
+	{
+		teamId: uuid('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' }),
+		userId: text('user_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		role: teamRole('role').notNull(),
+		/** How the team space appears in this person's notebook: `@<mountName>/…`. */
+		mountName: text('mount_name').notNull(),
+		/** Connections created up to this moment no longer see the team space. */
+		connectionsRevokedAt: timestamp('connections_revoked_at', { withTimezone: true }),
+		joinedAt: timestamp('joined_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		primaryKey({ columns: [t.teamId, t.userId] }),
+		uniqueIndex('team_member_user_idx').on(t.userId)
+	]
+);
+
+/** An invitation to a team, by email. It waits for the account and for the person to accept. */
+export const teamInvitation = pgTable(
+	'team_invitation',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		teamId: uuid('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' }),
+		email: text('email').notNull(),
+		invitedBy: text('invited_by').references(() => user.id, { onDelete: 'set null' }),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		uniqueIndex('team_invitation_team_email_idx').on(t.teamId, t.email),
+		index('team_invitation_email_idx').on(t.email)
+	]
+);
+
+/** Who used their one team trial. */
+export const teamTrial = pgTable('team_trial', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	teamId: uuid('team_id').references(() => team.id, { onDelete: 'set null' }),
+	startedAt: timestamp('started_at', { withTimezone: true }).notNull().defaultNow()
+});
+
+/**
+ * The team's audit log: what happened, who did it and when. Names are copied in, so the
+ * log still reads after a person leaves or deletes their account.
+ */
+export const teamEvent = pgTable(
+	'team_event',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		teamId: uuid('team_id')
+			.notNull()
+			.references(() => team.id, { onDelete: 'cascade' }),
+		at: timestamp('at', { withTimezone: true }).notNull().defaultNow(),
+		kind: text('kind').notNull(),
+		actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
+		/** "Name <email>" of the actor at the time; null for the system. */
+		actorLabel: text('actor_label'),
+		/** The connection an assistant used; null on the site. */
+		via: text('via'),
+		/** What it was about: an email, or a path inside the team space. */
+		subject: text('subject'),
+		details: jsonb('details').$type<Record<string, string | number | null>>().notNull().default({})
+	},
+	(t) => [index('team_event_team_at_idx').on(t.teamId, t.at)]
+);
+
+/**
+ * Request counters of the rate limiter, shared by every instance of the app: one row per
+ * key ("<limit>:<who>"), counting requests until `reset_at`. Expired rows are deleted.
+ */
+export const rateLimit = pgTable(
+	'rate_limit',
+	{
+		key: text('key').primaryKey(),
+		count: integer('count').notNull(),
+		resetAt: timestamp('reset_at', { withTimezone: true }).notNull()
+	},
+	(t) => [index('rate_limit_reset_idx').on(t.resetAt)]
+);
+
+export * from './auth.schema';

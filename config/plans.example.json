@@ -1,0 +1,30 @@
+{
+	"$comment": "Example only. The hosted service keeps its real plans outside this repository and points PLANS_CONFIG at them. null means no limit. storageBytes is the reasonable-use cap on the bytes of note text one account stores; it is never shown in the product, and absent or null turns it off. checkout (per plan, and for the team plan under teams) offers the simulated checkout; absent, it is off. Under teams, minSeats is the fewest seats a team may buy (1 when absent) and trial the free trial's days and seats (absent: no trial). Without teams.checkout no team can be started: neither the purchase nor the trial.",
+	"defaultPlan": "free",
+	"plans": {
+		"free": {
+			"notes": 3,
+			"notesPerAcceptedInvite": 1,
+			"notesMax": 5,
+			"assistants": 2,
+			"historyDays": 1,
+			"sharedFolders": 3,
+			"warnAtNotes": [2, 3]
+		},
+		"personal": {
+			"notes": null,
+			"assistants": null,
+			"historyDays": 30,
+			"sharedFolders": null,
+			"storageBytes": 1000000,
+			"checkout": true
+		}
+	},
+	"teams": {
+		"memberPlan": "personal",
+		"minSeats": 2,
+		"maxSeats": null,
+		"trial": { "days": 14, "seats": 3 },
+		"checkout": true
+	}
+}

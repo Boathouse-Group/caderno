@@ -1,0 +1,67 @@
+# Privacy policy
+
+This policy covers the service we host at caderno.io. Whoever installs the product on their own server is responsible for the data of that installation.
+
+## Who handles your data
+
+Boathouse Mast, Unipessoal Lda ("Boathouse Group"), a company with its registered office in Portugal, VAT number PT517251175. For anything about privacy, write to privacy@caderno.io.
+
+## What we keep
+
+- **Account:** your email and, if you give it, your name.
+- **Passkeys:** the public key of each passkey you add and the name you give it. The private key stays on your device.
+- **Your notes:** the text of your notes, folders, versions, the recycle bin and the notes you mark as favourites.
+- **Connections:** the assistants and tokens you connected, with the name you gave them, the scope you chose and when they were used. For tokens we keep only a fingerprint, never the token.
+- **Invitations:** the email of the people you share a folder with or invite to a team, so we can send them the invitation.
+- **Activity:** daily counts of reads and writes per connection, to show you what each assistant did.
+- **Emails:** which emails we sent you and when, and your choice about tips and news.
+- **Business enquiries:** the name, email, company and message you send through the form on the business page, which reach us by email.
+- **Technical logs:** the IP address and browser of each signed-in session, and counts of requests per IP address to stop abuse. The server's error logs do not keep your IP address.
+
+Payments are not live yet, so we collect no billing data. Before we turn them on, we update this policy.
+
+We use no advertising cookies and no third-party analytics. Our cookies keep your session, your language, whether the notebook's sidebar is open (also kept in your browser's storage), your answer about tips and news between asking for a sign-in link and creating the account (for one hour) and, if you came through an invitation, who invited you. A few cookies last only minutes and serve only to finish signing in with a passkey or an identity provider.
+
+## Your AI assistant
+
+The product never runs AI models on your notes. When you connect an assistant (for example Claude or ChatGPT), that assistant reads and writes the notes the connection's scope allows, and the assistant's provider handles that content under its own terms. You choose, for each connection, what the assistant may see and do, and you can revoke it at any time. Private folders are never visible to any assistant.
+
+## What we use data for, and on what basis
+
+- To provide the service you asked for (performance of the contract).
+- To send emails about your account: sign-in, first steps to connect your assistant, limits, security (performance of the contract).
+- To send tips and news, only if you say yes; you can leave from any email (consent).
+- To protect the service and fix errors (legitimate interest).
+
+## Where it is kept and who we share it with
+
+Your notes, your account and the backups are kept on Boathouse Group's own servers, in Portugal.
+
+We use two processors:
+
+- **Cloudflare, Inc.** (United States). All traffic between your browser or your assistant and our server goes through Cloudflare's network, which ends the encrypted connection on its servers and encrypts it again on the way to us. Cloudflare therefore handles your IP address and the content of requests as they pass, including the text of the notes you read or write. It handles this data only to provide its service to us, under the data processing agreement it has with us. This can happen on Cloudflare servers outside the European Union, with the safeguards the GDPR requires for international transfers.
+- **Brevo (Sendinblue SAS)** (France). It sends our emails: it receives your email address and the content of each email we send you.
+
+We do not sell data or use it for advertising.
+
+## Security
+
+Connections are encrypted (TLS) between you and Cloudflare and between Cloudflare and our server. The disks that hold the database and the backups are encrypted. The server can read your notes, because it needs them to show them to you and to your assistants. There is no end-to-end encryption.
+
+## How long we keep it
+
+- Notes stay until you delete them. Deleted notes go to the recycle bin and stay there until you delete them for good.
+- We keep the versions of each note for as long as the note exists. Your plan sets how far back you can see and restore its history.
+- We never delete notes for lack of payment or for inactivity.
+- The IP address and browser of a session are kept while the session is open, and deleted within 7 days after it ends. Request counts per IP address are deleted after one hour.
+- To delete your account, write to privacy@caderno.io from the account's email address. We delete the account and everything in it within 30 days of the request. What stays are the changes you made to other people's notes, without your name, and the team's activity log, which keeps your name and email for its admins. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that.
+
+## Your rights
+
+You can ask for access, rectification, erasure, portability and restriction of processing, and you can object to it. You can export all your notes at any time in Settings. To exercise your rights, write to privacy@caderno.io. You can also complain to the Portuguese data protection authority, the Comissão Nacional de Proteção de Dados (CNPD).
+
+## Changes
+
+If we change this policy in an important way, we tell you by email before the change applies.
+
+Last updated: 28 November 2026.

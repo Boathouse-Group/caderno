@@ -1,0 +1,93 @@
+import { z } from 'zod';
+
+export const folderFlagSchema = z.object({
+	folderId: z.uuid(),
+	flag: z.enum(['private', 'protected']),
+	value: z.boolean()
+});
+
+export const noteProtectSchema = z.object({
+	value: z.boolean()
+});
+
+export const newSkillSchema = z.object({
+	title: z.string().trim().min(1).max(80),
+	description: z.string().trim().min(1).max(300),
+	/** '' for a general skill, else the folder whose rules it holds. */
+	folder: z.string().default('')
+});
+
+export const versionSchema = z.object({ version: z.coerce.number().int().min(1) });
+
+export const trashItemSchema = z.object({ id: z.uuid() });
+
+export const newShareSchema = z.object({
+	folderId: z.uuid(),
+	email: z.email().max(254),
+	access: z.enum(['read', 'write'])
+});
+
+export const shareIdSchema = z.object({ id: z.uuid() });
+
+export const acceptSkillsSchema = z.object({
+	id: z.uuid(),
+	fingerprint: z.string().regex(/^[0-9a-f]{64}$/)
+});
+
+const billingFields = {
+	name: z.string().trim().min(2).max(120),
+	/** ISO 3166-1 alpha-2. */
+	country: z
+		.string()
+		.trim()
+		.toUpperCase()
+		.regex(/^[A-Z]{2}$/),
+	/** Optional VAT number (NIF in Portugal). */
+	vatNumber: z.string().trim().max(20).default('')
+};
+
+export const checkoutSchema = z.object({
+	plan: z.string().min(1),
+	interval: z.enum(['month', 'year']).default('month'),
+	...billingFields
+});
+
+/** The cancellation page: its one question, and the pause it offers instead. */
+export const cancelPlanSchema = z.object({
+	reason: z
+		.enum(['too_expensive', 'not_using', 'missing_feature', 'other_tool', 'other'])
+		.optional()
+		.catch(undefined),
+	months: z.coerce.number().int().min(1).max(3).default(1)
+});
+
+export const teamNameSchema = z.string().trim().min(2).max(60);
+
+export const teamTrialSchema = z.object({ teamName: teamNameSchema });
+
+/**
+ * The team plan's simulated checkout: a new team (with its name) or the seats of the current
+ * one. The configured range of seats is checked on the server (`seatRange`).
+ */
+export const teamCheckoutSchema = z.object({
+	teamName: z.string().trim().max(60).default(''),
+	seats: z.coerce.number().int().min(1).max(10_000),
+	interval: z.enum(['month', 'year']).default('month'),
+	...billingFields
+});
+
+export const teamInviteSchema = z.object({ email: z.email().max(254) });
+
+export const teamInvitationSchema = z.object({ id: z.uuid() });
+
+export const teamMemberSchema = z.object({ userId: z.string().min(1).max(100) });
+
+export const teamRoleSchema = z.object({
+	userId: z.string().min(1).max(100),
+	role: z.enum(['admin', 'member'])
+});
+
+/** The name a person gives a passkey, to tell their devices apart. */
+export const passkeyNameSchema = z.object({ name: z.string().trim().min(1).max(60) });
+
+export const passkeyIdSchema = z.object({ id: z.string().min(1).max(200) });

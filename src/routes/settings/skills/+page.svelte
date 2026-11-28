@@ -1,0 +1,143 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import { superForm } from 'sveltekit-superforms';
+	import { zod4Client } from 'sveltekit-superforms/adapters';
+	import { PUBLIC_APP_NAME } from '$app/env/public';
+	import { resolve } from '$app/paths';
+	import { encodeNotePath } from '#lib/notes/href.ts';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import { m } from '#lib/paraglide/messages.js';
+	import { newSkillSchema } from '#lib/schemas/settings.ts';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import { Button } from '@ui-sdk/svelte/button';
+	import Card from '#lib/components/ui/Card.svelte';
+	import {
+		Field,
+		FieldControl,
+		FieldDescription,
+		FieldError,
+		FieldLabel
+	} from '@ui-sdk/svelte/field';
+	import { Input } from '@ui-sdk/svelte/input';
+	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const { form, errors, enhance, submitting } = superForm(
+		untrack(() => data.form),
+		{ validators: zod4Client(newSkillSchema), resetForm: false }
+	);
+
+	const base = $derived(data.skills.filter((s) => s.kind === 'base'));
+	const own = $derived(data.skills.filter((s) => s.kind !== 'base'));
+</script>
+
+<svelte:head>
+	<title>{m.settings_tab_skills()} · {PUBLIC_APP_NAME}</title>
+</svelte:head>
+
+<div class="flex flex-col gap-14">
+	<p class="text-lg text-ink-soft">{m.skills_intro()}</p>
+
+	<section class="flex flex-col gap-6" aria-labelledby="own-skills">
+		<h2 id="own-skills" class="text-3xl">{m.skills_own_title()}</h2>
+		{#if own.length === 0}
+			<p class="text-lg text-ink-muted">{m.skills_own_empty()}</p>
+		{:else}
+			<ul class="flex flex-col gap-4">
+				{#each own as skill (skill.path)}
+					<Card as="li" class="flex flex-col gap-2" data-testid="skill-card">
+						<div class="flex flex-wrap items-center gap-3">
+							<a
+								href={resolve('/(notebook)/notes/[...path]', {
+									path: encodeNotePath(skill.path ?? '')
+								})}
+								class="text-2xl font-semibold underline-offset-4 hover:underline"
+							>
+								{skill.name}
+							</a>
+							<Badge tone={skill.kind === 'folder' ? 'outline' : 'sun'}>
+								{skill.folder ? m.skills_for_folder({ folder: skill.folder }) : m.skills_general()}
+							</Badge>
+						</div>
+						<p class="text-ink-soft">{skill.description}</p>
+					</Card>
+				{/each}
+			</ul>
+		{/if}
+	</section>
+
+	<Card padding="lg" class="flex flex-col gap-8">
+		<h2 class="flex items-center gap-3 text-2xl">
+			<Sparkles aria-hidden="true" class="size-6 text-navy" />
+			{m.skills_new_title()}
+		</h2>
+		<form method="POST" action="?/create" use:enhance class="flex flex-col gap-8">
+			<Field invalid={!!$errors.title}>
+				<FieldLabel>{m.skills_new_name()}</FieldLabel>
+				<FieldDescription>{m.skills_new_name_hint()}</FieldDescription>
+				<Input name="title" maxlength={80} required class="max-w-field" bind:value={$form.title} />
+				{#if $errors.title?.includes('storage_full')}
+					<FieldError match>{m.storage_full()}</FieldError>
+				{:else if $errors.title}
+					<FieldError match>{m.skills_new_name_invalid()}</FieldError>
+				{/if}
+			</Field>
+			<Field>
+				<FieldLabel>{m.skills_new_description()}</FieldLabel>
+				<FieldDescription>{m.skills_new_description_hint()}</FieldDescription>
+				<Input
+					name="description"
+					maxlength={300}
+					required
+					class="max-w-field-long"
+					bind:value={$form.description}
+				/>
+			</Field>
+			<!-- A native select: the form also works before the page's scripts load. -->
+			<Field>
+				<FieldLabel>{m.skills_new_folder()}</FieldLabel>
+				<FieldDescription>{m.skills_new_folder_hint()}</FieldDescription>
+				<FieldControl>
+					{#snippet render({ props })}
+						<select {...props} name="folder" class="max-w-field" bind:value={$form.folder}>
+							<option value="">{m.skills_general()}</option>
+							{#each data.folders as folder (folder)}
+								<option value={folder}>{folder}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</FieldControl>
+			</Field>
+			<div>
+				<Button data-variant="primary" type="submit" disabled={$submitting}>
+					{#if $submitting}<Spinner size="sm" decorative />{/if}
+					{m.skills_new_create()}
+				</Button>
+			</div>
+		</form>
+	</Card>
+
+	<section class="flex flex-col gap-6" aria-labelledby="base-skills">
+		<div class="flex flex-col gap-2">
+			<h2 id="base-skills" class="text-3xl">{m.skills_base_title()}</h2>
+			<p class="text-lg text-ink-soft">{m.skills_base_intro()}</p>
+		</div>
+		<ul class="flex flex-col gap-4">
+			{#each base as skill (skill.name)}
+				<li>
+					<details class="rounded-control border border-line bg-surface px-6 py-4">
+						<summary class="cursor-pointer">
+							<span class="text-xl font-semibold">{skill.name}</span>
+							<span class="block text-ink-soft">{skill.description}</span>
+						</summary>
+						<!-- Sanitised on the server by the note renderer. -->
+						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+						<div class="prose-note prose mt-4">{@html skill.html}</div>
+					</details>
+				</li>
+			{/each}
+		</ul>
+	</section>
+</div>

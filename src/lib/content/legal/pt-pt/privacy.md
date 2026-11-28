@@ -1,0 +1,67 @@
+# Política de privacidade
+
+Esta política aplica-se ao serviço alojado por nós em caderno.io. Quem instala o produto no seu próprio servidor é responsável pelos dados dessa instalação.
+
+## Quem trata os teus dados
+
+Boathouse Mast, Unipessoal Lda ("Boathouse Group"), sociedade com sede em Portugal, NIF 517251175. Para tudo o que tenha a ver com privacidade, escreve para privacy@caderno.io.
+
+## Que dados guardamos
+
+- **Conta:** o teu email e, se o deres, o teu nome.
+- **Passkeys:** a chave pública de cada passkey que acrescentas e o nome que lhe dás. A chave privada fica no teu dispositivo.
+- **As tuas notas:** o texto das notas, as pastas, as versões, a reciclagem e as notas que marcas como favoritas.
+- **Ligações:** os assistentes e tokens que ligaste, com o nome que lhes deste, o âmbito que escolheste e quando foram usados. Dos tokens guardamos só uma impressão digital, nunca o token.
+- **Convites:** o email das pessoas a quem partilhas uma pasta ou que convidas para uma equipa, para lhes enviarmos o convite.
+- **Atividade:** contagens diárias de leituras e escritas por ligação, para te mostrarmos o que cada assistente fez.
+- **Emails:** que emails te enviámos e quando, e a tua escolha sobre dicas e novidades.
+- **Contactos de empresas:** o nome, o email, a empresa e a mensagem que envias pelo formulário da página para empresas, que nos chegam por email.
+- **Registos técnicos:** o endereço IP e o browser de cada sessão iniciada, e contagens de pedidos por endereço IP para travar abusos. Os registos de erros do servidor não guardam o teu endereço IP.
+
+Os pagamentos ainda não estão ativos, por isso não recolhemos dados de faturação. Antes de os ativarmos, atualizamos esta política.
+
+Não usamos cookies de publicidade nem ferramentas de análise de terceiros. Os cookies que usamos servem para manter a sessão, a língua, se a barra lateral do caderno está aberta (guardado também no armazenamento do teu browser), a tua resposta sobre dicas e novidades entre o pedido do link de entrada e a criação da conta (durante uma hora) e, se vieres por um convite, quem te convidou. Há ainda cookies de poucos minutos que só servem para concluir a entrada com uma passkey ou com um fornecedor de identidade.
+
+## O teu assistente de IA
+
+O produto nunca corre modelos de IA sobre as tuas notas. Quando ligas um assistente (por exemplo Claude ou ChatGPT), esse assistente lê e escreve as notas que o âmbito da ligação permite, e o fornecedor do assistente trata esse conteúdo segundo os termos dele. Tu escolhes, em cada ligação, o que o assistente pode ver e fazer, e podes revogá-la a qualquer momento. As pastas privadas nunca são visíveis para nenhum assistente.
+
+## Para que usamos os dados e com que fundamento
+
+- Prestar o serviço que pediste (execução do contrato).
+- Enviar emails sobre a tua conta: entrada, primeiros passos para ligar o assistente, limites, segurança (execução do contrato).
+- Enviar dicas e novidades, só se disseres que sim; podes sair em qualquer email (consentimento).
+- Proteger o serviço e corrigir erros (interesse legítimo).
+
+## Onde ficam e com quem partilhamos
+
+As tuas notas, a tua conta e as cópias de segurança ficam em servidores próprios da Boathouse Group, em Portugal.
+
+Usamos dois subcontratantes:
+
+- **Cloudflare, Inc.** (Estados Unidos). Todo o tráfego entre o teu browser ou o teu assistente e o nosso servidor passa pela rede da Cloudflare, que termina a ligação cifrada nos servidores dela e a volta a cifrar até nós. Por isso, a Cloudflare trata o teu endereço IP e o conteúdo dos pedidos enquanto eles passam, incluindo o texto das notas que lês ou escreves. Trata estes dados só para nos prestar o serviço, segundo o acordo de tratamento de dados que tem connosco. Essa passagem pode acontecer em servidores da Cloudflare fora da União Europeia, com as garantias que o RGPD exige para transferências internacionais.
+- **Brevo (Sendinblue SAS)** (França). Envia os nossos emails: recebe o teu endereço de email e o conteúdo de cada email que te enviamos.
+
+Não vendemos dados nem os usamos para publicidade.
+
+## Segurança
+
+As ligações são cifradas (TLS) entre ti e a Cloudflare e entre a Cloudflare e o nosso servidor. Os discos onde ficam a base de dados e as cópias de segurança estão cifrados. O servidor consegue ler as tuas notas, porque precisa delas para as mostrar a ti e aos teus assistentes. Não há cifra ponta a ponta.
+
+## Quanto tempo guardamos
+
+- As notas ficam até as apagares. As que apagas vão para a reciclagem e ficam lá até as apagares de vez.
+- Guardamos as versões de cada nota enquanto a nota existir. O teu plano define até onde consegues ver e restaurar o histórico.
+- Nunca apagamos notas por falta de pagamento ou por inatividade.
+- O endereço IP e o browser de uma sessão ficam guardados enquanto a sessão estiver aberta, e são apagados até 7 dias depois de ela terminar. As contagens de pedidos por endereço IP são apagadas ao fim de uma hora.
+- Para apagar a conta, escreve para privacy@caderno.io a partir do email da conta. Apagamos a conta e tudo o que ela contém até 30 dias depois do pedido. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome, e o registo de atividade da equipa, que guarda o teu nome e email para os administradores. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois.
+
+## Os teus direitos
+
+Podes pedir acesso, retificação, apagamento, portabilidade e limitação do tratamento, e opor-te a ele. Podes exportar todas as tuas notas a qualquer momento nas Definições. Para exercer os teus direitos escreve para privacy@caderno.io. Podes também apresentar queixa à Comissão Nacional de Proteção de Dados (CNPD).
+
+## Alterações
+
+Se mudarmos esta política de forma importante, avisamos por email antes de a mudança valer.
+
+Última atualização: 28 de novembro de 2026.

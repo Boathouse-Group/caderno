@@ -1,0 +1,735 @@
+/*
+ * The theme "Celeste, Marinho e Sol, forma C", in one file: the tokens, the base layer and the
+ * look of every ui-sdk part the app uses (decisions 0059, 0060 and 0061). ui-sdk's own `web.css`
+ * is not imported, so the parts get their whole look from here, and the part styles read only
+ * tokens.
+ *
+ * `layout.css` imports this file right after Tailwind and declares the layer order.
+ */
+
+/*
+ * Tailwind tokens: colours, fonts, shadows and radii, with generated utilities (bg-navy,
+ * text-ink-soft, shadow-card, rounded-control...). Components never use raw Tailwind colours.
+ */
+@theme {
+	--color-*: initial;
+	--color-transparent: transparent;
+	--color-current: currentColor;
+
+	/* The page is white; no cream or beige on large backgrounds. */
+	--color-paper: #ffffff;
+	--color-surface: #ffffff;
+	/* Text: ink for all text, then secondary and tertiary (captions). */
+	--color-ink: #1a1d24;
+	--color-ink-soft: #4a4f5c;
+	--color-ink-muted: #5a5f6b;
+	/*
+	 * Primary: primary buttons, checked boxes and radios, fill highlights, large patches. Text and
+	 * marks on it are always ink. 1.72:1 on white, so never text, a lone icon or a lone outline.
+	 */
+	--color-sky: #89cdfc;
+	--color-sky-hover: #6bbef7;
+	/*
+	 * Navy: links and emphasis, check marks, folder and action icons, the outline of checked
+	 * controls, the focus ring, the highlighted card (white text) and a button on a sky patch.
+	 */
+	--color-navy: #123e86;
+	--color-navy-hover: #0e3270;
+	/* Secondary text on navy. */
+	--color-on-navy-soft: #c9d7f0;
+	/* Accent: tags and chips, and the check marks and the button of the navy card. Ink text. */
+	--color-sun: #f7cd3a;
+	--color-sun-hover: #edbf1c;
+	/* Interface, not brand: the selected item, the active choice card, the active row. */
+	--color-selection: #e4f2fd;
+	/* A neutral tint for hover and for code, never a large background. */
+	--color-wash: #f4f5f7;
+	/*
+	 * Cards and separators; the outline of secondary buttons. Fields, checkboxes and radios are
+	 * outlined in ink-muted instead: their outline is all that shows them, so it needs 3:1.
+	 */
+	--color-line: #d5d8df;
+	--color-line-strong: #c3c7d0;
+	/* Errors and destructive actions only. */
+	--color-danger: #b42318;
+	--color-danger-hover: #962015;
+	--color-danger-soft: #fdecea;
+
+	--font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
+	--font-sans: 'DM Sans Variable', ui-sans-serif, system-ui, sans-serif;
+	--font-mono: ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+	/* Inside a note there is one typeface: its text and its headings (`prose-note`). */
+	--font-note: var(--font-sans);
+	/*
+	 * The title of the note on screen (`font-note-title`). The PM's choice, still to be confirmed
+	 * by the owner: `var(--font-display)` here brings back Fraunces.
+	 */
+	--font-note-title: var(--font-note);
+
+	/* A soft shadow, only on cards and popups. Buttons have none. */
+	--shadow-card: 0 1px 2px rgb(26 29 36 / 0.06), 0 6px 16px rgb(26 29 36 / 0.06);
+
+	/* 8 px: buttons, fields, list items, choice cards. 10 px: cards and dialogs. */
+	--radius-control: 0.5rem;
+	--radius-card: 0.625rem;
+	--radius-tag: 0.375rem;
+	--radius-check: 0.25rem;
+
+	/* Interface text of buttons and controls. */
+	--text-button: 0.875rem;
+	--text-button--line-height: 1.25rem;
+	/* A note's text (`prose-note`), and the notes sidebar at the same scale (`text-note`). */
+	--text-note: 0.9375rem;
+	--text-note--line-height: 1.6;
+
+	/*
+	 * Widths of fields by what is typed in them (`max-w-field`, `max-w-field-long`...), for pages
+	 * as wide as the 1280 px page, where a field would otherwise take the whole card: a code of
+	 * a few letters, a number, a name or an address, a sentence or a list of addresses, and a
+	 * row of two choice cards. On a phone each one still takes the column.
+	 */
+	--container-field-code: 6rem;
+	--container-field-number: 10rem;
+	--container-field: 28rem;
+	--container-field-long: 42rem;
+	--container-choices: 48rem;
+}
+
+/* Tokens of the ui-sdk parts. They have no utilities: only the part styles below read them. */
+@layer theme {
+	:root {
+		color-scheme: light;
+
+		--outline-width: 1px;
+		--focus-ring: 2px solid var(--color-navy);
+		--focus-offset: 2px;
+
+		/* Buttons: 14 px text, 10 / 18 px padding, 44 px tall at least on a phone. */
+		--button-radius: var(--radius-control);
+		--button-min-size: 2.75rem;
+		--button-min-size-wide: 2.5rem;
+		--button-padding-block: 0.625rem;
+		--button-padding-inline: 1.125rem;
+
+		/* Fields: the outline needs 3:1 against the page (WCAG 1.4.11), like checkboxes. */
+		--field-border: var(--color-ink-muted);
+		--field-radius: var(--radius-control);
+		--field-min-size: 2.75rem;
+
+		/* Dialogs: a card with the soft shadow, over a dimmed page. */
+		--dialog-width: 34rem;
+		--dialog-margin: 1rem;
+		--dialog-padding: 1.5rem;
+		--dialog-padding-wide: 2rem;
+		--dialog-radius: var(--radius-card);
+		--dialog-shadow: var(--shadow-card);
+		--dialog-overlay: color-mix(in oklab, var(--color-ink) 40%, transparent);
+	}
+}
+
+/* What the page and the loose elements inherit. */
+@layer base {
+	html {
+		-webkit-text-size-adjust: 100%;
+		/*
+		 * The scrollbar's room is kept on every page, so a short page and a long one are the
+		 * same width and the header and the content keep their edges between them.
+		 */
+		scrollbar-gutter: stable;
+	}
+
+	body {
+		background-color: var(--color-paper);
+		color: var(--color-ink);
+		font-family: var(--font-sans);
+		font-size: 1.125rem;
+		line-height: 1.65;
+		-webkit-font-smoothing: antialiased;
+	}
+
+	h1,
+	h2,
+	h3,
+	h4 {
+		font-family: var(--font-display);
+		font-weight: 600;
+		line-height: 1.15;
+		letter-spacing: -0.01em;
+		font-variation-settings: 'opsz' 72;
+	}
+
+	::selection {
+		background-color: var(--color-sky);
+		color: var(--color-ink);
+	}
+
+	:focus-visible {
+		outline: var(--focus-ring);
+		outline-offset: var(--focus-offset);
+	}
+
+	[id] {
+		scroll-margin-top: 6rem;
+	}
+
+	@media (prefers-reduced-motion: no-preference) {
+		html {
+			scroll-behavior: smooth;
+		}
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		*,
+		*::before,
+		*::after {
+			animation-duration: 0.01ms !important;
+			animation-iteration-count: 1 !important;
+		}
+
+		/*
+		 * Not inside an SVG: Mermaid measures its labels right after changing them, and a transition
+		 * of even 0.01 ms makes it read the old size, so a diagram came out many times too large.
+		 */
+		:not(svg *),
+		:not(svg *)::before,
+		:not(svg *)::after {
+			transition-duration: 0.01ms !important;
+		}
+	}
+}
+
+/*
+ * The ui-sdk parts, found by `data-slot`. In `components`, so a utility class on a part in a page
+ * still wins.
+ */
+@layer components {
+	/*
+	 * Buttons: Button, tooltip triggers, and the triggers and answers of dialogs. `data-variant`
+	 * picks the look, `data-size` the size (`sm`, or `icon` for a square with only an icon).
+	 */
+	:is(
+		[data-slot='button'],
+		[data-slot='tooltip-trigger'],
+		[data-slot='dialog-trigger'],
+		[data-slot='dialog-close'],
+		[data-slot='alert-dialog-trigger'],
+		[data-slot='alert-dialog-close']
+	):not([data-variant='icon']) {
+		display: inline-flex;
+		max-width: 100%;
+		min-height: var(--button-min-size);
+		align-items: center;
+		justify-content: center;
+		gap: 0.5rem;
+		padding: var(--button-padding-block) var(--button-padding-inline);
+		border: var(--outline-width) solid var(--color-line-strong);
+		border-radius: var(--button-radius);
+		background-color: var(--color-surface);
+		color: var(--color-ink);
+		font-size: var(--text-button);
+		line-height: var(--text-button--line-height);
+		font-weight: 600;
+		text-align: center;
+		text-decoration: none;
+		user-select: none;
+		transition:
+			background-color 150ms ease-out,
+			border-color 150ms ease-out;
+
+		@media (width >= 40rem) {
+			min-height: var(--button-min-size-wide);
+		}
+
+		/* The ink text identifies the button; its sky edge does not need 3:1. */
+		&[data-variant='primary'] {
+			border-color: var(--color-sky);
+			background-color: var(--color-sky);
+			color: var(--color-ink);
+		}
+
+		&[data-variant='ghost'] {
+			border-color: transparent;
+			background-color: transparent;
+		}
+
+		&[data-variant='danger'] {
+			border-color: var(--color-danger);
+			background-color: var(--color-danger);
+			color: var(--color-paper);
+		}
+
+		/* The primary action on a coloured surface: navy on a sky patch, sun on a navy card. */
+		&[data-variant='navy'] {
+			border-color: var(--color-navy);
+			background-color: var(--color-navy);
+			color: var(--color-paper);
+		}
+
+		&[data-variant='sun'] {
+			border-color: var(--color-sun);
+			background-color: var(--color-sun);
+			color: var(--color-ink);
+		}
+
+		/*
+		 * A toggle that is on, like a protected note. A toggle whose icon shows its state (the
+		 * favourite star, filled when on: `data-toggle="icon"`) keeps the same frame in both states.
+		 */
+		&[aria-pressed='true']:not(
+				[data-variant='primary'],
+				[data-variant='danger'],
+				[data-toggle='icon']
+			) {
+			border-color: var(--color-navy);
+			background-color: var(--color-selection);
+		}
+
+		&[data-size='sm'] {
+			padding: 0.375rem 0.75rem;
+
+			@media (width >= 40rem) {
+				min-height: 2rem;
+			}
+		}
+
+		&[data-size='icon'] {
+			width: var(--button-min-size);
+			height: var(--button-min-size);
+			flex-shrink: 0;
+			padding: 0;
+
+			& svg {
+				width: 1.125rem;
+				height: 1.125rem;
+			}
+
+			@media (width >= 40rem) {
+				width: var(--button-min-size-wide);
+				height: var(--button-min-size-wide);
+			}
+		}
+
+		& svg {
+			flex-shrink: 0;
+		}
+
+		&:is(:disabled, [data-disabled], [data-pending]) {
+			cursor: not-allowed;
+			opacity: 0.5;
+		}
+
+		@media (hover: hover) {
+			&:hover:not(:disabled, [data-disabled], [data-pending]) {
+				background-color: var(--color-wash);
+
+				&[data-variant='primary'] {
+					border-color: var(--color-sky-hover);
+					background-color: var(--color-sky-hover);
+				}
+
+				&[data-variant='danger'] {
+					border-color: var(--color-danger-hover);
+					background-color: var(--color-danger-hover);
+				}
+
+				&[data-variant='navy'] {
+					border-color: var(--color-navy-hover);
+					background-color: var(--color-navy-hover);
+				}
+
+				&[data-variant='sun'] {
+					border-color: var(--color-sun-hover);
+					background-color: var(--color-sun-hover);
+				}
+			}
+		}
+	}
+
+	/* A square close button with only an icon, in the dialog's top corner. */
+	[data-slot='dialog-close'][data-variant='icon'] {
+		position: absolute;
+		inset-block-start: calc(var(--dialog-inset) - 0.5rem);
+		inset-inline-end: calc(var(--dialog-inset) - 0.75rem);
+		display: grid;
+		width: var(--button-min-size);
+		height: var(--button-min-size);
+		place-items: center;
+		border-radius: var(--button-radius);
+		color: var(--color-ink-soft);
+
+		& svg {
+			width: 1.25rem;
+			height: 1.25rem;
+		}
+
+		@media (hover: hover) {
+			&:hover {
+				background-color: var(--color-wash);
+				color: var(--color-ink);
+			}
+		}
+	}
+
+	:is([data-slot='dialog-backdrop'], [data-slot='alert-dialog-backdrop']) {
+		position: fixed;
+		inset: 0;
+		background-color: var(--dialog-overlay);
+	}
+
+	/* Centred in what the screen shows above an on-screen keyboard, scrolling when taller. */
+	:is([data-slot='dialog-content'], [data-slot='alert-dialog-content']) {
+		--dialog-inset: var(--dialog-padding);
+		position: fixed;
+		inset: 0;
+		box-sizing: border-box;
+		width: min(var(--dialog-width), calc(100vw - 2 * var(--dialog-margin)));
+		height: fit-content;
+		max-height: calc(var(--visual-viewport-height, 100dvh) - 2 * var(--dialog-margin));
+		flex-direction: column;
+		gap: 1.25rem;
+		margin: auto;
+		padding: var(--dialog-inset);
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border: var(--outline-width) solid var(--color-line);
+		border-radius: var(--dialog-radius);
+		background-color: var(--color-surface);
+		color: var(--color-ink);
+		box-shadow: var(--dialog-shadow);
+
+		/* A popover that is not open keeps the browser's `display: none`. */
+		&:not([popover]:not(:popover-open)) {
+			display: flex;
+		}
+
+		@media (width >= 40rem) {
+			--dialog-inset: var(--dialog-padding-wide);
+		}
+	}
+
+	:is([data-slot='dialog-title'], [data-slot='alert-dialog-title']) {
+		font-size: 1.5rem;
+		line-height: 2rem;
+		overflow-wrap: break-word;
+
+		@media (width >= 40rem) {
+			font-size: 1.75rem;
+			line-height: 2.25rem;
+		}
+	}
+
+	/* The title leaves room for the close button beside it. */
+	[data-slot='dialog-content']:has(> [data-slot='dialog-close'][data-variant='icon'])
+		> [data-slot='dialog-title'] {
+		padding-inline-end: calc(var(--button-min-size) - 0.5rem);
+	}
+
+	:is([data-slot='dialog-description'], [data-slot='alert-dialog-description']) {
+		color: var(--color-ink-soft);
+		font-size: 1.125rem;
+	}
+
+	/* A field: its label, a description, the control and an error, stacked. */
+	[data-slot='field'] {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 0.5rem;
+	}
+
+	[data-slot='field-label'] {
+		font-size: 1.125rem;
+		line-height: 1.75rem;
+		font-weight: 600;
+	}
+
+	[data-slot='field-description'] {
+		color: var(--color-ink-muted);
+		font-size: 1rem;
+		line-height: 1.5rem;
+	}
+
+	[data-slot='field-error'] {
+		color: var(--color-danger);
+		font-size: 1rem;
+		line-height: 1.5rem;
+		font-weight: 600;
+	}
+
+	/* A group of radios or checkboxes under a legend, a native fieldset. */
+	[data-slot='field-set'] {
+		display: flex;
+		min-width: 0;
+		flex-direction: column;
+		gap: 0.75rem;
+	}
+
+	[data-slot='field-legend'] {
+		margin-bottom: 0.25rem;
+		font-family: var(--font-display);
+		font-size: 1.5rem;
+		line-height: 2rem;
+		font-weight: 600;
+	}
+
+	/*
+	 * Text fields, and the native selects and number fields kept in forms that work without
+	 * JavaScript (`FieldControl`). 16 px on a phone, so the browser does not zoom in on focus;
+	 * 14 px from 640 px.
+	 */
+	:is([data-slot='input'], [data-slot='textarea'], [data-slot='field-control']) {
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+		min-height: var(--field-min-size);
+		padding: 0.625rem 0.875rem;
+		border: var(--outline-width) solid var(--field-border);
+		border-radius: var(--field-radius);
+		background-color: var(--color-surface);
+		color: var(--color-ink);
+		font-size: 1rem;
+		line-height: 1.5rem;
+
+		&::placeholder {
+			color: var(--color-ink-muted);
+		}
+
+		/* The forms plugin replaces the outline with a ring; the field draws ours again. */
+		&:focus {
+			border-color: var(--color-navy);
+			box-shadow: none;
+			outline: var(--focus-ring);
+			outline-offset: var(--focus-offset);
+		}
+
+		&[aria-invalid='true'] {
+			border-color: var(--color-danger);
+		}
+
+		@media (width >= 40rem) {
+			font-size: var(--text-button);
+			line-height: var(--text-button--line-height);
+		}
+	}
+
+	[data-slot='textarea'] {
+		min-height: 8rem;
+	}
+
+	/* Room for the arrow the forms plugin draws. */
+	select[data-slot='field-control'] {
+		padding-inline-end: 2.5rem;
+	}
+
+	/* A choice from a list: the trigger looks like a field, the list is a popup card. */
+	[data-slot='select-trigger'] {
+		display: flex;
+		box-sizing: border-box;
+		width: 100%;
+		min-width: 0;
+		min-height: var(--field-min-size);
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.5rem;
+		padding: 0.625rem 0.875rem;
+		border: var(--outline-width) solid var(--field-border);
+		border-radius: var(--field-radius);
+		background-color: var(--color-surface);
+		color: var(--color-ink);
+		font-size: 1rem;
+		line-height: 1.5rem;
+		text-align: start;
+		cursor: pointer;
+
+		& > svg {
+			width: 1.125rem;
+			height: 1.125rem;
+			flex-shrink: 0;
+			color: var(--color-ink-muted);
+		}
+
+		&:is(:focus-visible, [data-open]) {
+			border-color: var(--color-navy);
+		}
+
+		&[data-invalid] {
+			border-color: var(--color-danger);
+		}
+
+		&[data-disabled] {
+			cursor: not-allowed;
+			opacity: 0.5;
+		}
+
+		@media (width >= 40rem) {
+			font-size: var(--text-button);
+			line-height: var(--text-button--line-height);
+		}
+	}
+
+	[data-slot='select-value'] {
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+
+		&[data-placeholder] {
+			color: var(--color-ink-muted);
+		}
+	}
+
+	[data-slot='select-content'] {
+		box-sizing: border-box;
+		min-width: var(--anchor-width);
+		max-width: calc(100vw - 2rem);
+		max-height: min(var(--available-height), 20rem);
+		margin: 0;
+		padding: 0.375rem;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border: var(--outline-width) solid var(--color-line);
+		border-radius: var(--radius-card);
+		background-color: var(--color-surface);
+		color: var(--color-ink);
+		font-size: 1rem;
+		line-height: 1.5rem;
+		box-shadow: var(--shadow-card);
+		outline: none;
+
+		@media (width >= 40rem) {
+			font-size: var(--text-button);
+			line-height: var(--text-button--line-height);
+		}
+	}
+
+	/* 44 px rows on a phone; the keyboard's row gets the navy ring, since a tint alone is faint. */
+	[data-slot='select-item'] {
+		display: flex;
+		min-height: var(--button-min-size);
+		align-items: center;
+		gap: 0.5rem;
+		padding-inline: 0.75rem;
+		border-radius: var(--radius-control);
+		overflow-wrap: anywhere;
+		cursor: default;
+		user-select: none;
+
+		&[data-highlighted] {
+			background-color: var(--color-wash);
+		}
+
+		&[data-selected] {
+			background-color: var(--color-selection);
+			font-weight: 600;
+		}
+
+		&[data-disabled] {
+			opacity: 0.5;
+		}
+
+		@media (width >= 40rem) {
+			min-height: var(--button-min-size-wide);
+		}
+	}
+
+	[data-slot='select-content'][data-modality='keyboard']
+		[data-slot='select-item'][data-highlighted] {
+		outline: var(--focus-ring);
+		outline-offset: calc(-1 * var(--focus-offset));
+	}
+
+	[data-slot='select-item-indicator'] {
+		display: flex;
+		margin-inline-start: auto;
+		color: var(--color-navy);
+
+		&:not([data-selected]) {
+			visibility: hidden;
+		}
+
+		& svg {
+			width: 1.125rem;
+			height: 1.125rem;
+		}
+	}
+
+	/* A field with an icon or text beside it: the group draws the outline and the focus ring. */
+	[data-slot='input-group'] {
+		display: flex;
+		min-height: var(--field-min-size);
+		align-items: center;
+		gap: 0.5rem;
+		padding-inline: 0.75rem;
+		border: var(--outline-width) solid var(--field-border);
+		border-radius: var(--field-radius);
+		background-color: var(--color-surface);
+		color: var(--color-ink-muted);
+
+		& > svg {
+			width: 1.125rem;
+			height: 1.125rem;
+			flex-shrink: 0;
+		}
+
+		& > [data-slot='input'] {
+			min-height: calc(var(--field-min-size) - 2 * var(--outline-width));
+			flex: 1;
+			padding-inline: 0;
+			border: 0;
+			background-color: transparent;
+
+			&:focus {
+				outline: none;
+			}
+		}
+
+		&:has(> [data-slot='input']:focus) {
+			border-color: var(--color-navy);
+			outline: var(--focus-ring);
+			outline-offset: var(--focus-offset);
+		}
+	}
+
+	/*
+	 * A checked checkbox, ours and a note's task: a sky fill with an ink check mark, inside a navy
+	 * outline, which gives the box its 3:1 against the page. Replaces the forms plugin's white mark.
+	 */
+	input[type='checkbox']:checked {
+		border-color: var(--color-navy);
+		background-color: var(--color-sky);
+		background-image: url("data:image/svg+xml,%3csvg viewBox='0 0 16 16' fill='%231a1d24' xmlns='http://www.w3.org/2000/svg'%3e%3cpath d='M12.207 4.793a1 1 0 010 1.414l-5 5a1 1 0 01-1.414 0l-2-2a1 1 0 011.414-1.414L6.5 9.086l4.293-4.293a1 1 0 011.414 0z'/%3e%3c/svg%3e");
+	}
+
+	/*
+	 * The native checkboxes and radios kept in forms that work without JavaScript. The forms
+	 * plugin swaps the focus outline for a ring; they draw the theme's ring again, so it turns
+	 * white inside the navy card like every other one.
+	 */
+	:is(input[type='checkbox'], input[type='radio']):focus {
+		box-shadow: none;
+	}
+
+	:is(input[type='checkbox'], input[type='radio']):focus-visible {
+		outline: var(--focus-ring);
+		outline-offset: var(--focus-offset);
+	}
+
+	/* A short name in ink, above or beside its trigger. Never more than a few words. */
+	[data-slot='tooltip-content'] {
+		z-index: 70;
+		max-width: min(16rem, calc(100vw - 2rem));
+		padding: 0.375rem 0.625rem;
+		border-radius: var(--radius-tag);
+		background-color: var(--color-ink);
+		color: var(--color-paper);
+		font-size: var(--text-button);
+		line-height: var(--text-button--line-height);
+		font-weight: 600;
+		box-shadow: var(--shadow-card);
+
+		/* The library's own hiding CSS arrives only once a component mounts. */
+		&[data-closed]:not([data-ending-style]) {
+			display: none;
+		}
+	}
+}

@@ -1,0 +1,89 @@
+# Self-hosted install, one command: `docker compose up -d`.
+# Then open http://localhost:3000/setup on this machine (or the https:// address of your
+# reverse proxy: plain http works only on localhost) and enter the setup code printed by
+# `docker compose logs app`. The wizard creates the first account (the admin) and saves the
+# public address, outgoing email, sign-ups and name in the app-data volume.
+#
+# APP_PORT changes the port (default 3000). DB_PASSWORD sets the database password (any
+# characters); the database is not published outside this compose project.
+#
+# The app's port is published on this machine only (127.0.0.1), so with the https profile
+# every request from outside goes through Caddy. APP_BIND=0.0.0.0 publishes it on every
+# interface, for a reverse proxy on another machine: then set TRUSTED_PROXIES to that
+# proxy's address only, and keep the port closed to everyone else.
+#
+# TRUSTED_PROXIES: the proxies whose X-Forwarded-For the app believes, for request limits
+# per client. The default covers Docker's private networks, where Caddy (and the host, through
+# the published loopback port) reach the app; nothing else can while APP_BIND is 127.0.0.1.
+#
+# The variables below are read from your shell or from a .env file next to this file, and
+# an empty one counts as not set. A setting that has a value is pinned: it wins over the
+# wizard and shows read-only in the app. An install upgraded from the version that needed
+# these variables keeps working with them in .env. BETTER_AUTH_SECRET must stay the same
+# for the life of the install: leave it empty to have one generated and kept in the volume.
+#
+# HTTPS on your own domain (optional): point the domain's DNS at this machine, open ports 80
+# and 443, then `DOMAIN=notes.example.com docker compose --profile https up -d` and run the
+# setup at https://notes.example.com/setup. Caddy gets and renews the certificate by itself.
+# Guide: wiki/features/self-hosting.md.
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    ports: ['${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:${APP_PORT:-3000}']
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PORT: ${APP_PORT:-3000}
+      BODY_SIZE_LIMIT: ${BODY_SIZE_LIMIT:-52M}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES-172.16.0.0/12,192.168.0.0/16}
+      # scripts/start.ts builds DATABASE_URL from these, encoding the password.
+      DB_HOST: db
+      DB_PASSWORD: ${DB_PASSWORD:-change-me}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      ORIGIN: ${ORIGIN:-}
+      PUBLIC_APP_NAME: ${PUBLIC_APP_NAME:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-}
+      SMTP_SECURE: ${SMTP_SECURE:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASS: ${SMTP_PASS:-}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_NAME: ${OIDC_NAME:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+    volumes: ['app-data:/data']
+
+  db:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: notebook
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-change-me}
+      POSTGRES_DB: notebook
+    volumes: ['db-data:/var/lib/postgresql/data']
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U notebook']
+      interval: 5s
+      retries: 10
+
+  # Optional HTTPS in front of the app, with automatic certificates (profile `https`).
+  # Without DOMAIN it serves https://localhost with a certificate from its own local authority.
+  caddy:
+    image: caddy:2.10
+    profiles: [https]
+    restart: unless-stopped
+    depends_on: [app]
+    ports: ['80:80', '443:443', '443:443/udp']
+    command:
+      ['caddy', 'reverse-proxy', '--from', '${DOMAIN:-localhost}', '--to', 'app:${APP_PORT:-3000}']
+    volumes: ['caddy-data:/data', 'caddy-config:/config']
+
+volumes:
+  db-data:
+  app-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,192 @@
+import { error, fail, redirect } from '@sveltejs/kit';
+import { message, superValidate } from 'sveltekit-superforms/server';
+import { zod4 } from 'sveltekit-superforms/adapters';
+import { noteHref } from '#lib/notes/href.ts';
+import { analyzeNote } from '#lib/markdown/extract.ts';
+import { linkResolver, renderNote } from '#lib/markdown/render.ts';
+import { m } from '#lib/paraglide/messages.js';
+import { logger } from '#lib/server/logger.ts';
+import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
+import { setNoteProtected } from '#lib/server/notes/service.ts';
+import { absolute, childPath, invalidName, siteFailure } from '#lib/server/notes/site.ts';
+import {
+	binOf,
+	canChangeNote,
+	deleteNote,
+	isSharedPath,
+	moveNote,
+	readNote,
+	writeNote
+} from '#lib/server/notes/workspace.ts';
+import {
+	favouriteSchema,
+	moveNoteSchema,
+	noteEditSchema,
+	type NoteSaveMessage
+} from '#lib/schemas/notes.ts';
+import { isFavourite, setFavourite } from '#lib/server/notes/favourites.ts';
+import { noteName } from '#lib/notes/tree.ts';
+import { noteProtectSchema } from '#lib/schemas/settings.ts';
+import { markActivatedIfAgentNote } from '#lib/server/onboarding/milestones.ts';
+import { teamNoteHistoryPath } from '#lib/server/teams/teams.ts';
+import { appPaths } from '#lib/paths.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+/** Front matter values as short text, for the properties list. */
+function propertyText(value: unknown): string {
+	if (value === null || value === undefined) return '';
+	if (Array.isArray(value)) return value.map(propertyText).join(', ');
+	if (value instanceof Date) return value.toISOString().slice(0, 10);
+	if (typeof value === 'string') return value;
+	if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+	return JSON.stringify(value) ?? '';
+}
+
+export const load: PageServerLoad = async ({ params, locals, parent }) => {
+	if (!locals.user) redirect(303, appPaths.login);
+	const scope = siteScope(locals.user.id);
+
+	let note;
+	try {
+		note = await readNote(scope, params.path);
+	} catch (err) {
+		if (err instanceof NoteError && (err.code === 'not_found' || err.code === 'invalid_path')) {
+			error(404, 'not_found');
+		}
+		throw err;
+	}
+
+	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
+	const { notes, folders } = await parent();
+	const parentPath = note.path.includes('/') ? note.path.slice(0, note.path.lastIndexOf('/')) : '';
+	const protectedByFolder = folders.some((f) => f.path === parentPath && f.isProtected);
+	const analysis = analyzeNote(note.content, note.path);
+	const html = renderNote(note.content, {
+		resolveLink: linkResolver(
+			notes.map((n) => n.path),
+			noteHref
+		),
+		missingLabel: m.notes_missing_link(),
+		title: analysis.title
+	});
+
+	const properties = Object.entries(analysis.frontmatter)
+		.filter(([key]) => key !== 'tags' && key !== 'tag' && key !== 'title')
+		.map(([key, value]) => ({ key, value: propertyText(value) }));
+
+	const form = await superValidate(
+		{ content: note.content, version: note.version },
+		zod4(noteEditSchema),
+		{ errors: false }
+	);
+
+	return {
+		note: {
+			path: note.path,
+			version: note.version,
+			updatedAt: note.updatedAt,
+			isProtected: note.isProtected,
+			protectedByFolder,
+			shared: isSharedPath(note.path),
+			favourite: await isFavourite(locals.user.id, note.path),
+			/** The person may edit, rename, move and delete it. */
+			canChange: await canChangeNote(scope, note.path),
+			/** For an admin looking at a team note: where its versions can be restored. */
+			teamHistoryPath: isSharedPath(note.path)
+				? await teamNoteHistoryPath(locals.user.id, note.path)
+				: null,
+			title: analysis.title,
+			tags: analysis.tags,
+			properties,
+			html
+		},
+		form
+	};
+};
+
+export const actions: Actions = {
+	protect: async ({ request, params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(noteProtectSchema));
+		if (!form.valid) return fail(400, { form });
+		try {
+			await setNoteProtected(locals.user.id, params.path, form.data.value);
+		} catch (err) {
+			if (err instanceof NoteError) error(404, 'not_found');
+			throw err;
+		}
+		return { form };
+	},
+
+	favourite: async ({ request, params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(favouriteSchema));
+		if (!form.valid) return fail(400, { favourite: 'invalid' as const });
+		try {
+			await setFavourite(locals.user.id, params.path, form.data.value);
+		} catch (err) {
+			if (err instanceof NoteError) error(404, 'not_found');
+			throw err;
+		}
+		return { favourite: 'saved' as const };
+	},
+
+	move: async ({ request, params, locals, url }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(moveNoteSchema));
+		if (!form.valid) return invalidName();
+		let moved;
+		try {
+			const name = form.data.name.replace(/\.md$/i, '');
+			moved = await moveNote(
+				siteScope(locals.user.id),
+				params.path,
+				childPath(form.data.folder, name)
+			);
+		} catch (err) {
+			return siteFailure(err, params.path, 'moving a note');
+		}
+		redirect(303, `${absolute(noteHref(moved.to), url)}?links=${moved.updatedLinks.length}`);
+	},
+
+	delete: async ({ params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const scope = siteScope(locals.user.id);
+		let path;
+		let bin: 'own' | 'share' | 'team';
+		try {
+			bin = await binOf(scope, params.path);
+			path = (await deleteNote(scope, params.path)).path;
+		} catch (err) {
+			return siteFailure(err, params.path, 'deleting a note');
+		}
+		redirect(303, `${appPaths.notes}?${new URLSearchParams({ deleted: noteName(path), bin })}`);
+	},
+
+	save: async ({ request, params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(noteEditSchema));
+		if (!form.valid) return fail(400, { form });
+
+		try {
+			const result = await writeNote(siteScope(locals.user.id), params.path, form.data.content, {
+				expectedVersion: form.data.version
+			});
+			form.data.version = result.version;
+			return message<NoteSaveMessage>(form, { kind: 'saved' });
+		} catch (err) {
+			if (err instanceof NoteError && err.code === 'conflict') {
+				return message<NoteSaveMessage>(form, { kind: 'conflict' }, { status: 409 });
+			}
+			if (err instanceof NoteError && err.code === 'too_large') {
+				return message<NoteSaveMessage>(form, { kind: 'too_large' }, { status: 413 });
+			}
+			if (err instanceof NoteError && err.code === 'storage_full') {
+				const shared = isSharedPath(params.path);
+				return message<NoteSaveMessage>(form, { kind: 'storage_full', shared }, { status: 403 });
+			}
+			logger.error({ err, path: params.path }, 'saving a note from the site failed');
+			return message<NoteSaveMessage>(form, { kind: 'error' }, { status: 500 });
+		}
+	}
+};

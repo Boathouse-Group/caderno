@@ -1,0 +1,86 @@
+<script lang="ts">
+	import { resolve } from '$app/paths';
+	import { encodeNotePath } from '#lib/notes/href.ts';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import FileText from '@lucide/svelte/icons/file-text';
+	import Folder from '@lucide/svelte/icons/folder';
+	import FolderOpen from '@lucide/svelte/icons/folder-open';
+	import Lock from '@lucide/svelte/icons/lock';
+	import { m } from '#lib/paraglide/messages.js';
+	import type { TreeFolder } from '#lib/notes/tree.ts';
+
+	interface Props {
+		root: TreeFolder;
+		/** Path of the note on screen, to highlight it and open its folders. */
+		current?: string;
+		/** Path of the folder on screen, to highlight it and open it with its parents. */
+		folder?: string;
+	}
+
+	let { root, current, folder: shown }: Props = $props();
+
+	const isOpen = (folder: TreeFolder) =>
+		[current, shown].some((path) => path !== undefined && path.startsWith(`${folder.path}/`)) ||
+		shown === folder.path;
+</script>
+
+{#snippet list(folder: TreeFolder)}
+	<ul class="flex flex-col gap-0.5">
+		{#each folder.folders as child (child.path)}
+			<li class="relative">
+				<!-- Outside the summary, which only opens and closes the folder. -->
+				<a
+					href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(child.path) })}
+					aria-label={m.notes_open_folder({ name: child.name })}
+					aria-current={child.path === shown ? 'page' : undefined}
+					title={m.notes_open_folder({ name: child.name })}
+					data-testid="folder-link"
+					class="absolute top-0 right-0 grid size-11 place-items-center rounded-control text-navy hover:bg-wash lg:size-9"
+				>
+					<FolderOpen aria-hidden="true" class="size-4" />
+				</a>
+				<!-- The summary itself tells screen readers whether the folder is open, at every level. -->
+				<details open={isOpen(child)}>
+					<summary
+						class={[
+							'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control py-1.5 pr-12 pl-2 font-semibold lg:min-h-9 lg:pr-10 [&::-webkit-details-marker]:hidden',
+							child.path === shown ? 'bg-selection' : 'hover:bg-wash'
+						]}
+					>
+						<!-- Turned only by its own folder: a group variant would follow any open ancestor. -->
+						<ChevronRight
+							aria-hidden="true"
+							class="size-3.5 shrink-0 transition-transform [details[open]>summary>&]:rotate-90"
+						/>
+						<Folder aria-hidden="true" class="size-4 shrink-0 text-navy" />
+						<span class="truncate">{child.name}</span>
+						{#if child.isPrivate}
+							<Lock aria-hidden="true" class="size-3.5 shrink-0 text-ink-muted" />
+						{/if}
+					</summary>
+					<div class="ml-4 border-l border-line pl-2">
+						{@render list(child)}
+					</div>
+				</details>
+			</li>
+		{/each}
+		{#each folder.notes as note (note.path)}
+			<li>
+				<a
+					href={resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(note.path) })}
+					data-testid="note-link"
+					aria-current={note.path === current ? 'page' : undefined}
+					class={[
+						'flex min-h-11 items-center gap-2 rounded-control px-2 py-1.5 lg:min-h-9',
+						note.path === current ? 'bg-selection font-semibold' : 'hover:bg-wash'
+					]}
+				>
+					<FileText aria-hidden="true" class="size-4 shrink-0 text-ink-muted" />
+					<span class="truncate">{note.name}</span>
+				</a>
+			</li>
+		{/each}
+	</ul>
+{/snippet}
+
+{@render list(root)}

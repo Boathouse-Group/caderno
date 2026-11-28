@@ -1,0 +1,366 @@
+import { createHash, randomBytes } from 'node:crypto';
+import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import {
+	connection,
+	connectionFolder,
+	folder,
+	share,
+	oauthClient,
+	oauthRefreshToken,
+	team,
+	teamMember
+} from '#lib/server/db/schema.ts';
+import type { Scope } from '#lib/server/notes/scope.ts';
+import { assertCanAddAssistant } from '#lib/server/plans/plans.ts';
+
+export type Connection = typeof connection.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+
+export type FolderChoice = string[] | 'all';
+
+export interface NewOAuthConnection {
+	userId: string;
+	sessionId: string;
+	clientId: string;
+	name: string;
+	access: 'read' | 'write';
+	folderIds: FolderChoice;
+	/** Active connections this one replaces; they are revoked now. */
+	replaceIds?: string[];
+}
+
+export class InvalidScopeError extends Error {}
+
+/** Prefix of API tokens, so they are recognisable in logs and secret scanners. */
+export const API_TOKEN_PREFIX = 'nbk_';
+
+/** How often the last-use time is written, at most. */
+const LAST_USED_RESOLUTION_MS = 60_000;
+
+function hashToken(token: string): string {
+	return createHash('sha256').update(token).digest('hex');
+}
+
+async function attachFolders(
+	tx: Tx,
+	userId: string,
+	connectionId: string,
+	folderIds: FolderChoice
+): Promise<void> {
+	if (folderIds === 'all') return;
+	const wanted = [...new Set(folderIds)];
+	// Own folders that are not private, folders someone shared with this person, or their team space.
+	const teamFolders = tx
+		.select({ id: team.folderId })
+		.from(teamMember)
+		.innerJoin(team, eq(team.id, teamMember.teamId))
+		.where(eq(teamMember.userId, userId));
+	const owned = wanted.length
+		? await tx
+				.select({ id: folder.id })
+				.from(folder)
+				.leftJoin(
+					share,
+					and(
+						eq(share.folderId, folder.id),
+						eq(share.granteeId, userId),
+						eq(share.status, 'accepted')
+					)
+				)
+				.where(
+					and(
+						eq(folder.isPrivate, false),
+						inArray(folder.id, wanted),
+						or(eq(folder.ownerId, userId), isNotNull(share.id), inArray(folder.id, teamFolders))
+					)
+				)
+		: [];
+	if (owned.length === 0 || owned.length !== wanted.length) {
+		throw new InvalidScopeError('Unknown or private folder in connection scope');
+	}
+	await tx.insert(connectionFolder).values(owned.map((f) => ({ connectionId, folderId: f.id })));
+}
+
+async function revokeIn(tx: Tx, userId: string, ids: string[]): Promise<void> {
+	if (ids.length === 0) return;
+	const now = new Date();
+	const revoked = await tx
+		.update(connection)
+		.set({ status: 'revoked', revokedAt: now, pendingSessionId: null, updatedAt: now })
+		.where(and(eq(connection.userId, userId), inArray(connection.id, ids)))
+		.returning({ id: connection.id });
+	if (revoked.length === 0) return;
+	// Refresh tokens carry the connection as their consent reference.
+	await tx
+		.update(oauthRefreshToken)
+		.set({ revoked: now })
+		.where(
+			and(
+				inArray(
+					oauthRefreshToken.referenceId,
+					revoked.map((r) => r.id)
+				),
+				isNull(oauthRefreshToken.revoked)
+			)
+		);
+}
+
+/** Records the scope chosen on the connect page, before the client gets its code. */
+export async function createPendingOAuthConnection(input: NewOAuthConnection): Promise<Connection> {
+	await assertCanAddAssistant(input.userId, input.replaceIds?.length ?? 0);
+	return db.transaction(async (tx) => {
+		const [row] = await tx
+			.insert(connection)
+			.values({
+				userId: input.userId,
+				name: input.name,
+				kind: 'oauth',
+				access: input.access,
+				allFolders: input.folderIds === 'all',
+				status: 'pending',
+				clientId: input.clientId,
+				pendingSessionId: input.sessionId
+			})
+			.returning();
+		await attachFolders(tx, input.userId, row.id, input.folderIds);
+		await revokeIn(tx, input.userId, input.replaceIds ?? []);
+		return row;
+	});
+}
+
+export async function pendingConnectionForSession(
+	sessionId: string
+): Promise<Connection | undefined> {
+	const [row] = await db
+		.select()
+		.from(connection)
+		.where(and(eq(connection.pendingSessionId, sessionId), eq(connection.status, 'pending')))
+		.orderBy(desc(connection.createdAt))
+		.limit(1);
+	return row;
+}
+
+/**
+ * Active OAuth connections of the same client: the same registered client id (for a client
+ * ID metadata document, its URL). The client's name is never enough: any dynamic
+ * registration chooses its own, so a stranger's client could otherwise offer to replace,
+ * and so revoke, a connection of another app.
+ */
+export async function connectionsOfSameApp(
+	userId: string,
+	clientId: string
+): Promise<{ id: string; name: string }[]> {
+	return db
+		.select({ id: connection.id, name: connection.name })
+		.from(connection)
+		.where(
+			and(
+				eq(connection.userId, userId),
+				eq(connection.kind, 'oauth'),
+				eq(connection.status, 'active'),
+				eq(connection.clientId, clientId)
+			)
+		)
+		.orderBy(desc(connection.createdAt));
+}
+
+async function scopeFromRow(row: Connection): Promise<Scope> {
+	const now = Date.now();
+	const touch: Partial<Connection> = {};
+	if (!row.lastUsedAt || now - row.lastUsedAt.getTime() > LAST_USED_RESOLUTION_MS) {
+		touch.lastUsedAt = new Date(now);
+	}
+	if (row.status === 'pending') Object.assign(touch, { status: 'active', pendingSessionId: null });
+	if (Object.keys(touch).length) {
+		await db.update(connection).set(touch).where(eq(connection.id, row.id));
+	}
+
+	let folderPaths: string[] | null = null;
+	let sharedFolderIds: string[] | undefined;
+	if (!row.allFolders) {
+		const rows = await db
+			.select({ id: folder.id, path: folder.path, ownerId: folder.ownerId })
+			.from(connectionFolder)
+			.innerJoin(folder, eq(folder.id, connectionFolder.folderId))
+			// A folder made private after the connection was created drops out of its scope.
+			.where(and(eq(connectionFolder.connectionId, row.id), eq(folder.isPrivate, false)));
+		folderPaths = rows.filter((r) => r.ownerId === row.userId).map((r) => r.path);
+		sharedFolderIds = rows.filter((r) => r.ownerId !== row.userId).map((r) => r.id);
+	}
+	// A team admin revoked this person's connections: those made until then lose the team space.
+	const hidden = await db
+		.select({ id: team.folderId })
+		.from(teamMember)
+		.innerJoin(team, eq(team.id, teamMember.teamId))
+		.where(
+			and(eq(teamMember.userId, row.userId), gte(teamMember.connectionsRevokedAt, row.createdAt))
+		);
+	return {
+		userId: row.userId,
+		connectionId: row.id,
+		canWrite: row.access === 'write',
+		folderPaths,
+		sharedFolderIds,
+		hiddenFolderIds: hidden.map((h) => h.id),
+		agent: true
+	};
+}
+
+/**
+ * Resolves the scope of a request made with a token bound to `connectionId` and issued
+ * to `clientId`. Returns null when the connection is unknown, revoked, or belongs to
+ * another client (two authorizations finishing at once in one browser session).
+ */
+export async function scopeForConnection(
+	connectionId: string,
+	clientId: string
+): Promise<Scope | null> {
+	const [row] = await db
+		.select()
+		.from(connection)
+		.where(
+			and(
+				eq(connection.id, connectionId),
+				eq(connection.kind, 'oauth'),
+				ne(connection.status, 'revoked')
+			)
+		)
+		.limit(1);
+	if (!row || row.clientId !== clientId) return null;
+	return scopeFromRow(row);
+}
+
+/** Resolves the scope of an API token, or null when it is unknown or revoked. */
+export async function scopeForApiToken(token: string): Promise<Scope | null> {
+	if (!token.startsWith(API_TOKEN_PREFIX)) return null;
+	const [row] = await db
+		.select()
+		.from(connection)
+		.where(
+			and(
+				eq(connection.tokenHash, hashToken(token)),
+				eq(connection.kind, 'api_token'),
+				eq(connection.status, 'active')
+			)
+		)
+		.limit(1);
+	return row ? scopeFromRow(row) : null;
+}
+
+export interface NewApiToken {
+	userId: string;
+	name: string;
+	access: 'read' | 'write';
+	folderIds: FolderChoice;
+}
+
+/** Creates an API token. The token is returned once and only its hash is stored. */
+export async function createApiToken(
+	input: NewApiToken
+): Promise<{ connection: Connection; token: string }> {
+	await assertCanAddAssistant(input.userId);
+	const token = `${API_TOKEN_PREFIX}${randomBytes(32).toString('base64url')}`;
+	const row = await db.transaction(async (tx) => {
+		const [created] = await tx
+			.insert(connection)
+			.values({
+				userId: input.userId,
+				name: input.name,
+				kind: 'api_token',
+				access: input.access,
+				allFolders: input.folderIds === 'all',
+				status: 'active',
+				tokenHash: hashToken(token),
+				tokenHint: token.slice(-4)
+			})
+			.returning();
+		await attachFolders(tx, input.userId, created.id, input.folderIds);
+		return created;
+	});
+	return { connection: row, token };
+}
+
+export interface ConnectionSummary {
+	id: string;
+	name: string;
+	kind: 'oauth' | 'api_token';
+	status: 'pending' | 'active' | 'revoked';
+	access: 'read' | 'write';
+	clientName: string | null;
+	folders: string[] | null;
+	tokenHint: string | null;
+	createdAt: Date;
+	lastUsedAt: Date | null;
+	revokedAt: Date | null;
+}
+
+/** Connections for the settings page: active ones, and those revoked in the last 30 days. */
+export async function listConnections(userId: string): Promise<ConnectionSummary[]> {
+	const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
+	const rows = await db
+		.select({ c: connection, clientName: oauthClient.name })
+		.from(connection)
+		.leftJoin(oauthClient, eq(oauthClient.clientId, connection.clientId))
+		.where(eq(connection.userId, userId))
+		.orderBy(desc(connection.createdAt));
+	const shown = rows.filter(
+		({ c }) =>
+			c.status === 'active' || (c.status === 'revoked' && c.revokedAt && c.revokedAt > since)
+	);
+	const ids = shown.filter(({ c }) => !c.allFolders).map(({ c }) => c.id);
+	const folderRows = ids.length
+		? await db
+				.select({ connectionId: connectionFolder.connectionId, path: folder.path })
+				.from(connectionFolder)
+				.innerJoin(folder, eq(folder.id, connectionFolder.folderId))
+				.where(inArray(connectionFolder.connectionId, ids))
+		: [];
+	return shown.map(({ c, clientName }) => ({
+		id: c.id,
+		name: c.name,
+		kind: c.kind,
+		status: c.status,
+		access: c.access,
+		clientName,
+		folders: c.allFolders
+			? null
+			: folderRows
+					.filter((f) => f.connectionId === c.id)
+					.map((f) => f.path)
+					.sort(),
+		tokenHint: c.tokenHint,
+		createdAt: c.createdAt,
+		lastUsedAt: c.lastUsedAt,
+		revokedAt: c.revokedAt
+	}));
+}
+
+export async function revokeConnection(userId: string, connectionId: string): Promise<void> {
+	await db.transaction((tx) => revokeIn(tx, userId, [connectionId]));
+}
+
+/**
+ * Revokes every connection made through one OAuth client, whoever made it: a manual client
+ * can carry the connections of several people (an organisation's assistant). Returns how
+ * many were revoked.
+ */
+export async function revokeConnectionsOfClient(clientId: string): Promise<number> {
+	return db.transaction(async (tx) => {
+		const rows = await tx
+			.select({ id: connection.id, userId: connection.userId })
+			.from(connection)
+			.where(
+				and(
+					eq(connection.clientId, clientId),
+					eq(connection.kind, 'oauth'),
+					ne(connection.status, 'revoked')
+				)
+			);
+		for (const userId of new Set(rows.map((r) => r.userId))) {
+			const own = rows.filter((r) => r.userId === userId).map((r) => r.id);
+			await revokeIn(tx, userId, own);
+		}
+		return rows.length;
+	});
+}

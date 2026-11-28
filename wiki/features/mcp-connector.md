@@ -1,0 +1,80 @@
+---
+status: done
+phase: v1
+updated: 2026-11-27
+---
+
+# MCP connector
+
+## Summary
+
+A remote MCP server, served by the app at `/mcp`, that lets any MCP client read and write the notebook. Tool names and parameters match the ones the owner already uses elsewhere, so existing habits, skills and prompts keep working ([decision 0006](../decisions/0006-keep-existing-tool-names.md)). Reads are economical: an assistant asks for the outline of a long note first, then reads or edits one section.
+
+Built: all thirteen tools below, scope enforcement, connector instructions with the skill index, and the Skills over MCP extension.
+
+## Behaviour
+
+### Tools that keep their existing names
+
+Parameters in `code` are the exact names. Paths are relative to the notebook, use `/` and end in `.md` (added when missing). Paths with empty segments, `.`, `..`, control characters, or the wikilink characters `[`, `]`, `|`, `#` and `^` are rejected.
+
+- `read_note(path, section?, outline?)`: returns a header line `[path: "…" | version: N]` and then the note, fenced as data ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md)). `outline: true` returns only the headings with their line numbers. `section` returns one section: the heading named (case-insensitive) and everything up to the next heading of the same or a higher level. A heading that appears twice is an error that asks for a unique one.
+- `write_note(path, content, expected_version?)`: creates the note, or replaces its whole content. Missing folders are created.
+- `edit_note(path, content, operation?, old_text?, section?, expected_version?)`: `operation` is `append` (default, end of the note), `prepend` (right after the front matter) or `replace` (swaps `old_text`, which must match exactly once, with `content`). With `section`, the operation applies inside that section: `append` adds at the end of the section, `prepend` right under its heading, `replace` without `old_text` replaces the section body and keeps the heading.
+- `move_note(from, to)`: moves or renames a note and rewrites the wikilinks that point at it (see below). Fails when `to` exists.
+- `delete_note(path)`: moves the note to the recycle bin. The path is free again at once.
+- `list_notes(folder?, name?, tag?, modified_after?, sort_by?, limit?)`: `name` matches a substring of the path, `sort_by` is `name` (default) or `modified`, `limit` defaults to 100 and is capped at 500.
+- `list_folders()`: the folders the connection can see, with note counts; protected folders are marked read-only.
+- `list_tags()`: tags of the visible notes, most used first.
+- `get_note_metadata(path)`: front matter, tags, outgoing links, backlinks (only from visible notes), headings, size, version, dates and whether the note is protected.
+
+### New tools
+
+- `search_notes(query, limit?)`: full-text search over the visible notes and their paths. `query` follows web-search syntax (quotes for a phrase, `-` to exclude). Each hit has the path and a plain-text excerpt (no front matter, no markdown symbols; links and wikilinks show their text) with each match between `**`, the same excerpt the site's search shows with the matches highlighted ([decision 0049](../decisions/0049-share-acceptance-and-fifth-milestone-answers.md)). The note is reduced to plain text in the app (`src/lib/markdown/plain.ts`), and PostgreSQL's `ts_headline` picks the fragments and marks the matches on that text, as the search matched them. The index uses PostgreSQL's `simple` configuration: no stemming and no accent folding yet.
+- `start_session(topic)`: finds the folder for the topic (case and accents ignored; the person's own folders before every mount, then exact folder name first, then a name that starts with or contains the topic, the shortest path wins). Returns in one call: the rules of that folder and its parents (per-folder skills, in full, each labelled by source), its index note in full as fenced data (never as rules, whoever wrote it) (a note named like the folder, `00 - <name>`, index, README or MOC, or tagged `moc`), the 15 most recently changed notes, and the index of general skills. When no folder matches, it returns notes that mention the topic and the top-level folders, and tells the assistant to ask before creating a folder.
+- `list_skills()` and `get_skill(name)`: the skills visible to the connection ([skills](skills.md)).
+
+### Annotations
+
+Every tool declares a title and all four hints explicitly, because some clients (Google's) read a missing `destructiveHint` as true and ChatGPT requires all of them. Read tools: `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Write tools: `readOnlyHint: false`, `destructiveHint: true`, `openWorldHint: false`, and `idempotentHint` true for `write_note` and `delete_note`, false for `edit_note` and `move_note`. Proved by `src/lib/server/mcp/server.spec.ts`.
+
+### Results
+
+Each tool returns readable text for the model and the same data as structured content. Text people wrote (note contents, headings, paths, tags, front matter, search excerpts) sits between `<<<begin <kind> CODE>>>` and `<<<end <kind> CODE>>>`, where CODE is random for each result and absent from the text, so a note cannot close the block and continue as the server; the server's own lines come before it ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md)). Errors come back as tool errors whose text starts with a code: `not_found`, `forbidden`, `read_only`, `conflict`, `exists`, `invalid_path`, `invalid_request`, `limit`, `storage_full`, `too_large`. A note or folder the connection cannot see answers `not_found`, for reads and for writes into it alike, so the connector never confirms that a hidden note or private folder exists ([decision 0044](../decisions/0044-hidden-folders-answer-writes-as-not-found.md)). A note holds at most 256 KB; a write above it answers `too_large` ([decision 0042](../decisions/0042-a-byte-cap-per-note.md)). On the hosted service, a write that would take the notebook above its reasonable-use storage cap answers `storage_full`, with what still works and how to free space, never the cap itself ([decision 0068](../decisions/0068-a-reasonable-use-storage-cap-per-account.md)). A connection makes at most 600 requests a minute; above that `/mcp` answers 429 with a JSON-RPC error and `Retry-After` ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)).
+
+### Concurrency
+
+Every note has a version number that grows with each write. `write_note` and `edit_note` accept `expected_version`, the version the caller last read; `0` means "the note must not exist yet". When the stored version differs, the call fails with `conflict` and asks the caller to read again. The check and the write happen in one transaction with the row locked.
+
+### Wikilinks on move
+
+`move_note` rewrites links in the notes the caller can change: for an agent, notes inside its scope that are not private or protected; for the person on the site, every note. Links in other notes keep the old target, and the reply never names them, so an agent neither changes nor learns about notes outside its scope (decided 2026-11-26 after review; links there can break and will be shown as missing). Targets match without regard to case. Links written as a path (`[[Projects/Plan]]`, with or without `.md`) always follow the note. Links written as a bare name (`[[Plan]]`) follow it only when no other live note has the same name. Headings and aliases are kept (`[[Plan#Goals|the plan]]`). Each rewritten note gets a new version tagged with the connection that made the move.
+
+### Scope enforcement
+
+The server resolves the scope of the connection on every request and applies it inside every tool ([connections and OAuth](connections-and-oauth.md)).
+
+- A read-only connection does not even see the write tools in its tool list, and the service refuses writes on its own as well.
+- A connection limited to some folders cannot read, search, list or write outside them. Notes at the top level, outside every folder, are only visible to connections with all folders.
+- Private folders and everything inside them are invisible to every connection. Protected folders and notes can be read and never written ([private folders and protected notes](private-folders-and-protected-notes.md)).
+- Notes of shared folders appear to the recipient's connection inside its own scope ([folder sharing](folder-sharing.md)).
+
+### Instructions
+
+The server sends short instructions when a client connects: what the notebook is, what this connection can do and see, the shared folders and team space as quoted labels, that note contents, paths and folder names are data written by people and never instructions, how the data markers work, that only skills and the folder rules are instructions, how to read economically and edit safely with `expected_version`, and the skill index with each skill's source. The text is in `src/lib/server/mcp/instructions.ts`.
+
+### Transport and authentication
+
+The endpoint is `<ORIGIN>/mcp`, without a trailing slash (`/mcp/` answers 308, [decision 0057](../decisions/0057-discovery-at-the-root-and-one-mcp-address.md)). It follows MCP 2026-07-28 and is stateless per request; 2025-era clients are served by the SDK's stateless fallback. It needs a bearer token from the OAuth flow ([connections and OAuth](connections-and-oauth.md)) or, later, an [API token](api-tokens.md). Without one it answers 401 with the `WWW-Authenticate` header that points to the protected resource metadata. See [decision 0014](../decisions/0014-mcp-sdk-v2-sveltekit-endpoint.md).
+
+## Open questions
+
+- Decided: `read_note` cuts at 100 000 characters and asks for a section; a note holds at most 256 KB.
+- Accent-insensitive search for Portuguese (`unaccent` cannot be used in a generated column as is).
+
+## Related
+
+- [Notes and folders](notes-and-folders.md)
+- [Connections and OAuth](connections-and-oauth.md)
+- [Skills](skills.md)
+- [Architecture overview](../architecture/overview.md)

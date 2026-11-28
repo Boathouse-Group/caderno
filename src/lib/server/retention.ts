@@ -1,0 +1,41 @@
+import { lt, sql, type SQLWrapper } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import { rateLimit, session, verification } from '#lib/server/db/schema.ts';
+
+/** How many rows one pass deleted, per table. */
+export interface Pruned {
+	sessions: number;
+	verifications: number;
+	rateLimits: number;
+}
+
+/** Runs a delete and returns how many rows it removed, without sending the rows back. */
+async function countDeleted(remove: SQLWrapper): Promise<number> {
+	const rows = await db.execute<{ n: number }>(
+		sql`with removed as (${remove.getSQL()} returning 1) select count(*)::int as n from removed`
+	);
+	return [...rows][0]?.n ?? 0;
+}
+
+/**
+ * Deletes the rows with personal data whose time is over, as the privacy policy promises:
+ * sessions past their end (their IP address and browser), verification rows past their end
+ * (a sign-in link holds an email) and request counters whose window has ended (keyed by IP
+ * address, email or account). Better Auth deletes a session or a verification only when it
+ * reads it, so a row nobody reads again would stay. A counter whose window ended starts from
+ * zero on its next request, so deleting it changes no limit.
+ *
+ * Sessions and verifications compare with `now`, the app's clock that Better Auth writes
+ * them with. Counters compare with the database's clock, which the limiter sets and reads
+ * them with (`#lib/server/rate-limit/limiter.ts`).
+ */
+export async function pruneExpired(now = new Date()): Promise<Pruned> {
+	const sessions = await countDeleted(db.delete(session).where(lt(session.expiresAt, now)));
+	const verifications = await countDeleted(
+		db.delete(verification).where(lt(verification.expiresAt, now))
+	);
+	const rateLimits = await countDeleted(
+		db.delete(rateLimit).where(sql`${rateLimit.resetAt} <= now()`)
+	);
+	return { sessions, verifications, rateLimits };
+}

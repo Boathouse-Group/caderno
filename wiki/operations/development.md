@@ -1,0 +1,105 @@
+# Development
+
+Local development of the app.
+
+## Prerequisites
+
+- Node 22.18 or later (TypeScript files in `scripts/` run with Node's type stripping) and pnpm 12.
+- PostgreSQL 16 or later, with a role that can create databases.
+- An SMTP server that never delivers outside, for sign-in emails: a local or dedicated [MailPit](https://mailpit.axllent.org/).
+- Playwright's Chromium for the end-to-end test: `pnpm exec playwright install chromium`.
+
+## Install and configure
+
+```sh
+pnpm install
+cp .env.example .env
+```
+
+Configuration is validated at startup from `src/env.ts` ([decision 0018](../decisions/0018-validated-env-sveltekit-3.md)); the app refuses to start and names the variable when a value is wrong. Required: `DATABASE_URL`, `ORIGIN`, `BETTER_AUTH_SECRET` (32+ random characters, e.g. `openssl rand -hex 32`), `SMTP_HOST`, `MAIL_FROM`. `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS` and `PUBLIC_APP_NAME` have defaults. Never commit `.env`.
+
+Sign-in with a provider is off unless `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` are set; `OIDC_ISSUER` (unset: Google) and `OIDC_NAME` choose the provider and the button's label ([sign-in](../features/sign-in.md)). The development `.env` leaves them unset: the end-to-end tests start their own app with the test provider ([testing](testing.md)). To try it by hand, run `node tests/e2e/helpers/oidc-provider.ts` and start the app with `OIDC_ISSUER=http://127.0.0.1:5197 OIDC_CLIENT_ID=e2e-client OIDC_CLIENT_SECRET=e2e-client-secret`. Passkeys need nothing: the relying party is the host of `ORIGIN`, and `localhost` works in the browser.
+
+Request limits are on in development too ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)). `RATE_LIMITS='{"signin_email":{"max":50,"window":60}}'` changes one, `RATE_LIMITS=off` turns them all off; `delete from rate_limit` in the dev database clears what was counted. `TRUSTED_PROXIES` stays unset locally (the dev server is reached directly). `BODY_SIZE_LIMIT` matters only for the built server (`vite dev` has no limit); the image and CI set `52M`.
+
+`.env.test` is committed on purpose: it points the Vitest suite at the disposable `cais_test` database and holds no secret.
+
+## Database
+
+Create two databases, one for the dev server and one that the test suite wipes on every run:
+
+```sh
+createdb cais_dev
+createdb cais_test
+```
+
+The app applies the SQL migrations in `drizzle/` when it starts. After changing `src/lib/server/db/schema.ts`, generate a migration with `pnpm db:generate` and commit it. After changing the Better Auth plugins, regenerate their tables with `pnpm auth:schema`, then `pnpm db:generate`.
+
+## Run
+
+```sh
+pnpm dev
+```
+
+The dev server listens on `http://localhost:5190` (port 3000 is often taken). `ORIGIN` must match the address clients use, because it is the OAuth issuer and the MCP resource. An MCP client connects to `<ORIGIN>/mcp`.
+
+### HTTPS for a review from another machine
+
+`@better-auth/mcp` refuses an `http://` resource that is not a loopback address, so a dev server reached by name from another machine needs HTTPS. With `DEV_HTTPS_CERT` and `DEV_HTTPS_KEY` set in `.env` (paths to a PEM certificate and key) and an `https://` `ORIGIN`, `pnpm dev` serves HTTPS on port 5190 on every interface and allows the host of `ORIGIN` (`devHttps` in `vite.config.ts`). Without them nothing changes; tests, builds, `vite preview` and CI never use it.
+
+To set up such a review, with `<review-host>` standing for the name the other machine uses:
+
+1. Make `<review-host>` reach the dev server's port 5190 from the reviewer's machine (local DNS, a private network or a VPN), and resolve to the dev server's own address on the dev server too (a line in `/etc/hosts`), so Node clients there reach the same name.
+2. Make a self-signed certificate for that name and keep it outside the repository:
+
+   ```sh
+   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 365 \
+     -keyout key.pem -out cert.pem -subj "/CN=<review-host>" \
+     -addext "subjectAltName=DNS:<review-host>,DNS:localhost,IP:127.0.0.1"
+   ```
+
+3. In `.env`, set `ORIGIN=https://<review-host>:5190` and point `DEV_HTTPS_CERT` and `DEV_HTTPS_KEY` at the two files. Node clients (the demo script, the end-to-end tests' MCP client) trust the certificate through `NODE_EXTRA_CA_CERTS` set to the certificate's path.
+4. The reviewer opens `https://<review-host>:5190`. The browser warns that the certificate is not trusted: open the advanced details and continue to the site. The browser remembers the choice for a while.
+5. Sign in with any `@example.test` address. The link arrives in the development MailPit (its web page is at `MAILPIT_URL`); open it in the same browser. To see a full notebook, sign in with `demo@example.test`: the `Restaurante` and `Pessoal` folders from the [demo account](#demo-account) script.
+
+What does not work through such an address, by choice: passkeys (browsers refuse WebAuthn on a page with a certificate error) and assistants or other MCP clients that do not trust the certificate.
+
+A review can show the hosted service's limits: point `PLANS_CONFIG` in `.env` at a plans file kept outside the repository, so the numbers stay out of the public code. CI and the end-to-end tests use the test numbers in `config/plans.e2e.json`. On a machine short on memory, run locally only the end-to-end tests of the area that changed, against the dev server, with one worker and no second app instance; tests that depend on the test numbers, and the provider sign-in tests, then run in CI.
+
+Locally the end-to-end tests reach the dev server at its `ORIGIN` (read from `.env` like the dev server does; `E2E_BASE_URL` still overrides it). When that is an https address, Playwright ignores the certificate error in the browser, as a person accepting the warning would, and Node clients in the tests trust `DEV_HTTPS_CERT` through `NODE_EXTRA_CA_CERTS`. Set `E2E_PROVIDERS_URL` to the same `ORIGIN` so Playwright starts no second app, for example `E2E_PROVIDERS_URL=https://<review-host>:5190 pnpm exec playwright test tests/e2e/history.e2e.ts --project=app --workers=1`. CI sets `ORIGIN=http://localhost:5190` and is unchanged.
+
+With `PLANS_CONFIG` set, as in the development `.env` and CI, the app behaves as the hosted service and never runs the self-hosted setup wizard. Without it, a fresh database starts in setup mode and only `/setup` answers ([self-hosting](../features/self-hosting.md)). To run the production build the way the image does, `pnpm build && node scripts/start.ts`; it keeps its settings file in `data/` (ignored by git).
+
+## Email in development
+
+All emails sent in development go to a dedicated MailPit and never leave it. The app sends over SMTP; the default dev setup uses no TLS and no authentication. The MailPit API (`/api/v1/`) lets the end-to-end test and the demo script read the magic link. Both look for MailPit at `http://localhost:8025`, its default web port. When it is elsewhere, set `MAILPIT_URL`: the end-to-end tests read it from the environment, `.env` or `.env.local`, and the demo script from the environment or `.env` ([sign-in](../features/sign-in.md), [emails](../features/emails.md)).
+
+Never point a development instance at a real mail server.
+
+### Development tools
+
+Under `pnpm dev` (and in a build only with `DEV_TOOLS=on`, as CI sets for the end-to-end tests) two tools help test the timed emails ([emails](../features/emails.md)). `DEV_TOOLS` is `on` or `off`; any other value, `false` included, stops the start.
+
+- `POST /dev/email-tick`, signed in, runs the email scheduler now, or as if it were the moment in a JSON body `{ "at": "2026-11-30T08:31:00Z" }` (for the Monday weekly summary). With `at` it only acts on your own account and the teams you administer. Move other dates in the database first, as the end-to-end tests do.
+- "Simulate a failed payment" on `/settings/plan` for a paid plan, which starts flow D, and on `/settings/team` for admins of a paid team, which starts its team variants (D3T to D6T).
+
+To send an issue of an opt-in list, see flow H on the [emails](../features/emails.md) page.
+
+## Demo account
+
+`node --env-file-if-exists=.env scripts/seed-demo.ts` fills a demonstration notebook in Portuguese on a running app, for reviews and screenshots. It uses the real app only: it signs in with a magic link read from MailPit (a new address signs up), creates an API token named "Seed script" in the settings form, writes the notes through the MCP tools (`write_note`, then `edit_note`, so one note shows a history) and revokes the token in the settings form at the end. It prints no secret. The content is in `scripts/demo-notes.ts`: a `Restaurante` folder (index, location comparison with a Mermaid flowchart, decisions, next steps, a budget table, a menu and a skill) and a `Pessoal` folder.
+
+Options: `--base <url>` (default `ORIGIN`, else `http://localhost:5190`; over the self-signed HTTPS of a review, run it with `NODE_EXTRA_CA_CERTS` set to the certificate), `--email <address>` (default `demo@example.test`) and `--force`. Without `--force` it writes nothing when any of the notes already exists; with it, the notes are replaced and gain versions. Use it only against a development app with MailPit, as the account's sign-in email goes there.
+
+## Quality gates
+
+Before every push, all at zero: `pnpm lint`, `pnpm check`, `pnpm test:unit --run` and `pnpm test:e2e` ([testing](testing.md)). CI runs the same steps on every push to `main` (`.github/workflows/ci.yml`), with PostgreSQL and MailPit as services.
+
+## Working with the wiki
+
+Read `AGENTS.md` at the repository root for the schema and the maintenance rules, and [decision 0010](../decisions/0010-llm-wiki-in-the-repo.md) for the reasoning. Run `pnpm wiki:lint` while editing wiki pages.
+
+## Related
+
+- [Testing](testing.md)
+- [Architecture overview](../architecture/overview.md)

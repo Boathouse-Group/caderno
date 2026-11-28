@@ -1,0 +1,33 @@
+import { z } from 'zod';
+
+export const noteEditSchema = z.object({
+	content: z.string().max(1_000_000),
+	version: z.int().min(0)
+});
+
+const itemName = z.string().trim().min(1).max(200);
+
+/** A new note or folder on the site: its name, and the folder it goes in ('' for the top). */
+export const createItemSchema = z.object({
+	name: itemName,
+	folder: z.string().max(600).default('')
+});
+
+/** A note's new name and folder. */
+export const moveNoteSchema = createItemSchema;
+
+/** Marks (`true`) or unmarks a note as a favourite; on the note's own page the path is the page's. */
+export const favouriteSchema = z.object({
+	value: z.boolean(),
+	path: z.string().max(600).default('')
+});
+
+/** A folder's new name; it stays in the same parent. */
+export const renameFolderSchema = z.object({ name: itemName });
+
+export type NoteSaveMessage =
+	| { kind: 'saved' }
+	| { kind: 'conflict' }
+	| { kind: 'too_large' }
+	| { kind: 'storage_full'; shared: boolean }
+	| { kind: 'error' };

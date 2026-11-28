@@ -1,0 +1,8 @@
+{
+	"$comment": "Structure only: the amounts are placeholders (0), not prices. The hosted service keeps its real prices outside this repository and points PRICING_CONFIG at them. month and year are the amounts of one month and one year; for team, of one person (one seat). vatIncluded is optional. The team minimum of seats and the trial live under teams in PLANS_CONFIG.",
+	"currency": "EUR",
+	"plans": {
+		"personal": { "month": 0, "year": 0, "vatIncluded": true },
+		"team": { "month": 0, "year": 0, "vatIncluded": false }
+	}
+}

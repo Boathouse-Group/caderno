@@ -1,0 +1,321 @@
+import { and, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import { connection, connectionUsage, note, noteVersion } from '#lib/server/db/schema.ts';
+import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
+import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
+import { ensureFolders, recordVersion, updateContent, type NoteRow, type Tx } from './service';
+
+type Q = Tx | typeof db;
+
+/**
+ * Who restores, when it is not the owner of the notes: an admin restoring in a team space.
+ * With `tx` the restore joins the caller's transaction.
+ */
+export interface RestoreOptions {
+	actorId?: string;
+	tx?: Tx;
+}
+
+function actorScope(userId: string, actorId?: string): Scope {
+	return actorId ? { ...siteScope(userId), actorId } : siteScope(userId);
+}
+
+function inTransaction<T>(tx: Tx | undefined, run: (tx: Tx) => Promise<T>): Promise<T> {
+	return tx ? run(tx) : db.transaction(run);
+}
+
+/**
+ * How the connections of other people appear in a history or a recycle bin: `neutral` (the
+ * notebook owner's view: another person's connection is theirs to name, and stays unnamed)
+ * or `named` (a team's admins, who audit the connections of members).
+ */
+export type OtherConnections = 'neutral' | 'named';
+
+/** The connection's name when the reader may see it, as a SQL expression. */
+function connectionLabel(userId: string, others: OtherConnections) {
+	return others === 'named'
+		? sql<string | null>`${connection.name}`
+		: sql<string | null>`case when ${connection.userId} = ${userId} then ${connection.name} end`;
+}
+
+export interface VersionSummary {
+	version: number;
+	kind: 'create' | 'update' | 'move' | 'delete' | 'restore';
+	path: string;
+	/** Null when the change was made on the site, or through another person's connection. */
+	connectionName: string | null;
+	/** Made by someone other than the notebook's owner (a person the folder is shared with). */
+	byOther: boolean;
+	/** Who made the change; null when it is unknown. */
+	actorUserId: string | null;
+	createdAt: Date;
+	size: number;
+}
+
+async function liveNote(userId: string, path: string, q: Q = db): Promise<NoteRow> {
+	const [row] = await q
+		.select()
+		.from(note)
+		.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
+		.limit(1);
+	if (!row) throw new NoteError('not_found', `Note not found: "${path}"`);
+	return row;
+}
+
+/** Every version of a live note, newest first. Site only. */
+export async function listVersions(
+	userId: string,
+	rawPath: string,
+	others: OtherConnections = 'neutral'
+): Promise<VersionSummary[]> {
+	const row = await liveNote(userId, normalizeNotePath(rawPath));
+	const since = await historySince(userId);
+	return db
+		.select({
+			version: noteVersion.version,
+			kind: noteVersion.kind,
+			path: noteVersion.path,
+			connectionName: connectionLabel(userId, others),
+			byOther: sql<boolean>`coalesce(${noteVersion.actorUserId} <> ${userId}, false)`,
+			actorUserId: noteVersion.actorUserId,
+			createdAt: noteVersion.createdAt,
+			size: sql<number>`octet_length(${noteVersion.content})`.mapWith(Number)
+		})
+		.from(noteVersion)
+		.leftJoin(connection, eq(connection.id, noteVersion.connectionId))
+		.where(
+			and(eq(noteVersion.noteId, row.id), since ? gte(noteVersion.createdAt, since) : undefined)
+		)
+		.orderBy(desc(noteVersion.version));
+}
+
+export async function getVersion(
+	userId: string,
+	rawPath: string,
+	version: number,
+	q: Q = db
+): Promise<{ content: string; version: number; createdAt: Date }> {
+	const row = await liveNote(userId, normalizeNotePath(rawPath), q);
+	const [v] = await q
+		.select({
+			content: noteVersion.content,
+			version: noteVersion.version,
+			createdAt: noteVersion.createdAt
+		})
+		.from(noteVersion)
+		.where(and(eq(noteVersion.noteId, row.id), eq(noteVersion.version, version)));
+	const since = await historySince(userId);
+	// Versions older than the plan's history window are kept but not offered.
+	if (v && since && v.createdAt < since && v.version !== row.version) {
+		throw new NoteError(
+			'not_found',
+			`Version ${version} is older than the history this plan keeps`
+		);
+	}
+	if (!v) throw new NoteError('not_found', `Version ${version} of "${row.path}" not found`);
+	return v;
+}
+
+/** Makes an old version the current content again, as a new version. Nothing is lost. */
+export async function restoreVersion(
+	userId: string,
+	rawPath: string,
+	version: number,
+	opts: RestoreOptions = {}
+): Promise<{ version: number }> {
+	const path = normalizeNotePath(rawPath);
+	return inTransaction(opts.tx, async (tx) => {
+		const [row] = await tx
+			.select()
+			.from(note)
+			.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
+			.for('update');
+		if (!row) throw new NoteError('not_found', `Note not found: "${path}"`);
+		const old = await getVersion(userId, path, version, tx);
+		const updated = await updateContent(
+			tx,
+			actorScope(userId, opts.actorId),
+			row,
+			old.content,
+			'restore'
+		);
+		return { version: updated.version };
+	});
+}
+
+export interface TrashedNote {
+	id: string;
+	path: string;
+	deletedAt: Date;
+	/** Who deleted it: a connection name, or null for the site or another person's connection. */
+	deletedBy: string | null;
+	/** The person who deleted it, when known. */
+	deletedById: string | null;
+	/** Deleted by someone other than the notebook's owner. */
+	byOther: boolean;
+	size: number;
+}
+
+/** The recycle bin: deleted notes, most recent first. With `within`, only those of that folder. */
+export async function listTrash(
+	userId: string,
+	opts: { within?: string; others?: OtherConnections } = {}
+): Promise<TrashedNote[]> {
+	const named = opts.others === 'named';
+	const rows = await db
+		.select({
+			id: note.id,
+			path: note.path,
+			deletedAt: note.deletedAt,
+			size: sql<number>`octet_length(${note.content})`.mapWith(Number),
+			deletedBy: sql<string | null>`(
+				select case when ${named} or c.user_id = ${userId} then c.name end
+				from ${noteVersion} v left join ${connection} c on c.id = v.connection_id
+				where v.note_id = "note"."id" and v.kind = 'delete' order by v.version desc limit 1)`,
+			deletedById: sql<string | null>`(
+				select v.actor_user_id from ${noteVersion} v
+				where v.note_id = "note"."id" and v.kind = 'delete' order by v.version desc limit 1)`
+		})
+		.from(note)
+		.where(
+			and(
+				eq(note.ownerId, userId),
+				isNotNull(note.deletedAt),
+				opts.within ? sql`starts_with(${note.path}, ${`${opts.within}/`})` : undefined
+			)
+		)
+		.orderBy(desc(note.deletedAt));
+	return rows.map((r) => ({
+		...r,
+		deletedAt: r.deletedAt!,
+		byOther: r.deletedById !== null && r.deletedById !== userId
+	}));
+}
+
+/**
+ * Restores a deleted note. When its path is taken, it comes back as "<name> (restored).md".
+ * With `within`, only a note of that folder.
+ */
+export async function restoreFromTrash(
+	userId: string,
+	noteId: string,
+	opts: RestoreOptions & { within?: string } = {}
+): Promise<{ path: string }> {
+	return inTransaction(opts.tx, async (tx) => {
+		const [row] = await tx
+			.select()
+			.from(note)
+			.where(and(eq(note.ownerId, userId), eq(note.id, noteId), isNotNull(note.deletedAt)))
+			.for('update');
+		if (!row || (opts.within && !row.path.startsWith(`${opts.within}/`))) {
+			throw new NoteError('not_found', 'This note is not in the recycle bin');
+		}
+		await assertCanCreateNote(userId, tx);
+		let path = row.path;
+		for (let n = 1; ; n++) {
+			const [taken] = await tx
+				.select({ id: note.id })
+				.from(note)
+				.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)));
+			if (!taken) break;
+			const suffix = n === 1 ? ' (restored)' : ` (restored ${n})`;
+			path = row.path.replace(/\.md$/i, `${suffix}.md`);
+		}
+		await ensureFolders(tx, userId, path);
+		const [restored] = await tx
+			.update(note)
+			.set({ path, deletedAt: null, version: row.version + 1, updatedAt: new Date() })
+			.where(eq(note.id, row.id))
+			.returning();
+		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore');
+		return { path };
+	});
+}
+
+/** Deletes a note from the recycle bin for good, with its history. */
+export async function purgeFromTrash(userId: string, noteId: string): Promise<void> {
+	const deleted = await db
+		.delete(note)
+		.where(and(eq(note.ownerId, userId), eq(note.id, noteId), isNotNull(note.deletedAt)))
+		.returning({ id: note.id });
+	if (deleted.length === 0) throw new NoteError('not_found', 'This note is not in the recycle bin');
+}
+
+// ---------------------------------------------------------------- activity
+
+/** Counts one tool call of a connection for today (UTC). */
+export async function recordUsage(connectionId: string, kind: 'read' | 'write'): Promise<void> {
+	const reads = kind === 'read' ? 1 : 0;
+	const writes = kind === 'write' ? 1 : 0;
+	await db
+		.insert(connectionUsage)
+		.values({ connectionId, day: sql`(now() at time zone 'utc')::date`, reads, writes })
+		.onConflictDoUpdate({
+			target: [connectionUsage.connectionId, connectionUsage.day],
+			set: {
+				reads: sql`${connectionUsage.reads} + ${reads}`,
+				writes: sql`${connectionUsage.writes} + ${writes}`
+			}
+		});
+}
+
+export interface ConnectionActivity {
+	id: string;
+	name: string;
+	kind: 'oauth' | 'api_token';
+	status: 'pending' | 'active' | 'revoked';
+	reads: number;
+	writes: number;
+	recent: { path: string; kind: VersionSummary['kind']; createdAt: Date; version: number }[];
+}
+
+/** Reads and writes per connection over the last `days` days, with the latest changes each made. */
+export async function listActivity(userId: string, days = 30): Promise<ConnectionActivity[]> {
+	const since = new Date(Date.now() - days * 24 * 3600 * 1000);
+	const conns = await db
+		.select({
+			id: connection.id,
+			name: connection.name,
+			kind: connection.kind,
+			status: connection.status
+		})
+		.from(connection)
+		.where(eq(connection.userId, userId))
+		.orderBy(desc(connection.lastUsedAt));
+	const result: ConnectionActivity[] = [];
+	for (const c of conns) {
+		const [usage] = await db
+			.select({
+				reads: sql<number>`coalesce(sum(${connectionUsage.reads}), 0)`.mapWith(Number),
+				writes: sql<number>`coalesce(sum(${connectionUsage.writes}), 0)`.mapWith(Number)
+			})
+			.from(connectionUsage)
+			.where(
+				and(
+					eq(connectionUsage.connectionId, c.id),
+					gte(connectionUsage.day, since.toISOString().slice(0, 10))
+				)
+			);
+		const recent = await db
+			.select({
+				path: noteVersion.path,
+				kind: noteVersion.kind,
+				createdAt: noteVersion.createdAt,
+				version: noteVersion.version
+			})
+			.from(noteVersion)
+			// Only changes to the person's own notes: paths in shared folders belong to their owner.
+			.innerJoin(note, and(eq(note.id, noteVersion.noteId), eq(note.ownerId, userId)))
+			.where(and(eq(noteVersion.connectionId, c.id), gte(noteVersion.createdAt, since)))
+			.orderBy(desc(noteVersion.createdAt))
+			.limit(10);
+		if (usage.reads + usage.writes + recent.length === 0 && c.status !== 'active') continue;
+		result.push({ ...c, reads: usage.reads, writes: usage.writes, recent });
+	}
+	return result;
+}
+
+/** True when this scope is an agent connection whose calls are counted. */
+export function countedConnection(scope: Scope): string | null {
+	return scope.agent && scope.connectionId ? scope.connectionId : null;
+}

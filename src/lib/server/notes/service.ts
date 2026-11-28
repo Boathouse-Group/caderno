@@ -1,0 +1,1120 @@
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import {
+	assertCanCreateNote,
+	assertCanStore,
+	LimitError,
+	recordRefusedCreate
+} from '#lib/server/plans/plans.ts';
+import { afterNoteCreated } from '#lib/server/emails/engine.ts';
+import { logger } from '#lib/server/logger.ts';
+import { folder, note, noteVersion, share } from '#lib/server/db/schema.ts';
+import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
+import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
+import {
+	excerptLine,
+	excerptParts,
+	MATCH_END,
+	MATCH_START,
+	plainText,
+	type ExcerptPart
+} from '#lib/markdown/plain.ts';
+import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
+import {
+	analyzeNote,
+	findSection,
+	noteNameFromPath,
+	sliceLines,
+	spliceLines,
+	SectionError,
+	splitFrontmatter,
+	WIKILINK,
+	type Heading
+} from '#lib/markdown/extract.ts';
+import {
+	NoteError,
+	ancestorFolders,
+	isWithin,
+	normalizeFolderPath,
+	normalizeNotePath,
+	type Scope
+} from './scope';
+
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type NoteRow = typeof note.$inferSelect;
+
+interface FolderFlags {
+	privatePaths: string[];
+	protectedPaths: string[];
+}
+
+async function folderFlags(userId: string, q: Tx | typeof db = db): Promise<FolderFlags> {
+	const rows = await q
+		.select({ path: folder.path, isPrivate: folder.isPrivate, isProtected: folder.isProtected })
+		.from(folder)
+		.where(and(eq(folder.ownerId, userId), or(folder.isPrivate, folder.isProtected)));
+	return {
+		privatePaths: rows.filter((r) => r.isPrivate).map((r) => r.path),
+		protectedPaths: rows.filter((r) => r.isProtected).map((r) => r.path)
+	};
+}
+
+/** Notes whose wikilinks include any of `targets`, ignoring case like the link resolver does. */
+function linksAny(targets: string[]): SQL {
+	const wanted = sql.join(
+		targets.map((t) => sql`${t.toLowerCase()}`),
+		sql`, `
+	);
+	return sql`exists (select 1 from unnest(${note.links}) as l(target) where lower(l.target) in (${wanted}))`;
+}
+
+/**
+ * The part of the path the caller may know: the whole path, or for a recipient of a
+ * shared folder only what lies below it (the owner's folders above stay unknown).
+ */
+function shownPath(scope: Scope): SQL {
+	return scope.pathBase
+		? sql`substr(${note.path}, ${scope.pathBase.length + 2})`
+		: sql`${note.path}`;
+}
+
+function startsWith(prefix: string): SQL {
+	return sql`starts_with(${note.path}, ${prefix})`;
+}
+
+/** SQL filter for the live notes a scope can see. */
+function visibleWhere(scope: Scope, flags: FolderFlags): SQL {
+	const conds: SQL[] = [eq(note.ownerId, scope.userId), isNull(note.deletedAt)];
+	if (scope.agent) {
+		for (const p of flags.privatePaths) conds.push(sql`not ${startsWith(`${p}/`)}`);
+	}
+	if (scope.folderPaths) {
+		const within = scope.folderPaths.map((p) => startsWith(`${p}/`));
+		conds.push(within.length ? or(...within)! : sql`false`);
+	}
+	return and(...conds)!;
+}
+
+function canSeePath(scope: Scope, flags: FolderFlags, path: string): boolean {
+	if (scope.agent && flags.privatePaths.some((p) => isWithin(path, p))) return false;
+	if (scope.folderPaths && !scope.folderPaths.some((p) => path.startsWith(`${p}/`))) return false;
+	return true;
+}
+
+function canSeeFolder(scope: Scope, flags: FolderFlags, path: string): boolean {
+	if (scope.agent && flags.privatePaths.some((p) => isWithin(path, p))) return false;
+	if (scope.folderPaths) {
+		// A folder is visible when it is inside an allowed folder, or is an ancestor of one.
+		return scope.folderPaths.some((p) => isWithin(path, p) || p.startsWith(`${path}/`));
+	}
+	return true;
+}
+
+function assertWritable(scope: Scope, flags: FolderFlags, path: string, row?: NoteRow): void {
+	if (!scope.canWrite)
+		throw new NoteError('read_only', 'This connection can only read notes', 'access');
+	if (scope.skillsLocked && isInSkillsFolder(path)) {
+		throw scope.skillsLocked === 'team'
+			? new NoteError('read_only', 'Only team admins can change the team skills', 'skills_team')
+			: new NoteError(
+					'read_only',
+					'Only the owner of a shared folder can change its skills',
+					'skills_share'
+				);
+	}
+	if (!scope.agent) return;
+	if (row?.isProtected)
+		throw new NoteError(
+			'read_only',
+			`"${path}" is protected: agents can read it but not change it`,
+			'protected'
+		);
+	if (flags.protectedPaths.some((p) => isWithin(path, p))) {
+		throw new NoteError(
+			'read_only',
+			`"${path}" is in a protected folder: agents can read it but not change it`,
+			'protected'
+		);
+	}
+}
+
+/** A folder is changed under the same rules as a note written inside it. */
+function folderProbe(path: string): string {
+	return `${path}/_.md`;
+}
+
+function isWritable(scope: Scope, flags: FolderFlags, row: NoteRow): boolean {
+	try {
+		assertWritable(scope, flags, row.path, row);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function notFound(path: string): NoteError {
+	return new NoteError('not_found', `Note not found: "${path}"`);
+}
+
+async function loadVisible(
+	scope: Scope,
+	flags: FolderFlags,
+	path: string,
+	q: Tx | typeof db = db,
+	lock = false
+) {
+	if (!canSeePath(scope, flags, path)) throw notFound(path);
+	const query = q
+		.select()
+		.from(note)
+		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
+		.limit(1);
+	const [row] = lock ? await query.for('update') : await query;
+	if (!row) throw notFound(path);
+	return row;
+}
+
+function derived(content: string, path: string) {
+	const a = analyzeNote(content, path);
+	return {
+		frontmatter: a.frontmatter,
+		tags: a.tags,
+		links: [...new Set(a.links.map((l) => l.target))]
+	};
+}
+
+export async function ensureFolders(tx: Tx, userId: string, notePath: string): Promise<void> {
+	const paths = ancestorFolders(notePath);
+	if (paths.length === 0) return;
+	await tx
+		.insert(folder)
+		.values(paths.map((path) => ({ ownerId: userId, path })))
+		.onConflictDoNothing();
+}
+
+export async function recordVersion(
+	tx: Tx,
+	scope: Scope,
+	row: Pick<NoteRow, 'id' | 'version' | 'path' | 'content'>,
+	kind: 'create' | 'update' | 'move' | 'delete' | 'restore'
+): Promise<void> {
+	await tx.insert(noteVersion).values({
+		noteId: row.id,
+		version: row.version,
+		kind,
+		path: row.path,
+		content: row.content,
+		actorUserId: scope.actorId ?? scope.userId,
+		connectionId: scope.connectionId
+	});
+	await recordTeamNoteChange(tx, scope, row.path, kind);
+}
+
+function checkVersion(row: NoteRow, expected: number | undefined): void {
+	if (expected !== undefined && expected !== row.version) {
+		throw new NoteError(
+			'conflict',
+			`"${row.path}" changed since version ${expected} (now version ${row.version}). Read it again before editing.`
+		);
+	}
+}
+
+/** Refuses content above the note cap, on every path that stores a note's text. */
+export function assertNoteSize(content: string): void {
+	const bytes = Buffer.byteLength(content, 'utf8');
+	if (bytes > MAX_NOTE_BYTES) {
+		throw new NoteError(
+			'too_large',
+			`A note can hold at most ${MAX_NOTE_KB} KB of text; this one would have ${Math.ceil(bytes / 1024)} KB. Split it into several notes.`
+		);
+	}
+}
+
+function isUniqueViolation(err: unknown): boolean {
+	const cause = (err as { cause?: { code?: string } })?.cause;
+	return (err as { code?: string })?.code === '23505' || cause?.code === '23505';
+}
+
+export async function updateContent(
+	tx: Tx,
+	scope: Scope,
+	row: NoteRow,
+	content: string,
+	kind: 'update' | 'restore' = 'update'
+): Promise<NoteRow> {
+	assertNoteSize(content);
+	// Only a change that makes the note longer can meet the storage cap.
+	const added = Buffer.byteLength(content, 'utf8') - Buffer.byteLength(row.content, 'utf8');
+	await assertCanStore(row.ownerId, added, tx);
+	const [updated] = await tx
+		.update(note)
+		.set({
+			content,
+			...derived(content, row.path),
+			version: row.version + 1,
+			updatedAt: new Date()
+		})
+		.where(eq(note.id, row.id))
+		.returning();
+	await recordVersion(tx, scope, updated, kind);
+	return updated;
+}
+
+// ---------------------------------------------------------------- reads
+
+export interface ReadResult {
+	path: string;
+	version: number;
+	content: string;
+	updatedAt: Date;
+	/** The note itself is protected (folders can also protect it; see getNoteMetadata). */
+	isProtected: boolean;
+	section?: string;
+	outline?: Pick<Heading, 'depth' | 'text' | 'line'>[];
+}
+
+export async function readNote(
+	scope: Scope,
+	rawPath: string,
+	opts: { section?: string; outline?: boolean } = {}
+): Promise<ReadResult> {
+	const path = normalizeNotePath(rawPath);
+	const flags = await folderFlags(scope.userId);
+	const row = await loadVisible(scope, flags, path);
+	const base = {
+		path: row.path,
+		version: row.version,
+		updatedAt: row.updatedAt,
+		isProtected: row.isProtected
+	};
+	if (opts.outline) {
+		const outline = analyzeNote(row.content, row.path).headings.map(({ depth, text, line }) => ({
+			depth,
+			text,
+			line
+		}));
+		return { ...base, content: '', outline };
+	}
+	if (opts.section) {
+		const h = sectionOrThrow(row.content, opts.section);
+		return { ...base, section: h.text, content: sliceLines(row.content, h.line, h.endLine) };
+	}
+	return { ...base, content: row.content };
+}
+
+function sectionOrThrow(content: string, heading: string): Heading {
+	try {
+		return findSection(content, heading);
+	} catch (err) {
+		if (err instanceof SectionError) throw new NoteError('invalid_request', err.message);
+		throw err;
+	}
+}
+
+export interface ListFilters {
+	folder?: string;
+	name?: string;
+	tag?: string;
+	modifiedAfter?: Date;
+	sortBy?: 'name' | 'modified';
+	limit?: number;
+}
+
+export interface NoteSummary {
+	path: string;
+	updatedAt: Date;
+	size: number;
+	version: number;
+}
+
+export async function listNotes(scope: Scope, filters: ListFilters = {}): Promise<NoteSummary[]> {
+	const flags = await folderFlags(scope.userId);
+	const conds: SQL[] = [visibleWhere(scope, flags)];
+	if (filters.folder) {
+		const f = normalizeFolderPath(filters.folder);
+		if (f) conds.push(startsWith(`${f}/`));
+	}
+	if (filters.name) conds.push(sql`${shownPath(scope)} ilike ${`%${escapeLike(filters.name)}%`}`);
+	if (filters.tag) conds.push(sql`${filters.tag.replace(/^#/, '')} = any(${note.tags})`);
+	if (filters.modifiedAfter) conds.push(gt(note.updatedAt, filters.modifiedAfter));
+	const limit = Math.min(Math.max(filters.limit ?? 100, 1), 500);
+	return db
+		.select({
+			path: note.path,
+			updatedAt: note.updatedAt,
+			size: sql<number>`octet_length(${note.content})`.mapWith(Number),
+			version: note.version
+		})
+		.from(note)
+		.where(and(...conds))
+		.orderBy(filters.sortBy === 'modified' ? desc(note.updatedAt) : asc(note.path))
+		.limit(limit);
+}
+
+export interface NoteWithContent {
+	path: string;
+	content: string;
+	updatedAt: Date;
+	version: number;
+}
+
+/**
+ * Visible notes with their content, for features built on top of notes (skills,
+ * session start). `folderNamed` keeps notes directly inside a folder with that name,
+ * at any depth (e.g. every `Skills/<note>.md`).
+ */
+export async function notesWithContent(
+	scope: Scope,
+	filter: { folder?: string; folderNamed?: string; limit?: number } = {}
+): Promise<NoteWithContent[]> {
+	const flags = await folderFlags(scope.userId);
+	const conds: SQL[] = [visibleWhere(scope, flags)];
+	if (filter.folder) {
+		const f = normalizeFolderPath(filter.folder);
+		if (f) conds.push(startsWith(`${f}/`));
+	}
+	if (filter.folderNamed) {
+		const name = filter.folderNamed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+		conds.push(sql`${note.path} ~ ${`(^|/)${name}/[^/]+$`}`);
+	}
+	return db
+		.select({
+			path: note.path,
+			content: note.content,
+			updatedAt: note.updatedAt,
+			version: note.version
+		})
+		.from(note)
+		.where(and(...conds))
+		.orderBy(desc(note.updatedAt))
+		.limit(Math.min(Math.max(filter.limit ?? 200, 1), 1000));
+}
+
+function escapeLike(value: string): string {
+	return value.replace(/[\\%_]/g, (c) => `\\${c}`);
+}
+
+export interface FolderSummary {
+	id: string;
+	path: string;
+	notes: number;
+	/** Private itself or inside a private folder. */
+	isPrivate: boolean;
+	/** Protected itself or inside a protected folder. */
+	isProtected: boolean;
+	/** The folder's own flags, as set by the person. */
+	ownPrivate: boolean;
+	ownProtected: boolean;
+}
+
+export async function listFolders(scope: Scope): Promise<FolderSummary[]> {
+	const flags = await folderFlags(scope.userId);
+	const folders = await db
+		.select({
+			id: folder.id,
+			path: folder.path,
+			isPrivate: folder.isPrivate,
+			isProtected: folder.isProtected
+		})
+		.from(folder)
+		.where(eq(folder.ownerId, scope.userId))
+		.orderBy(asc(folder.path));
+	const notes = await db.select({ path: note.path }).from(note).where(visibleWhere(scope, flags));
+	const counts = new Map<string, number>();
+	for (const n of notes) {
+		const parent = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/')) : '';
+		counts.set(parent, (counts.get(parent) ?? 0) + 1);
+	}
+	return folders
+		.filter((f) => canSeeFolder(scope, flags, f.path))
+		.map((f) => ({
+			id: f.id,
+			path: f.path,
+			notes: counts.get(f.path) ?? 0,
+			isPrivate: f.isPrivate || flags.privatePaths.some((p) => isWithin(f.path, p)),
+			isProtected: f.isProtected || flags.protectedPaths.some((p) => isWithin(f.path, p)),
+			ownPrivate: f.isPrivate,
+			ownProtected: f.isProtected
+		}));
+}
+
+export async function listTags(scope: Scope): Promise<{ tag: string; count: number }[]> {
+	const flags = await folderFlags(scope.userId);
+	const rows = await db.execute<{ tag: string; count: number }>(sql`
+		select t.tag, count(*)::int as count
+		from ${note}, unnest(${note.tags}) as t(tag)
+		where ${visibleWhere(scope, flags)}
+		group by t.tag
+		order by count desc, t.tag asc`);
+	return [...rows];
+}
+
+export interface NoteMetadata {
+	path: string;
+	version: number;
+	frontmatter: Record<string, unknown>;
+	tags: string[];
+	links: string[];
+	backlinks: string[];
+	headings: Pick<Heading, 'depth' | 'text' | 'line'>[];
+	size: number;
+	createdAt: Date;
+	updatedAt: Date;
+	isProtected: boolean;
+}
+
+/** Targets a wikilink to `path` may use: the bare name, or the path with or without `.md`. */
+function linkTargetsFor(path: string): string[] {
+	return [...new Set([noteNameFromPath(path), path.replace(/\.md$/i, ''), path])];
+}
+
+export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<NoteMetadata> {
+	const path = normalizeNotePath(rawPath);
+	const flags = await folderFlags(scope.userId);
+	const row = await loadVisible(scope, flags, path);
+	const backlinks = await db
+		.select({ path: note.path })
+		.from(note)
+		.where(and(visibleWhere(scope, flags), linksAny(linkTargetsFor(path))))
+		.orderBy(asc(note.path));
+	const a = analyzeNote(row.content, row.path);
+	return {
+		path: row.path,
+		version: row.version,
+		frontmatter: row.frontmatter,
+		tags: row.tags,
+		links: row.links,
+		backlinks: backlinks.map((b) => b.path).filter((p) => p !== row.path),
+		headings: a.headings.map(({ depth, text, line }) => ({ depth, text, line })),
+		size: Buffer.byteLength(row.content),
+		createdAt: row.createdAt,
+		updatedAt: row.updatedAt,
+		isProtected: row.isProtected || flags.protectedPaths.some((p) => isWithin(row.path, p))
+	};
+}
+
+export interface SearchHit {
+	path: string;
+	/** Plain text around the matches, on one line, with each match wrapped in `**`. */
+	excerpt: string;
+	/** The same excerpt in parts, for a page that marks the matches itself. */
+	parts: ExcerptPart[];
+}
+
+export async function searchNotes(scope: Scope, query: string, limit = 20): Promise<SearchHit[]> {
+	const q = query.trim();
+	if (!q) throw new NoteError('invalid_request', 'Search text is required');
+	const flags = await folderFlags(scope.userId);
+	const tsq = sql`websearch_to_tsquery('simple', ${q})`;
+	const rows = await db
+		.select({ path: note.path, content: note.content })
+		.from(note)
+		.where(
+			and(
+				visibleWhere(scope, flags),
+				or(sql`${note.search} @@ ${tsq}`, sql`${shownPath(scope)} ilike ${`%${escapeLike(q)}%`}`)
+			)
+		)
+		.orderBy(desc(sql`ts_rank(${note.search}, ${tsq})`), asc(note.path))
+		.limit(Math.min(Math.max(limit, 1), 100));
+	if (rows.length === 0) return [];
+	// The excerpt comes from the note as a person reads it (no front matter, no markdown
+	// symbols); PostgreSQL picks the fragments and marks the matches, as the search matched.
+	const texts = rows.map((r) => plainText(r.content));
+	const marked = await db.execute<{ i: number; h: string }>(sql`
+		select (x.ord - 1)::int as i, ts_headline('simple', x.t, ${tsq}, ${HEADLINE_OPTIONS}) as h
+		from unnest(array[${sql.join(
+			texts.map((t) => sql`${t}`),
+			sql`, `
+		)}]::text[]) with ordinality as x(t, ord)`);
+	const byIndex = new Map(marked.map((r) => [Number(r.i), r.h]));
+	return rows.map((r, i) => {
+		const parts = excerptParts(byIndex.get(i) ?? '');
+		return { path: r.path, excerpt: excerptLine(parts), parts };
+	});
+}
+
+/** Two short fragments around the matches, each match between the plain-text markers. */
+const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=25, MinWords=8, StartSel=${MATCH_START}, StopSel=${MATCH_END}, FragmentDelimiter=" … "`;
+
+// ---------------------------------------------------------------- writes
+
+export interface WriteResult {
+	path: string;
+	version: number;
+	created: boolean;
+}
+
+export async function writeNote(
+	scope: Scope,
+	rawPath: string,
+	content: string,
+	opts: {
+		expectedVersion?: number;
+		/** Site only: a starter-vault note, which never counts toward the note limit. */
+		template?: boolean;
+	} = {}
+): Promise<WriteResult> {
+	const path = normalizeNotePath(rawPath);
+	assertNoteSize(content);
+	try {
+		const result = await db.transaction(async (tx) => {
+			const flags = await folderFlags(scope.userId, tx);
+			// A path the caller cannot see (a private folder, outside the connection's folders)
+			// answers as a missing note, so a write never tells that the folder exists.
+			if (!canSeePath(scope, flags, path)) throw notFound(path);
+			const [existing] = await tx
+				.select()
+				.from(note)
+				.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
+				.for('update');
+			assertWritable(scope, flags, path, existing);
+			if (existing) {
+				checkVersion(existing, opts.expectedVersion);
+				const updated = await updateContent(tx, scope, existing, content);
+				return { path, version: updated.version, created: false };
+			}
+			if (opts.expectedVersion !== undefined && opts.expectedVersion !== 0) throw notFound(path);
+			const template = Boolean(opts.template) && !scope.agent;
+			if (!template) await assertCanCreateNote(scope.userId, tx);
+			// Starter-vault notes count toward the storage cap like any other note.
+			await assertCanStore(scope.userId, Buffer.byteLength(content, 'utf8'), tx, { create: true });
+			await ensureFolders(tx, scope.userId, path);
+			const [created] = await tx
+				.insert(note)
+				.values({
+					ownerId: scope.userId,
+					path,
+					content,
+					isTemplate: template,
+					...derived(content, path)
+				})
+				.returning();
+			await recordVersion(tx, scope, created, 'create');
+			return { path, version: created.version, created: true };
+		});
+		if (result.created) {
+			afterNoteCreated(scope.userId).catch((err: unknown) =>
+				logger.warn({ err }, 'plan emails not checked')
+			);
+		}
+		return result;
+	} catch (err) {
+		if (err instanceof LimitError) await recordRefusedCreate(scope.userId);
+		if (isUniqueViolation(err))
+			throw new NoteError('conflict', `"${path}" was created at the same time. Try again.`);
+		throw err;
+	}
+}
+
+export interface EditInput {
+	operation: 'append' | 'prepend' | 'replace';
+	content: string;
+	oldText?: string;
+	section?: string;
+	expectedVersion?: number;
+}
+
+export function applyEdit(current: string, input: EditInput): string {
+	const { operation, content } = input;
+	if (operation === 'replace' && input.oldText !== undefined) {
+		const region = input.section ? sectionOrThrow(current, input.section) : null;
+		const text = region ? sliceLines(current, region.line, region.endLine) : current;
+		const count = text.split(input.oldText).length - 1;
+		if (input.oldText === '' || count === 0) {
+			throw new NoteError('invalid_request', 'old_text was not found in the note');
+		}
+		if (count > 1)
+			throw new NoteError(
+				'invalid_request',
+				`old_text matches ${count} times; it must match exactly once`
+			);
+		const replaced = text.replace(input.oldText, () => content);
+		return region ? spliceLines(current, region.line, region.endLine, replaced) : replaced;
+	}
+	if (input.section) {
+		const h = sectionOrThrow(current, input.section);
+		if (operation === 'replace') {
+			const headingLine = sliceLines(current, h.line, h.line);
+			return spliceLines(
+				current,
+				h.line,
+				h.endLine,
+				`${headingLine}\n${content.replace(/\n+$/, '')}\n`
+			);
+		}
+		if (operation === 'prepend') {
+			const headingLine = sliceLines(current, h.line, h.line);
+			return spliceLines(current, h.line, h.line, `${headingLine}\n${content.replace(/\n+$/, '')}`);
+		}
+		const sectionText = sliceLines(current, h.line, h.endLine).replace(/\n+$/, '');
+		return spliceLines(
+			current,
+			h.line,
+			h.endLine,
+			`${sectionText}\n${content.replace(/\n+$/, '')}\n`
+		);
+	}
+	if (operation === 'replace') {
+		throw new NoteError('invalid_request', 'replace needs old_text, or a section to replace');
+	}
+	if (operation === 'prepend') {
+		const { frontmatterBlock, body } = splitFrontmatter(current);
+		const block =
+			frontmatterBlock && !frontmatterBlock.endsWith('\n')
+				? `${frontmatterBlock}\n`
+				: frontmatterBlock;
+		return `${block}${content.replace(/\n+$/, '')}\n${body}`;
+	}
+	const sep = current === '' || current.endsWith('\n') ? '' : '\n';
+	return `${current}${sep}${content}`;
+}
+
+export async function editNote(
+	scope: Scope,
+	rawPath: string,
+	input: EditInput
+): Promise<WriteResult> {
+	const path = normalizeNotePath(rawPath);
+	return db.transaction(async (tx) => {
+		const flags = await folderFlags(scope.userId, tx);
+		const row = await loadVisible(scope, flags, path, tx, true);
+		assertWritable(scope, flags, path, row);
+		checkVersion(row, input.expectedVersion);
+		const updated = await updateContent(tx, scope, row, applyEdit(row.content, input));
+		return { path, version: updated.version, created: false };
+	});
+}
+
+export async function deleteNote(scope: Scope, rawPath: string): Promise<{ path: string }> {
+	const path = normalizeNotePath(rawPath);
+	return db.transaction(async (tx) => {
+		const flags = await folderFlags(scope.userId, tx);
+		const row = await loadVisible(scope, flags, path, tx, true);
+		assertWritable(scope, flags, path, row);
+		await moveToTrash(tx, scope, row);
+		return { path };
+	});
+}
+
+async function moveToTrash(tx: Tx, scope: Scope, row: NoteRow): Promise<void> {
+	const [deleted] = await tx
+		.update(note)
+		.set({ deletedAt: new Date(), version: row.version + 1, updatedAt: new Date() })
+		.where(eq(note.id, row.id))
+		.returning();
+	await recordVersion(tx, scope, deleted, 'delete');
+}
+
+/** Rewrites `[[old]]` style links to `newPath`, keeping headings and aliases. */
+export function rewriteLinks(
+	content: string,
+	oldPath: string,
+	newPath: string,
+	opts: { bareName: boolean } = { bareName: true }
+): string {
+	const oldName = noteNameFromPath(oldPath).toLowerCase();
+	const oldNoExt = oldPath.replace(/\.md$/i, '').toLowerCase();
+	const newName = noteNameFromPath(newPath);
+	const newNoExt = newPath.replace(/\.md$/i, '');
+	return content.replace(WIKILINK, (whole, target: string, heading?: string, alias?: string) => {
+		const t = target.trim().toLowerCase();
+		let replacement: string | null = null;
+		if (t === oldNoExt || t === oldPath.toLowerCase())
+			replacement = t.endsWith('.md') ? newPath : newNoExt;
+		else if (opts.bareName && t === oldName && !target.includes('/')) replacement = newName;
+		if (replacement === null) return whole;
+		return `[[${replacement}${heading !== undefined ? `#${heading}` : ''}${alias !== undefined ? `|${alias}` : ''}]]`;
+	});
+}
+
+export interface MoveResult {
+	from: string;
+	to: string;
+	version: number;
+	updatedLinks: string[];
+}
+
+/**
+ * Moves a note and rewrites the wikilinks that point to it in the notes the caller
+ * can change. Notes outside the caller's scope, in private folders or protected keep
+ * their links untouched: an agent never changes or learns about them.
+ */
+export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Promise<MoveResult> {
+	const from = normalizeNotePath(rawFrom);
+	const to = normalizeNotePath(rawTo);
+	if (from === to)
+		throw new NoteError('invalid_request', 'The new path is the same as the current one');
+	try {
+		return await db.transaction(async (tx) => {
+			const flags = await folderFlags(scope.userId, tx);
+			return moveInTx(tx, scope, flags, from, to, { bareNames: true });
+		});
+	} catch (err) {
+		if (isUniqueViolation(err)) throw new NoteError('exists', `A note already exists at "${to}"`);
+		throw err;
+	}
+}
+
+/**
+ * The move itself, inside the caller's transaction. With `bareNames` false, links by the
+ * bare note name are left alone: the name does not change when its folder is renamed.
+ */
+async function moveInTx(
+	tx: Tx,
+	scope: Scope,
+	flags: FolderFlags,
+	from: string,
+	to: string,
+	opts: { bareNames: boolean }
+): Promise<MoveResult> {
+	const row = await loadVisible(scope, flags, from, tx, true);
+	assertWritable(scope, flags, from, row);
+	if (!canSeePath(scope, flags, to)) throw notFound(to);
+	assertWritable(scope, flags, to);
+	const [clash] = await tx
+		.select({ id: note.id })
+		.from(note)
+		.where(and(eq(note.ownerId, scope.userId), eq(note.path, to), isNull(note.deletedAt)));
+	if (clash) throw new NoteError('exists', `A note already exists at "${to}"`);
+
+	await ensureFolders(tx, scope.userId, to);
+	const [moved] = await tx
+		.update(note)
+		.set({ path: to, version: row.version + 1, updatedAt: new Date() })
+		.where(eq(note.id, row.id))
+		.returning();
+	await recordVersion(tx, scope, moved, 'move');
+
+	// A bare-name link only points here if no other live note has the same name.
+	const oldName = noteNameFromPath(from);
+	const sameName = opts.bareNames
+		? await tx
+				.select({ id: note.id })
+				.from(note)
+				.where(
+					and(
+						visibleWhere(scope, flags),
+						or(
+							sql`lower(${note.path}) = lower(${`${oldName}.md`})`,
+							sql`${note.path} ilike ${`%/${escapeLike(oldName)}.md`}`
+						)
+					)
+				)
+		: [];
+	const bareName = opts.bareNames && sameName.length === 0;
+	const targets = linkTargetsFor(from).filter((t) => t !== oldName || bareName);
+	const linking = targets.length
+		? await tx
+				.select()
+				.from(note)
+				.where(and(visibleWhere(scope, flags), linksAny(targets)))
+				.orderBy(asc(note.id))
+				.for('update')
+		: [];
+	const updatedLinks: string[] = [];
+	for (const other of linking) {
+		const source = other.id === moved.id ? moved : other;
+		if (!isWritable(scope, flags, source)) continue;
+		const rewritten = rewriteLinks(source.content, from, to, { bareName });
+		if (rewritten !== source.content) {
+			await updateContent(tx, scope, source, rewritten);
+			updatedLinks.push(source.path);
+		}
+	}
+	return { from, to, version: moved.version, updatedLinks };
+}
+
+// ---------------------------------------------------------------- folders
+
+/** Whether the caller may change, move or delete this note. */
+export async function canChangeNote(scope: Scope, rawPath: string): Promise<boolean> {
+	const path = normalizeNotePath(rawPath);
+	const flags = await folderFlags(scope.userId);
+	return isWritable(scope, flags, await loadVisible(scope, flags, path));
+}
+
+function folderNotFound(path: string): NoteError {
+	return new NoteError('not_found', `Folder not found: "${path}"`);
+}
+
+function requiredFolderPath(raw: string): string {
+	const path = normalizeFolderPath(raw);
+	if (!path) throw new NoteError('invalid_path', 'A folder path is required');
+	return path;
+}
+
+/** Creates an empty folder and the folders above it. Folders are not notes: no limit applies. */
+export async function createFolder(scope: Scope, rawPath: string): Promise<{ path: string }> {
+	const path = requiredFolderPath(rawPath);
+	return db.transaction(async (tx) => {
+		const flags = await folderFlags(scope.userId, tx);
+		if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
+		assertWritable(scope, flags, folderProbe(path));
+		const [existing] = await tx
+			.select({ id: folder.id })
+			.from(folder)
+			.where(and(eq(folder.ownerId, scope.userId), eq(folder.path, path)));
+		if (existing) throw new NoteError('exists', `A folder already exists at "${path}"`);
+		await ensureFolders(tx, scope.userId, folderProbe(path));
+		return { path };
+	});
+}
+
+/** The folder and every folder below it, locked, or not_found when the caller cannot see it. */
+async function lockFolderTree(tx: Tx, scope: Scope, flags: FolderFlags, path: string) {
+	if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
+	const rows = await tx
+		.select()
+		.from(folder)
+		.where(
+			and(
+				eq(folder.ownerId, scope.userId),
+				or(eq(folder.path, path), sql`starts_with(${folder.path}, ${`${path}/`})`)
+			)
+		)
+		.orderBy(asc(folder.path))
+		.for('update');
+	if (!rows.some((r) => r.path === path)) throw folderNotFound(path);
+	return rows;
+}
+
+/** The live notes of a folder and its sub-folders, locked. */
+async function lockNotesWithin(tx: Tx, userId: string, path: string): Promise<NoteRow[]> {
+	return tx
+		.select()
+		.from(note)
+		.where(and(eq(note.ownerId, userId), isNull(note.deletedAt), startsWith(`${path}/`)))
+		.orderBy(asc(note.path))
+		.for('update');
+}
+
+/**
+ * Refuses when anything inside the folder would be changed against the caller's rights.
+ * For an agent scope (a recipient in a shared folder, a member in a team space) a private
+ * sub-folder stays unnamed: the refusal only says that part of the folder cannot change.
+ */
+function assertTreeWritable(
+	scope: Scope,
+	flags: FolderFlags,
+	folders: (typeof folder.$inferSelect)[],
+	notes: NoteRow[]
+): void {
+	if (scope.agent && folders.some((f) => f.isPrivate)) {
+		throw new NoteError('read_only', 'Part of this folder cannot be changed', 'hidden');
+	}
+	for (const n of notes) {
+		if (!canSeePath(scope, flags, n.path)) {
+			throw new NoteError('read_only', 'Part of this folder cannot be changed', 'hidden');
+		}
+		assertWritable(scope, flags, n.path, n);
+	}
+}
+
+export interface FolderRenameResult {
+	from: string;
+	to: string;
+	/** How many notes moved with the folder. */
+	moved: number;
+	/** Notes whose links were rewritten, at their paths after the rename. */
+	updatedLinks: string[];
+}
+
+/**
+ * Renames or moves a folder with everything in it. Folder rows keep their ids, so private
+ * and protected marks, shares and connection scopes follow the folder. Each note moves as
+ * `move_note` would move it (a version each, links rewritten where the caller may write),
+ * and the folder's notes in the recycle bin follow it, so restoring one brings it back
+ * inside the renamed folder. All or nothing.
+ */
+export async function renameFolder(
+	scope: Scope,
+	rawFrom: string,
+	rawTo: string
+): Promise<FolderRenameResult> {
+	const from = requiredFolderPath(rawFrom);
+	const to = requiredFolderPath(rawTo);
+	if (from === to)
+		throw new NoteError('invalid_request', 'The new path is the same as the current one');
+	if (isWithin(to, from))
+		throw new NoteError('invalid_request', 'A folder cannot move inside itself');
+	const swap = (p: string) => (isWithin(p, from) ? `${to}${p.slice(from.length)}` : p);
+	try {
+		return await db.transaction(async (tx) => {
+			let flags = await folderFlags(scope.userId, tx);
+			const folders = await lockFolderTree(tx, scope, flags, from);
+			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);
+			assertWritable(scope, flags, folderProbe(from));
+			assertWritable(scope, flags, folderProbe(to));
+			const [clash] = await tx
+				.select({ id: folder.id })
+				.from(folder)
+				.where(and(eq(folder.ownerId, scope.userId), eq(folder.path, to)));
+			if (clash) throw new NoteError('exists', `A folder already exists at "${to}"`);
+			const notes = await lockNotesWithin(tx, scope.userId, from);
+			assertTreeWritable(scope, flags, folders, notes);
+
+			// Longest paths first, so no row ever takes a path another still holds.
+			for (const f of [...folders].reverse()) {
+				await tx
+					.update(folder)
+					.set({ path: swap(f.path), updatedAt: new Date() })
+					.where(eq(folder.id, f.id));
+			}
+			await ensureFolders(tx, scope.userId, folderProbe(to));
+			flags = await folderFlags(scope.userId, tx);
+
+			const updated = new Set<string>();
+			for (const n of notes) {
+				const r = await moveInTx(tx, scope, flags, n.path, swap(n.path), { bareNames: false });
+				r.updatedLinks.forEach((p) => updated.add(p));
+			}
+			await tx
+				.update(note)
+				.set({ path: sql`${to} || substr(${note.path}, ${from.length + 1})` })
+				.where(
+					and(eq(note.ownerId, scope.userId), isNotNull(note.deletedAt), startsWith(`${from}/`))
+				);
+			return {
+				from,
+				to,
+				moved: notes.length,
+				updatedLinks: [...new Set([...updated].map(swap))].sort()
+			};
+		});
+	} catch (err) {
+		if (isUniqueViolation(err))
+			throw new NoteError('exists', `A folder or note already exists at "${to}"`);
+		throw err;
+	}
+}
+
+/**
+ * Deletes a folder: every note in it and its sub-folders goes to the recycle bin (a
+ * version each, as `delete_note` does), then the folders go. Refused for a folder that
+ * is or holds a private, protected or shared folder, whose marks and shares a restored
+ * note could not bring back.
+ */
+export async function deleteFolder(
+	scope: Scope,
+	rawPath: string
+): Promise<{ path: string; deleted: number }> {
+	const path = requiredFolderPath(rawPath);
+	return db.transaction(async (tx) => {
+		const flags = await folderFlags(scope.userId, tx);
+		const folders = await lockFolderTree(tx, scope, flags, path);
+		assertWritable(scope, flags, folderProbe(path));
+		const notes = await lockNotesWithin(tx, scope.userId, path);
+		assertTreeWritable(scope, flags, folders, notes);
+		const hidden = (message: string, reason: 'marked' | 'shared') =>
+			scope.agent
+				? new NoteError('read_only', 'Part of this folder cannot be changed', 'hidden')
+				: new NoteError('forbidden', message, reason);
+		if (folders.some((f) => f.isPrivate || f.isProtected)) {
+			throw hidden('This folder is or holds a private or protected folder', 'marked');
+		}
+		const ids = folders.map((f) => f.id);
+		const [shared] = await tx
+			.select({ id: share.id })
+			.from(share)
+			.where(inArray(share.folderId, ids))
+			.limit(1);
+		if (shared) throw hidden('This folder is or holds a shared folder', 'shared');
+
+		for (const n of notes) await moveToTrash(tx, scope, n);
+		await tx.delete(folder).where(inArray(folder.id, ids));
+		return { path, deleted: notes.length };
+	});
+}
+
+// ---------------------------------------------------------------- site helpers
+
+export async function recentNotes(scope: Scope, limit = 10): Promise<NoteSummary[]> {
+	return listNotes(scope, { sortBy: 'modified', limit });
+}
+
+/** The id of a live note the scope can see; not_found otherwise, as for a read. */
+export async function noteIdAt(scope: Scope, rawPath: string): Promise<string> {
+	const path = normalizeNotePath(rawPath);
+	const flags = await folderFlags(scope.userId);
+	return (await loadVisible(scope, flags, path)).id;
+}
+
+/** The live notes among `ids` that the scope can see, under the same rules as a listing. */
+export async function notesByIds(
+	scope: Scope,
+	ids: string[]
+): Promise<(NoteSummary & { id: string })[]> {
+	if (ids.length === 0) return [];
+	const flags = await folderFlags(scope.userId);
+	return db
+		.select({
+			id: note.id,
+			path: note.path,
+			updatedAt: note.updatedAt,
+			size: sql<number>`octet_length(${note.content})`.mapWith(Number),
+			version: note.version
+		})
+		.from(note)
+		.where(and(visibleWhere(scope, flags), inArray(note.id, ids)));
+}
+
+export async function setFolderFlags(
+	userId: string,
+	rawPath: string,
+	flags: { isPrivate?: boolean; isProtected?: boolean }
+): Promise<void> {
+	const path = normalizeFolderPath(rawPath);
+	await db
+		.update(folder)
+		.set({ ...flags, updatedAt: new Date() })
+		.where(and(eq(folder.ownerId, userId), eq(folder.path, path)));
+}
+
+/** Site only: marks a folder private or protected. Sub-folders inherit the flag. */
+export async function setFolderFlagsById(
+	userId: string,
+	folderId: string,
+	flags: { isPrivate?: boolean; isProtected?: boolean }
+): Promise<boolean> {
+	const rows = await db
+		.update(folder)
+		.set({ ...flags, updatedAt: new Date() })
+		.where(and(eq(folder.ownerId, userId), eq(folder.id, folderId)))
+		.returning({ id: folder.id });
+	return rows.length > 0;
+}
+
+/** Site only: marks a note protected (agents read it, never change it). */
+export async function setNoteProtected(
+	userId: string,
+	rawPath: string,
+	isProtected: boolean
+): Promise<void> {
+	const path = normalizeNotePath(rawPath);
+	const rows = await db
+		.update(note)
+		.set({ isProtected })
+		.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
+		.returning({ id: note.id });
+	if (rows.length === 0) throw notFound(path);
+}
+
+/** Site only: the person's own notes marked protected one by one, by path. */
+export async function listProtectedNotes(userId: string): Promise<string[]> {
+	const rows = await db
+		.select({ path: note.path })
+		.from(note)
+		.where(and(eq(note.ownerId, userId), eq(note.isProtected, true), isNull(note.deletedAt)))
+		.orderBy(asc(note.path));
+	return rows.map((r) => r.path);
+}
+
+export async function folderIdsByPath(userId: string, paths: string[]): Promise<string[]> {
+	if (paths.length === 0) return [];
+	const rows = await db
+		.select({ id: folder.id })
+		.from(folder)
+		.where(and(eq(folder.ownerId, userId), inArray(folder.path, paths)));
+	return rows.map((r) => r.id);
+}

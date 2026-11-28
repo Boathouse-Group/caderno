@@ -1,0 +1,65 @@
+---
+date: 2026-11-26
+origin: product (owner, ui-sdk migration) and engineering (2026-11-26)
+status: accepted
+---
+
+# 0059 ui-sdk components, used directly and themed by our own file
+
+Partly superseded on 2026-11-26 by [decision 0060](0060-marinho-e-celeste-form-c-and-the-passagem-logo.md): the visual direction is no longer direction A but "Marinho e Celeste, form C", and buttons are 8 px, not pills. The component rules stand.
+
+Corrected in place on 2026-11-27 (the language switch is a native disclosure of links since [decision 0074](0074-default-language-and-the-switch-in-the-footer.md)), because it had not reached `main` yet. Once this decision is on `main`, a change means a new decision ([AGENTS.md](../../AGENTS.md)).
+
+## Context
+
+[Decision 0016](0016-own-design-system-tailwind-v4.md) kept our own Svelte components on Tailwind tokens, with headless primitives only where accessibility needed them. No primitive was ever installed: the dialogs were hand-written on the native `<dialog>`, and every confirmation used the browser's `confirm()`. SvelteKit's `enhance`, read and then tried in a one-off browser test, ignores a submit event another listener prevented, so on the forms that combine `use:enhance` with an `onsubmit` that calls `confirm()`, Cancel did not stop the post: deleting a note for good from the recycle bin, removing or declining a shared folder, stopping a share, leaving a team, revoking a member's connections, removing a member and revoking a connection.
+
+The owner chose ui-sdk (`@ui-sdk/svelte` and `@ui-sdk/core`, from vercel-labs/ui, Apache-2.0) as the component library. Its components are behaviours (focus, keyboard, dismissal, the top layer, ARIA), tested upstream, and render no styles of their own. The visual direction stays direction A: Fraunces and DM Sans, the ink outline, the hard offset shadow, pill buttons, the current palette and a white page. Its final colours, radii and outline are still being chosen.
+
+## Decision
+
+- **Used directly.** Pages use the ui-sdk components themselves, with no components of ours wrapped around them, buttons and fields included. A feature component that holds a dialog and its form, like `CreateDialog.svelte` (new note, new folder), is not a wrapper: it puts ui-sdk parts together for one task.
+- **Simple choices use the ui-sdk Select.**
+- **No `web.css`.** The library's default stylesheet is not imported. The look lives in `src/routes/theme.css`: the Tailwind tokens (palette, fonts, shadows, radii, the outline colour), the tokens of the parts (button and dialog sizes, the outline width, the overlay), the base layer and the styles of each part, found by `data-slot` and drawn by `data-variant` (`primary`, `secondary`, `ghost`, `danger`, `icon`). The part styles read only tokens, so the final values of direction A drop in by changing tokens.
+- **Cascade layers.** `layout.css` starts with `@layer ui-sdk, theme, base, components, utilities;`, before any import. `ui-sdk` holds the behaviour CSS the library adds to the page at runtime (a `<style id="ui-sdk-…">` that hides closed parts and removes the browser's popover box with `background: none`, `padding: 0` and `border: 0`). Declared first, it loses to everything, wherever its CSS lands. Today the library prepends its `<style>` to `<head>`, so its layer comes first anyway; but with a `csp-nonce` tag it switches to constructed style sheets, which come after every sheet of the page, and an undeclared layer would then be created last and its resets would beat our theme and every utility (proved by `src/lib/theme-adopted.svelte.spec.ts`, which fails without the declaration). Then Tailwind's own order: `theme` for tokens, `base` for preflight and our element defaults, `components` for the part styles, and `utilities` last, so a class on a part in a page still wins over the theme. Tailwind's `properties` layer (fallback values of its own variables) stays below all of them.
+- **Pinned.** Both packages are pinned exactly to `0.1.0-beta.17` (the latest on 2026-11-26), always at the same version. An upgrade is a change of its own: read the changelog, upgrade both, run the gates and the end-to-end tests of every page with a ui-sdk part.
+- **Dialogs first.** The migration starts with dialogs. A task (new note, new folder, rename) is a Dialog; a question (delete a note or a folder, and every former `confirm()`) is an Alert Dialog, which a tap outside does not close and which opens on Cancel. A page that asks a question renders one Alert Dialog with `createConfirm()`, and its forms ask through `askFirst` (`src/lib/confirm.ts`), a `use:enhance` submit function that awaits the answer and cancels the post on a no. Without JavaScript the forms post straight away, as before. Buttons, fields and selects inside dialogs stay ours until their own step.
+- **CSP and dev server.** No `csp-nonce` meta tag: `style-src` already allows `'unsafe-inline'` ([decision 0041](0041-security-headers-and-content-security-policy.md)), which covers the library's `<style>` elements and the `style` attributes that carry its CSS variables. `script-src` is unchanged. `vite.config.ts` lists each ui-sdk entry the app imports in `optimizeDeps.include`, and `@ui-sdk/svelte` in `ssr.noExternal`.
+- **Licence.** `THIRD_PARTY_NOTICES.txt` keeps the Apache-2.0 text and the copyright line of both packages. Neither the repository nor the packages ship a NOTICE file (checked on 2026-11-26).
+
+## Consequences
+
+- Confirmations look like the rest of the app, read in both languages, and a Cancel or Escape now stops the post.
+- A dialog is a `div` with `role="dialog"` (or `alertdialog`) in the browser's top layer, not a `<dialog>`; the library makes the rest of the page `inert`, locks its scroll and gives the focus back to the element that opened it. The content leaves the page when it closes, so each opening starts a fresh form. A field that already holds a value has its text selected when it takes the focus, as in the rename dialogs.
+- The library handles Escape before it reaches the window, and marks it prevented; listeners on the window (the note page's "More" panel) check `defaultPrevented`.
+- **The result of the migration (2026-11-26).** Buttons (and links drawn as buttons, through the Button's `render` snippet), fields, text areas, the dialogs' folder choices, search fields, dialogs and tooltips are ui-sdk parts used directly in each page, and our Button, Field, Input, Textarea and Select are gone. Two things differ from the first decision:
+  - "Simple choices use the ui-sdk Select" holds where JavaScript is there anyway, in the dialogs. A form that works without JavaScript today keeps native controls inside the ui-sdk Field (`FieldControl`), since the ui-sdk parts that replace them act only once hydrated: the selects of sharing, skills and the pause of a plan, the number fields of the team seats and the SMTP port, the file field of an import, and every checkbox and choice card (our `Checkbox` and `RadioCard`, native inputs drawn by the theme).
+  - ui-sdk has no card, badge, alert, empty state or spinner, so `Card`, `Badge`, `Alert`, `EmptyState` and `Spinner` stay ours, on the tokens, with the logo and the live region. `CopyField` stays as a feature component that puts the ui-sdk Field, Input and Button together.
+- **The last native controls (2026-11-27).** The phone menu button and its sign-out, and the folder private and protected toggles moved to the ui-sdk Button, and a sweep of `src/routes` and `src/lib/components` found no other interactive control outside this list. The list of what stays native, each for the same reason (the ui-sdk part acts only once hydrated, and the form works without JavaScript today), is the one the `/design` page shows:
+  - the inputs of forms that post without JavaScript: `Checkbox` and `RadioCard`, and the `select`, number and file controls inside a ui-sdk Field;
+  - `details` and `summary`, for the disclosures that open without JavaScript (the questions on the homepage, the folders of the note tree, a note's properties, the connections and data pages, and, since [decision 0074](0074-default-language-and-the-switch-in-the-footer.md), the language switch, whose summary is the button and whose list holds a link to `/locale` per language): the ui-sdk Collapsible and Accordion are buttons that toggle only once hydrated, and the homepage's end-to-end test opens its questions with scripts off;
+  - the native `button type="submit"` that a ui-sdk Tooltip trigger renders through its `render` snippet (the note's actions, the favourite star and the sidebar's button), because each one is a submit button in a form that posts without scripts; the trigger still supplies its props and name;
+  - the contact form's trap field, a plain input that nobody sees.
+  - The language switch was a form of two ui-sdk Buttons that posted to `/locale`; since [decision 0074](0074-default-language-and-the-switch-in-the-footer.md) it is a native disclosure of links to `/locale`, which sets the language cookie and goes back to a path of this origin (see the list above), and uses no ui-sdk part. It did not work without JavaScript before (it called `setLocale` on click), and now it does. The ui-sdk Toggle and its group were not used: they are `type="button"` and act only once hydrated, so a submit Button with `aria-pressed` keeps the state in the first HTML. The folder toggles are the same: a submit Button with `aria-pressed` in a form that posts, which the theme draws as pressed through `[aria-pressed='true']`. The phone menu button is a Button with `aria-expanded` and the menu stays script-only, as before.
+- The Button's props carry `type="button"` even when it renders an `<a>`; every link drawn as a button passes `type={undefined}` after the props. Before hydration a control in a Field points `aria-describedby` at a description id that may not exist, and a Field Set is described only once hydrated, so a set with a description passes its own ids.
+- **Risks.**
+  - A beta library: its API can change between betas, and fifteen of them reached npm on the way to beta.17. The exact pin and the upgrade rule above contain it.
+  - A fast release pace: the docs shipped inside each package (`node_modules/@ui-sdk/*/docs`) are the reference for the installed version, not the website.
+  - Tooltips before hydration: the library's hiding CSS arrives only once a component mounts. Dialogs render nothing while closed, so they are safe; Tailwind's preflight already hides `[hidden]`. The step that adds tooltips must add `[data-slot='tooltip-content'][data-closed]:not([data-ending-style]) { display: none; }` to the theme.
+  - CSP: if `style-src` ever drops `'unsafe-inline'`, the library needs `<meta property="csp-nonce">` in `app.html` (it then uses constructed style sheets). The library's `Preferences` component renders an inline script and would need a nonce; it is not used.
+  - Touch targets: without `web.css` nothing sets the library's 32 px control height; the theme gives every button part at least 44 px (`--button-min-size`), and each new part must do the same ([decision 0038](0038-accessibility-and-plain-language-baseline.md)).
+  - Bundle size: the Dialog and Alert Dialog entries weigh about 126 KB minified and 44 KB gzipped without the Svelte runtime, measured by bundling those entries alone (the app was not built). Most of it is `@ui-sdk/core`, which later components share. The hand-written dialog it replaces was about 1 KB. Of the entries added later, the Select is the largest: its own code is about 58 KB minified and 18 KB gzipped, on top of the shared chunks; Field about 18 KB and 6 KB, Tooltip 11 KB and 4 KB, Button, Input and Textarea under 5 KB and 2 KB each (measured on the dev server's pre-bundled entries, which are compiled in development mode, so these are upper bounds; the app was not built).
+
+## Alternatives considered
+
+- **`web.css` themed through its `--ui-*` tokens.** Rejected by the owner. It also styles links, `hr`, `code` and `kbd` across the page, sizes controls at 32 px and follows the system's dark mode.
+- **Our own components around the ui-sdk parts.** Rejected by the owner: a second API on top of the library's to keep in step with every beta.
+- **The library's shared `confirm()` with one `OverlayHost` in the root layout.** Less markup, but its dialog has no backdrop part, wraps its answers in a bare `div`, falls back to English labels and cannot mark the agreeing answer as destructive. One Alert Dialog per page keeps the markup in the page, which the first decision asks for.
+- **Keeping `confirm()`.** It cannot be styled, and with `use:enhance` its Cancel did not stop the post.
+- **Leaving the `ui-sdk` layer undeclared.** It works today only because the library prepends its `<style>`; with constructed style sheets its resets would win over the theme and the utilities.
+
+## Related
+
+- [Design system](../features/design-system.md)
+- [Architecture overview](../architecture/overview.md)
+- [Decision 0016: own design system on Tailwind v4](0016-own-design-system-tailwind-v4.md), superseded by this one

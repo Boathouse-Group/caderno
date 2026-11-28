@@ -1,0 +1,35 @@
+import { error, fail } from '@sveltejs/kit';
+import { superValidate } from 'sveltekit-superforms/server';
+import { zod4 } from 'sveltekit-superforms/adapters';
+import { auth } from '#lib/server/auth.ts';
+import { logger } from '#lib/server/logger.ts';
+import { passkeyIdSchema, passkeyNameSchema } from '#lib/schemas/settings.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ locals, request }) => {
+	if (!locals.user) error(401, 'not_signed_in');
+	const passkeys = await auth.api.listPasskeys({ headers: request.headers });
+	return {
+		// The name is checked in the browser: the passkey is made there, by WebAuthn.
+		addForm: await superValidate(zod4(passkeyNameSchema)),
+		passkeys: passkeys
+			.map((p) => ({ id: p.id, name: p.name ?? '', createdAt: p.createdAt }))
+			.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0))
+	};
+};
+
+export const actions: Actions = {
+	remove: async ({ locals, request }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(passkeyIdSchema));
+		if (!form.valid) return fail(400, { form });
+		try {
+			// Better Auth deletes only a passkey of the signed-in person.
+			await auth.api.deletePasskey({ body: { id: form.data.id }, headers: request.headers });
+		} catch (err) {
+			logger.warn({ err }, 'passkey not removed');
+			return fail(404, { form, removeFailed: true });
+		}
+		return { form };
+	}
+};

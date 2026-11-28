@@ -1,0 +1,106 @@
+<script lang="ts">
+	import { untrack } from 'svelte';
+	import type { EditorView } from '@codemirror/view';
+	import type { ClassValue } from 'svelte/elements';
+	import Spinner from '#lib/components/ui/Spinner.svelte';
+
+	interface Props {
+		value: string;
+		/** Accessible name of the editing area. */
+		label: string;
+		class?: ClassValue;
+	}
+
+	let { value = $bindable(), label, class: className }: Props = $props();
+
+	let view = $state<EditorView>();
+
+	/** Mounts CodeMirror, loaded only when someone edits. It lives as long as its element. */
+	function editor(parent: HTMLDivElement) {
+		let cancelled = false;
+		let created: EditorView | undefined;
+
+		void (async () => {
+			const [{ EditorView, keymap }, { EditorState }, commands, md, language] = await Promise.all([
+				import('@codemirror/view'),
+				import('@codemirror/state'),
+				import('@codemirror/commands'),
+				import('@codemirror/lang-markdown'),
+				import('@codemirror/language')
+			]);
+			if (cancelled) return;
+
+			const theme = EditorView.theme({
+				'&': {
+					// Close to the reader's 19 to 20 px; monospace letters are wider at the same size.
+					fontSize: '1.1875rem',
+					color: 'var(--color-ink)',
+					backgroundColor: 'var(--color-surface)'
+				},
+				'&.cm-focused': { outline: 'none' },
+				'.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.75' },
+				'.cm-content': { padding: '1.25rem 0', caretColor: 'var(--color-navy)' },
+				'.cm-line': { padding: '0 1.25rem' },
+				'.cm-cursor, .cm-dropCursor': {
+					borderLeftColor: 'var(--color-navy)',
+					borderLeftWidth: '2px'
+				},
+				'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
+					backgroundColor: 'var(--color-sky)'
+				},
+				'.cm-activeLine': { backgroundColor: 'var(--color-wash)' }
+			});
+
+			created = new EditorView({
+				parent,
+				state: EditorState.create({
+					doc: untrack(() => value),
+					extensions: [
+						commands.history(),
+						keymap.of([...commands.defaultKeymap, ...commands.historyKeymap]),
+						language.indentOnInput(),
+						language.syntaxHighlighting(language.defaultHighlightStyle, { fallback: true }),
+						md.markdown(),
+						EditorView.lineWrapping,
+						EditorView.contentAttributes.of({ 'aria-label': label, 'aria-multiline': 'true' }),
+						EditorView.updateListener.of((update) => {
+							if (update.docChanged) value = update.state.doc.toString();
+						}),
+						theme
+					]
+				})
+			});
+			view = created;
+			created.focus();
+		})();
+
+		return () => {
+			cancelled = true;
+			created?.destroy();
+			view = undefined;
+		};
+	}
+
+	// Keep the editor in step when the value is replaced from outside.
+	$effect(() => {
+		const next = value;
+		if (view && view.state.doc.toString() !== next) {
+			view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+		}
+	});
+</script>
+
+<div
+	class={[
+		'relative min-h-80 overflow-hidden rounded-card border border-ink-muted bg-surface',
+		'focus-within:[outline:var(--focus-ring)] focus-within:[outline-offset:var(--focus-offset)]',
+		className
+	]}
+>
+	<div {@attach editor}></div>
+	{#if !view}
+		<div class="absolute inset-0 grid place-items-center">
+			<Spinner />
+		</div>
+	{/if}
+</div>

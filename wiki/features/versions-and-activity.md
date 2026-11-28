@@ -1,0 +1,43 @@
+---
+status: done
+phase: v1
+updated: 2026-11-27
+---
+
+# Versions and activity
+
+## Summary
+
+Every write creates a version tagged with whoever made it. Deleted notes go to a recycle bin. A person can restore any version or any deleted note in one click and can see what each connection has done.
+
+Built 2026-11-26 and proved by `tests/e2e/history.e2e.ts` and `src/lib/server/notes/history.spec.ts`. Code: `src/lib/server/notes/history.ts`; pages `/history/<note path>`, `/trash` and `/settings/activity`.
+
+## Behaviour
+
+- Every write (create, edit, move, delete) creates a version. The version records the connection or the person that made the change.
+- Versions also give `edit_note` its optimistic concurrency: each write increases the note's version number ([MCP connector](mcp-connector.md)).
+- Deleting moves the note to the recycle bin. Restoring puts it back with its history.
+- Restoring a version takes one click in the web app. It creates a new version and keeps the old ones.
+- The activity view lists changes grouped by connection, so a person can answer "what did my assistant change today?".
+- **History page** (`/history/<note path>`, "History" button on the note): every version with its kind (created, edited, moved, deleted, restored), who made it (the name of one of the person's own connections, "you, on the site", or "A person you share this folder with" for a change by someone else, whose connection names stay theirs, [decision 0046](../decisions/0046-other-peoples-connections-stay-unnamed.md)) and when; any version opens rendered and "Restore this version" makes it the current content as a new version. A version larger than the note cap (saved before it existed) is refused with the plain "too long" message ([decision 0042](../decisions/0042-a-byte-cap-per-note.md)).
+- **Recycle bin** (`/trash`, linked under the notes list): deleted notes with when and by whom, with the same labels as the history.
+- The team space's history and recycle bin, for its admins, keep the member's name and the connection's name ([teams](teams.md)). Restore puts the note back at its path, or at `<name> (restored).md` when that path is taken again. "Delete for good" removes the note and its history.
+- **Activity** (`/settings/activity`): per connection, reads and changes in the last 30 days and its latest changes with links to the version. Every successful tool call of a connection counts once per day in `connection_usage` (reads: the read tools; changes: the write tools).
+- Changes made on the site ([notes and folders](notes-and-folders.md)) are versions like any other, made by "you, on the site". Renaming a folder writes a move version for each of its notes and moves its notes in the recycle bin with it; deleting a folder sends each of its notes to the recycle bin with a delete version ([decision 0035](../decisions/0035-notes-and-folders-on-the-site.md)).
+- The recycle bin does not count toward the note limit ([plans and limits](plans-and-limits.md)).
+- A note in the recycle bin leaves every person's favourites and comes back to them when restored; "Delete for good" deletes its favourites ([home and favourites](home-and-favourites.md)).
+- The hosted service can limit how far back history reaches ([plans and limits](plans-and-limits.md)). A self-hosted instance has no such limit.
+
+## Open questions
+
+- How long the recycle bin keeps items before purging them.
+- Whether versions of very frequent small edits are merged.
+- What the activity view shows for writes made by the person in the web app (today: only in each note's history).
+- A visual diff between versions (phase 2).
+
+## Related
+
+- [Connections and OAuth](connections-and-oauth.md)
+- [API tokens](api-tokens.md)
+- [Notes and folders](notes-and-folders.md)
+- [Export and import](export-import.md)

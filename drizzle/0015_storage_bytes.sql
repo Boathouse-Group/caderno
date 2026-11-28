@@ -1,0 +1,2 @@
+ALTER TABLE "note" ADD COLUMN "size_bytes" integer GENERATED ALWAYS AS (octet_length(content)) STORED;--> statement-breakpoint
+CREATE INDEX "note_owner_size_idx" ON "note" USING btree ("owner_id","size_bytes");

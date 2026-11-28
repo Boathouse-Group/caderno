@@ -1,0 +1,310 @@
+<script lang="ts">
+	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
+	import { afterNavigate } from '$app/navigation';
+	import { page } from '$app/state';
+	import House from '@lucide/svelte/icons/house';
+	import PanelLeft from '@lucide/svelte/icons/panel-left';
+	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
+	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
+	import Search from '@lucide/svelte/icons/search';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import Users from '@lucide/svelte/icons/users';
+	import { Button } from '@ui-sdk/svelte/button';
+	import { Input, InputGroup } from '@ui-sdk/svelte/input';
+	import { useShortcut } from '@ui-sdk/svelte/shortcuts';
+	import { Tooltip, TooltipContent, TooltipShortcut, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
+	import { resolve } from '$app/paths';
+	import { m } from '#lib/paraglide/messages.js';
+	import FilePlus from '@lucide/svelte/icons/file-plus';
+	import FolderPlus from '@lucide/svelte/icons/folder-plus';
+	import { buildTree, folderOf } from '#lib/notes/tree.ts';
+	import {
+		SIDEBAR_SHORTCUT,
+		SIDEBAR_STORAGE_KEY,
+		sidebarCookie,
+		sidebarState,
+		type SidebarState
+	} from '#lib/notes/sidebar.ts';
+	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
+	import NoteTree from '#lib/components/notes/NoteTree.svelte';
+	import type { LayoutProps } from './$types';
+
+	let { data, children }: LayoutProps = $props();
+
+	const tree = $derived(buildTree(data.folders, data.notes));
+	// The note on screen, or the folder on screen: the tree opens its folders and marks it.
+	const note = $derived(
+		page.route.id === '/(notebook)/notes/[...path]' ? page.params.path : undefined
+	);
+	const folder = $derived(
+		page.route.id === '/(notebook)/folder/[...path]'
+			? page.params.path?.replace(/\/+$/, '')
+			: undefined
+	);
+	let listOpen = $state(false);
+	let newNote = $state(false);
+	let newFolder = $state(false);
+	// New notes and folders go into the folder on screen, or next to the note on screen.
+	const here = $derived(folder ?? (note ? folderOf(note) : ''));
+
+	afterNavigate(() => {
+		listOpen = false;
+	});
+
+	// From 1024 px the sidebar collapses; the cookie set the first HTML, so nothing jumps.
+	let sidebar = $derived<SidebarState>(data.sidebar ?? 'open');
+	const collapsed = $derived(sidebar === 'collapsed');
+	const wide = new MediaQuery('min-width: 64rem');
+	let toggle = $state<HTMLButtonElement>();
+	const toggleLabel = $derived(collapsed ? m.notes_sidebar_show() : m.notes_sidebar_hide());
+
+	function keep(state: SidebarState) {
+		try {
+			localStorage.setItem(SIDEBAR_STORAGE_KEY, state);
+		} catch {
+			// Storage blocked: the cookie still keeps the choice.
+		}
+		document.cookie = sidebarCookie(state, location.protocol === 'https:');
+	}
+
+	function setSidebar(state: SidebarState) {
+		sidebar = state;
+		keep(state);
+	}
+
+	onMount(() => {
+		// The cookie is what the server drew. Without one (cleared, or expired), the stored choice
+		// comes back; with one, the storage follows it.
+		let stored: SidebarState | null;
+		try {
+			stored = sidebarState(localStorage.getItem(SIDEBAR_STORAGE_KEY));
+		} catch {
+			return;
+		}
+		if (data.sidebar === null && stored) setSidebar(stored);
+		else if (data.sidebar !== null && stored !== data.sidebar) keep(data.sidebar);
+	});
+
+	function onToggle(event: SubmitEvent) {
+		// With scripts the page changes in place; the form posts only before or without them.
+		event.preventDefault();
+		setSidebar(collapsed ? 'open' : 'collapsed');
+	}
+
+	/** The shortcut is for the wide layout, and never while typing in a field or the editor. */
+	function shortcutApplies(): boolean {
+		if (!wide.current) return false;
+		const focused = document.activeElement;
+		return !(
+			focused instanceof HTMLElement &&
+			(focused.isContentEditable || focused.matches('input, textarea, select'))
+		);
+	}
+
+	useShortcut(
+		SIDEBAR_SHORTCUT,
+		() => {
+			setSidebar(collapsed ? 'open' : 'collapsed');
+			// The focus may have been inside the sidebar that just went away: the toggle keeps it.
+			toggle?.focus();
+		},
+		{ when: shortcutApplies, description: m.notes_sidebar_hide() }
+	);
+
+	// Home sits above the tree, and Shared with me and the recycle bin at its end, drawn like its
+	// folders: 44 px rows below 1024 px, where the list is for touch, 36 px in the sidebar.
+	const place =
+		'flex min-h-11 items-center gap-2 rounded-control py-1.5 pr-2 pl-2 font-semibold hover:bg-wash lg:min-h-9';
+	const inHome = $derived(page.route.id === '/(notebook)/notes');
+	const inShared = $derived(page.route.id === '/(notebook)/shared');
+	const inTrash = $derived(page.route.id === '/(notebook)/trash');
+</script>
+
+<!-- One form per layout: at the top of the panel on a phone, at the top of the card from 1024 px. -->
+{#snippet search(where: 'phone' | 'wide')}
+	<form
+		method="GET"
+		action={resolve('/(notebook)/search')}
+		role="search"
+		class={where === 'phone' ? 'lg:hidden' : 'hidden p-1.5 lg:block'}
+		data-testid="notes-search-{where}"
+	>
+		<InputGroup>
+			<Search aria-hidden="true" />
+			<Input
+				type="search"
+				name="q"
+				enterkeyhint="search"
+				aria-label={m.search_label()}
+				placeholder={m.search_title()}
+				data-testid="notes-search-input"
+			/>
+		</InputGroup>
+	</form>
+{/snippet}
+
+<div
+	class={[
+		// 18 px under the header's logo line.
+		'mx-auto grid w-full max-w-7xl flex-1 gap-8 px-4 pt-4.5 pb-8 sm:px-8 lg:gap-12 lg:pb-12',
+		// Collapsed, the first column is the width of its button (40 px from 640 px), and the note
+		// takes the rest.
+		collapsed ? 'lg:grid-cols-[2.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[18rem_minmax(0,1fr)]'
+	]}
+	data-sidebar={sidebar}
+	data-testid="notebook"
+>
+	<aside
+		class="flex flex-col gap-4 lg:sticky lg:top-8 lg:max-h-[calc(100dvh-4rem)] lg:self-start print:hidden"
+		data-testid="notes-aside"
+	>
+		<!-- On a phone only this button sits above the note; search, New note, New folder and the list open from it. -->
+		<Button
+			data-variant="secondary"
+			class="lg:hidden"
+			aria-expanded={listOpen}
+			aria-controls="notes-panel"
+			data-testid="notes-list-toggle"
+			onclick={() => (listOpen = !listOpen)}
+		>
+			<PanelLeft aria-hidden="true" class="size-5" />
+			{listOpen ? m.notes_hide_list() : m.notes_show_list()}
+		</Button>
+		<!-- From 1024 px: collapses and reopens the sidebar, in the same place either way. -->
+		<form
+			method="POST"
+			action={resolve('/notes-sidebar')}
+			class="hidden lg:flex"
+			onsubmit={onToggle}
+		>
+			<input type="hidden" name="collapsed" value={collapsed ? '0' : '1'} />
+			<input type="hidden" name="back" value={`${page.url.pathname}${page.url.search}`} />
+			<Tooltip type="label" shortcut={SIDEBAR_SHORTCUT}>
+				<TooltipTrigger
+					aria-label={toggleLabel}
+					data-variant="ghost"
+					data-size="icon"
+					data-testid="sidebar-toggle"
+				>
+					{#snippet render({ props })}
+						<button
+							{...props}
+							bind:this={toggle}
+							type="submit"
+							aria-expanded={!collapsed}
+							aria-controls="notes-panel"
+						>
+							{#if collapsed}
+								<PanelLeftOpen aria-hidden="true" class="text-navy" />
+							{:else}
+								<PanelLeftClose aria-hidden="true" class="text-navy" />
+							{/if}
+						</button>
+					{/snippet}
+				</TooltipTrigger>
+				<TooltipContent side="right">
+					{toggleLabel}
+					<TooltipShortcut aria-hidden="true" class="ml-1.5 text-on-navy-soft" />
+				</TooltipContent>
+			</Tooltip>
+		</form>
+		<div
+			id="notes-panel"
+			class={[
+				'min-h-0 flex-col gap-4',
+				listOpen ? 'flex' : 'hidden',
+				collapsed ? 'lg:hidden' : 'lg:flex'
+			]}
+		>
+			{@render search('phone')}
+			<div class="flex gap-3">
+				<Button
+					data-variant="primary"
+					class="min-w-0 flex-1 px-3 whitespace-nowrap"
+					onclick={() => (newNote = true)}
+					data-testid="new-note"
+				>
+					<FilePlus aria-hidden="true" class="size-4.5" />
+					{m.notes_new_note()}
+				</Button>
+				<Button
+					data-variant="secondary"
+					class="min-w-0 flex-1 px-3 whitespace-nowrap"
+					onclick={() => (newFolder = true)}
+					data-testid="new-folder"
+				>
+					<FolderPlus aria-hidden="true" class="size-4.5" />
+					{m.notes_new_folder()}
+				</Button>
+			</div>
+			<div
+				class="flex min-h-0 flex-col rounded-card border border-line bg-surface p-1.5 text-note"
+				data-testid="notes-card"
+			>
+				{@render search('wide')}
+				<!-- The padding sits inside the scroll box, so focus rings at its edges are not cut. -->
+				<nav
+					id="notes-sidebar"
+					aria-label={m.notes_sidebar_label()}
+					class="flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1.5"
+				>
+					<ul class="flex flex-col gap-0.5" data-testid="notes-home-place">
+						<li>
+							<a
+								href={resolve('/(notebook)/notes')}
+								aria-current={inHome ? 'page' : undefined}
+								class={[place, inHome && 'bg-selection']}
+								data-testid="notes-home"
+							>
+								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
+								<House aria-hidden="true" class="size-4 shrink-0 text-navy" />
+								<span class="truncate">{m.notes_home()}</span>
+							</a>
+						</li>
+					</ul>
+					{#if data.notes.length === 0 && data.folders.length === 0}
+						<p class="px-2 py-1.5 text-ink-muted">{m.notes_sidebar_empty()}</p>
+					{:else}
+						<NoteTree root={tree} current={note} {folder} />
+					{/if}
+					<ul class="flex flex-col gap-0.5" data-testid="notes-places">
+						<li>
+							<a
+								href={resolve('/(notebook)/shared')}
+								aria-current={inShared ? 'page' : undefined}
+								class={[place, inShared && 'bg-selection']}
+							>
+								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
+								<Users aria-hidden="true" class="size-4 shrink-0 text-navy" />
+								<span class="truncate">{m.shared_open_link()}</span>
+							</a>
+						</li>
+						<li>
+							<a
+								href={resolve('/(notebook)/trash')}
+								aria-current={inTrash ? 'page' : undefined}
+								class={[place, inTrash && 'bg-selection']}
+							>
+								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
+								<Trash2 aria-hidden="true" class="size-4 shrink-0 text-navy" />
+								<span class="truncate">{m.trash_open()}</span>
+							</a>
+						</li>
+					</ul>
+				</nav>
+			</div>
+		</div>
+	</aside>
+
+	<!-- Moving inside the view, only this column rises into place (layout.css); the sidebar stays. -->
+	<div class="min-w-0" data-page-transition-inner>
+		<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
+		{#key note ?? folder}
+			{@render children()}
+		{/key}
+	</div>
+</div>
+
+<CreateDialog kind="note" bind:open={newNote} folders={data.targets} folder={here} />
+<CreateDialog kind="folder" bind:open={newFolder} folders={data.targets} folder={here} />

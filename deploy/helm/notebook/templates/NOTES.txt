@@ -1,0 +1,17 @@
+{{- $fullname := include "notebook.fullname" . -}}
+The notebook is starting.
+
+1. Find the setup code in the app's log:
+
+     kubectl logs --namespace {{ .Release.Namespace }} deployment/{{ $fullname }} | grep "SETUP REQUIRED"
+
+2. Open the app and enter the code at /setup:
+{{- if .Values.ingress.enabled }}
+     http{{ if .Values.ingress.tlsSecretName }}s{{ end }}://{{ .Values.ingress.host }}/setup
+{{- else }}
+     kubectl port-forward --namespace {{ .Release.Namespace }} service/{{ $fullname }} 3000:{{ .Values.service.port }}
+     then http://localhost:3000/setup
+{{- end }}
+
+The wizard creates the admin account and saves the public address, email, sign-ups and
+name in the {{ $fullname }}-data volume. Keep that volume: it also holds the auth secret.

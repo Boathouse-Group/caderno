@@ -1,0 +1,122 @@
+import { randomUUID } from 'node:crypto';
+import { inArray } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUser } from '../../../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { rateLimit, session, verification } from '#lib/server/db/schema.ts';
+import { runEmailTick } from '#lib/server/emails/engine.ts';
+import { pruneExpired } from './retention';
+
+const MINUTE = 60_000;
+const at = (now: Date, minutes: number) => new Date(now.getTime() + minutes * MINUTE);
+
+let userId: string;
+beforeEach(async () => {
+	userId = await createUser();
+});
+
+async function addSession(expiresAt: Date): Promise<string> {
+	const id = randomUUID();
+	await db.insert(session).values({
+		id,
+		token: randomUUID(),
+		userId,
+		expiresAt,
+		updatedAt: new Date(),
+		ipAddress: '203.0.113.7',
+		userAgent: 'Test browser'
+	});
+	return id;
+}
+
+async function addVerification(expiresAt: Date): Promise<string> {
+	const id = randomUUID();
+	await db
+		.insert(verification)
+		.values({ id, identifier: randomUUID(), value: '{"email":"ana@example.test"}', expiresAt });
+	return id;
+}
+
+async function addCounter(resetAt: Date): Promise<string> {
+	const key = `signin_ip:${randomUUID()}`;
+	await db.insert(rateLimit).values({ key, count: 1, resetAt });
+	return key;
+}
+
+async function sessionsLeft(ids: string[]): Promise<string[]> {
+	const rows = await db.select({ id: session.id }).from(session).where(inArray(session.id, ids));
+	return rows.map((r) => r.id).sort();
+}
+
+async function verificationsLeft(ids: string[]): Promise<string[]> {
+	const rows = await db
+		.select({ id: verification.id })
+		.from(verification)
+		.where(inArray(verification.id, ids));
+	return rows.map((r) => r.id).sort();
+}
+
+async function countersLeft(keys: string[]): Promise<string[]> {
+	const rows = await db
+		.select({ key: rateLimit.key })
+		.from(rateLimit)
+		.where(inArray(rateLimit.key, keys));
+	return rows.map((r) => r.key).sort();
+}
+
+describe('expired rows', () => {
+	it('deletes sessions, verifications and request counters whose time is over, and nothing else', async () => {
+		const now = new Date();
+		const endedSession = await addSession(at(now, -1));
+		const openSession = await addSession(at(now, 7 * 24 * 60));
+		const endedLink = await addVerification(at(now, -1));
+		const liveLink = await addVerification(at(now, 5));
+		const endedCounter = await addCounter(at(now, -1));
+		const liveCounter = await addCounter(at(now, 15));
+
+		const pruned = await pruneExpired(now);
+
+		expect(pruned.sessions).toBeGreaterThanOrEqual(1);
+		expect(pruned.verifications).toBeGreaterThanOrEqual(1);
+		expect(pruned.rateLimits).toBeGreaterThanOrEqual(1);
+		expect(await sessionsLeft([endedSession, openSession])).toEqual([openSession]);
+		expect(await verificationsLeft([endedLink, liveLink])).toEqual([liveLink]);
+		expect(await countersLeft([endedCounter, liveCounter])).toEqual([liveCounter]);
+	});
+
+	it('counts what it deleted', async () => {
+		const now = new Date();
+		await Promise.all([addSession(at(now, -2)), addSession(at(now, -1))]);
+		await Promise.all([addCounter(at(now, -2)), addCounter(at(now, -1))]);
+
+		const pruned = await pruneExpired(now);
+
+		expect(pruned.sessions).toBeGreaterThanOrEqual(2);
+		expect(pruned.rateLimits).toBeGreaterThanOrEqual(2);
+	});
+
+	it('ends request counters by the database clock, as the limiter does', async () => {
+		const now = new Date();
+		const live = await addCounter(at(now, 15));
+		const ended = await addCounter(at(now, -1));
+
+		// An app clock an hour ahead does not end a counter whose window the database still counts.
+		await pruneExpired(at(now, 60));
+
+		expect(await countersLeft([live, ended])).toEqual([live]);
+	});
+
+	it('runs in every tick of the scheduler, but not in a tick for one person', async () => {
+		const now = new Date();
+		const ended = await addSession(at(now, -1));
+		const counter = await addCounter(at(now, -1));
+
+		await runEmailTick(at(now, 1), userId);
+		expect(await sessionsLeft([ended])).toEqual([ended]);
+		expect(await countersLeft([counter])).toEqual([counter]);
+
+		await runEmailTick(now);
+		expect(await sessionsLeft([ended])).toEqual([]);
+		expect(await countersLeft([counter])).toEqual([]);
+	});
+});

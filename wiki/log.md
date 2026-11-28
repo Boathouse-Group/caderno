@@ -1,0 +1,908 @@
+# Log
+
+Append-only. Newest entry at the bottom. One entry per session or change, under a heading of the form `## [YYYY-MM-DD] kind | title`.
+
+## [2026-11-25] ingest | Planning session handoff
+
+Ingested `raw/2026-11-25-planning-handoff.md`, the brief from the end of the planning session. It was saved as an immutable raw source with the commercial passages redacted.
+
+The brief fixed the product: a markdown notebook shared by a person and their assistant through a remote MCP connector and a web reader and editor. It also fixed the AGPL-3.0 license, own storage with permissions per folder, SvelteKit, no LLM inference, no attachments, the tool names, OAuth 2.1 connections with a scope, private folders and protected notes, folder sharing (option A), skills with three delivery layers, versions and a recycle bin, export and import, magic-link sign-in, pt-PT and English, the behaviour of plans and limits, SMTP emails with lifecycle flows still to be defined, the visual identity and the LLM Wiki.
+
+Pages created from it: the [product overview](product/overview.md) and [glossary](product/glossary.md), every page under [features](index.md#features), decisions [0001](decisions/0001-agpl-3-open-source.md) to [0011](decisions/0011-brand-from-configuration.md), and the operations pages.
+
+## [2026-11-26] setup | Repository and wiki created
+
+Created the documentation layer of the repository: `LICENSE` (AGPL-3.0), `AGENTS.md` with the schema and the maintenance rules, `CLAUDE.md`, `README.md`, the wiki with its index and this log, and the wiki lint (`scripts/wiki-lint.ts` and its test).
+
+Recorded the first engineering decisions, [0012](decisions/0012-postgresql-only-store.md) to [0018](decisions/0018-validated-env-sveltekit-3.md), and the [architecture overview](architecture/overview.md) derived from them. Everything except the project skeleton is marked as planned.
+
+## [2026-11-26] build | First milestone: end-to-end proof of concept
+
+Built the app skeleton and the first vertical slice, proved by `tests/e2e/poc.e2e.ts`: sign-up by magic link (email read from MailPit), an assistant connecting through OAuth 2.1 (dynamic registration, PKCE S256, refresh token) with a scope chosen on the connect page, `write_note` over MCP, the note in the web reader, and a second read-only connection limited to one folder.
+
+Pages updated: [architecture overview](architecture/overview.md) (now describes the code), [MCP connector](features/mcp-connector.md) (exact tool parameters, error codes, link rewrite on move), [connections and OAuth](features/connections-and-oauth.md) (the flow step by step), [decision 0013](decisions/0013-better-auth-oauth-provider.md) (how the plugins are wired), [i18n](features/i18n.md) (locale never in the URL), [development](operations/development.md) and [testing](operations/testing.md) (real commands). Features with working parts moved to `in-progress`.
+
+Engineering choices made while building, recorded on those pages: `@better-auth/mcp` and `@better-auth/cimd` on top of the oauth-provider plugin; every authorization creates a new connection; `move_note` rewrites links only in notes the caller can change (an independent review found the first version changed and revealed notes outside the scope); a hidden note answers `not_found`; fonts are self-hosted from fontsource rather than loaded from Google Fonts.
+
+## [2026-11-26] review | Independent review of the first milestone
+
+An independent review of the backend found, and this change fixes: `move_note` changing and naming notes outside the agent scope; an endless redirect when a client sends `prompt=login` or `max_age` through the magic-link round trip; a token being accepted for a connection created for another client; case-sensitive link matching in backlinks and moves; private folders reaching a connection scope; prepend corrupting front matter without a trailing newline; note names that inject wikilink syntax. Tests cover each one.
+
+Known gaps kept for later: pending connections whose flow failed are never cleaned up; `move_note` also rewrites links written inside code blocks; the reader resolves wikilinks against the first 500 notes only; a magic link opened after the signed authorization request expired (10 minutes) lands on the notes page without explaining that the assistant must start again.
+
+## [2026-11-26] ingest | Second-milestone brief
+
+Ingested `raw/2026-11-26-second-milestone-brief.md` (plan sizes redacted). It answers the first-milestone questions and sets the order of the second milestone (settings, skills, versions, sharing, search and export, plans, onboarding, emails, public site, directory readiness).
+
+Recorded: [decision 0019](decisions/0019-pt-pt-voice-tu.md) (the "tu" voice), [decision 0020](decisions/0020-move-rewrites-only-writable-notes.md) (links on move), "replace the previous connection" on the connect page ([connections and OAuth](features/connections-and-oauth.md)), the log-only sign-in mode for self-hosting without SMTP ([self-hosting](features/self-hosting.md)), the lifecycle flows and email principles ([emails](features/emails.md)), more limit rules ([plans and limits](features/plans-and-limits.md)), and the credit to Andrej Karpathy for the LLM Wiki pattern in `AGENTS.md`.
+
+## [2026-11-26] build | Settings: connections, API tokens, private and protected
+
+Built `/settings/connections` (connected assistants and API tokens, revoke, recently revoked) and `/settings/folders` (private and protected per folder), the Protect toggle on notes, and "replace the previous connection" on the connect page. API tokens (`nbk_` prefix, stored as a SHA-256 hash) reach `/mcp` with the same scope enforcement as OAuth connections. Revoking also revokes the refresh tokens of the connection. Proved by `tests/e2e/settings.e2e.ts` and `src/lib/server/connections.spec.ts`.
+
+Pages updated: [API tokens](features/api-tokens.md), [connections and OAuth](features/connections-and-oauth.md), [private folders and protected notes](features/private-folders-and-protected-notes.md).
+
+## [2026-11-26] build | Skills and start_session
+
+Built skills as notes in `Skills` folders (top level: everywhere; inside a folder: that folder's rules), three base skills shipped in code, `start_session`, `list_skills` and `get_skill`, the skill index in the connector instructions, the official Skills over MCP extension from the MCP SDK v2, and `/settings/skills` on the site. Proved by `tests/e2e/skills.e2e.ts` (including a client of the extension verifying digests) and `src/lib/server/skills/skills.spec.ts`.
+
+Pages updated: [skills](features/skills.md), [MCP connector](features/mcp-connector.md) (now done).
+
+## [2026-11-26] build | Versions, recycle bin and activity
+
+Built the history page with one-click restore, the recycle bin (restore, delete for good, restore under a new name when the path is taken) and the activity view per connection, backed by a new daily usage table (`connection_usage`, migration `0001`). Proved by `tests/e2e/history.e2e.ts` and `src/lib/server/notes/history.spec.ts`.
+
+Page updated: [versions and activity](features/versions-and-activity.md) (now done).
+
+## [2026-11-26] build | Folder sharing
+
+Built folder sharing (option A): shares by email with read or write access, pending until sign-up, invitation email, `/settings/sharing` for owners, `/shared` and `/folder/@<name>` for recipients, shared folders as `@<name>` mounts for people and assistants ([decision 0021](decisions/0021-shared-folders-as-mounts.md)), skills of shared folders off until accepted (by fingerprint), connections and tokens limited to chosen shares. Migration `0002` adds the `share` table. Proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/sharing/sharing.spec.ts`.
+
+Pages updated: [folder sharing](features/folder-sharing.md) (now done), [decision 0021](decisions/0021-shared-folders-as-mounts.md).
+
+## [2026-11-26] build | Search, export and import
+
+Built site search (`/search`), the notebook export as a zip, single-note download, print to PDF from the note page, and import of a zip of markdown files (`/settings/data`). Proved by `tests/e2e/data.e2e.ts` and `src/lib/server/notes/transfer.spec.ts`.
+
+Page updated: [export and import](features/export-import.md) (now done).
+
+## [2026-11-26] review | Independent review of sharing and settings
+
+An independent review found, and this change fixes with tests: mount names that differed only in case could send a write to the wrong owner's folder (now compared by NFC and lower case, also in the database index, migration `0003`); the skill fingerprint ignored front matter, so an owner could rename an accepted skill to shadow a built-in one (now covered, and folder skills never shadow built-in ones); a recipient with write access could plant skills active for the owner (skills of a shared folder are now owner-only); name filters and path search could reveal the owner's folders above a share; the activity view showed owners' paths; ending a share left it in the recipient's connection scopes; and smaller issues (instructions for share-only connections, search merging, UTC days for usage, a race when naming mounts, a 500 on a hand-made protect request).
+
+Page updated: [folder sharing](features/folder-sharing.md).
+
+## [2026-11-26] fix | OAuth token requests in production builds
+
+Running the end-to-end tests against the production build showed that SvelteKit's CSRF check refused the OAuth token request (a form post without an `Origin` header, sent server to server), so assistants could not have finished connecting in production. The check now lives in a hook that exempts Better Auth's routes and `/mcp` ([architecture overview](architecture/overview.md)), and CI tests the production build.
+
+## [2026-11-26] build | Plans as configuration
+
+Built plan limits read from `PLANS_CONFIG` (none on self-hosted installs): note limit with invitation bonus, connector warning line, assistant and shared-folder limits, history window, the plan page with invite link and simulated checkout. Migration `0004` adds `user_plan`, `invite_redemption`, `billing_profile` and `note.is_template`. Proved by `tests/e2e/plans.e2e.ts` and `src/lib/server/plans/plans.spec.ts`.
+
+Page updated: [plans and limits](features/plans-and-limits.md).
+
+## [2026-11-26] build | Onboarding
+
+Built person milestones (`user_milestone`, migration `0005`: first sign-in, first call, first assistant note, activation, habit), the three live steps on the empty notebook, guides per assistant at `/ligar/<client>`, two starter templates in both languages that never count toward the plan, and the `welcome-interview` base skill. Proved by `tests/e2e/onboarding.e2e.ts` and `src/lib/server/onboarding/onboarding.spec.ts`.
+
+Pages: [onboarding](features/onboarding.md) (new), [public site](features/public-site.md) (new, planned), [skills](features/skills.md).
+
+## [2026-11-26] build | Email engine, flows A, C and E4
+
+Built the lifecycle email engine (`src/lib/server/emails/`, migration `0006`: `email_preference`, `email_log`, `user_plan.refused_creates`), flows A1–A9, C1–C5 and E4, the marketing consent at sign-in, preferences in `/settings/data` and unsubscribe links. A1–A9 are treated as marketing until the PM decides (question asked). All unit tests now run with a mocked mail transport (`tests/setup/mail.ts`).
+
+Page updated: [emails](features/emails.md).
+
+## [2026-11-26] build | Directory readiness, legal drafts, personal-use mail mode
+
+Prepared the connector for the Claude and ChatGPT directories without submitting anything ([directory listing](operations/directory-listing.md)): titles and full annotations on every tool, a proof that a 2025-era client (MCP SDK v1) works (`tests/e2e/legacy-client.e2e.ts`), long reads cut with a pointer to sections, server icons and website, the OpenAI domain challenge, public connector documentation (`/ajuda/conector`), and drafts of the privacy policy (`/privacidade`) and terms (`/termos`) for legal review. Also built the personal-use mode without SMTP approved by the PM ([self-hosting](features/self-hosting.md)) and replaced the placeholder favicon with the product icon.
+
+## [2026-11-26] feature | Public site
+
+Built the homepage and the landing pages of the second-milestone brief, with the company footer and band, pricing from configuration (prices outside the repository), the contact form for companies, the invite landing and the template previews. Pages touched: [public site](features/public-site.md) (now done). Tests: `tests/e2e/site.e2e.ts`.
+
+## [2026-11-26] decision | PM answers: review account, source link, first-steps emails
+
+Recorded the PM's answers. [Decision 0022](decisions/0022-first-steps-emails-are-service.md): A1 to A4 are service emails and A5 to A9 marketing ([emails](features/emails.md)). Built the password sign-in for the directory reviewers' account, off by default ([sign-in](features/sign-in.md)). The source-code link now comes from `PUBLIC_SOURCE_URL`. Listed every fact the owner must fill in the legal drafts ([directory listing](operations/directory-listing.md)).
+
+## [2026-11-26] feature | Self-hosted setup wizard, one-command install, Kubernetes chart
+
+Third milestone, letter (a). Fixed the image (pnpm 12 through npm, build-time placeholders for the validated environment) and made `docker compose up -d` work with no configuration. Built the first-run setup wizard (setup code from the log, settings, first account signed in as the instance admin), the admin's instance settings page, sign-ups by invitation, `/healthz`, and `scripts/start.ts`, which loads the settings file and restarts the server after a save. Migration `0007` adds the `instance` table. Found that the MCP authorization server refuses a plain-http public address other than localhost, so the wizard refuses it. Added the clean-install test `pnpm test:selfhost` and a Helm chart checked offline only.
+
+Decisions: [0023](decisions/0023-settings-file-and-restart.md) (settings file and restart), [0024](decisions/0024-setup-code-and-first-admin.md) (setup code and first admin), [0025](decisions/0025-self-hosted-signups-by-invitation.md) (sign-ups by invitation). Pages: [self-hosting](features/self-hosting.md) (now done), [sign-in](features/sign-in.md), [Kubernetes](operations/kubernetes.md) (new), [testing](operations/testing.md), [development](operations/development.md), [architecture overview](architecture/overview.md), [glossary](product/glossary.md).
+
+## [2026-11-26] fix | Self-hosting review findings
+
+Fixed the six findings of the review of the self-hosted install. (1) `compose.yaml` passes `BETTER_AUTH_SECRET`, `ORIGIN`, `PUBLIC_APP_NAME`, `SMTP_*` and `MAIL_FROM` through with empty defaults, an empty variable counts as not set (it no longer overwrites a generated secret and crash-loops the app), and the self-hosting page has an upgrade note. (2) The wizard's CSRF check accepts `X-Forwarded-Host`, as the wizard's own address does. (3) A changed public address is saved only with proof that it reaches this process: `/healthz` shows a boot id that the page reads at the new address and posts back. (4) The saved SMTP password is reused only for the same server, port and user. (5) The setup code no longer travels to the new address; the wizard asks for it again. (6) The Helm chart fails without `postgresql.password` when it cannot ask the cluster, and the database password is percent-encoded in `DATABASE_URL` (Compose builds it in `scripts/start.ts`). Pages touched: [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [testing](operations/testing.md), [architecture overview](architecture/overview.md). Decisions 0023 and 0024 are unchanged in substance (0024 mentions the `Host` header for the form check; the check now also reads `X-Forwarded-Host`).
+
+## [2026-11-26] decision | Team rules, HTTPS with Caddy, published image
+
+Recorded the PM's answers on the team plan as [decision 0026](decisions/0026-team-space-and-administration.md) ([teams](features/teams.md)). Added the optional Caddy profile to `compose.yaml` for HTTPS on a domain, and a CI job that publishes the image to this repository's GitHub Container Registry from `main` after the checks and the clean-install test ([self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md)). The admin declared in the environment stays an idea for later.
+
+## [2026-11-26] feature | Team plan
+
+Third milestone, letter (b). Built teams on the rules of decision 0026: the trial (once per account) and the simulated checkout (a minimum of seats, maximum from `PLANS_CONFIG`'s new `teams` section), invitations by email up to the seats with acceptance, the team space as a `team` mount for every member on the web and through the connector, team skills active for all and written only by admins, removal and leaving with the notes kept, roles with a last admin that always stays, "revoke all connections", the audit log with its CSV export, the team-space zip export, the read-only end of the trial and the member plan for personal notebooks. Migration `0008` adds the team tables. The trial emails (flow F) are not built; `closeEndedTrials` in the email tick is their hook. Ten product choices made conservatively are listed as open questions on [teams](features/teams.md). Redacted on 2026-11-28, before the repository became public: the trial's days and seats and the minimum of seats were removed from this entry, since they are commercial terms that now live only in the private deployment configuration ([decision 0079](decisions/0079-team-numbers-in-configuration.md)).
+
+Decisions: [0027](decisions/0027-team-space-owned-by-its-own-account.md) (the space's own account), [0028](decisions/0028-team-audit-log-and-revocation.md) (audit log and revocation). Pages: [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [skills](features/skills.md), [folder sharing](features/folder-sharing.md), [emails](features/emails.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md). Tests: `src/lib/server/teams/teams.spec.ts`, `tests/e2e/teams.e2e.ts`.
+
+## [2026-11-26] fix | Team plan review findings
+
+Fixed the seven findings of the review of the team plan. (1) Team and folder skills could be planted with a path such as `@Team/ Skills/x.md` or `@Team/a\Skills\x.md`: the check looked at the raw path, the service stored the normalised one. The mount resolution now normalises the owner's path once, and the notes service refuses writes, deletes, moves and link rewrites in a skills folder through `Scope.skillsLocked` on the stored path. (2) "Revoke all connections" stamps the database clock, which `connection.createdAt` uses. (3) Admin actions lock the team row first and then read the actor's membership with its row locked, so a just-demoted admin reads the new role. (4) Cancelling an invitation and closing a trial write their audit event in the same transaction. (5) Sharing with the address of a team space is refused. (6) Members see "Team member" instead of a name made from an email. (7) Admins see the team space's recycle bin and each team note's history in the team settings, can restore from both with `note_restored` or `skill_restored` events, and cannot once the trial has ended. Also built the PM's changes of [decision 0029](decisions/0029-team-plan-choices.md): (A) teams on self-hosted installs, as plain teams with no trial, checkout or seat limit, created by the instance admin by default (`TEAM_CREATION`: `admin`, `everyone` or `off`, saved on the instance settings page and in the wizard); (B) admins rename the team, and the mount changes for every member with the usual suffix on a clash; (C) the revoke button explains that later connections see the space again and that removal shuts a person out for good; (D) members download notes one by one from the team space, now covered by a unit test and the e2e. Pages touched: [teams](features/teams.md), [folder sharing](features/folder-sharing.md), [self-hosting](features/self-hosting.md). Decisions 0027 and 0028 are unchanged. Tests: `src/lib/server/teams/teams.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `src/routes/export/note/[...path]/note-export.spec.ts`, `tests/e2e/teams.e2e.ts`.
+
+## [2026-11-26] feature | The remaining lifecycle emails: B, D, E1 to E3, F and H
+
+Third milestone, letter (c). Built the weekly summary (B1, Monday 08:30 Lisbon time, only after a week with assistant activity), the paid-plan emails (D1 to D9) on a new simulated billing state with renewals, a failed payment and its 14 days, the cancellation page with one question, a pause or yearly billing and the export, and win-back; inactivity (E1 to E3); the team trial emails (F0 to F37, never for self-hosted teams); and the opt-in lists of news and of versions and security notices (H1, H2), whose issues `scripts/send-issue.ts` queues. Added development-only tools (`DEV_TOOLS`: a failed payment, `POST /dev/email-tick`). Migration `0009` adds `subscription`, `email_issue` and `email_preference.releases`. The engine's sending moved to `src/lib/server/emails/send.ts`.
+
+Decisions: [0030](decisions/0030-categories-of-the-remaining-emails.md) (categories and timing), [0031](decisions/0031-simulated-billing-state.md) (simulated billing and development tools), [0032](decisions/0032-issues-queued-by-a-script.md) (issues queued by a script). Pages: [emails](features/emails.md) (now done), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md), [architecture overview](architecture/overview.md), [development](operations/development.md). Tests: the specs in `src/lib/server/emails/`, `src/lib/server/billing/subscription.spec.ts`, `scripts/issue-file.spec.ts`, `tests/e2e/lifecycle-emails.e2e.ts`.
+
+## [2026-11-26] fix | Email review findings
+
+Fixed the seven findings of the review of the lifecycle emails. (1) `POST /dev/email-tick` with `at` only acts on the caller's own account and the teams they administer, and leaves issues alone; waiting for the tick lock polls without holding a pooled connection, for at most 15 seconds, with at most three waiting callers, and answers 503 when busy; `DEV_TOOLS` accepts only `on` or `off`. (2) A paused subscription can be cancelled from the plan page, and the cancel page accepts it. (3) Every action of the cancel page checks for a paid personal subscription that is active, past due or paused (`cancellableSubscription`); nothing is written for anyone else, and D7's key is tied to the period, so a repeat or a double click sends nothing more. (4) The audience of an issue comes from its list, and a config that overrides the category of H1 or H2 is refused when it is loaded. (5) Issues of disabled lists do not take a slot, and a recipient whose send keeps failing is retried after 10 minutes and given up after five recorded attempts. (6) An issue button is an `https://` address or a path that resolves to the app's own origin; `//host` and `/\host` are refused when the file is read and again when the issue is sent. (7) Each step of the tick runs in its own try/catch; the weekly summary no longer uses `regexp_count` (PostgreSQL 15), so the PostgreSQL 16 requirement stands. Pages touched: [emails](features/emails.md), [plans and limits](features/plans-and-limits.md), [development](operations/development.md), [architecture overview](architecture/overview.md), and the development-tools and delivery paragraphs of [decision 0031](decisions/0031-simulated-billing-state.md) and [decision 0032](decisions/0032-issues-queued-by-a-script.md). Tests: the specs in `src/lib/server/emails/`, `src/lib/server/billing/subscription.spec.ts`, `src/env.spec.ts`, `scripts/issue-file.spec.ts`, `tests/e2e/lifecycle-emails.e2e.ts`.
+
+## [2026-11-26] setup | Screenshots for the visual review
+
+Took the screenshots of the third milestone (twelve screens at 1440 px and 390 px) and published them on the orphan branch `screenshots`, with an index and the script that retakes them ([testing](operations/testing.md)). Gaps seen: the phone header wraps to two lines when signed in, and the version history shows Mermaid diagrams as code.
+
+## [2026-11-26] feature | Decision 0033 built: flow F categories, the pause notice, team billing, the stop after E3, and two visual fixes
+
+Fourth milestone, letter (a). Built the PM's answers of [decision 0033](decisions/0033-email-review-and-team-billing.md): F0 and F37 are now service emails (with F1, F23, F28, F30), F3, F7 and F14 stay marketing, and F1 still goes only to admins; D10, a service email seven days before a pause ends; simulated billing for paid teams on the `subscription` row of the account that owns the space, with monthly or yearly billing at the team checkout, renewal notices and failed-payment reminders to admins (D1T to D5T), the read-only space on day 14 (a new team status `lapsed`, read as `ended` like a trial that ended; migration `0010`) with D6T to every member, "Try the payment again" and the development tool on the team page for admins, and the checkout to come back; and the marketing pause after E3, read from the email log, which also keeps people out of news issues until their assistant is back. Fixed the two gaps of the screenshots review: on a phone the signed-in header keeps one line, with Settings, Sign out and the language in a "Menu" panel, and the version histories draw Mermaid diagrams through the reader's component (`NoteHtml.svelte`).
+
+Decision: [0034](decisions/0034-team-billing-and-the-marketing-pause.md). Pages: [emails](features/emails.md), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md), [visuals](features/visuals.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [development](operations/development.md). Tests: `src/lib/server/billing/team-billing.spec.ts`, `src/lib/server/billing/subscription.spec.ts`, `src/lib/server/emails/inactivity.spec.ts`, `src/lib/server/emails/team-trial.spec.ts`, `src/lib/server/emails/flows.spec.ts`, `tests/e2e/layout.e2e.ts`, `tests/e2e/lifecycle-emails.e2e.ts`, `tests/e2e/teams.e2e.ts`.
+
+## [2026-11-26] feature | Notes and folders managed on the site
+
+Fourth milestone, letter (b), the part on notes and folders. The site creates notes (empty, opened in the editor) and folders, renames and moves notes with their links rewritten as `move_note` does, renames folders in place (marks, shares, connection scopes and the folder's notes in the recycle bin follow) and deletes notes and folders to the recycle bin, through the same workspace and notes service as the connector. Folders that are or hold a private, protected or shared folder cannot be deleted; inside a share or team space the mount's rules apply (write access, protected content, locked skills folders, a hidden private sub-folder, never the root). New base components: Dialog and Select. Refusals now carry a `NoteError.reason`.
+
+Decision: [0035](decisions/0035-notes-and-folders-on-the-site.md). Pages: [notes and folders](features/notes-and-folders.md) (now done), [versions and activity](features/versions-and-activity.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md). Tests: `src/lib/server/notes/site-changes.spec.ts`, `tests/e2e/notes-manage.e2e.ts`.
+
+## [2026-11-26] feature | Sign-in with Google or another OpenID Connect provider, and passkeys
+
+Fourth milestone, letter (b), the part on sign-in. Sign-in with one OpenID Connect provider, Google by default, is ready by configuration (`OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_ISSUER`, `OIDC_NAME`, also editable in the setup wizard and on the instance settings page, with the redirect URI to register) and off when unset, through Better Auth's generic OAuth plugin with discovery and verified ID tokens. Every new account now needs a verified email, a provider identity joins a magic-link account only on verified emails, provider sign-ups follow the same rules as magic links (setup gate, invite-only, never a team space's address, the sign-up flows), refusals are explained on the sign-in page, and the sign-in resumes an assistant's authorization. Passkeys through `@better-auth/passkey` (migration `0011`): added, listed and removed on the new settings tab "Sign-in", used on `/login`, never creating accounts. No session is ever created for a team space's account. The `/design` page shows the Dialog and the Select. Two notes messages no longer put `@.` in the generated JSDoc, which broke `pnpm check`.
+
+Decisions: [0036](decisions/0036-sign-in-with-an-openid-connect-provider.md) (the provider, verified emails, linking), [0037](decisions/0037-passkeys-added-by-signed-in-people.md) (passkeys). Pages: [sign-in](features/sign-in.md) (now done), [self-hosting](features/self-hosting.md), [connections and OAuth](features/connections-and-oauth.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [development](operations/development.md), [testing](operations/testing.md), [Kubernetes](operations/kubernetes.md). Tests: `src/lib/server/sign-in/sign-in.spec.ts`, `tests/e2e/sign-in-provider.e2e.ts` (a second app with a test OpenID Connect provider, `tests/e2e/helpers/oidc-provider.ts`), `tests/e2e/passkeys.e2e.ts` (Chrome's virtual WebAuthn authenticator). CI builds the app in its own step, and both end-to-end apps run that build.
+
+## [2026-11-26] lint | Closing the v1 feature pages
+
+Read the remaining in-progress v1 pages against the code and marked them done: [i18n](features/i18n.md) (the email language follows the header choice), [skills](features/skills.md) (acceptance of shared-folder skills is built), [design system](features/design-system.md) (icon and favicon done), [visuals](features/visuals.md) (Mermaid everywhere; Excalidraw is phase 2), [plans and limits](features/plans-and-limits.md) (only the payment provider remains, after v1) and [teams](features/teams.md). Removed open questions the built behaviour already answers.
+
+## [2026-11-26] feature | Quality pass: accessibility, phone, keyboard, screen reader and copy
+
+Fourth milestone, letter (c). Added `@axe-core/playwright` and an audit of every page a person reaches (WCAG 2.1 A and AA, pt-PT, 1440 and 390 px, signed out and signed in, dialogs and the editor open). The first run found 196 findings (one rule failing on one page) of four rules: colour contrast (98, paper text on coral buttons and badges), a visible label missing from the accessible name (93, the language switch), scrollable code blocks the keyboard could not reach (3) and a file input without a label (2). Fixed all of them: coral is now `#CA4A25` (paper on it 4.6:1), the language switch says "PT"/"EN" with the full name for screen readers, command blocks wrap, wide note tables, code and diagrams take focus when they overflow, the import field has a label. Then: a skip link, a focus ring on checkboxes and the file input (the forms plugin removed it), 44 px targets on a phone (header icons, language switch, footer, guide links, note tree, breadcrumbs, back links, checkbox rows), long words and tables in notes no longer widen the page, one polite live region for messages that appear after load, a persistent status for the search count and saved settings, `<html lang="pt-PT">`, search page titles with the query, error pages per status (404, 401, 403, server) with a way back and `src/error.html` for the worst case, empty states with one sentence and one action (recycle bin, activity, folder, shared with me). Copy: one word per concept (links between notes are "links", "administrador", "palavra-passe", "restaurar", "Instalação"), the tokens section explains what a token is, no OAuth or scope where people read, "com export" and "revêem" fixed.
+
+Decision: [0038](decisions/0038-accessibility-and-plain-language-baseline.md). Pages: [design system](features/design-system.md), [i18n](features/i18n.md), [glossary](product/glossary.md), [testing](operations/testing.md). Tests: `tests/e2e/accessibility.e2e.ts`, `tests/e2e/keyboard.e2e.ts`, `tests/e2e/phone.e2e.ts`, `tests/e2e/helpers/axe.ts`, axe steps in `tests/e2e/sign-in-provider.e2e.ts` and `tests/selfhost/install.selfhost.ts`. `data.e2e.ts` and `plans.e2e.ts` read the import result inside `<main>` (the live region repeats it), and `passkeys.e2e.ts` waits for the consent page to hydrate before choosing.
+
+## [2026-11-26] fix | End-to-end security review
+
+Fixed the findings of an end-to-end security review of HEAD. Text from other people reaches an assistant as data: mount names have a short safe form (stored ones normalised at start), names in the instructions are quoted, note text in every tool result is fenced between begin and end lines with a random code, the instructions say that notes are data, only skills are instructions and each is labelled by source, own folders win over mounts in `start_session`, and `/shared` shows the raw skill text the assistant receives. Request limits in PostgreSQL (migration `0012`, `rate_limit`) for sign-in links, review passwords (with a lockout), shares, team invitations, the companies form, exports, imports and MCP requests, with the client address from `TRUSTED_PROXIES`; Better Auth's limiter uses the same table and address, with looser rules for the server-to-server OAuth endpoints. Security headers on every response and a nonce-based Content-Security-Policy; images in notes are placeholders. A 256 KB cap per note on every write path, the import's per-file cap too (oversized files are reported, not fatal). Saving the instance settings needs a sign-in from the last 10 minutes, and the self-hosting page states the admin's trust level. Writes into hidden folders answer `not_found`; exports are form posts; the owner's history and recycle bin no longer name other people's connections; "replace the previous connection" matches the client id; the compose port is published on loopback; `BODY_SIZE_LIMIT=52M` everywhere and the import page states the real limit. Found on the way: `start_session` never found the index note of a mount (the `@` stayed in the folder name), and Better Auth's per-address defaults would refuse assistant platforms that share addresses.
+
+Decisions: [0039](decisions/0039-other-peoples-text-reaches-assistants-as-data.md), [0040](decisions/0040-rate-limits-in-postgresql.md), [0041](decisions/0041-security-headers-and-content-security-policy.md), [0042](decisions/0042-a-byte-cap-per-note.md), [0043](decisions/0043-instance-settings-need-a-recent-sign-in.md), [0044](decisions/0044-hidden-folders-answer-writes-as-not-found.md), [0045](decisions/0045-exports-are-form-posts.md), [0046](decisions/0046-other-peoples-connections-stay-unnamed.md), [0047](decisions/0047-replacing-a-connection-matches-the-client.md), [0048](decisions/0048-self-hosted-port-and-body-size.md). Pages: [MCP connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [skills](features/skills.md), [sign-in](features/sign-in.md), [connections and OAuth](features/connections-and-oauth.md), [versions and activity](features/versions-and-activity.md), [export and import](features/export-import.md), [notes and folders](features/notes-and-folders.md), [visuals](features/visuals.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [self-hosting](features/self-hosting.md), [teams](features/teams.md), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [development](operations/development.md), [testing](operations/testing.md), [Kubernetes](operations/kubernetes.md). Tests: `src/lib/server/rate-limit/limiter.spec.ts`, `src/lib/server/rate-limit/client-ip.spec.ts`, `src/lib/server/instance/fresh-sign-in.spec.ts`, `src/lib/markdown/render.spec.ts`, `src/env.spec.ts`, and new cases in `sharing.spec.ts`, `skills.spec.ts`, `service.spec.ts`, `history.spec.ts`, `transfer.spec.ts`, `connections.spec.ts`; `tests/e2e/security.e2e.ts`, `tests/e2e/helpers/test.ts` (no policy violation in any test), and changes to `sharing.e2e.ts`, `skills.e2e.ts`, `settings.e2e.ts`, `data.e2e.ts`, `teams.e2e.ts`.
+
+## [2026-11-26] setup | Screenshots retaken for the end of v1
+
+Retook every screen on the `screenshots` branch from `main` 5412ec4 at 1440 px and 390 px, and added the new-note dialog, the team settings, the sign-in settings with a passkey and the phone header menu ([testing](operations/testing.md)). Both earlier gaps are fixed in the new set.
+
+## [2026-11-26] feature | Share acceptance, external image links, lapsed teams, seat changes, consent, excerpts and the phone note page
+
+Built [decision 0049](decisions/0049-share-acceptance-and-fifth-milestone-answers.md). Shares wait for the recipient's answer (migration `0013`: `share.status`, `responded_at`, `share_decline`; shares that had reached an account stay accepted): only accepted shares are mounts, so pending and declined ones never reach the notebook, connections, instructions, skills, search, `start_session` or exports; "Shared with me" has Accept and Decline, `/notes` says how many wait, the sharer sees waiting for sign-up, waiting for an answer, accepted or declined; the new service email S1 tells an account holder; a decline is remembered per folder and address and a share made again within 30 days sends no email; a sign-up is not a yes. Notes show a link that opens a blocked http(s) image in a new tab (no referrer, no opener). A lapsed team's admins get D6T (now admins only, with how to export and how to restore) and D8T 30 days later, nothing else. A seat change of a paid team keeps the billing period, with the adjustment for the days left shown in the simulated checkout, in words or with amounts from an optional `amounts` section of the hosted pricing file. The releases list going on after E3 is now tested through the issue queue. `/settings/data` opens with the email choices, says so to provider sign-ups and saves "my choices". Search excerpts (site and `search_notes`) are plain text with the matches marked. On a phone the note's actions are "Edit" and a "More" disclosure, and "New note" and "New folder" moved into the notes list panel. Also: a request without a connection address no longer throws in `handleClientIp` (one shared unknown client, logged once), and Playwright runs one local worker.
+
+Decisions: [0050](decisions/0050-share-acceptance-as-built.md), [0051](decisions/0051-seat-changes-and-lapsed-team-emails.md); notes added to [0021](decisions/0021-shared-folders-as-mounts.md) and [0034](decisions/0034-team-billing-and-the-marketing-pause.md). Pages: [folder sharing](features/folder-sharing.md), [emails](features/emails.md), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md), [sign-in](features/sign-in.md), [MCP connector](features/mcp-connector.md), [notes and folders](features/notes-and-folders.md), [visuals](features/visuals.md), [export and import](features/export-import.md), [design system](features/design-system.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md). Tests: `sharing.spec.ts` (states, scopes, quiet period, S1, the migration), `team-billing.spec.ts` (seat changes, D6T and D8T), `proration.spec.ts`, `settings/team/texts.spec.ts`, `plain.spec.ts`, `render.spec.ts`, `service.spec.ts`, `pricing.spec.ts`, `flows.spec.ts`, `inactivity.spec.ts`, `client-ip.spec.ts`; `tests/e2e/sharing.e2e.ts` (pending, accept, notebook and MCP; decline and share again without email), `tests/e2e/note-layout.e2e.ts` (image link, phone and desktop layout with screenshots), and updates to `accessibility.e2e.ts`, `phone.e2e.ts` and `sign-in-provider.e2e.ts`.
+
+## [2026-11-26] feature | Reading type, list markers, task lists, footers per area and wide diagrams
+
+Fifth milestone, letter (a), the PM's visual review. The typography plugin's `prose` came after `prose-note` in the stylesheet, so notes were 16 px with grey bullets: `prose-note` is now `.prose-note.prose`. Notes read at 19 px (line height 1.7) on a phone and 20 px (1.75) from 640 px, in the same 715 px column; the editor is 19 px monospace and the template preview 18 px. Bullets are coral at 1.15 times the text (4.6:1 on paper), ordered-list numbers coral-deep and semibold. Task items show only their checkbox, in the bullet's place, and the renderer labels it with the item's words (axe found the unlabelled checkbox, never tested before). The public site (route ids in `public-routes.ts`) keeps the full footer; the app gets a short one with the brand, the open-source line and the legal links. Mermaid diagrams keep their natural size and their box scrolls sideways when wider than the column, with a line that says so; a full-screen view was considered and not built. "Self-hosted" stays in English in pt-PT, recorded in the glossary (the copy was already consistent). Added `@types/hast` for the renderer's new step.
+
+Decision: [0052](decisions/0052-reading-type-footers-and-wide-diagrams.md). Pages: [design system](features/design-system.md), [visuals](features/visuals.md), [public site](features/public-site.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md). Tests: `src/lib/markdown/render.spec.ts` (task labels), `src/lib/components/site/public-routes.spec.ts`, `tests/e2e/reading.e2e.ts` (type, markers, tasks, diagrams, footers, axe, screenshots at 1440 and 390 px).
+
+## [2026-11-26] setup | Demo account script
+
+Fifth milestone, letter (d). `scripts/seed-demo.ts` creates a demonstration account and fills its notebook in Portuguese through the real app only: magic-link sign-in read from MailPit, an API token named "Seed script" created and revoked in the settings forms, and the notes written with `write_note` and `edit_note` (content in `scripts/demo-notes.ts`). It refuses to overwrite existing notes without `--force` and prints no secret. Added `devalue` as a development dependency, to read the answers of the settings form actions. Checked on the development server in a browser: the notes, the Mermaid diagram and a history with several versions.
+
+Page: [development](operations/development.md).
+
+## [2026-11-26] setup | Development plans from a file outside the repository
+
+The development server now reads the plans decided by the PM from a file outside the repository; CI and the end-to-end tests keep `config/plans.e2e.json`. Locally only the end-to-end tests of the changed area run, against the dev server, never with a second app instance ([development](operations/development.md)).
+
+## [2026-11-26] setup | HTTPS dev server for the owner's review from another machine
+
+Fifth milestone, letter (c). The owner reviews from his browser on another machine, at an HTTPS address of the development server on a private network. `@better-auth/mcp` refuses a non-loopback `http://` resource, so the dev server serves HTTPS with a self-signed certificate kept outside the repository; the PM accepted the browser warning and that passkeys and outside MCP clients do not work through it. A plugin in `vite.config.ts` turns this on only for `vite dev` with `DEV_HTTPS_CERT`, `DEV_HTTPS_KEY` and an https `ORIGIN` (all interfaces, the host of `ORIGIN` allowed); tests, builds, preview and CI are unchanged. Local Playwright runs now take `ORIGIN` from `.env` as the base URL, ignore the certificate error in the browser and give Node clients the certificate through `NODE_EXTRA_CA_CERTS`. The security headers test expects HSTS exactly when the base URL is https. The demo script defaults to `ORIGIN`. Checked at the review address in Chromium: sign-up by a MailPit link that names the new address, a note created and opened, sign-out, the demo account's notes and Mermaid diagram, secure session cookie, CSP, HSTS and the OAuth discovery documents on the new origin. Redacted on 2026-11-28, before the repository became public: this entry's title and text no longer name the review address, the private network used to reach it or the Service applied for it, since they are internal infrastructure.
+
+Pages: [development](operations/development.md), [testing](operations/testing.md).
+
+## [2026-11-26] setup | Owner review page
+
+Added the [owner review](operations/owner-review.md) page, linked from the top of the index: how to try the app on the development server, what is built, the decisions the PM took for the owner to review, and what is missing and why (payments, legal texts, public deploy, the name, directory submissions, the repository, the review certificate).
+
+## [2026-11-26] feature | White background
+
+The owner asked for a much more open look: the page background is white, the cream "who is behind it" band is white, and the soft tints for cards and highlights are lighter; colour stays in shapes, buttons and icons ([design system](features/design-system.md)).
+
+## [2026-11-26] decision | Pricing page with four plans
+
+The owner asked for the team price and trial on `/precos` and a separate Enterprise card. The page now has Free, Personal, Team (self-service, "Try it free" through sign-in to the team tab) and Enterprise ("Talk to us"). The pricing file holds a currency and numeric amounts per plan with an optional VAT flag, formatted per locale; the team checkout reads the same entry, and the team minimum and trial come from `src/lib/teams.ts`. The sign-in page takes `next` for an allowed list of pages. Checked with axe and screenshots at 1440 and 390 px in both languages.
+
+Pages: [decision 0053](decisions/0053-pricing-page-four-plans-and-amounts-in-configuration.md), [public site](features/public-site.md), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md).
+
+## [2026-11-26] decision | Product name Caderno
+
+The owner decided the product name: Caderno, with the domain caderno.io. The default of `PUBLIC_APP_NAME`, the example and test environments, the CI environment, two test assertions, the README and the wiki prose now say Caderno, and the rule in AGENTS.md that called the name provisional is rewritten. The brand still comes from configuration. Infrastructure identifiers named `cais` (database role and names, the development Service) stay.
+
+Pages: [decision 0054](decisions/0054-product-name-caderno.md), [decision 0011](decisions/0011-brand-from-configuration.md), [product overview](product/overview.md), [owner review](operations/owner-review.md), [directory listing](operations/directory-listing.md), [index](index.md).
+
+## [2026-11-26] feature | Gemini, Antigravity and Gemini Enterprise
+
+The owner approved the design for Google's assistants after a survey against the development server. Server fixes: a token request without `resource` gets the MCP resource (before, its token had no audience and `/mcp` refused it); the authorization server metadata and OpenID configuration are also served at the bare origin root; every read tool declares `destructiveHint: false`; `/mcp/` keeps its 308 and guides give the address without the slash. Manual OAuth clients per person in Settings, Assistants and tokens: create with presets for the Gemini Enterprise and Antigravity redirects and HTTP Basic or POST, values shown once, rotate, delete (revokes the connections made through the client). Better Auth's client routes are closed over HTTP and reached through `auth.api` under `clientPrivileges`; dynamic registration drops the session cookie, so it stays anonymous. Guides for Gemini (with the US, 18+, personal account, English notice), Antigravity (with Gemini CLI inside) and Gemini Enterprise for administrators, in both languages; Gemini and Antigravity join the homepage chips, the footer and the onboarding step. Google's form has no `resource` field, only "Authorization URL Parameters", so that guide puts `&resource=…` there. A Google Connected Console listing is recorded as an owner decision outside v1.
+
+Pages: [decision 0055](decisions/0055-a-missing-resource-means-the-mcp-endpoint.md), [decision 0056](decisions/0056-manual-oauth-clients-per-person.md), [decision 0057](decisions/0057-discovery-at-the-root-and-one-mcp-address.md), [connections and OAuth](features/connections-and-oauth.md), [MCP connector](features/mcp-connector.md), [onboarding](features/onboarding.md), [public site](features/public-site.md), [plans and limits](features/plans-and-limits.md), [directory listing](operations/directory-listing.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-26] fix | Manual OAuth clients: review fixes
+
+A review of the manual clients found several defects. The client panel now renders from the server's answer (the action result for rotate and delete, the form message for create), so a plain form post without JavaScript still shows the secret. Deleting a client revokes its connections again after the delete, closing the window in which a code exchanged in between left an active connection. Only clients with a secret are listed (public clients registered by an assistant before manual clients existed are not); a Better Auth 400 on create is a redirect problem only when it says so, and any other refusal on create, rotate or delete shows a generic notice instead of a wrong message or a 500 page. The registration hook's cookie removal moved into `anonymousRegistration`, with unit tests including one that a client registered with a session cookie has no owner. The redirect-address messages now list custom schemes and `[::1]`, the card buttons carry the client's name, and each new result is announced to screen readers.
+
+Pages: [connections and OAuth](features/connections-and-oauth.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-26] fix | Cancel on a confirmation stops the action
+
+Pressing Cancel on the browser's confirmation still ran the action on every form with `use:enhance` that asked in an `onsubmit` handler: `enhance` sends the form itself with `fetch` and never reads `defaultPrevented`, so the handler's `preventDefault()` stopped nothing. The recycle bin delete, connection and token revoke, stop sharing, decline and leave a shared folder, and leave the team, revoke a member's connections and remove a member now ask inside the `enhance` callback (`confirmFirst`), which calls `cancel()`. The manual client's new secret and delete already asked there. New end-to-end test `confirm.e2e.ts`.
+
+Pages: [design system](features/design-system.md), [testing](operations/testing.md).
+
+## [2026-11-26] decision | No client credentials grant
+
+The product owner decided to remove the `client_credentials` grant: its tokens have no connection and `/mcp` refused them. The `mcp` plugin now sets `grantTypes` to the authorization code and refresh token grants, so discovery lists only those, the token endpoint answers `unsupported_grant_type` to the rest, and registration keeps only the grants the server issues. Unit tests in `grants.spec.ts`.
+
+Pages: [decision 0058](decisions/0058-no-client-credentials-grant.md), [connections and OAuth](features/connections-and-oauth.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-26] decision | ui-sdk components, starting with the dialogs
+
+The owner chose ui-sdk (`@ui-sdk/svelte` and `@ui-sdk/core`, Apache-2.0) as the component library: used directly in each page with no wrappers, simple choices on its Select, and no `web.css`, the look living in a theme file of our own. Both packages are pinned to `0.1.0-beta.17`. `src/routes/theme.css` now holds the tokens, with provisional direction A values, the base layer and the part styles; `layout.css` declares the layers `ui-sdk, theme, base, components, utilities` first. Every dialog moved: new note and new folder, rename note and rename folder are ui-sdk Dialogs; deleting a note or a folder and every former `confirm()` (recycle bin, shared folders, sharing, team, connections, manual clients) are Alert Dialogs, through `createConfirm()` and `askFirst`. That also fixes a defect: with `use:enhance`, Cancel in the browser's `confirm()` did not stop the post. `Dialog.svelte` is gone, `/design` shows both dialogs, `THIRD_PARTY_NOTICES.txt` keeps the Apache-2.0 text, and the end-to-end tests answer the alert dialogs instead of the browser's.
+
+Pages: [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [decision 0016](decisions/0016-own-design-system-tailwind-v4.md), [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-26] setup | Main merged into the ui-sdk branch
+
+Main brought `confirmFirst` (the browser's `confirm()` inside the `enhance` callback) and the removal of the client credentials grant, whose decision took the number 0058. On this branch the Alert Dialogs already replace every browser `confirm()`, so `confirmFirst` was dropped and `src/lib/confirm-submit.ts` deleted; `tests/e2e/confirm.e2e.ts` keeps its checks (Cancel sends no request and keeps the item, the agreeing answer runs the action) and now answers the alert dialog. The ui-sdk decision became 0059, and every link to it was updated.
+
+Pages: [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [decision 0016](decisions/0016-own-design-system-tailwind-v4.md), [design system](features/design-system.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-26] decision | Marinho e Celeste, form C, and the Passagem logo
+
+The owner chose the definitive look and the logo. The theme file now holds the new tokens (white, ink in three steps, navy, sky, selection, a neutral wash, two line colours and a red for errors and destructive actions), 1 px outlines, 8, 10, 6 and 4 px corners and one soft shadow for cards and popups; every page uses them, and the old palette, the thick ink outlines, the hard shadows, the pills and the decorative shapes of direction A are gone. Buttons and controls use 14 px text, with a small size, and keep 44 px targets on a phone. The contrast of every pair in use was computed and is listed in the decision. The Passagem logo (a handwritten navy line that goes on as sky steps) is in the header, the footers, the favicon (a simplified mark for 16 and 32 px, waiting for the PM's approval), new app icons and a web app manifest, the MCP server icons and the emails, as a PNG served by the app. Decisions 0011, 0038, 0052 and 0059 are partly superseded and say so.
+
+Pages: [decision 0060](decisions/0060-marinho-e-celeste-form-c-and-the-passagem-logo.md), [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [decision 0052](decisions/0052-reading-type-footers-and-wide-diagrams.md), [decision 0038](decisions/0038-accessibility-and-plain-language-baseline.md), [decision 0011](decisions/0011-brand-from-configuration.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [directory listing](operations/directory-listing.md), [index](index.md).
+
+## [2026-11-26] setup | CI on the ui-sdk branch
+
+The CI workflow runs on every push to `ui-sdk` as well as `main`; publishing the image stays limited to pushes to `main`.
+
+Pages: [testing](operations/testing.md).
+
+## [2026-11-26] feature | Owner review of the ui-sdk branch: contrast, sidebar, note actions, folder choice, onboarding and confirmations
+
+The owner's review of the new look. Fields, selects, text areas, the file and copy fields and the note editor now have `ink-muted` outlines (3:1 and more, WCAG 1.4.11), like checkboxes and radios; cards and separators keep the line colour, and decision 0060's contrast table says so. The search left the header for the top of the folders card, as in Obsidian, and on a phone the top of the notes panel; "Shared with me" and the recycle bin close the tree inside the card, drawn like folders; "New note" and "New folder" never wrap. The note's actions are one row of icon buttons at every width, Edit first and primary, each named from the first HTML and by a ui-sdk Tooltip (a long press on a touch screen), and the "More" disclosure is gone. The folder choice of API tokens and the consent page starts with a search and, without one, shows the five folders whose notes changed last and the chosen ones; without JavaScript, the full list. The three starting steps no longer show to someone who already has notes. Every confirmation has a short title and a description that names the item.
+
+Pages: [design system](features/design-system.md), [decision 0060](decisions/0060-marinho-e-celeste-form-c-and-the-passagem-logo.md), [notes and folders](features/notes-and-folders.md), [connections and OAuth](features/connections-and-oauth.md), [API tokens](features/api-tokens.md), [onboarding](features/onboarding.md).
+
+## [2026-11-26] feature | A longer homepage
+
+The homepage grows to the twelve sections the owner approved: the hero with an HTML demo in place of the video placeholder, the assistants with their guides, the shared notebook, six examples, three steps, what the assistant does, control and privacy, sharing and teams, open source with a quiet link to self-hosting, plans in short, questions and a final call to action. The plans section names the plans of the configuration and shows no amounts. The questions open without JavaScript.
+
+Pages: [public site](features/public-site.md).
+
+## [2026-11-26] decision | Celeste, Marinho e Sol, form C, the crop of the loop and the teams page
+
+The owner swapped the roles of the two blues and added a yellow accent. Sky is the primary colour (primary buttons and the note's Edit button with ink text, checked checkboxes and radios, fill highlights, patches), navy the colour of links, emphasis, check marks, icons, checked outlines, the focus ring and the highlighted card, and sun the accent of tags and chips and of the navy card's check marks and button. Sky is never text, a lone icon or the only outline of a control. The contrast table was recomputed. The small logo is now the crop of the symbol's loop, in the favicon, the app icon and the manifest icons; the upright-loop mark is gone. The teams page describes the team plan as built and offers its trial, like the pricing page.
+
+Pages: [decision 0061](decisions/0061-celeste-marinho-e-sol-form-c.md), [decision 0060](decisions/0060-marinho-e-celeste-form-c-and-the-passagem-logo.md), [design system](features/design-system.md), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [directory listing](operations/directory-listing.md), [index](index.md).
+
+## [2026-11-26] feature | Buttons are the ui-sdk Button
+
+Every page uses the ui-sdk Button directly, and our `Button.svelte` is gone. Links drawn as buttons are the same Button rendering an `<a>`, so they stay links before hydration. The navy and sun variants moved into the theme's part styles, and a Button whose action returns a Promise announces its pending state in the page's language.
+
+Pages: [design system](features/design-system.md).
+
+## [2026-11-26] feature | Fields are the ui-sdk Field
+
+Every field uses the ui-sdk Field, label, description and error parts with the ui-sdk Input or Textarea, and groups of radios and checkboxes the ui-sdk Field Set and legend; our `Input.svelte` and `Textarea.svelte` are gone. Native selects, number fields and the file field stay native inside `FieldControl`, so their forms keep working before hydration. The look of the field parts moved into the theme.
+
+Pages: [design system](features/design-system.md).
+
+## [2026-11-26] feature | Folder choices are the ui-sdk Select
+
+The folder choice of the new note, new folder and rename dialogs is the ui-sdk Select, with its items from `folderItems()`, and the theme draws its trigger, list and rows. Our `Select.svelte`, `Field.svelte` and `FolderOptions.svelte` are gone. The selects of forms that work without JavaScript stay native. End-to-end tests pick a folder through the list (`choose()` in the test helpers).
+
+Pages: [design system](features/design-system.md).
+
+## [2026-11-26] feature | Native checkboxes and choice cards read the theme's ring
+
+Checkboxes and choice cards stay ours and native, since every one sits in a form that works without JavaScript and the ui-sdk Checkbox and Radio toggle only after hydration. Their focus ring is now the theme's `--focus-ring`, drawn again by the theme over the forms plugin's ring, so it turns white inside the navy card like every other ring.
+
+Pages: [design system](features/design-system.md).
+
+## [2026-11-26] feature | The rest of the base components, and /design
+
+What ui-sdk 0.1.0-beta.17 has no part for (card, badge, alert, empty state, spinner) stays ours, on the tokens, with the logo, the live region and the copy field; the note editor's frame rings with `--focus-ring`. Links drawn as buttons drop the `type="button"` the Button's props carry. `/design` shows every ui-sdk part (tooltips and the search field included), says which parts are ui-sdk, native or ours, and passes axe with the Select open (`tests/e2e/design.e2e.ts`). Decision 0059 records the result of the migration, where it differs from the first decision, and the size of the new entries.
+
+Pages: [design system](features/design-system.md), [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).
+
+## [2026-11-27] fix | A folder ticked before hydration stays, and forced checks land
+
+A folder box ticked before the scripts finish loading was unticked by hydration, and an older folder then left the list. The shared checkbox binds its state with `bind:checked`, which keeps what the page shows, and waits for the radios' own hydration before it writes the form. Separately, a forced check in CI clicked beside its folder box because the page was still scrolling smoothly after a `fill`; the end-to-end browser now asks for reduced motion. Both are proved by `tests/e2e/folder-choice.e2e.ts`.
+
+Pages: [connections and OAuth](features/connections-and-oauth.md), [testing](operations/testing.md).
+
+## [2026-11-27] fix | The arrow of a sub-folder turns when it opens
+
+In the notes tree, a sub-folder's arrow did not turn when the sub-folder opened: every level used the same named group variant, so an arrow followed the nearest open ancestor and was already turned under an open parent. The arrow now turns from a selector on its own folder's summary (`details[open] > summary > svg`). The open or closed state reaches screen readers natively from the summary, the same way at every level, before hydration too. `tests/e2e/note-tree.e2e.ts` opens three levels and checks each arrow and Chrome's accessibility tree.
+
+Pages: [notes and folders](features/notes-and-folders.md), [testing](operations/testing.md).
+
+## [2026-11-27] decision | One typeface inside a note
+
+From the PM's requirements, with the product owner away. The headings inside a note leave Fraunces for DM Sans, told apart by size and weight only, and the note's title on the note page is DM Sans too. Fraunces stays on the site and on the titles of the other pages of the app; the legal and docs pages, rendered like notes, keep it through `NoteHtml kind="page"` (`prose-page`). `reading.e2e.ts` checks the families, weights and sizes, and Fraunces on a settings title and a legal page.
+
+Assumptions recorded for the owner:
+
+- The note's title in DM Sans is the PM's assumption, still to be confirmed. It is one token, `--font-note-title` in `theme.css`; `var(--font-display)` brings Fraunces back.
+- The legal and docs pages count as the site, so their headings stay Fraunces (the most conservative reading of "Fraunces stays on the site").
+- Heading weights are 700 for `h1` and `h2` and 600 for the rest, at the plugin's sizes; the colour stays ink.
+
+Pages: [decision 0062](decisions/0062-note-type-one-typeface-and-15-px.md), [decision 0060](decisions/0060-marinho-e-celeste-form-c-and-the-passagem-logo.md), [decision 0061](decisions/0061-celeste-marinho-e-sol-form-c.md), [design system](features/design-system.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-27] decision | The notebook view: one view, a collapsible sidebar, 15 px notes, actions under the title
+
+From the PM's requirements, with the product owner away. A note, the notebook's start page, a folder, search, the recycle bin and "Shared with me" moved into the route group `src/routes/(notebook)/`, whose layout holds the sidebar; the addresses did not change, so no redirect was needed, and every page works without scripts. From 1024 px the sidebar collapses to its button and opens again, by the button or Ctrl+\ (⌘\ on Apple platforms, ui-sdk's `useShortcut` and `TooltipShortcut`), with the focus on the button; the choice lives in the `notes-sidebar` cookie, read by the server so nothing jumps, and in localStorage, and without scripts the button posts to `/notes-sidebar`. Notes are 15 px with a line height of 1.6 at every width, headings scaled in `em`. The note's actions always sit on their own line under the title. Decision 0062 now covers the size, 0063 the view; 0052 is partly superseded. The privacy text names the new cookie. `notebook-view.e2e.ts` is new; `reading.e2e.ts`, `note-layout.e2e.ts` (action icons are 18 px, now larger than the text), `phone.e2e.ts`, `notes-manage.e2e.ts` and `sharing.e2e.ts` (the folder's own list, since the tree beside it has the same links) follow.
+
+Assumptions recorded for the owner (each the most conservative option):
+
+- The addresses stay as they were (`/search`, `/trash`, `/shared`, `/folder/<path>`): a route group gives one view without new URLs, so nothing redirects. URLs under `/notes/` were ruled out because `/notes/[...path]` would shadow notes named "search" or "trash".
+- A note's history (`/history/<path>`, and the team's) keeps its own layout: it was not in the list.
+- 15 px applies to notes only (the note page, versions, shared and team notes, skill previews); the legal and docs pages keep 19 and 20 px.
+- The editor keeps 19 px monospace and the template preview 18 px; the reading column keeps 715 px, so a collapsed sidebar widens the lists of the view, not the note.
+- The note's action icons stay 18 px; the test that wanted them smaller than the text now checks the interface size.
+- The sidebar is open by default; the cookie wins over localStorage when they differ, and localStorage brings the choice back when the cookie is gone.
+- The shortcut is Ctrl+\ / ⌘\. A password manager that takes it (1Password does by default) wins, and the button still works.
+- The privacy text now names the sidebar cookie (and its copy in the browser's storage), to stay true; the wording is ours, for the owner to review.
+
+Pages: [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md), [decision 0062](decisions/0062-note-type-one-typeface-and-15-px.md), [decision 0052](decisions/0052-reading-type-footers-and-wide-diagrams.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-27] fix | The lost-click fix for folder checkboxes is pending for main
+
+The fix for a folder box ticked before hydration (commit `e77aa78` on the `ui-sdk` branch: `Checkbox.svelte` binds its state with `bind:checked` and writes the shared list after the radios' own hydration, and the end-to-end browser asks for reduced motion) exists only on `ui-sdk`. `main` still sets the box's `checked` from the list in its own `Checkbox.svelte`, so the same lost click can happen there on the folder choice of API tokens and the consent page. It is not ported: the owner decides whether it goes to `main` on its own or arrives with the merge of `ui-sdk`. The commit touches `Checkbox.svelte`, `playwright.config.ts` and `tests/e2e/folder-choice.e2e.ts`; `main`'s checkbox has the older look, so a port needs the change adapted, not cherry-picked as is.
+
+Pages: [connections and OAuth](features/connections-and-oauth.md), [testing](operations/testing.md).
+
+## [2026-11-27] feature | Home and favourites
+
+Confirmed by the product owner, built with the owner away. "Home" ("Início", a house icon) is the first item of the sidebar's folders card and opens `/notes`, which now has Favourites, then Recent ("Recentes", renamed from "Recently changed" / "Mudadas há pouco"). A star marks a note as a favourite: in the note's action row right after Edit, and on every card of Home; a form post with `use:enhance`, a toggle with `aria-pressed`, a tooltip and a 44 px target on a phone. Favourites are a new table, `favourite` (migration `0014_favourites`), by note id; every read goes through the workspace so only notes the person can read now appear, and ending a share or leaving a team deletes the person's favourites there. Decision 0064 records the model and the rules. The privacy text lists favourites with the notes. `favourites.spec.ts` and `favourites.e2e.ts` are new.
+
+Assumptions recorded for the owner (each the most conservative option):
+
+- The start page keeps its title, "Your notes" / "As tuas notas"; only the sidebar item is "Home". The heading tests and the header's Notes section stay as they were.
+- The Favourites section is always shown, also on an empty notebook, with its sentence on how to mark one.
+- Favourites are ordered by the note's name, then its path, so the list does not move when a note changes.
+- The star is in a note's action row right after Edit (first when the person cannot edit), for anyone who can read the note, read-only shares and team spaces included. On a Home card its name carries the note's name ("Favourite: Obras"), since a page holds several stars; on the note page it is "Favourite".
+- A note one cannot read answers as if it did not exist, for marking, unmarking and reading.
+- Ending access (revoking or removing a share, leaving or being removed from a team) deletes the person's favourites in that folder, so a later share starts with none. A folder made private only hides them, and an admin's "Revoke all connections" leaves them alone.
+- A note the owner moves out of a shared folder stays favourited but hidden for the recipient, and shows again if it comes back.
+- Favourites are not in the markdown export of the notebook or the team space, and an import creates none.
+- There is no account deletion flow in the app; deleting an account's row cascades to its favourites and to every favourite of its notes, which the unit test proves.
+- On a phone the eight action buttons sit edge to edge (the gap starts at 640 px), so they fit one row at 390 px.
+- The privacy text now names favourites; the wording is ours, for the owner to review.
+
+Pages: [home and favourites](features/home-and-favourites.md), [decision 0064](decisions/0064-favourites-per-person-follow-the-note.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [versions and activity](features/versions-and-activity.md), [export and import](features/export-import.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-27] feature | The hero's mini demo and the dark band
+
+The owner's homepage brief, built with the owner away. The hero has two columns from 1024 px: the approved title, lead and buttons on the left, and a compact demo on the right (the two messages, then the note the assistant saved). On a phone the demo comes after the buttons. At 1440 × 900 the hero ends at 805 px, header included. The open-source section is now the homepage's only dark band: ink, white text, "Sempre." in sun, a sky button with ink text, a white underlined link and a white focus ring. Decision 0065 records both. The new contrast pairs (white on ink 16.87:1, sun on ink 11.04:1, the sky button against ink 9.80:1 and 8.30:1 on hover, the white ring 16.87:1, and navy on ink 1.65:1 as the reason navy stays off the band) are in the table of decision 0061. `site.e2e.ts` checks the hero by bounding boxes at 1440 and 390 px and the band's computed colours.
+
+Assumptions recorded for the owner (each the most conservative option):
+
+- The mini demo replaces the larger demo below the title, and no fuller copy stays further down: the six examples are the fuller demonstration.
+- The hero carries no "Funciona com…" assistant chips, which were not in it before: the assistants section right after the hero lists them with their guides, and chips would make the hero taller than one screen.
+- The mini demo is real text, read by a screen reader in order inside a group named by the existing "Exemplo: uma conversa com o assistente e a nota que fica no caderno"; its two card headings became small labels, so the page's heading outline stays the title and the sections.
+- The band's button stays "Ver o código-fonte", as the primary sky button; the link to `/self-hosted` stays a quiet link, in white.
+- The band's body text is white like its title; no new softer token on ink.
+- The band has no logo; one added later uses the on-ink variant.
+- The plans section after the band loses its top line, which sat between ink and white.
+- The section title is now two messages (`home_own_title` and `home_own_title_accent`) so "Sempre." can be coloured; the heading still reads as one sentence.
+
+Pages: [decision 0065](decisions/0065-hero-mini-demo-and-the-dark-band.md), [decision 0061](decisions/0061-celeste-marinho-e-sol-form-c.md), [public site](features/public-site.md), [design system](features/design-system.md), [index](index.md).
+
+## [2026-11-27] feature | The last plain buttons move to ui-sdk, and /design shows where every part comes from
+
+The rest of the ui-sdk migration queue.
+
+- The language switch is a form of two ui-sdk Buttons that posts to the new `/locale` route, which sets the language cookie and goes back to a path of this origin. It did not work without JavaScript before; now it does, with and without scripts. `handleSetup` lets `/locale` through, since the setup wizard shows the switch.
+- The folder private and protected toggles, the phone menu button and the phone menu's sign-out are ui-sdk Buttons. The toggles stay submit buttons with `aria-pressed` in forms that post: the ui-sdk Toggle is `type="button"` and acts only once hydrated.
+- A sweep of `src/routes` and `src/lib/components` found no other interactive control outside the native list, which decision 0059 now writes down: the inputs of forms that work without JavaScript, `details` and `summary`, the submit buttons a Tooltip trigger renders, and the contact form's trap field.
+- The hero's demo note and the six examples take their note titles from `--font-note-title`, and the demo's place names from `--font-note`, so they look like a real note (DM Sans).
+- `/design` opens with a table of every part, its source (ui-sdk, native or ours) and its use, and now also shows toggles, the language switch, a disclosure and the native number and file fields.
+
+Pages: [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [design system](features/design-system.md), [i18n](features/i18n.md), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-27] feature | A collapsed sidebar gives the note more width
+
+The PM asked for a collapsible sidebar "that gives more width to reading", but collapsing kept the note's 715 px column on the left with an empty area on the right, and a diagram that fitted the window still showed "this diagram is wider than the page". Built with the product owner away, so the numbers are assumptions the owner can change.
+
+- With the sidebar collapsed (from 1024 px) the note's text column and its header are 50 rem (800 px, about 100 letters a line at 15 px; the open column of 715 px is about 90, so this is a little above the 80 to 90 asked for, in exchange for the wider column the PM wanted). Code blocks, tables and diagrams are as wide as their content needs, up to the whole content area. The layout sets `--note-measure` from `data-sidebar`, so the first HTML is right without scripts. Open, phones and widths under 1024 px are unchanged.
+- The "does not fit" line under a diagram was already decided from the box's real overflow, but it only watched the note's own width. It now also watches each block, so it follows the sidebar and the window.
+- Found on the way: the reduced-motion rule (a transition of 0.01 ms on every element) made Mermaid read stale label sizes and draw even two boxes 1400 px wide, for everyone who asks for reduced motion and in every end-to-end browser. The rule now skips what is inside an SVG.
+- `notebook-view.e2e.ts` checks the widths open, collapsed (also without scripts) and reopened, and the hint coming and going with the window.
+
+Pages: [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md), [notes and folders](features/notes-and-folders.md), [index](index.md).
+
+## [2026-11-27] decision | The notes sidebar at the scale of the note
+
+A PM decision. Folders, notes, Home, "Shared with me" and the recycle bin were 18 px, larger than the 15 px of a note's text, so the sidebar outweighed the note.
+
+- The list is at the note's scale: 15 px, from a new `--text-note` token (with its 1.6 line height) that `prose-note` now reads too, so the two cannot drift apart.
+- Icons go from 20 to 16 px, chevrons and the lock from 16 to 14 px, and the folder-page link's icon from 20 to 16 px.
+- Rows stay 44 px below 1024 px, where the list is the phone's panel, and are 36 px in the sidebar from 1024 px, the folder-page link with them.
+- `note-tree.e2e.ts` compares the computed size of every row with the note's text, and checks the 44 px rows and links on a 390 px phone, with axe.
+
+Pages: [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-11-27] decision | The favourite star keeps one frame in both states
+
+A PM decision. On Home the checked star sat in the theme's pressed frame (a navy outline on `selection`) and the unchecked one had none, so they looked like two different controls.
+
+- The star keeps the ghost frame of an icon button in both states; a filled navy star means on, the star's outline means off. The same on the cards of Home and in the note's action row, where it now looks like the other icon actions.
+- The theme's pressed frame skips buttons marked `data-toggle="icon"`. The protect toggle, whose icon does not change, keeps it.
+- `aria-pressed`, the accessible names, the no-JS form posts, the 44 px targets on a phone and the focus ring are unchanged.
+- `favourites.e2e.ts` compares the star's box, outline, fill and radius before and after pressing it, on Home and on a note, checks it matches the print action, and checks the focus ring on the pressed star.
+
+Pages: [home and favourites](features/home-and-favourites.md), [design system](features/design-system.md).
+
+## [2026-11-27] decision | Compact notes on Home
+
+A PM decision. The cards of Favourites and Recent were tall (24 px padding, a 40 px icon tile, a 24 px Fraunces title and two lines of details), so eight notes took more than four screens of a phone. The PM left the design to engineering and allowed a list on phones.
+
+- On a phone the notes of each section are one list in a single card, rows split by a line, with no icon; from 640 px they are compact cards, two per row, with a 20 px icon. Both sections share the same markup.
+- Padding 12 / 16 px on a phone and 16 px from 640 px. The title is `font-note-title`, 16 px (18 from 640 px), two lines at most, a long word broken anywhere. The folder and the date share one 14 px line, the folder cut with an ellipsis so the date always shows. The star is centred at the right of the row.
+- A row is about 68 px on a 390 px phone, so eight notes take about 600 px, less than one screen; both sections with eight notes each fit in under two.
+- The row was drawn only on Home; search results, a folder's page and the recycle bin have their own markup and are unchanged.
+- `favourites.e2e.ts` has a new test with eight notes, all favourites, at 390 px: each list fits a screen, both sections fit two, and at 390 and 1440 px a long title wraps to two lines at most, a long folder path is cut, nothing overflows the row or the page, and axe finds nothing.
+
+Pages: [home and favourites](features/home-and-favourites.md), [design system](features/design-system.md).
+
+## [2026-11-27] decision | A short date on the rows of Home
+
+A PM decision. The full "Atualizada a 27/11/2026, 03:18" took so much of the row's second line that the folder was cut on a 390 px phone even for a short name.
+
+- On Home only, the date of a note is short: day, month and time in the current year ("27/11, 03:18" in pt-PT, "Nov 27, 3:18 AM" in English), day, month and year without the time in any other ("27/11/2025"). The word "Updated" is not shown. Other pages keep their dates.
+- The full text ("Updated 27/11/2026, 03:18") stays in a `time` element with a `datetime`, a `title` for hover and a visually hidden copy; the short text is `aria-hidden`, so a screen reader reads the full text once.
+- The format is `formatShortDateTime` in `src/lib/format.ts`, from `Intl.DateTimeFormat` with the app's locale; in pt-PT the month is numeric, in English it is named. The folder is cut only when its name is very long, and the date is never cut.
+- `format.spec.ts` covers the same year, another year, both languages and the time zone; `favourites.e2e.ts` has a new test at 390 px for a normal and a very long folder name, the short date, the title and the accessible name.
+
+Pages: [home and favourites](features/home-and-favourites.md).
+
+## [2026-11-27] decision | A note takes the whole column
+
+A PM decision. The product owner measured, at 1418 px, an 880 px article whose Properties block was 837 px and whose paragraphs stopped at 715 px, and with the sidebar collapsed a 1128 px article with the text at 800 px and about 330 px empty on the right. Collapsing was meant to give the text room.
+
+- From 1024 px every block of a note (paragraphs, lists, headings, quotes, tables, code blocks, diagrams, the header and the Properties block) is as wide as the note column, open or collapsed, so all end at the same right edge. Measured at 1418 by 900 px: article, paragraph and Properties all 880 px open and all 1128 px collapsed, 248 px more, the width the sidebar frees.
+- The per-paragraph measures (715 px open, 800 px collapsed, `--note-measure`) are gone from the notebook; [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md) records the replacement.
+- The page's 1280 px content limit stays, so at 2560 px the note is still 1128 px collapsed (about 140 letters a line). This is the PM's assumption, pending the owner.
+- The title, the action row, the tags and the "Updated" line are unchanged. Phones and widths under 1024 px keep the 715 px cap. The first HTML is right without scripts (`data-sidebar`), and the "does not fit" line under a diagram still follows its real overflow.
+- `notebook-view.e2e.ts` checks the same left and right edges for the header, Properties, paragraph, list, quote, table, code and diagram at 1418 px, open, collapsed and without scripts, the width gained, the 1280 px limit at 2560 px and the phone cap; `reading.e2e.ts` expects the full column at 1440 px.
+
+Pages: [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [testing](operations/testing.md).
+
+## [2026-11-27] fix | Tables fill the note column
+
+A PM requirement. After the previous change, paragraphs, lists, code, diagrams and Properties took the note column, but a table kept its content's width, so the rows of the "Critérios" table in the demo note "Comparação de localizações" ended mid-column.
+
+- The cause: the table itself was the scroll box (`display: block` with `overflow-x: auto`), and the rows inside a block table only take their content's width. The renderer now puts every table in a `div.table-scroll` after the sanitiser (`src/lib/markdown/render.ts`); the div scrolls, and the table stays a table at 100% of the column. The div takes the table's margins (`layout.css`).
+- A table wider than the column scrolls inside that box, which takes keyboard focus while it overflows, as before.
+- **Assumption:** a wide table also gets the "does not fit" line diagrams have, "Esta tabela não cabe na página: desliza para o lado para a veres toda." ("This table is wider than the page: scroll sideways to see all of it."), linked with `aria-describedby` and following the real overflow (`NoteHtml.svelte`). Before, only diagrams had a line; the brief's test asked for one, and it is the same pattern. Code blocks still have none.
+- **Assumption:** on a phone and under 1024 px a narrow table fills the 715 px text column as well; nothing else about phones changes.
+- The same wrapper is in every place that renders a note (history, skills, the legal pages, issue emails); in an email it is a plain div.
+- `render.spec.ts` checks the wrapper and that markdown cannot set its class; `notebook-view.e2e.ts` adds a wide table to its note and checks, at 1418 px open and collapsed, that the narrow table's box, the table and its rows have the paragraph's edges, that the wide one scrolls in its box with the line, keyboard focus and arrow keys, and on a phone that the narrow table fills the text.
+
+Pages: [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [testing](operations/testing.md).
+
+## [2026-11-27] decision | One page width for every signed-in page
+
+A PM requirement. The settings were 896 px wide (`max-w-4xl`) while the notebook view, a note's history and the header were 1280 px (`max-w-7xl`), so the page narrowed on the way to the settings.
+
+- The settings layout moves to `max-w-7xl`, so every tab has the notebook's 1280 px; the notebook view and a note's history already had it. Measured at 1440 px: every settings tab, the notebook's start page, a note, a folder, search, the recycle bin, "Shared with me" and a note's history are 1280 px wide, 80 px from the left. [Decision 0066](decisions/0066-one-page-width-for-signed-in-pages.md) records the rule.
+- Cards in the settings take the content column (1216 px at that width). Buttons keep their own width, as before.
+- **Assumption (the PM's, sizes chosen here):** fields are capped by what is typed in them, through tokens in `theme.css`: `field-code` 96 px (the country), `field-number` 160 px (seats, the months of a pause, which had `max-w-40`, the same width), `field` 448 px (names, email addresses, titles, VAT numbers, a folder from a list, the import file), `field-long` 672 px (a skill's description, redirect addresses, the instance's address and allowed sign-ups, the invite and redirect links to copy) and `choices` 768 px (rows of two or three choice cards, and two fields side by side in the instance settings).
+- **Assumption:** only the app's pages are in scope; the sign-in page, the connect (consent) page, the setup wizard and the unsubscribe page keep their own narrow column, like the public pages, which were out of scope.
+- **Open point for the owner:** paragraphs in the settings now run to the page's width, about 150 letters a line at 1440 px; nothing caps them.
+- Pages changed: `src/routes/settings/+layout.svelte` and, for the caps, the connections, sharing, skills, sign-in, data, plan and cancel tabs, the team forms (trial, name, checkout, invite, skill), the plan checkout, `ScopeFields.svelte` and `InstanceSettingsForm.svelte`.
+- `page-width.e2e.ts` is new: the width of every page at 1440 px, a settings card at the full column, the field caps, and axe on two settings tabs at 390 and 1440 px.
+
+Pages: [decision 0066](decisions/0066-one-page-width-for-signed-in-pages.md), [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md), [design system](features/design-system.md), [testing](operations/testing.md).
+
+## [2026-11-27] feature | The connection guides in the settings, from the public guides' source
+
+A PM requirement. The settings' "Assistants and tokens" tab gave only the connector link, while the public pages at `/ligar/<client>` taught the path in each assistant; the settings must never be worse than the public page.
+
+- One source for the guides: `connectionGuide` in `src/lib/onboarding/guides.ts` builds each guide from the messages, and `ConnectionGuide.svelte` renders it; `/ligar/[client]` and the settings both use them, so the two cannot say different things. `src/lib/server/onboarding/guides.ts` gives both the MCP address and Gemini Enterprise's OAuth values, which `/ligar/[client]` computed on its own before. The public page looks as it did.
+- The settings tab has a new section, "Connect an assistant", after the connected assistants: every guide (`GUIDE_CLIENTS`), as links to `?assistant=<client>#connect-assistant` that work without JavaScript, and below them the chosen guide with the MCP address to copy and in every command. Steps that need a token or a manual client link to the form on the same page. The connections, tokens, manual clients and revoked connections stay as they were.
+- The onboarding step "Connect your assistant" held no guide text, only a list of guides with their names; it now takes the clients and names from the same source.
+- **Assumption:** nothing is chosen until the person chooses, so the section shows only the choices at first; no assistant is preferred over another.
+- **Assumption:** the last choice is not remembered. A cookie or local storage would need a server read of the address or a script-only redirect; the address itself keeps the choice and can be bookmarked.
+- **Assumption:** the choice uses links with `aria-current="true"`, the selection colour and a check mark, rather than a Select or radio buttons, because a link needs no script and no submit button. With JavaScript the focus stays on the link and the page does not scroll.
+- **Assumption:** "filled in for the person" means the notebook's MCP address in a field and in every command, Gemini Enterprise's OAuth values, and links to create a token or a manual client. A token or a client secret is never put into the guide's commands: they are shown once, where they are created.
+- **Assumption:** Gemini Enterprise, for administrators, is a choice in the settings too, as it is a guide on the public site; the onboarding step still leaves it out. The "OAuth clients" section keeps its link to the public Gemini Enterprise guide.
+- `settings-guide.e2e.ts` is new.
+
+Pages: [connections and OAuth](features/connections-and-oauth.md), [onboarding](features/onboarding.md), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).
+
+## [2026-11-27] feature | Private and protected marks change on the folder and the note
+
+A PM requirement. The private and protected toggles of folders lived only in the settings, away from the folder they change. The server rules and permissions are unchanged; only where the actions live moved.
+
+- The folder page has "Private" and "Protected" toggles for one's own folders, among its actions: submit buttons with `aria-pressed` in forms that post to the folder's new `?/flag` action (the same `setFolderFlagsById` as before), with a describing tooltip, also shown by a long press, and 44 px targets on a phone.
+- The note's protect toggle was already in its action row; its tooltip now adds "Assistants can read this note but not change it." and describes the button.
+- The settings tab "Private and protected" keeps the two explanations and becomes a list: the folders with their own marks and the notes protected one by one, each row a link to the folder or the note. It has no buttons and no form action any more. `listProtectedNotes` in the notes service reads the protected notes.
+- **Assumption:** the list shows only what was marked by hand; sub-folders and notes that take a mark from a folder above are not listed, and the page says that the notes of a protected folder are protected too.
+- **Assumption:** a mark taken from a folder above shows on the sub-folder's page as a badge ("Private through a folder above"), not as a disabled toggle, so it is read and never looks like a button that does nothing.
+- **Assumption:** the explanations are the settings' own sentences, in the toggles' tooltips; the visible names stay "Private" and "Protected".
+- No confirmation was asked before and none is asked now.
+- `private-protected.e2e.ts` is new; the toggles test in `settings.e2e.ts` moved there, and its main test now marks the folders on their pages.
+
+Pages: [private folders and protected notes](features/private-folders-and-protected-notes.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).
+
+## [2026-11-27] feature | Sharing starts on the folder; the Share tab lists the shares
+
+A PM requirement. A folder was shared from the settings, by picking it in a list. Now sharing always starts on the folder's own page, and the settings' Share tab keeps only the list of what is shared. Server rules, permissions, emails and limits are unchanged; the share action moved with its code from `settings/sharing` to the folder route (`?/share`).
+
+- The folder page has "Share" for one's own folders that are not private. It opens the dialog "Share this folder" (email, access, the texts the settings had); the folder comes from the page, never from a list. Refusals (one's own email, a folder above or below one already shared, already shared, limits) stay in the dialog. After sharing, the page says what happened, with a link to the Share tab.
+- The Share tab lists "Folders you share" (each folder a link to its page, with "Stop sharing" and its confirmation, as before) and, new, "Folders shared with you": waiting ones with "Answer", a link to "Shared with me", and accepted ones with "Open" and "Remove" (a new `leave` action on the tab, the same `leaveShare` and confirmation as on "Shared with me").
+- **Where each action ended up:** share on the folder page; stop sharing on the Share tab; accept and decline a share, and accept its skills, on "Shared with me" only; remove a received folder on "Shared with me" and on the Share tab.
+- **Assumption:** accepting and declining stay on "Shared with me" and are not repeated in the settings: the S1 email and the notebook's notice point there, and a share's skills are accepted there in a step of their own. The Share tab links to it.
+- **Assumption:** without scripts "Share" is a link to `/folder/<path>?share`, which shows the same form in the page, so sharing keeps working without JavaScript as it did on the settings page.
+- **Assumption:** "Share" is hidden on a private folder and its sub-folders (the server refuses them anyway), and on every folder of a share or of the team space, so nothing suggests sharing again what one received. Notes have no share action: sharing a single note is phase 2.
+- **Assumption:** the A8 email's button and the empty "Shared with me" page still lead to the Share tab, whose first line now says to open a folder and choose Share.
+- `sharing.e2e.ts` shares from the folder through `shareFolder` (a new helper also used by `favourites`, `accessibility`, `sign-in-provider`), checks both lists of the tab and their actions, and has a new test for the dialog's refusals, the form without scripts and axe on the folder view, the dialog and the tab at 390 and 1440 px. `page-width.e2e.ts` measures the share email field on the folder's form.
+
+Pages: [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).
+
+## [2026-11-27] decision | Browser tests, ESLint and the dev server never overlap
+
+The dev server stopped answering for some minutes because browser tests (Vitest browser mode and Playwright) ran while `vite dev` was running, with a whole-project ESLint run taking about 4 GB at the same time. The owner's rules, now in [testing](operations/testing.md): browser tests never run with `vite dev` or with each other (one worker, one suite, with the dev server stopped and started again right after, or in CI only); no two agents run tests at once; ESLint runs only in the validation phase, in the foreground, one run at a time, never with browser tests, and leaves no process behind; during a piece of work only the touched files are linted, and the whole-project lint runs once before the push (and again in CI); the dev server is up whenever a piece of work ends.
+
+Pages: [testing](operations/testing.md).
+
+## [2026-11-27] feature | The team offer on the plan page, and the Team tab for admins only
+
+A PM requirement, [decision 0067](decisions/0067-team-offer-on-the-plan-page-and-a-team-tab-for-admins.md). The plan card now ends with both ways up ("Move to Personal" and "Move to Team"), and the separate Personal card is gone. "Choose Team" opens the trial and the purchase in a ui-sdk Dialog, and without JavaScript `/settings/plan?team` shows them in the card. The team forms moved into `src/lib/server/teams/forms.ts`, shared by the plan page and the Team tab. A member sees their team in the plan card and leaves it there, and invitations are answered on the plan page. The Team tab is shown only to a team's admins, and `/settings/team` sends everyone else to the plan page. The invitation card and the self-hosted rules are unchanged.
+
+Assumptions, as the product owner was away (the most conservative option each time):
+
+- A member no longer sees the list of the other members, which stays on the admins' Team tab.
+- `/settings/team` sends someone with no team and no invitation to `/settings/plan?team`, and everyone else to `/settings/plan`. The links of the pricing and teams pages, sign-in's `next` and the team emails keep that address.
+- With JavaScript, `?team` shows the offer on the page; the window opens only from "Choose Team".
+- On a self-hosted install where the person may not create a team, the card says who creates teams, with no button and no window.
+- An admin who leaves from the Team tab, while another admin stays, goes on to the plan page.
+- The admin sees the team in the plan card with "Manage the team" instead of "Leave the team", and without the team skills, which are on the Team tab.
+
+Tests: `tests/e2e/plan-and-team.e2e.ts` is new (the card with both ways up, the window with trial and purchase, the trial started from it, the page without JavaScript, the Team tab only for admins, a member who leaves with Cancel first and the last admin who cannot, axe on the plan page with and without the window and on the Team tab at 390 and 1440 px). `startTeamTrial` in `tests/e2e/helpers/flows.ts` starts trials through the window for `teams`, `lifecycle-emails` and `accessibility`; `site`, `keyboard`, `phone` and `page-width` now visit `/settings/plan?team` where they visited the Team tab of someone without a team.
+
+Pages: [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [sign-in](features/sign-in.md), [architecture overview](architecture/overview.md), [decision 0067](decisions/0067-team-offer-on-the-plan-page-and-a-team-tab-for-admins.md).
+
+## [2026-11-27] decision | A reasonable-use storage cap per account
+
+The owner's decision: no total cap visible in the product, a reasonable-use sentence in the terms, and a high storage cap per account on the hosted service, in configuration outside the repository, off by default and absent on self-hosted installs. Whoever reaches it keeps reading, editing and exporting, and can no longer create or grow. Built as [decision 0068](decisions/0068-a-reasonable-use-storage-cap-per-account.md): an optional `storageBytes` per plan in `PLANS_CONFIG` (a placeholder in `config/plans.example.json`, off in `config/plans.e2e.json`); the total is an indexed sum over a generated `note.size_bytes` (migration `0015`); a write is refused when it adds bytes and the total after it would be above the cap, and a new note also once the total has reached it; the connector answers `storage_full`, the site says the notebook is full and how to free space, and no message names the cap.
+
+Text for the owner to review, added to the terms draft (`/termos`, in "Plans and payments"):
+
+- en: "Every plan is for reasonable use. To prevent abuse, we may limit an account that stores an abnormal volume of content: you can still read, edit and export everything, but you cannot add more until you free space."
+- pt-pt: "Todos os planos são para uso razoável. Para evitar abusos, podemos limitar uma conta que guarde um volume anormal de conteúdo: continuas a poder ler, editar e exportar tudo, mas não podes acrescentar mais até libertares espaço."
+
+Assumptions, the most conservative option each time:
+
+- The recycle bin counts, so deleting frees space only after "Delete for good"; restoring from the recycle bin is always allowed, since the note already counts.
+- Versions do not count: they cannot be removed, so an account over the cap could never get back under it.
+- Starter-vault notes count and are refused at the cap, unlike the note limit.
+- A share's notes count for the folder's owner and the team space for its own account, as for the note limit; nothing counts twice.
+- A move or folder rename whose link rewrites make a note longer is refused at the cap, as the 256 KB cap already refuses it.
+- The cap is per plan, so the team space's plan can have another value than personal notebooks.
+- Concurrency matches the note limit: the check runs in the write's transaction without locking the account, so two writes at the same moment can pass together.
+
+Tests: `src/lib/server/plans/storage.spec.ts` (off by default, off with `null`, absent on self-hosted, what counts, refusals over the connector and the site services, imports, starter vaults, versions, shares, what keeps working, the message). No end-to-end test: the dev server and CI share `config/plans.e2e.json`, so a small cap there would reach every other test.
+
+Pages: [plans and limits](features/plans-and-limits.md), [self-hosting](features/self-hosting.md), [MCP connector](features/mcp-connector.md), [export and import](features/export-import.md), [architecture overview](architecture/overview.md), [decision 0068](decisions/0068-a-reasonable-use-storage-cap-per-account.md).
+
+## [2026-11-27] feature | The settings page opens on the guide when there is no connection
+
+With the "Connect an assistant" guide on the page, the big card at the top (no assistant connected, with the connector link and Copy) repeated the guide's link, so it is gone. With no assistant connection the "Connected assistants" block is absent and the page opens on the guide. With one or more, the block shows only the list, and the "N revoked in the last 30 days" line sits directly under it (at the end of the page when there is no connection). The guide always opens with Claude chosen, also without `?assistant=` and without JavaScript. The two messages of the old card were removed.
+
+Tests written, to run in CI: `tests/e2e/settings-guide.e2e.ts` (no block, Claude's steps without a query and without JavaScript) and `tests/e2e/settings.e2e.ts` (the list without the link or Copy, the revoked line under it and at the end of the page).
+
+Pages: [connections and OAuth](features/connections-and-oauth.md).
+
+## [2026-11-27] decision | The page transition "Subir"
+
+The owner chose option 2 of a demo, "Subir", so that changing the main page no longer feels like static HTML. Built as [decision 0069](decisions/0069-page-transition-subir.md) with the View Transitions API and SvelteKit's `onNavigate`: only the content area moves; between the main sections (Home of the site, the notebook view, the settings) the old content fades out in 120 ms and the new one rises 12 px into place in 300 ms on `cubic-bezier(.2,.8,.2,1)`, and the header's marker of the current section slides with the same duration and curve. It starts once the new page's data is in, never on the first load, never with reduced motion, and a browser without the API swaps at once. The header's current item now draws its `selection` box as a separate `aria-hidden` marker, so it can slide.
+
+Assumption (the PM's, for the owner to confirm): inside a section, changing note, folder or place from the sidebar and switching settings tab use the same entrance on the inner area only (the note column, the tab's content), without fading the old one, to avoid a flicker of two pages through each other.
+
+Tests written, to run in CI: `tests/e2e/page-transition.e2e.ts` (with motion, what Notes to Settings, a settings tab and the recycle bin name when the transition starts, the page visible after it and the skip link; without the API; with reduced motion, no transition at all). Unit: `src/lib/components/site/page-transition.spec.ts`.
+
+Pages: [design system](features/design-system.md), [architecture overview](architecture/overview.md), [decision 0069](decisions/0069-page-transition-subir.md).
+
+## [2026-11-27] decision | The logo line under the signed-in header
+
+On every signed-in page the grey separator under the header is gone, and the header ends in the logo line: the Passagem mark drawn across the width of the screen, navy hand with two loops on the left half, sky steps of one width rising to the right on the right half, 24 px tall, a constant 2.5 px stroke, decorative and `aria-hidden`, also on the phone. 12 px under the header's row and 18 px above the page, so the page starts 110 px from the top (125 px before on a wide screen). It sits outside `<main>` and never moves on a page transition. The public site, the homepage included, keeps its header and separator. Built as [decision 0070](decisions/0070-the-logo-line-under-the-signed-in-header.md): `LOGO_LINE` in `brand.ts`, `LogoLine.svelte`, the header in the root layout, and the top padding of the notebook view, the settings and a note's history.
+
+Tests written, to run in CI: `tests/e2e/layout.e2e.ts` (the line at 390 and 1440 px on the notebook and the settings: there, `aria-hidden`, the screen's width, 24 px, 2.5 px non-scaling strokes, the spacing, no bottom border; the homepage unchanged; the phone header now under 100 px tall) and `tests/e2e/page-transition.e2e.ts` (the line is never named in a transition). Unit: `src/lib/brand.spec.ts` (the steps start where the hand ends, share one width and rise).
+
+Pages: [design system](features/design-system.md), [architecture overview](architecture/overview.md), [decision 0070](decisions/0070-the-logo-line-under-the-signed-in-header.md).
+
+## [2026-11-27] decision | The homepage's line and highlighter marks
+
+The owner approved a new visual language for the homepage, with the same content and section order: the line of the Passagem logo (the hand, the person, in navy; the steps, the assistant, in sky) and highlighter marks of sun and sky behind a title's keywords. Built as [decision 0071](decisions/0071-the-homepage-line-and-highlighter-marks.md). Every line is drawn like the header's logo line (two loops, then steps of one width, irregular heights, rising to the right; the owner's reference steps, which alternated between two heights, were redrawn to that rule), at a constant 4 px with round caps, and `aria-hidden`: under the hero's title, in the demo between the answer and the note ("a mesma nota, escrita pelos dois"), in a band edge to edge after the hero with "À mão: o que tu escreves" and "Em degraus: o que o assistente escreve", through the three steps (now "Três passos, numa só linha", numbers in navy rings on sun, white and sky), in the history's 44 px writer squares and at the top of the dark band. The last band has the logo's symbol in ink, and the homepage's footer ends in the name, huge, in the selection colour, cut at the bottom, decorative and drawn by CSS generated content. The marks are Paraglide markup in the messages (`{#sun}…{/sun}`, `{#sky}…{/sky}`), rendered as text by `Highlighted.svelte`; `home_own_title_accent` is gone, and "Sempre." is a sun mark with ink text in place of the sun-coloured text of [decision 0065](decisions/0065-hero-mini-demo-and-the-dark-band.md).
+
+Assistant logos: the owner asked for each assistant's official logo on the assistants' cards, only where the brand allows it. A research pass found that none of the brands (Anthropic, OpenAI, Anysphere, Google for Gemini, Antigravity and Gemini CLI) clearly allows that use, so the cards keep the names in plain text and no logo file entered the repository; the table of sources is in [public site](features/public-site.md).
+
+Assumptions, the most conservative option each time, for the owner to confirm: the footer's name only on the homepage (the footer is shared by the whole public site); the steps without their cards, since the line runs from number to number; the symbol on the last band at the logo's proportions and only from 768 px; no grey line between the hero and the assistants, where the band is; a shorter hero bottom (40 and 48 px instead of 64 and 80) and 8 px between the demo's parts, so the hero still fits 1440 × 900; the hero title's line height 1.1 instead of 1.05 and 44 px on a phone instead of 48, and the last band's title 36, 48 and 60 px instead of 48 and 60, so every mark fits one line at 390 px in both languages (Fraunces widths read from the font file); marks as inline blocks that move whole to the next line, wrapping inside only on a screen narrower than their words; real text for the three captions; marks also on the examples ("duram semanas") and control ("Tu decides") titles, and none on the tools, sharing, plans and questions; tilts from a fixed list of six, chosen per sentence.
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (at 390 and 1440 px: the ten lines `aria-hidden` with one 4 px non-scaling round stroke, the bands edge to edge with their captions under each half, the underline under the title, the demo's caption between the answer and the note, the steps' rings and lines from number to number or beside each number, the writers' squares, the symbol, the footer's name decorative, generated and cut, no sideways scroll; every mark on one line in pt-PT and English with its colours, 6 px corners and tilt; the footer's name only on the homepage; the new section title, the plain page title and the dark band's sun mark). Unit: `src/lib/brand.spec.ts` (every homepage line) and `src/lib/components/site/highlight.spec.ts` (segments, tilts, the markup in both message files).
+
+Pages: [public site](features/public-site.md), [design system](features/design-system.md), [i18n](features/i18n.md), [architecture overview](architecture/overview.md), [decision 0065](decisions/0065-hero-mini-demo-and-the-dark-band.md), [decision 0071](decisions/0071-the-homepage-line-and-highlighter-marks.md).
+
+## [2026-11-27] decision | One header on every page
+
+The owner measured, signed in, a homepage header of 77 px with the grey separator and a notebook header of 92 px with the logo line, and content 1198 px wide on the homepage against 1214 px on the notebook. The PM asked for one header component on every page, with only the items changing. Built as [decision 0072](decisions/0072-one-header-on-every-page.md): the header moves from the root layout's markup into `src/lib/components/site/SiteHeader.svelte`, rendered once by the root layout for the site and the app, signed in or not. It is 92 px tall at every width (a 44 px row, 12 px above and below it, then the 24 px logo line), with no grey separator anywhere. Signed out it offers "Preços" and "Entrar", signed in "Notas", "Definições" and "Sair", and the language switch in both; on a phone the first item and the "Menu" button sit in the row and the rest opens from the menu, now in both states. The width difference was the scrollbar (the homepage scrolls, the notebook did not); `scrollbar-gutter: stable` on `html` keeps its room on every page. Decision 0070's scope is widened to every page; the homepage keeps both the header's line and its band after the hero. No second copy of the short footer existed, so the footers stay as they were.
+
+Assumptions, the most conservative option each time, for the owner to confirm: the 18 px under the line only on the app's pages, the public pages, sign-in, connect, setup and unsubscribe keeping their own top padding; Pricing and the language in the phone menu when signed out (with JavaScript, like the signed-in menu); no "Entrar" on the sign-in page and no items during setup, as before; the hero still fitting 1440 × 900 with the header 15 px taller.
+
+Tests written, to run in CI: `tests/e2e/header.e2e.ts` (at 390 and 1440 px, the homepage, pricing and sign-in signed out and the homepage, the notebook and the settings signed in: 92 px within 1 px, one `aria-hidden` logo line the screen's width 68 px from the header's top, no bottom border, the row aligned with the content's maximum width and with the footer, `scrollbar-gutter: stable`; and the signed-out phone menu), `tests/e2e/layout.e2e.ts` (the homepage now has the line and no separator) and `tests/e2e/page-transition.e2e.ts` (from the notebook to the homepage the line stays where it was and is not named).
+
+Pages: [design system](features/design-system.md), [architecture overview](architecture/overview.md), [decision 0070](decisions/0070-the-logo-line-under-the-signed-in-header.md), [decision 0072](decisions/0072-one-header-on-every-page.md).
+
+## [2026-11-27] decision | Three variants of the line
+
+Unifying every homepage line on the header's drawing made each one a copy of it, and the three steps were three separate, flattened pieces. The owner asked for three variants, each in its place, never to be unified again. Built as [decision 0073](decisions/0073-three-variants-of-the-line.md), partly superseding [decision 0071](decisions/0071-the-homepage-line-and-highlighter-marks.md) and [decision 0072](decisions/0072-one-header-on-every-page.md): the **short** line of the hero (`HOME_SHORT_LINES`) is the mock-up's drawing again, under the title (360 × 30) and in the demo (190 × 40), with steps alternating between two heights; the **long** line (the header's `LOGO_LINE` and the dark band's `HOME_LONG_LINE`) stays as it was; the **steps'** line (`HOME_STEPS_LINE`) is one continuous line behind the three circles, now 52 px, from the owner's 1120 × 60 reference: the hand with a big loop from 1 to 2, steps right after 2, passing 3 low at its centre's level, then rising. The three columns have no gap from 768 px and the line is placed from the circles' proportions, so their centres stay on it at every desktop width. On a phone each number has a window on the same line beside it (`HOME_STEPS_WINDOWS`). The band of the line after the hero is removed with its two captions and their messages, and the space after the hero matches the other sections (64 and 96 px, the grey border, then the next section's padding).
+
+Assumptions, the most conservative option each time, for the owner to confirm: the phone's windows instead of a vertical line; 52 px circles, the reference's size; the grey border back between the hero and the assistants, with the hero still expected to fit 1440 × 900 (about 20 px to spare by the last screenshot).
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (at 390 and 1440 px: no band and no other edge-to-edge line but the dark band's; the visible lines counted, 7 on a desktop and 9 on a phone, all `aria-hidden`; the short variant's exact paths and the demo stroke at 190 × 40; one line across the steps' row on a desktop with the circles on top, their centres on its level and on the reference proportions within a few pixels; a window beside each number on a phone). Unit: `src/lib/brand.spec.ts` (each variant by its own rule).
+
+Pages: [design system](features/design-system.md), [public site](features/public-site.md), [decision 0071](decisions/0071-the-homepage-line-and-highlighter-marks.md), [decision 0072](decisions/0072-one-header-on-every-page.md), [decision 0073](decisions/0073-three-variants-of-the-line.md).
+
+## [2026-11-27] fix | The homepage's note history in aligned columns
+
+The owner measured the history of "Um caderno que os dois leem e editam": the highlighted version 3 started about 8 px further right than versions 2 and 1 (its own 12 px padding), "Versão 3/2/1" and the writer badges started at different places, and in version 1 "Criou a nota." sat on the badge's line while the others wrapped below it. The three rows now share their columns through a CSS subgrid (the writer's square, the version number, then the badge with the text always under it), every row has the same padding and a 1 px top border, and the latest one changes only its background and border colour.
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (at 390 and 1440 px: square, number and badge start at the same x in the three rows within 1 px, in that order; the text under the badge and starting with it in every row; the same padding and border in every row and the background only on the latest; no sideways scroll).
+
+Pages: [public site](features/public-site.md).
+
+## [2026-11-27] feature | Four examples on the homepage
+
+"Para assuntos que duram semanas" shows four examples instead of six, two per row from 768 px and one per row on a phone, in the owner's order: meetings and decisions, code documentation, a home renovation, a business. The project diary and the study or thesis examples leave the homepage; no other page or link used them, so their messages are removed too.
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (four examples in that order; two per row at 1440 px and one per row at 390 px, the rows in the same columns; no sideways scroll).
+
+Pages: [public site](features/public-site.md).
+
+## [2026-11-27] decision | The hero without the line under its title
+
+The owner removed the line under the hero's title. The hero keeps the title, the text and the buttons on the left and the mini demo on the right; the short variant of the line is now only the stroke in the demo, left of "a mesma nota, escrita pelos dois" (`HOME_SHORT_LINE` in `brand.ts`, the hero drawing's constant removed). The title and the text sit at the hero column's gap, 24 px and 28 px from 640 px, as before the line existed. [Decision 0073](decisions/0073-three-variants-of-the-line.md) records the change as an amendment of the same day.
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (at 390 and 1440 px: the demo's stroke is the hero's only line, the lead 24 or 28 px under the title, the visible lines counted, 6 on a desktop and 8 on a phone). Unit: `src/lib/brand.spec.ts` (the short variant's paths and its two alternating heights).
+
+Pages: [design system](features/design-system.md), [public site](features/public-site.md), [decision 0073](decisions/0073-three-variants-of-the-line.md), [index](index.md).
+
+## [2026-11-27] decision | The default language, and the language switch in the footer
+
+The owner's rule: someone who has not chosen a language sees the site in the browser's language when it is one of ours, any Portuguese browser opening in pt-PT, else in English; the choice in the switch always wins and is stored as before (the cookie, and the email language of a signed-in person). Paraglide's `preferredLanguage` matched only a whole tag or its bare language, so `pt-BR` and `pt` opened in English. The server now maps each Accept-Language range to our locale of its language before Paraglide's middleware (`withOurLocales`, `src/lib/locale.ts`), and the browser keeps the rendered `<html lang>` through a client-only `custom-page` strategy (`src/hooks.client.ts`); the strategy is `['cookie', 'custom-page', 'preferredLanguage', 'baseLocale']`. Recorded as [decision 0074](decisions/0074-default-language-and-the-switch-in-the-footer.md), partly superseding [decision 0072](decisions/0072-one-header-on-every-page.md).
+
+The switch left the header and its phone menu for the footer of every page, both variants of `SiteFooter.svelte`. It is a native select in a ui-sdk Field, labelled "Língua" / "Language", with each Paraglide locale named in its own language by `Intl.DisplayNames`; a choice sends the form with scripts, and a `<noscript>` button does without them. It joins the native list of [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md). The signed-out setup wizard has no menu button, since its menu would be empty. `nav_language_en` and `nav_language_pt` are gone, `nav_language_submit` is new.
+
+Assumptions for the owner to confirm: sending on change with scripts (a keyboard user's arrow keys can send the first language they reach), the visible label, and the language the browser keeps in the cookie after its first load, as before.
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (the switch in the full and short footers and never in the header, its name, options and `lang`, with scripts and without, signed out and signed in; the default for pt-PT, pt-BR, pt, en-US and de-DE browsers; the cookie over a pt-BR browser), `tests/e2e/header.e2e.ts` and `tests/e2e/layout.e2e.ts` (no switch in the header or the phone menu), `tests/e2e/design.e2e.ts` (the switch's value and option names). Unit: `src/lib/locale.spec.ts` (run: the default for pt-BR, pt-PT, pt, en-US, de-DE, the weights and `q=0`, the cookie winning, the Vary header, the names in their own languages).
+
+Pages: [i18n](features/i18n.md), [design system](features/design-system.md), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [decision 0072](decisions/0072-one-header-on-every-page.md), [decision 0074](decisions/0074-default-language-and-the-switch-in-the-footer.md), [index](index.md).
+
+## [2026-11-27] fix | The language switch sends with its button only
+
+- **Assumption (conservative):** choosing a language never sends the form by itself, with or without scripts; the "Mudar" / "Change" button next to the select sends it. Sending on change would let a keyboard user's arrow keys on a closed select change the page (WCAG 3.2.2). The owner can still ask for a send-on-change select.
+
+Pages: [i18n](features/i18n.md), [design system](features/design-system.md), [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [decision 0074](decisions/0074-default-language-and-the-switch-in-the-footer.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-27] feature | The language switch as a menu of links, stored only when chosen
+
+The owner's decisions. The language switch is now a menu of links: the label "Língua" / "Language" next to a button with the current language and a down arrow ("Português ▾"), which opens upwards a list of the languages, each a link, the current one marked by `aria-current` and a check mark. It is a native `details` in a `nav` named by the label (the disclosure pattern, no ARIA `menu`), so it opens and chooses without JavaScript and with the keyboard; scripts add Escape (the focus back on the button) and a click outside. Each link goes to `/locale`, now a `GET` endpoint that sets the cookie and comes back to the same path and query with a full page load (`data-sveltekit-reload`); the form post and `nav_language_submit` are gone. A language shows its region only once it has two variants ("Português", not "Português (Portugal)"; `languageName` in `src/lib/locale.ts`).
+
+The language is stored only when the person chooses it. Paraglide's browser `getLocale()` called `setLocale` the first time it resolved, which wrote the cookie on a first visit. `src/hooks.client.ts` now replaces `getLocale()` with the language the server rendered (`<html lang>`, through `overwriteGetLocale`), so Paraglide never resolves or stores a language in the browser, and the client-only `custom-page` strategy is gone: the strategy is `['cookie', 'preferredLanguage', 'baseLocale']`. Nothing in the app calls `setLocale`. [Decision 0074](decisions/0074-default-language-and-the-switch-in-the-footer.md) is corrected in place, since it has not reached `main`, and so is [decision 0073](decisions/0073-three-variants-of-the-line.md), which only gains that note. The homepage examples' lead says four requests, not six.
+
+Assumptions, the most conservative option each time, for the owner to confirm:
+
+- The current language is a link too; choosing it stores it.
+- The open list stays open when the focus leaves it, as a native disclosure does; closing on focus loss can swallow a click on a link in some browsers.
+- `/locale` stores nothing when `Sec-Fetch-Site` says another site sent the request (`cross-site`, `same-site`), so a link elsewhere never chooses the language; it still goes back.
+- The button is drawn as a secondary button, `selection` while open, the arrow turned over.
+- With no return path, or one outside this origin, `/locale` still goes to the notes, as before.
+
+Sweep for the two removed examples (the project diary, the study or thesis): only `home_examples_lead` counted them, in both languages. [Decision 0065](decisions/0065-hero-mini-demo-and-the-dark-band.md) still says "six examples" and "six requests" and is left as it is.
+
+Tests written, to run in CI: `tests/e2e/site.e2e.ts` (the switch in both footers and never in the header, its name and the links' `lang`, `hreflang` and marks; the mouse; the keyboard alone; Escape and a click outside; without JavaScript; one line and the list inside the screen at 390 px; no cookie on a first visit with a Portuguese browser, a cookie after a choice, which then wins; `/locale` with an unknown language, a foreign path and a cross-site request; the examples' lead), `tests/e2e/design.e2e.ts` (the switch on `/design`, axe with the list open), `tests/e2e/reading.e2e.ts`, `tests/e2e/header.e2e.ts` and `tests/e2e/layout.e2e.ts` (the new markup). Unit, run: `src/lib/locale.spec.ts` (names with one and two variants) and `src/routes/locale/locale.spec.ts` (the endpoint).
+
+Pages: [i18n](features/i18n.md), [design system](features/design-system.md), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md), [decision 0073](decisions/0073-three-variants-of-the-line.md), [decision 0074](decisions/0074-default-language-and-the-switch-in-the-footer.md), [index](index.md).
+
+## [2026-11-27] decision | Decisions 0059 and 0065 corrected in place
+
+`main` ends at decision 0058, so every decision from 0059 exists only on `ui-sdk` and may still be corrected in place, each with a line that says so. [Decision 0065](decisions/0065-hero-mini-demo-and-the-dark-band.md) now counts four examples instead of six. [Decision 0059](decisions/0059-ui-sdk-components-with-our-own-theme.md) no longer lists the language switch among the controls that moved to the ui-sdk Button, since it is a native disclosure of links ([decision 0074](decisions/0074-default-language-and-the-switch-in-the-footer.md)). A sweep of decisions 0059 to 0074 found nothing else this batch made obsolete; [decision 0072](decisions/0072-one-header-on-every-page.md) already says it is partly superseded by 0074 for the language switch.
+
+## [2026-11-27] setup | The ui-sdk migration and the redesign reach main
+
+The owner reviewed the `ui-sdk` branch on the development server and approved it for `main` on 2026-11-27. `main` moves to the branch in one fast-forward, so it gains the migration to ui-sdk, the redesign and decisions 0059 to 0074, and the fix for a folder ticked before hydration with it. Before the push, the gates ran at zero: the whole-project lint, the type check, the unit tests, every end-to-end file one at a time against a production build with no dev server running, and the wiki lint. From now on decisions 0059 to 0074 are on `main`, and a change to one of them is a new decision. The `ui-sdk` and `screenshots` branches stay.
+
+Pages: [owner review](operations/owner-review.md), [index](index.md).
+
+## [2026-11-28] setup | The repository moves to Boathouse-Group/caderno, ready to be published
+
+The owner transferred the repository to `Boathouse-Group/caderno`, private until it goes public ([decision 0075](decisions/0075-the-repository-moves-to-boathouse-group-caderno.md), which supersedes the sentence of [decision 0054](decisions/0054-product-name-caderno.md) that kept the old name). The default of `PUBLIC_SOURCE_URL`, `.env.example`, the Helm chart, `AGENTS.md`, the README and the `package.json` name follow it, and the image is at `ghcr.io/boathouse-group/caderno` ([Kubernetes](operations/kubernetes.md)). The raw sources and this log keep the old name and, in one past entry, the old review address.
+
+Before publication:
+
+- [Development](operations/development.md) and the [owner review](operations/owner-review.md) describe a review over HTTPS from another machine in general terms, without the names of our hosts, Services, namespaces or paths. The owner review also says where the repository now is and no longer mentions a personal convention.
+- The MailPit address of the end-to-end tests and the demo script defaults to `http://localhost:8025` (CI sets it); `playwright.config.ts` reads `MAILPIT_URL` from `.env` and `.env.local` too.
+- The test plan numbers that matched hosted values changed: the Personal history of `config/plans.e2e.json` (400 days), the free plan of `plans.spec.ts` (2 assistants, 10 days, 3 shared folders), of `teams.spec.ts` (10 days, 3 shared folders), of `site-changes.spec.ts` (120 notes) and of `config/plans.example.json` (2 assistants, 3 shared folders).
+- `CONTRIBUTING.md` (set-up, quality gates, the wiki rule, the Developer Certificate of Origin and `git commit -s`, no CLA), `SECURITY.md` (private vulnerability reporting on GitHub, the code and caderno.io in scope) and `CODE_OF_CONDUCT.md` (Contributor Covenant 2.1, enforcement at support@caderno.io), linked from the README. A `DCO` workflow (`.github/workflows/dco.yml`), on pull requests only, refuses a commit without a `Signed-off-by` line for its author.
+
+For the privacy policy, the email tick now deletes expired sessions (with their IP address and browser), expired verification rows and request counters whose window ended ([decision 0076](decisions/0076-expired-personal-data-deleted-by-the-tick.md)).
+
+For a hosted service without payments, the team plan's checkout became configuration, `teams.checkout`, off when absent ([decision 0077](decisions/0077-team-checkout-by-configuration.md)); the e2e and example plans files turn it on. With every plan's `checkout` and `teams.checkout` off and `DEV_TOOLS` off, no path starts a simulated charge and nothing collects billing data, while the pricing page still shows the amounts.
+
+Tests: `src/lib/server/retention.spec.ts` (what is deleted and kept, the step in a full tick and not in a tick for one person), `src/lib/server/teams/teams.spec.ts` (only the trial without `teams.checkout`), and the changed fixtures.
+
+Pages: [architecture overview](architecture/overview.md), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md), [development](operations/development.md), [owner review](operations/owner-review.md), [Kubernetes](operations/kubernetes.md), [decision 0054](decisions/0054-product-name-caderno.md), [decision 0075](decisions/0075-the-repository-moves-to-boathouse-group-caderno.md), [decision 0076](decisions/0076-expired-personal-data-deleted-by-the-tick.md), [decision 0077](decisions/0077-team-checkout-by-configuration.md), [index](index.md).
+
+## [2026-11-28] fix | Review of the retention step and the DCO workflow
+
+Three findings of the review of the publication commit. The `retention` step deleted request counters by comparing `reset_at` with the app's clock, while the limiter sets and reads it with the database's `now()`; it now uses the database's clock (sessions and verifications keep the app's clock, which Better Auth writes them with). Each delete counted its rows by sending every deleted id back; it now returns only the count, from a `with … returning 1` around the delete. `session.expires_at` and `verification.expires_at` get no index for now: the tables belong to Better Auth's generated schema and stay small, and the reason is in [decision 0076](decisions/0076-expired-personal-data-deleted-by-the-tick.md). The `DCO` workflow took the pull request's commits from the event's base commit, which can be older than the base branch; it now fetches the base branch and checks the commits the head reaches and the branch does not, with the branch name passed through `env` only. [Emails](features/emails.md) lists the `retention` step among the tick's steps.
+
+Tests: `src/lib/server/retention.spec.ts` (the counts, and counters ended by the database's clock).
+
+Pages: [emails](features/emails.md), [decision 0076](decisions/0076-expired-personal-data-deleted-by-the-tick.md).
+
+## [2026-11-28] setup | Internal infrastructure redacted from the raw sources and this log
+
+The repository becomes public, and the owner decided that nothing about the maintainers' private infrastructure stays in it. The planning handoff in `raw/` loses the old private repository's name, the in-cluster hostnames and ports of the development MailPit, the note on a port another service takes on the development server and a folder path in the owner's notes vault, each replaced with a `[REDACTED: ...]` marker and listed in a dated note at the top of the file, as AGENTS.md allows. The second-milestone brief holds none of these and is unchanged.
+
+This log is append-only, and this is a one-off exception the owner approved for publication: the entry of 2026-11-26 on the HTTPS dev server named the review address (a Service address inside our cluster), the private network used to reach it and the Service applied for it. It now says, in neutral words, that the owner reviews from another machine at an HTTPS address of the development server on a private network; the rest of the entry is unchanged. The sentence of the entry of 2026-11-28 on the move to `Boathouse-Group/caderno` saying that the raw sources and this log keep the old name and the old review address no longer holds. The Vite plugin for that HTTPS server is now named `dev-https`, without the old working name.
+
+Pages: [log](log.md).
+
+## [2026-11-28] decision | The team plan's numbers move to the configuration
+
+The owner decided that the team plan's minimum of seats and its trial's days and seats are commercial terms like the plan sizes and prices, so they leave the public code ([decision 0079](decisions/0079-team-numbers-in-configuration.md)). The `teams` section of `PLANS_CONFIG` takes `minSeats` (1 when absent) and `trial` (`days` and `seats`; absent, no trial, and `createTeam` refuses one). `src/lib/teams.ts` keeps only types; `seatRange()` and `teamTrialTerms()` feed the trial, the checkout, the plan page's offer (the trial section only with a trial), the pricing page (the minimum line only above one seat, and "Talk to us" to the business contact when there is no trial to start) and `/equipas` (the same). The checkout form's schema accepts from one seat and the server checks the configured range. `config/plans.e2e.json` and `config/plans.example.json` hold placeholder values (3 or 2 seats at least, trials of 21 or 14 days with 4 or 3 seats), and the unit and end-to-end tests follow them.
+
+Past pages lose the hosted numbers in place: [decision 0026](decisions/0026-team-space-and-administration.md) and [decision 0029](decisions/0029-team-plan-choices.md), each with a line pointing to 0079, [decision 0053](decisions/0053-pricing-page-four-plans-and-amounts-in-configuration.md), partly superseded, and, under the same one-off exception to append-only as the entry above, the 2026-11-26 entry of this log on building teams.
+
+Tests: `src/lib/server/plans/config.spec.ts` (the new keys, their defaults, refused values, the repository's files), `src/lib/server/teams/teams.spec.ts` (the configured trial and minimum, no trial without `teams.trial`, none and no minimum without plans), `tests/e2e/site.e2e.ts`, `tests/e2e/teams.e2e.ts`, `tests/e2e/lifecycle-emails.e2e.ts`.
+
+Pages: [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [public site](features/public-site.md), [emails](features/emails.md), [architecture overview](architecture/overview.md), [decision 0026](decisions/0026-team-space-and-administration.md), [decision 0029](decisions/0029-team-plan-choices.md), [decision 0053](decisions/0053-pricing-page-four-plans-and-amounts-in-configuration.md), [decision 0079](decisions/0079-team-numbers-in-configuration.md), [index](index.md).
+
+## [2026-11-28] decision | No team trial without the team checkout
+
+The owner decided that with `teams.checkout` off the trial is not offered either, because its end would ask for a plan that cannot be bought ([decision 0080](decisions/0080-no-team-trial-without-the-team-checkout.md), which partly supersedes [decision 0077](decisions/0077-team-checkout-by-configuration.md)). `teamTrialTerms()` gives no trial and `teamOffered()` is false without the checkout, so the plan card shows no team offer, the pricing page's team card and `/equipas` keep the price and features and lead to the `/empresas` contact form with the existing "Talk to us", and `createTeam` refuses a trial with `disabled`, as it refuses a paid team. Trials started before go on. The second end-to-end app now runs with `config/plans.e2e-providers.json`, the end-to-end plans with the team checkout off.
+
+Tests: `src/lib/server/teams/teams.spec.ts` (nothing starts without the checkout, a refused trial leaves the account's trial unused, an earlier trial goes on), `tests/e2e/team-checkout-off.e2e.ts` (the pricing page, `/equipas`, the plan page, `/settings/team` and the refused posts).
+
+Pages: [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [public site](features/public-site.md), [testing](operations/testing.md), [architecture overview](architecture/overview.md), [decision 0077](decisions/0077-team-checkout-by-configuration.md), [decision 0080](decisions/0080-no-team-trial-without-the-team-checkout.md), [index](index.md).
+
+## [2026-11-28] feature | The hosted service opens soon, and the legal texts are final
+
+The owner's decision of 2026-11-27 ([decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md)): while caderno.io runs with invite-only sign-ups, people without access learn that it opens soon. With plans configured and `SIGNUPS=invite-only`, `signupNotice()` gives `opening-soon`, and the sign-in page shows `login_opening_soon_hint` under the sign-in options, `login_provider_opening_soon` when the provider is refused, and `login_sent_opening_soon` on the "link sent" screen, the same for every address. A self-hosted install keeps `login_invite_only_hint` and `login_provider_closed`. Who may sign up is unchanged.
+
+The privacy policy, the terms and the connector docs are final (the owner's decision of 2026-11-27, no legal review): no draft notice and no bracketed facts. [Public site](features/public-site.md), [directory listing](operations/directory-listing.md) (the table of facts to fill in is gone), [i18n](features/i18n.md) and the [owner review](operations/owner-review.md) no longer call them drafts. No test expected the notice or the brackets.
+
+Tests: `src/lib/server/instance/instance.spec.ts` (`signupNotice` for both kinds of install), `tests/e2e/sign-in-provider.e2e.ts` (the hosted wording under the options, at the provider's refusal and on the "link sent" screen for a stranger, who gets no email, and for an allowed address, in English and Portuguese, with axe), `tests/selfhost/install.selfhost.ts` (the self-hosted wording kept, no "opens soon").
+
+Pages: [sign-in](features/sign-in.md), [public site](features/public-site.md), [i18n](features/i18n.md), [directory listing](operations/directory-listing.md), [owner review](operations/owner-review.md), [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md), [index](index.md).
+
+## [2026-11-28] feature | The homepage's team line without the trial, when none can start
+
+The last place that promised the team trial with the checkout off was the homepage's plans section, whose Team line ends "You can try it free." With no trial to start ([decision 0080](decisions/0080-no-team-trial-without-the-team-checkout.md)) it now shows `home_plan_team_no_trial`, the same text without that sentence, in both languages. Proposed copy, awaiting the owner's approval.
+
+Tests: `tests/e2e/site.e2e.ts` (the line with the trial on the main app), `tests/e2e/team-checkout-off.e2e.ts` (without it on the app with the checkout off).
+
+Pages: [public site](features/public-site.md), [decision 0080](decisions/0080-no-team-trial-without-the-team-checkout.md).
+
+## [2026-11-28] feature | How the hosted service is run, and deleting an account on request
+
+A new operations page, [hosted service](operations/hosted-service.md), says how caderno.io is run without the values of its private configuration: the pinned image, the keys it sets and why (`ORIGIN`, `BETTER_AUTH_SECRET` from the secret store, `PLANS_CONFIG` and `PRICING_CONFIG` with every checkout off, `SIGNUPS=invite-only` with its allow list, `DEV_TOOLS=off`, no review account, `CONTACT_EMAIL`), the client address behind the Cloudflare tunnel (`TRUSTED_PROXIES` set to the connector's pods, a network policy, X-Forwarded-For read from the right), memory and `NODE_OPTIONS`, why there is no settings volume, the database, email, the tick whose `retention` step the privacy policy relies on, and backups, still planned.
+
+The privacy policy promises to delete an account on request within 30 days, and the app had no way to do it ([decision 0081](decisions/0081-account-deletion-by-an-operator-script.md)). `scripts/delete-account.ts --email <address>` prints what would go, what stays and what needs a decision; `--delete` deletes in one transaction. It locks the account, its team and its shares, revokes other people's connections through the person's manual OAuth clients, deletes the rows that hold the email without a reference (shares and team invitations addressed to it, declines, pending sign-in links, request counters), then deletes the account, which cascades to the rest. It refuses a team space's own account, the instance admin, the only admin of a team and an account that owns folders others accepted; those, and the team audit log's copied names, are open product questions on the hosted service, teams and folder sharing pages. The `Dockerfile` copies both script files into the image.
+
+Tests: `scripts/account-deletion.spec.ts` (the dry run's counts, a full delete with near misses that stay, another person's connection revoked, the team and its audit rows kept, an admin with another admin deleted, each refusal changing nothing, an unknown email).
+
+Pages: [hosted service](operations/hosted-service.md), [Kubernetes](operations/kubernetes.md), [self-hosting](features/self-hosting.md), [teams](features/teams.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md), [decision 0081](decisions/0081-account-deletion-by-an-operator-script.md), [index](index.md).
+
+## [2026-11-28] setup | Backups of the hosted service
+
+The hosted service now has its backups: a nightly logical dump kept for two weeks and nightly backups of the database's and the dump's encrypted volumes kept for a week, all on the company's servers in Portugal. The hosted-service page describes them, shows that deleted data leaves every copy within the privacy policy's 30 days, says how a restore keeps deleted accounts deleted, and says why each node should load `dm_crypt` at boot. The weak points of our setup (where the copies are, that no alert watches the jobs, the off-site options under consideration) are not on the public page; they are in the private deployment repository's notes.
+
+Pages: [hosted service](operations/hosted-service.md).
+
+## [2026-11-28] fix | Review findings: error logs without client addresses, deletion counters, team offer text, a start warning
+
+A code review of the unpublished commits found seven problems and a page too specific for a public repository.
+
+- **Client addresses in the error logs.** Drizzle puts a failed query's parameters in the error's message, stack and `params`, and the parameters hold client addresses (rate-limit keys, a session's `ip_address`); SvelteKit's default `handleError` printed them, against the privacy policy. Every error now goes through `serializeError` (`src/lib/server/log-errors.ts`): the query text, the code and the stack stay, the parameter list, `params`, `parameters`, `args` and PostgreSQL's `detail` go, through the chain of causes. It is set on the logger for the `err` and `error` keys and for an `Error` passed as the first argument, `handleError` in `src/hooks.server.ts` logs unexpected errors through it, and Better Auth's own logger is routed through ours ([architecture overview](architecture/overview.md)).
+- **The deletion script missed request counters.** The limiter lowercases every subject and Better Auth's ids are mixed case, and pair keys (`share_pair:<owner>:<email>`, `invite_pair:<id>:<email>`) were not matched. The script now matches, in lower case, any whole `:`-separated part of a key after the limit's name against the email, the account id and its connections' ids, in the dry run and in the delete; a part that only contains them stays ([decision 0081](decisions/0081-account-deletion-by-an-operator-script.md), [hosted service](operations/hosted-service.md)).
+- **The team offer.** The sentence "start with a free trial or buy the seats" showed in the window whenever plans existed; it now shows only where a trial is configured, on the page and in the window alike. "At least 1 seats" is gone: the offer's line and the seats field's hint say "at least N" only above one seat, as the pricing page does ([teams](features/teams.md)).
+- **Sign-in texts.** The choice between the hosted and the self-hosted provider refusal, and the hint under the options, moved to `src/lib/sign-in-text.ts`, so a unit test keeps the self-hosted wording covered now that the second end-to-end app runs with plans ([sign-in](features/sign-in.md)). The page said the magic-link screen tells people that accounts are by invitation; it says so on a self-hosted install and that the service opens soon on the hosted one.
+- **A start warning.** With plans configured and `teams.checkout` off, one warning says how many teams in trial or ended exist, since they cannot buy or change seats.
+- **The hosted-service page keeps only the generic.** The place of the copies, the missing job alerts, the mail catcher behind SMTP and the off-site options moved to the private deployment repository's notes; the page keeps how backups, restores and `dm_crypt` at boot work.
+
+Tests: `src/lib/server/logger.spec.ts` (a failing query with an address among its parameters, in every shape of a logged error), `scripts/account-deletion.spec.ts` (mixed-case id, every key shape, near misses that stay), `src/lib/teams.spec.ts`, `src/lib/sign-in-text.spec.ts`, `src/lib/server/teams/checkout-warning.spec.ts`.
+
+Pages: [architecture overview](architecture/overview.md), [teams](features/teams.md), [sign-in](features/sign-in.md), [hosted service](operations/hosted-service.md), [decision 0081](decisions/0081-account-deletion-by-an-operator-script.md), [index](index.md).
+
+## [2026-11-28] lint | Redactions for publication, and the end of the exception
+
+The repository becomes public. The rule that it holds nothing commercial and none of our internal infrastructure won, once and before publication, over "a decision is never rewritten" and "the log is append-only". The places edited in place on this branch for that, each carrying one short line that says what was redacted and why:
+
+- Log entries: "[2026-11-26] feature | Team plan" (the trial's days and seats and the minimum of seats), "[2026-11-26] setup | HTTPS dev server for the owner's review from another machine" (its title and text no longer name the review address or its network) and "[2026-11-28] setup | Backups of the hosted service" (the specifics of our setup, still unpublished when edited).
+- Decisions: [0026](decisions/0026-team-space-and-administration.md) and [0029](decisions/0029-team-plan-choices.md) (the trial's days and seats), with a pointer to [0079](decisions/0079-team-numbers-in-configuration.md); [0053](decisions/0053-pricing-page-four-plans-and-amounts-in-configuration.md) and [0054](decisions/0054-product-name-caderno.md) (only a line added, saying what 0079 and 0075 superseded, no number removed); [0078](decisions/0078-the-hosted-service-says-it-opens-soon.md) (the wording of the "link sent" line, replaced after the owner's approval of 2026-11-28) and [0081](decisions/0081-account-deletion-by-an-operator-script.md) (a clause on request counters), both decisions of this branch not yet public when edited.
+- Raw source: `raw/2026-11-25-planning-handoff.md`, whose notes at the top list its redactions.
+
+The numbers that were redacted (the team minimum of seats, the trial's days and seats, prices and plan sizes) live in the private deployment configuration. A sweep of the log, the decisions and the other pages found no real plan number or internal infrastructure left. From the first public push, the no-rewrite rule for decisions and the append-only rule for this log apply again, with no exception.
+
+Pages: [log](log.md), [decision 0079](decisions/0079-team-numbers-in-configuration.md).
+
+## [2026-11-28] feature | Two public texts: what stays after an account is deleted, and the "link sent" line
+
+Approved by the owner on 2026-11-28. The privacy policy's account deletion bullet now says what stays after the 30 days (`src/lib/content/legal/pt-pt/privacy.md` and `en/privacy.md`): the changes the person made to other people's notes, without their name, and the team's activity log, which keeps their name and email for its admins. It matches what `scripts/account-deletion.ts` keeps: versions in other people's notes lose their author (`actor_user_id` set to null), and `team_event` rows keep the copied name and email, which only a team's admins read. The `login_sent_opening_soon` line on the "link sent" screen now says "If you have no account yet and nobody has invited you, the link will not arrive: {app} opens soon." / "Se ainda não tens conta e ninguém te convidou, o link não chega: o {app} abre brevemente." ([decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md), edited in place as the previous entry lists).
+
+Tests: `tests/e2e/sign-in-provider.e2e.ts` (the new wording in both languages).
+
+Pages: [sign-in](features/sign-in.md), [hosted service](operations/hosted-service.md), [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md).
+
+## [2026-11-28] fix | The trial emails follow the trial's length
+
+A review found that the delays of flow F were fixed hours while the trial's length is configuration: with 14 days F14 fell due at the end and was skipped, and F7 and F23 arrived together. The delays are now written for a 30-day trial and the ones inside a shorter trial shrink in proportion to the length read from the team's trial dates; from 30 days up nothing changes ([decision 0082](decisions/0082-the-trial-emails-follow-the-trial-length.md), new). F23's subject and title take the days left from the data ("7 days left" became "{days} days left", same wording otherwise). The sentences that name a length in words (F7, F14, F28) stay as written and are true from 30 days up; new wording for shorter trials needs the owner's approval. [Decision 0079](decisions/0079-team-numbers-in-configuration.md) corrected in place.
+
+Tests: `src/lib/server/emails/team-trial.spec.ts` (the schedule at 30 days unchanged; at 1 to 90 days every email once, in order, before the end where it must be; a 14-day trial sends F23 on day 11 with "Faltam 3 dias").
+
+Pages: [emails](features/emails.md), [teams](features/teams.md), [decision 0079](decisions/0079-team-numbers-in-configuration.md), [decision 0082](decisions/0082-the-trial-emails-follow-the-trial-length.md), [index](index.md).
+
+## [2026-11-28] fix | The support address in the documentation comes from configuration
+
+The connector documentation named the company's support address, and it renders on every install. A new optional variable, `SUPPORT_EMAIL` (validated as an email address, in `src/env.ts`), replaces it: the content pages now take `{{#if name}}` blocks and `{{name}}` values (`fillContent` in `src/lib/server/legal/legal.ts`), and the "Support" section of the connector documentation shows only when the variable is set. The key is in `.env.example`, `compose.yaml`, the Helm values comment and the CI environment.
+
+Tests: `src/lib/server/legal/legal.spec.ts` (the blocks, both languages with and without the address), `src/env.spec.ts` (the address is validated), `tests/e2e/site.e2e.ts` (the documentation names the configured address).
+
+Pages: [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [public site](features/public-site.md), [directory listing](operations/directory-listing.md).
+
+## [2026-11-28] decision | The privacy policy and the terms only on the hosted service
+
+Owner decision of 2026-11-28 ([decision 0083](decisions/0083-privacy-policy-and-terms-only-on-the-hosted-service.md), new). `/privacidade` and `/termos` are the company's texts for its own service, and every install served them. Without `PLANS_CONFIG` both now answer 404 (`legalPagesEnabled()`), the footers lose their legal links (the layout passes `legal` to `SiteFooter.svelte`) and the connector documentation drops its "See also the privacy policy and the terms" sentence. A sweep of the code found no other link: the sign-in and consent pages, the emails and the OAuth and MCP discovery documents never named them, and there is no sitemap.
+
+Tests: `src/lib/server/legal/legal.spec.ts` (the helper, and the documentation with and without the legal pages), `tests/e2e/site.e2e.ts` (the pages and the footers' links on the hosted app), `tests/selfhost/install.selfhost.ts` (404 and no link on a clean install).
+
+Pages: [public site](features/public-site.md), [self-hosting](features/self-hosting.md), [design system](features/design-system.md), [directory listing](operations/directory-listing.md), [index](index.md).
+
+## [2026-11-28] fix | Review leftovers: error logging, the deletion dry run and the pricing page
+
+- The logger's hook kept the message and dropped the next argument when an error came first and the second argument was not a string (`logger.error(err, { step })` lost the object). It now keeps every argument: an object joins the fields, a message goes on with its values, anything else goes in `args`, serialized.
+- Better Auth's log kept only its first error. `logBetterAuth` (`src/lib/server/logger.ts`) passes the other arguments in `args`, through `serializeArgs`, so query values stay out.
+- `serializeError` also drops PostgreSQL's `where`, `hint` and `internal_query` through the cause chain.
+- The deletion dry run's "folder shares made (pending or declined)" counted accepted shares too; it now counts what it says, and the refusal for accepted shares is unchanged ([decision 0081](decisions/0081-account-deletion-by-an-operator-script.md)).
+- The pricing page uses `minimumSeatsMatter` instead of an inline comparison.
+
+Tests: `src/lib/server/logger.spec.ts`, `scripts/account-deletion.spec.ts`.
+
+Pages: [architecture overview](architecture/overview.md), [decision 0081](decisions/0081-account-deletion-by-an-operator-script.md).
+
+## [2026-11-28] fix | Contact addresses in English, and the approved opens-soon texts
+
+Owner decisions of 2026-11-28. The contact addresses are `privacy@caderno.io` and `support@caderno.io` (they were the Portuguese words), in both languages of the privacy policy and the terms, in `CODE_OF_CONDUCT.md` and in the wiki, including the log entry and the decision pages on this branch, which are not public yet. The routes `/privacidade` and `/termos` keep their names.
+
+The hint under the sign-in options (`login_opening_soon_hint`) and the provider refusal (`login_provider_opening_soon`) now say that people invited by someone who already uses the service can sign in, instead of people who received a shared folder. `messages/en.json` and `messages/pt-pt.json` carry the approved texts, quoted in [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md) and [sign-in](features/sign-in.md), corrected in place because they are unpublished.
+
+Tests: `src/lib/sign-in-text.spec.ts`, `tests/e2e/sign-in-provider.e2e.ts`, `src/lib/server/legal/legal.spec.ts`.
+
+Pages: [public site](features/public-site.md), [directory listing](operations/directory-listing.md), [sign-in](features/sign-in.md), [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md).

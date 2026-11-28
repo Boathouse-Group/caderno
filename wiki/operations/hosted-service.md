@@ -1,0 +1,92 @@
+# Hosted service
+
+Boathouse Group runs the hosted service at https://caderno.io from the published image, on its own Kubernetes cluster behind a Cloudflare tunnel. The deployment manifests, the plans file and the pricing file live in a private repository; this page says what that deployment sets and why, without the values. For running the image on any other cluster, see [Kubernetes](kubernetes.md).
+
+## Image
+
+- `ghcr.io/boathouse-group/caderno:sha-<commit>`, a commit of `main` whose checks passed, never the moving `main` tag ([Kubernetes](kubernetes.md), [decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)). The cluster pulls it with a pull secret while the package is private.
+- An upgrade is a new tag and a restart: the app applies the migrations in `drizzle/` when it starts. The image's command is `node scripts/start.ts`.
+
+## Configuration
+
+- `ORIGIN=https://caderno.io`. It is the OAuth issuer and the MCP resource, so changing it breaks every connection.
+- `BETTER_AUTH_SECRET` comes from the secret store. It signs the sessions and encrypts the keys of Better Auth's JWT plugin, so it must survive every restart; with it in the environment, `scripts/start.ts` never generates one.
+- `PLANS_CONFIG` and `PRICING_CONFIG` name the plans file and the pricing file, mounted read-only ([plans and limits](../features/plans-and-limits.md)). No plan has `checkout`, and the `teams` section holds the team keys (`memberPlan`, `minSeats`, `maxSeats`, `trial`) without `checkout`, so nothing in the app simulates a payment or starts a team ([decision 0077](../decisions/0077-team-checkout-by-configuration.md), [decision 0079](../decisions/0079-team-numbers-in-configuration.md), [decision 0080](../decisions/0080-no-team-trial-without-the-team-checkout.md)). The pricing file gives the amounts the pricing page shows. With the team checkout off, the app warns once at start if teams in trial or ended exist, since they cannot buy or change seats.
+- With `PLANS_CONFIG` set the app is the hosted service: the setup wizard never runs (`setupRequired()` in `src/lib/server/instance/setup.ts`), so there is no instance admin and `/settings/instance` answers 404.
+- `SIGNUPS=invite-only` and `SIGNUP_ALLOW` with the people who may sign up. It must be set: unset, sign-ups are open where plans exist. The sign-in page then says that the service opens soon ([decision 0078](../decisions/0078-the-hosted-service-says-it-opens-soon.md)); `SIGNUPS=open` opens it.
+- `DEV_TOOLS=off`. A build already has them off when unset; the explicit value documents it, and the app warns at start if they are on.
+- `REVIEW_ACCOUNT_EMAIL` and `REVIEW_ACCOUNT_PASSWORD` unset: no account signs in with a password ([sign-in](../features/sign-in.md)).
+- `CONTACT_EMAIL` receives the business contact form, where the pricing page's team card leads while the team checkout is off; without it the form is hidden.
+- `SUPPORT_EMAIL` is the support address the connector documentation names; without it the page has no support section.
+- `EMAIL_SCHEDULER` stays unset (on) in at least one instance (see the tick below).
+- `BODY_SIZE_LIMIT` keeps the image's value, enough for the zip import ([decision 0048](../decisions/0048-self-hosted-port-and-body-size.md)).
+
+### Client addresses
+
+- The tunnel's connector runs as pods in the cluster and is the only proxy in front of the app. `TRUSTED_PROXIES` is the address range those pods get their addresses from, and a network policy lets only the connector's pods reach the app, so no other pod with an address in that range can send a forged X-Forwarded-For.
+- Cloudflare's edge appends the visitor's address to X-Forwarded-For, after whatever the visitor sent, and the connector passes the header on. `resolveClientIp` (`src/lib/server/rate-limit/client-ip.ts`) believes the header only when the connection comes from a trusted proxy and reads it from the right, skipping trusted addresses, so the first untrusted address from the right is the visitor. The app does not read `CF-Connecting-IP`. Request limits and session records use that address ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)).
+
+### Memory and storage
+
+- The container has a memory limit, and `NODE_OPTIONS=--max-old-space-size=<MiB>` keeps V8's heap below it, so the server collects garbage before the kernel stops it. `scripts/start.ts` passes its environment to the server it starts, so the option reaches both processes.
+- No settings volume. The settings file is written only when the start script generates an auth secret or someone saves the wizard or the instance settings, and none of these happens here; a missing file reads as no saved settings.
+
+## Database
+
+PostgreSQL 16 on an encrypted volume. The encryption key is also kept outside the cluster, so the volume stays readable if the cluster is lost. `DATABASE_URL` comes from a secret.
+
+## Email
+
+The SMTP variables (`SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`, `MAIL_FROM`) come from a secret, for the email provider the privacy policy names. `SMTP_HOST` is never left unset: without it the app writes every email, sign-in links included, to its log ([emails](../features/emails.md)).
+
+## The periodic tick
+
+The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so any number of instances may run it ([architecture overview](../architecture/overview.md)). Besides the timed emails, the end of trials and the billing clock, its `retention` step deletes expired sessions, sign-in links and request counters ([decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)). The privacy policy's periods for a session's IP address and browser and for request counts rely on it, so at least one instance must run without `EMAIL_SCHEDULER=off`.
+
+## Backups
+
+Two layers, both on encrypted volumes on the company's own servers in Portugal, as the privacy policy says:
+
+- **A nightly logical dump.** A job runs `pg_dump -Fc` shortly before the volume backups, writes to a temporary name, reads the whole archive back with `pg_restore` and only then gives it its final name, so a half-written dump never counts. It keeps two weeks of dumps and removes old ones only after a successful new one.
+- **Nightly volume backups** of the database's volume and of the dump volume, kept for a week. They copy the encrypted blocks, so they are as encrypted as the volumes and need the same key to restore.
+
+**The 30-day promise.** A deleted row leaves the database at once and each copy when the last backup holding it expires. The dumps and the volume backups together take a few weeks at worst, inside the 30 days, and the margin covers failed nights, which keep older copies a day longer. Blocks freed inside an encrypted volume can keep old bytes until they are overwritten, unreadable without the key.
+
+**Restores.** A dump restores with `pg_restore` into an empty database; a volume backup restores to a new encrypted volume with the same key. A restore brings back accounts deleted since that backup, so the operators keep the list of deletion requests of the last 30 days and run the deletion script again for each after a restore.
+
+**Encrypted volumes at boot.** The nodes open encrypted volumes with `cryptsetup`, which needs the kernel's `dm_crypt` module. Today the kernel loads it on demand at the first encrypted attach; each node should load it at boot (`/etc/modules-load.d/dm_crypt.conf` with the line `dm_crypt`) and keep `cryptsetup` installed, so the storage layer's environment check passes and an attach after a reboot does not depend on module autoloading.
+
+## Deleting an account on request
+
+The privacy policy tells people to write to the privacy address from the account's email address and promises to delete the account and everything in it within 30 days. The app has no self-service deletion, so an operator runs `scripts/delete-account.ts` inside the running image ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)):
+
+1. Check that the request comes from the account's address: reply to that address and wait for the answer, since a sender line can be forged.
+2. Dry run, which changes nothing: `kubectl exec deploy/<app> -- node scripts/delete-account.ts --email <address>`. It prints the account, a count of everything that goes with it, what stays, and the cases that need a decision first.
+3. If it refuses, nothing can be deleted yet: see the refusals below. Otherwise run the same command with `--delete`. It deletes everything in one transaction, or nothing.
+4. Answer the person, within the 30 days.
+
+The same command works in a Compose install (`docker compose exec app node scripts/delete-account.ts …`) and from a checkout (`node --env-file-if-exists=.env scripts/delete-account.ts …`). It needs `DATABASE_URL`, or the `DB_HOST` variables of the Compose install.
+
+**What goes.** The account and every row that references it: notes (the recycle bin included) with their versions, folders, the shares the person made and received, favourites, connections and API tokens with their activity, manual OAuth clients, OAuth tokens and consents, sessions, passkeys, sign-in methods, the email log and preferences, milestones, the plan, the simulated subscription and billing profile, invitation records, the team membership and the team trial record. Rows that hold the email without referencing the account go too: shares and team invitations addressed to it, remembered declines, pending sign-in links and request counters whose key holds the email, the account's id or the id of one of its connections, in any case. Other people's connections made through the person's manual OAuth clients are revoked, as deleting such a client does ([decision 0056](../decisions/0056-manual-oauth-clients-per-person.md)).
+
+**What stays.** Versions the person wrote in other people's notes (a shared folder or a team space) stay with those notes, without the author. The team audit log keeps its rows, which copy the person's name and email ([decision 0028](../decisions/0028-team-audit-log-and-revocation.md)); the dry run counts them. The privacy policy says both ("What stays", in the account deletion bullet). The server's logs and the backups are outside the script; the backups lose the account within the 30 days (see "Backups").
+
+**What it refuses**, with a message and exit code 1:
+
+- A team space's own account, which goes only with its team.
+- The instance admin of a self-hosted install.
+- The only admin of a team, whatever its size: a team always keeps one admin.
+- An account that owns folders other people accepted, since their shares and the notes they wrote there would go with it. Pending and declined shares do not stop it.
+
+## Open questions
+
+- Account deletion, product decisions not taken yet: what happens to a team whose only admin asks to be deleted (another member becomes admin, or the team and its space go), and to folders other people accepted (they go, or move to someone); whether the team audit log keeps the name and email of a person who deleted their account, given the privacy policy's "everything in it", and whether the log records that the member left; whether people get self-service deletion in the settings.
+
+## Related
+
+- [Kubernetes](kubernetes.md)
+- [Plans and limits](../features/plans-and-limits.md)
+- [Sign-in](../features/sign-in.md)
+- [Teams](../features/teams.md)
+- [Folder sharing](../features/folder-sharing.md)
+- [Architecture overview](../architecture/overview.md)

@@ -1,0 +1,138 @@
+import { expect, type Locator, type Page } from '@playwright/test';
+import type { CallbackServer } from './callback-server';
+import { existingEmailIds, firstLink, waitForEmail } from './mailpit';
+
+/**
+ * Picks an option of a ui-sdk Select named `label` inside `scope`, as a person does: opens the
+ * list from its trigger and presses the option. The list is in the top layer, beside its trigger.
+ */
+export async function choose(scope: Locator, label: string, option: string): Promise<void> {
+	const trigger = scope.getByRole('combobox', { name: label });
+	await trigger.click();
+	const list = scope.getByRole('listbox');
+	await list.getByRole('option', { name: option, exact: true }).click();
+	await expect(list).toBeHidden();
+	await expect(trigger).toHaveText(option);
+}
+
+/** Signs up (or in) with a magic link read from MailPit. Ends on the notes page. */
+export async function signUp(
+	page: Page,
+	email: string,
+	opts: { marketing?: boolean } = {}
+): Promise<void> {
+	await page.goto('/login', { waitUntil: 'networkidle' });
+	await page.locator('input[name="email"]').fill(email);
+	if (opts.marketing) await page.locator('input[name="marketing"]').check({ force: true });
+	const before = await existingEmailIds(email);
+	await page.locator('form:has(input[name="email"]) button[type="submit"]').click();
+	const mail = await waitForEmail(email, 30_000, before);
+	await page.goto(firstLink(mail.text, '/magic-link/verify'));
+	await expect(page).toHaveURL(/\/notes/);
+}
+
+export interface ConnectChoices {
+	name: string;
+	access: 'read' | 'write';
+	folders: 'all' | string[];
+	/** Expect the "replace the previous connection" box, and leave it as it is (checked). */
+	expectReplace?: boolean;
+}
+
+/** Opens the authorization URL in the signed-in browser, fills the connect page and returns the callback URL. */
+export async function authorizeInBrowser(
+	page: Page,
+	callbacks: CallbackServer,
+	authorizationUrl: URL,
+	choices: ConnectChoices
+): Promise<URL> {
+	// A form the test just submitted may still be navigating; let it settle, then retry once.
+	await page.waitForLoadState('networkidle');
+	try {
+		await page.goto(authorizationUrl.href, { waitUntil: 'networkidle' });
+	} catch (err) {
+		if (!String(err).includes('interrupted by another navigation')) throw err;
+		await page.waitForLoadState('networkidle');
+		await page.goto(authorizationUrl.href, { waitUntil: 'networkidle' });
+	}
+	await expect(page).toHaveURL(/\/connect\?/);
+	await page.locator('input[name="name"]').fill(choices.name);
+	await page.locator(`input[name="access"][value="${choices.access}"]`).check({ force: true });
+	if (choices.folders === 'all') {
+		await page.locator('input[name="folders"][value="all"]').check({ force: true });
+	} else {
+		await page.locator('input[name="folders"][value="some"]').check({ force: true });
+		for (const folder of choices.folders) {
+			await page.getByRole('checkbox', { name: folder, exact: true }).check({ force: true });
+		}
+	}
+	const replace = page.locator('input[name="replace"]');
+	if (choices.expectReplace) await expect(replace).toBeChecked();
+	else await expect(replace).toHaveCount(0);
+	const callback = callbacks.next();
+	await page.locator('form[action*="/allow"] button[type="submit"]').click();
+	const url = await callback;
+	await waitForCallbackPage(page);
+	return url;
+}
+
+/**
+ * The callback server answers before the browser finishes loading its page; a navigation
+ * started in between aborts. Wait until the browser is on the callback page.
+ */
+export async function waitForCallbackPage(page: Page): Promise<void> {
+	await page.waitForURL((url) => url.pathname === '/callback');
+}
+
+/** Creates an API token on the settings page and returns it. */
+export async function createTokenInUi(
+	page: Page,
+	name: string,
+	access: 'read' | 'write' = 'write'
+): Promise<string> {
+	await page.goto('/settings/connections', { waitUntil: 'networkidle' });
+	await page.locator('form[action="?/createToken"] input[name="name"]').fill(name);
+	await page.locator(`input[name="access"][value="${access}"]`).check({ force: true });
+	await page.locator('input[name="folders"][value="all"]').check({ force: true });
+	await page.locator('form[action="?/createToken"] button[type="submit"]').click();
+	return page.getByRole('textbox', { name: 'Your token' }).inputValue();
+}
+
+/**
+ * Starts a team trial as a person does: "Choose Team" in the plan card opens the team offer in
+ * a window, and its trial form takes the team's name. Ends on the Team tab of the new admin.
+ */
+export async function startTeamTrial(page: Page, teamName: string): Promise<void> {
+	await page.goto('/settings/plan', { waitUntil: 'networkidle' });
+	await page.getByTestId('plan-card').getByTestId('open-team-offer').click();
+	const offer = page.getByTestId('team-offer-dialog');
+	await expect(offer).toBeVisible();
+	await offer.locator('form[action$="/teamTrial"] input[name="teamName"]').fill(teamName);
+	await offer.getByTestId('team-trial-submit').click();
+	await expect(page).toHaveURL(/\/settings\/team$/);
+	await expect(page.getByTestId('team-card')).toContainText(teamName);
+}
+
+/**
+ * Shares one of the person's folders from its own page, through the Share dialog, and returns
+ * what the page says once it is done.
+ */
+export async function shareFolder(
+	page: Page,
+	folder: string,
+	email: string,
+	access: 'read' | 'write' = 'write'
+): Promise<string> {
+	const path = folder.split('/').map(encodeURIComponent).join('/');
+	await page.goto(`/folder/${path}`, { waitUntil: 'networkidle' });
+	await page.getByTestId('folder-share').click();
+	const dialog = page.getByTestId('share-folder-dialog');
+	await expect(dialog.locator('input[name="email"]')).toBeFocused();
+	await dialog.locator('input[name="email"]').fill(email);
+	await dialog.locator(`input[name="access"][value="${access}"]`).check({ force: true });
+	await dialog.getByRole('button', { name: 'Share', exact: true }).click();
+	const done = page.getByTestId('share-done');
+	await expect(done).toBeVisible();
+	await expect(dialog).toBeHidden();
+	return done.innerText();
+}

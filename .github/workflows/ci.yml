@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    # ui-sdk: the component library branch gets CI on every push; only main publishes the image.
+    branches: [main, ui-sdk]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_dev
+  ORIGIN: http://localhost:5190
+  SMTP_HOST: localhost
+  SMTP_PORT: '1025'
+  SMTP_SECURE: 'false'
+  MAIL_FROM: 'Caderno CI <ci@example.test>'
+  PUBLIC_APP_NAME: Caderno
+  MAILPIT_URL: http://localhost:8025
+  PLANS_CONFIG: config/plans.e2e.json
+  CONTACT_EMAIL: team@cais.test
+  SUPPORT_EMAIL: support@cais.test
+  REVIEW_ACCOUNT_EMAIL: review@cais.test
+  REVIEW_ACCOUNT_PASSWORD: review-account-e2e-password
+  # The e2e tests run the production build and simulate a failed payment and the email clock.
+  DEV_TOOLS: 'on'
+  # As the image sets it: the zip import takes 50 MB.
+  BODY_SIZE_LIMIT: 52M
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cais
+          POSTGRES_PASSWORD: cais_dev
+          POSTGRES_DB: cais_dev
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cais" --health-interval 5s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.31
+        ports: ['1025:1025', '8025:8025']
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Test database
+        run: PGPASSWORD=cais_dev psql -h localhost -U cais -d cais_dev -c 'create database cais_test'
+      - name: Auth secret for this run
+        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Generate code (SvelteKit types, Paraglide messages)
+        run: pnpm exec svelte-kit sync && pnpm i18n:compile
+      # Type-aware linting of the whole repository needs more than Node's default heap.
+      - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      - run: pnpm check
+      - run: pnpm test:unit --run
+        env:
+          DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_test
+      # Both end-to-end apps (the main one and the one with the test sign-in provider) run this build.
+      - run: pnpm build
+      - run: pnpm test:e2e
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces
+          path: test-results
+          retention-days: 7
+
+  # The one-command install from a clean clone, through the setup wizard (wiki/operations/testing.md).
+  selfhost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:selfhost
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: selfhost-traces
+          path: test-results/selfhost
+          retention-days: 7
+
+  # The image for self-hosted installs (Kubernetes pulls it), only from main and only after
+  # every check passed. The package stays private while the repository is private. No deploy.
+  publish-image:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [checks, selfhost]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          tags: |
+            type=raw,value=main
+            type=sha,format=long
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

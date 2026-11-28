@@ -1,0 +1,493 @@
+import { McpServer } from '@modelcontextprotocol/server';
+import { z } from 'zod';
+import { PUBLIC_APP_NAME } from '$app/env/public';
+import { ORIGIN } from '$app/env/private';
+import { logger } from '#lib/server/logger.ts';
+import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
+import * as notes from '#lib/server/notes/workspace.ts';
+import { countedConnection, recordUsage } from '#lib/server/notes/history.ts';
+import { noteUsageLine } from '#lib/server/plans/plans.ts';
+import { sendFlowEmail } from '#lib/server/emails/engine.ts';
+import {
+	markFirstAgentNote,
+	markFirstCall,
+	markHabitIfLaterRead
+} from '#lib/server/onboarding/milestones.ts';
+import { sessionText, startSession } from '#lib/server/notes/session.ts';
+import { getSkill, skillOrigin, type Skill } from '#lib/server/skills/skills.ts';
+import { fence } from './fence';
+import { connectorInstructions } from './instructions';
+import { attachSkillsExtension } from './skills-extension';
+
+type ToolResult = {
+	content: { type: 'text'; text: string }[];
+	structuredContent?: Record<string, unknown>;
+	isError?: boolean;
+};
+
+function text(value: string, structured?: Record<string, unknown>): ToolResult {
+	return { content: [{ type: 'text', text: value }], structuredContent: structured };
+}
+
+async function run(tool: string, fn: () => Promise<ToolResult>): Promise<ToolResult> {
+	try {
+		return await fn();
+	} catch (err) {
+		if (err instanceof NoteError) {
+			return { isError: true, content: [{ type: 'text', text: `${err.code}: ${err.message}` }] };
+		}
+		logger.error({ err, tool }, 'mcp tool failed');
+		return {
+			isError: true,
+			content: [{ type: 'text', text: 'internal_error: the server could not complete this call' }]
+		};
+	}
+}
+
+const path = z
+	.string()
+	.min(1)
+	.describe("Note path relative to the notebook, e.g. 'projects/plan.md'");
+const expectedVersion = z
+	.number()
+	.int()
+	.min(0)
+	.optional()
+	.describe(
+		'Version you last read. The call fails if the note changed since. Use 0 to require that the note does not exist yet.'
+	);
+const section = z
+	.string()
+	.optional()
+	.describe("Heading text of a section, e.g. 'Decisions'. Limits the operation to that section.");
+
+/** Above this, read_note returns the start of the note and asks for a section. */
+export const MAX_RESULT_CHARS = 100_000;
+
+export const READ_TOOLS = [
+	'read_note',
+	'list_notes',
+	'list_folders',
+	'list_tags',
+	'get_note_metadata',
+	'search_notes',
+	'start_session',
+	'list_skills',
+	'get_skill'
+] as const;
+export const WRITE_TOOLS = ['write_note', 'edit_note', 'move_note', 'delete_note'] as const;
+
+/**
+ * Annotations of every read tool. Every hint is explicit: some clients (Google's among them)
+ * read a missing `destructiveHint` as true, and ChatGPT requires all of them.
+ */
+const READ_ONLY = {
+	readOnlyHint: true,
+	destructiveHint: false,
+	idempotentHint: true,
+	openWorldHint: false
+} as const;
+
+/** One server per request, bound to the caller's scope and the skills it can see. */
+export function buildMcpServer(
+	scope: Scope,
+	skills: Skill[],
+	shared: { mount: string; access: 'read' | 'write'; kind?: 'share' | 'team' }[] = []
+): McpServer {
+	const server = new McpServer(
+		{
+			name: PUBLIC_APP_NAME,
+			title: PUBLIC_APP_NAME,
+			version: '0.1.0',
+			websiteUrl: ORIGIN,
+			icons: [
+				{ src: new URL('/icon.svg', ORIGIN).href, mimeType: 'image/svg+xml' },
+				{ src: new URL('/icon-512.png', ORIGIN).href, mimeType: 'image/png', sizes: ['512x512'] }
+			]
+		},
+		{ instructions: connectorInstructions(scope, skills, shared) }
+	);
+	attachSkillsExtension(server, scope);
+
+	// Successful calls of a connection are counted per day for the activity view.
+	const counted = countedConnection(scope);
+	const exec = async (tool: string, fn: () => Promise<ToolResult>): Promise<ToolResult> => {
+		const result = await run(tool, fn);
+		if (counted && !result.isError) {
+			const kind = (READ_TOOLS as readonly string[]).includes(tool) ? 'read' : 'write';
+			const person = scope.actorId ?? scope.userId;
+			const structured = result.structuredContent as
+				{ created?: boolean; path?: string } | undefined;
+			void Promise.all([
+				recordUsage(counted, kind),
+				markFirstCall(person),
+				kind === 'read' ? markHabitIfLaterRead(person) : null,
+				tool === 'write_note' &&
+				structured?.created &&
+				structured.path &&
+				!notes.isSharedPath(structured.path)
+					? markFirstAgentNote(person, structured.path).then((first) =>
+							first ? sendFlowEmail(person, 'A5', { params: { path: structured.path! } }) : false
+						)
+					: null
+			]).catch((err: unknown) => logger.warn({ err }, 'usage not recorded'));
+		}
+		return result;
+	};
+
+	server.registerTool(
+		'start_session',
+		{
+			title: 'Start a session on a topic',
+			description:
+				'Call this first when a conversation is about a project or topic. Returns, in one call, the folder that matches the topic, its index note, the rules (skills) for that folder, its recently changed notes and the index of general skills.',
+			inputSchema: z.object({
+				topic: z
+					.string()
+					.min(1)
+					.describe("The project or topic, e.g. 'Restaurant' or 'Work/Hiring'")
+			}),
+			annotations: READ_ONLY
+		},
+		async ({ topic }) =>
+			exec('start_session', async () => {
+				const s = await startSession(scope, topic);
+				return text(sessionText(s), {
+					folder: s.folder,
+					index: s.index?.path ?? null,
+					rules: s.rules.map((r) => r.path),
+					recent: s.recent.map((n) => n.path)
+				});
+			})
+	);
+
+	server.registerTool(
+		'list_skills',
+		{
+			title: 'List skills',
+			description:
+				"List the skills you can use: instructions for you, each labelled with its source. Built-in ones; the person's own (in Skills/ and per-folder rules in <folder>/Skills/); skills of folders other people shared, once the person accepted them; and the skills of the person's team.",
+			inputSchema: z.object({}),
+			annotations: READ_ONLY
+		},
+		async () =>
+			exec('list_skills', () => {
+				const lines = skills.map(
+					(k) => `- ${k.name} [${skillOrigin(k)}]: ${k.description.replace(/\s+/g, ' ')}`
+				);
+				return Promise.resolve(
+					text(lines.join('\n') || '(no skills)', {
+						skills: skills.map(({ name, description, kind, folder, path, source, sourceName }) => ({
+							name,
+							description,
+							kind,
+							folder,
+							path,
+							source,
+							sourceName
+						}))
+					})
+				);
+			})
+	);
+
+	server.registerTool(
+		'get_skill',
+		{
+			title: 'Read a skill',
+			description:
+				'Read a skill by its name (or by its note path when two share a name). Follow it.',
+			inputSchema: z.object({ name: z.string().min(1) }),
+			annotations: READ_ONLY
+		},
+		async ({ name }) =>
+			exec('get_skill', async () => {
+				const k = await getSkill(scope, name);
+				return text(`[skill: ${k.name} | source: ${skillOrigin(k)}]\n\n# ${k.name}\n\n${k.body}`, {
+					name: k.name,
+					kind: k.kind,
+					path: k.path,
+					source: k.source,
+					sourceName: k.sourceName
+				});
+			})
+	);
+
+	server.registerTool(
+		'read_note',
+		{
+			title: 'Read a note',
+			description:
+				'Read a note. For long notes, call first with outline=true to get the headings, then read only the section you need.',
+			inputSchema: z.object({
+				path,
+				section,
+				outline: z.boolean().optional().describe('Return only the list of headings')
+			}),
+			annotations: READ_ONLY
+		},
+		async ({ path, section, outline }) =>
+			exec('read_note', async () => {
+				const r = await notes.readNote(scope, path, { section, outline });
+				const meta = { path: r.path, version: r.version, updatedAt: r.updatedAt.toISOString() };
+				// The server's own lines (path, version, a cut) come before the fenced note text.
+				const header = `[path: ${JSON.stringify(r.path)} | version: ${r.version}${r.section ? ` | section: ${JSON.stringify(r.section)}` : ''}]`;
+				if (r.outline) {
+					const lines = r.outline.map(
+						(h) => `${'  '.repeat(h.depth - 1)}- ${h.text} (line ${h.line})`
+					);
+					return text(
+						`${header}\n${lines.length ? fence('note headings', lines.join('\n')) : '(no headings)'}`,
+						{ ...meta, outline: r.outline }
+					);
+				}
+				// Clients cap tool results (Claude: about 150 000 characters); long notes are read by section.
+				if (r.content.length > MAX_RESULT_CHARS) {
+					const cut = r.content.slice(0, MAX_RESULT_CHARS);
+					return text(
+						`${header}\n[cut at ${MAX_RESULT_CHARS} of ${r.content.length} characters: call read_note with outline=true, then read the section you need]\n${fence('note content', cut)}`,
+						{ ...meta, truncated: true }
+					);
+				}
+				return text(`${header}\n${fence('note content', r.content)}`, meta);
+			})
+	);
+
+	server.registerTool(
+		'list_notes',
+		{
+			title: 'List notes',
+			description:
+				'List notes with modification dates. Filter by folder, name (substring of the path), tag or modified_after. Returns up to 100 notes by default.',
+			inputSchema: z.object({
+				folder: z.string().optional(),
+				name: z.string().optional(),
+				tag: z.string().optional(),
+				modified_after: z
+					.string()
+					.optional()
+					.describe("ISO date, e.g. '2026-03-25' or '2026-03-25T10:00'"),
+				sort_by: z.enum(['name', 'modified']).optional(),
+				limit: z.number().int().min(1).max(500).optional()
+			}),
+			annotations: READ_ONLY
+		},
+		async (args) =>
+			exec('list_notes', async () => {
+				const modifiedAfter = args.modified_after ? new Date(args.modified_after) : undefined;
+				if (modifiedAfter && Number.isNaN(modifiedAfter.getTime())) {
+					throw new NoteError('invalid_request', 'modified_after is not a valid date');
+				}
+				const rows = await notes.listNotes(scope, {
+					folder: args.folder,
+					name: args.name,
+					tag: args.tag,
+					modifiedAfter,
+					sortBy: args.sort_by,
+					limit: args.limit
+				});
+				const lines = rows.map((r) => `- ${r.updatedAt.toISOString().slice(0, 16)} ${r.path}`);
+				return text(lines.length ? fence('note list', lines.join('\n')) : '(no notes)', {
+					notes: rows
+				});
+			})
+	);
+
+	server.registerTool(
+		'list_folders',
+		{
+			title: 'List folders',
+			description: 'List the folders this connection can see, with note counts.',
+			inputSchema: z.object({}),
+			annotations: READ_ONLY
+		},
+		async () =>
+			exec('list_folders', async () => {
+				const rows = await notes.listFolders(scope);
+				const lines = rows.map(
+					(f) => `- ${f.path}/ (${f.notes})${f.isProtected ? ' [read-only]' : ''}`
+				);
+				return text(lines.length ? fence('folder list', lines.join('\n')) : '(no folders)', {
+					folders: rows
+				});
+			})
+	);
+
+	server.registerTool(
+		'list_tags',
+		{
+			title: 'List tags',
+			description: 'List tags used in the notes this connection can see, most used first.',
+			inputSchema: z.object({}),
+			annotations: READ_ONLY
+		},
+		async () =>
+			exec('list_tags', async () => {
+				const rows = await notes.listTags(scope);
+				const lines = rows.map((t) => `- #${t.tag} (${t.count})`);
+				return text(lines.length ? fence('tag list', lines.join('\n')) : '(no tags)', {
+					tags: rows
+				});
+			})
+	);
+
+	server.registerTool(
+		'get_note_metadata',
+		{
+			title: 'Note details',
+			description:
+				'Metadata of a note without its content: front matter, tags, outgoing links, backlinks, headings, size, version and dates.',
+			inputSchema: z.object({ path }),
+			annotations: READ_ONLY
+		},
+		async ({ path }) =>
+			exec('get_note_metadata', async () => {
+				const meta = await notes.getNoteMetadata(scope, path);
+				// Front matter, tags, links and headings are written by people: data, fenced.
+				return text(fence('note metadata', JSON.stringify(meta, null, 1)), {
+					result: meta as unknown as Record<string, unknown>
+				});
+			})
+	);
+
+	server.registerTool(
+		'search_notes',
+		{
+			title: 'Search notes',
+			description:
+				'Search note text and paths. Returns paths with a short plain-text excerpt around the matches, each match between **.',
+			inputSchema: z.object({
+				query: z
+					.string()
+					.min(1)
+					.describe('Words to search. Use quotes for a phrase, - to exclude a word.'),
+				limit: z.number().int().min(1).max(100).optional()
+			}),
+			annotations: READ_ONLY
+		},
+		async ({ query, limit }) =>
+			exec('search_notes', async () => {
+				const hits = await notes.searchNotes(scope, query, limit);
+				const lines = hits.map((h) => `- ${h.path}\n  ${h.excerpt}`);
+				return text(lines.length ? fence('search results', lines.join('\n')) : '(no matches)', {
+					hits: hits.map(({ path, excerpt }) => ({ path, excerpt }))
+				});
+			})
+	);
+
+	if (!scope.canWrite) return server;
+
+	server.registerTool(
+		'write_note',
+		{
+			title: 'Write a note',
+			description:
+				'Create a note, or replace the whole content of an existing one. Read first if you need to keep existing content; prefer edit_note for changes.',
+			inputSchema: z.object({
+				path,
+				content: z.string().describe('Full markdown content of the note'),
+				expected_version: expectedVersion
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: true,
+				openWorldHint: false
+			}
+		},
+		async ({ path, content, expected_version }) =>
+			exec('write_note', async () => {
+				const r = await notes.writeNote(scope, path, content, {
+					expectedVersion: expected_version
+				});
+				// A factual line once the notebook nears its plan limit (own notes only).
+				const usage =
+					r.created && !notes.isSharedPath(r.path) ? await noteUsageLine(scope.userId) : null;
+				const summary = `${r.created ? 'Created' : 'Updated'} ${r.path} (version ${r.version})`;
+				return text(usage ? `${summary}\n${usage}` : summary, { ...r, usage });
+			})
+	);
+
+	server.registerTool(
+		'edit_note',
+		{
+			title: 'Edit a note',
+			description:
+				"Change part of a note. 'append' (default) adds to the end, 'prepend' adds after the front matter, 'replace' swaps old_text (must match exactly once) with content. With section, the operation applies to that section; 'replace' with a section and no old_text replaces the section body.",
+			inputSchema: z.object({
+				path,
+				content: z.string().describe('Text to add, or the replacement'),
+				operation: z.enum(['append', 'prepend', 'replace']).optional(),
+				old_text: z.string().optional().describe('For replace: exact text to swap'),
+				section,
+				expected_version: expectedVersion
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: false,
+				openWorldHint: false
+			}
+		},
+		async (args) =>
+			exec('edit_note', async () => {
+				const r = await notes.editNote(scope, args.path, {
+					operation: args.operation ?? 'append',
+					content: args.content,
+					oldText: args.old_text,
+					section: args.section,
+					expectedVersion: args.expected_version
+				});
+				return text(`Updated ${r.path} (version ${r.version})`, { ...r });
+			})
+	);
+
+	server.registerTool(
+		'move_note',
+		{
+			title: 'Move or rename a note',
+			description:
+				'Move or rename a note. Creates destination folders. Wikilinks that point to the note are updated in every note.',
+			inputSchema: z.object({
+				from: z.string().min(1).describe("Current path, e.g. 'daily/old-name.md'"),
+				to: z.string().min(1).describe("New path, e.g. 'projects/new-name.md'")
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: false,
+				openWorldHint: false
+			}
+		},
+		async ({ from, to }) =>
+			exec('move_note', async () => {
+				const r = await notes.moveNote(scope, from, to);
+				const links = r.updatedLinks.length
+					? ` Links updated in: ${r.updatedLinks.join(', ')}.`
+					: '';
+				return text(`Moved ${r.from} to ${r.to}.${links}`, { ...r });
+			})
+	);
+
+	server.registerTool(
+		'delete_note',
+		{
+			title: 'Delete a note',
+			description: 'Move a note to the recycle bin. The user can restore it from the site.',
+			inputSchema: z.object({ path }),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: true,
+				openWorldHint: false
+			}
+		},
+		async ({ path }) =>
+			exec('delete_note', async () => {
+				const r = await notes.deleteNote(scope, path);
+				return text(`Moved ${r.path} to the recycle bin.`, { ...r });
+			})
+	);
+
+	return server;
+}

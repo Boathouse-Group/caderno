@@ -1,0 +1,13 @@
+.git
+node_modules
+.svelte-kit
+build
+data
+test-results
+src/lib/paraglide
+deploy
+raw
+wiki
+.env
+.env.*
+!.env.example

@@ -1,0 +1,17 @@
+import { redirect } from '@sveltejs/kit';
+import { siteScope } from '#lib/server/notes/scope.ts';
+import { searchNotes } from '#lib/server/notes/workspace.ts';
+import { appPaths } from '#lib/paths.ts';
+import type { PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ url, locals }) => {
+	if (!locals.user) redirect(303, appPaths.login);
+	const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
+	if (!q) return { q, hits: null };
+	const hits = await searchNotes(siteScope(locals.user.id), q, 50);
+	return {
+		q,
+		// Plain text in parts, the matches marked, so the page never renders HTML.
+		hits: hits.map((h) => ({ path: h.path, parts: h.parts }))
+	};
+};

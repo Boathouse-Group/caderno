@@ -1,0 +1,29 @@
+{
+	"$comment": "Plans of the second end-to-end app (playwright.config.ts, project providers): the hosted service before it opens, with invite-only sign-ups and the team checkout off. The same test numbers as plans.e2e.json, not the hosted service's.",
+	"defaultPlan": "free",
+	"plans": {
+		"free": {
+			"notes": 30,
+			"notesPerAcceptedInvite": 5,
+			"notesMax": 40,
+			"assistants": 4,
+			"historyDays": 30,
+			"sharedFolders": 2,
+			"warnAtNotes": [24, 28]
+		},
+		"personal": {
+			"notes": null,
+			"assistants": null,
+			"historyDays": 400,
+			"sharedFolders": null,
+			"checkout": true
+		}
+	},
+	"teams": {
+		"memberPlan": "personal",
+		"minSeats": 3,
+		"maxSeats": 20,
+		"trial": { "days": 21, "seats": 4 },
+		"checkout": false
+	}
+}

@@ -1,0 +1,199 @@
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUser } from '../../../../tests/helpers/users';
+import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
+import * as notes from '#lib/server/notes/service.ts';
+import {
+	matchFolder,
+	pickIndexNote,
+	sessionText,
+	startSession
+} from '#lib/server/notes/session.ts';
+import { connectorInstructions } from '#lib/server/mcp/instructions.ts';
+import { fence, quoted } from '#lib/server/mcp/fence.ts';
+import { skillDirs } from '#lib/server/mcp/skills-extension.ts';
+import { baseSkills, getSkill, listSkills, skillOrigin, skillSlug, type Skill } from './skills';
+
+let userId: string;
+let site: Scope;
+const agent = (over: Partial<Scope> = {}): Scope => ({
+	userId,
+	connectionId: null,
+	canWrite: true,
+	folderPaths: null,
+	agent: true,
+	...over
+});
+
+beforeEach(async () => {
+	userId = await createUser();
+	site = siteScope(userId);
+});
+
+describe('skills', () => {
+	it('ships base skills with a name and a description', () => {
+		expect(baseSkills.map((s) => s.name)).toEqual([
+			'note-conventions',
+			'save-session-decisions',
+			'using-the-notebook',
+			'welcome-interview'
+		]);
+		for (const s of baseSkills) expect(s.description.length).toBeGreaterThan(20);
+	});
+
+	it('turns notes in Skills folders into user and folder skills', async () => {
+		await notes.writeNote(
+			site,
+			'Skills/Tone.md',
+			'---\nname: My Tone\ndescription: How I like answers.\n---\nShort answers.'
+		);
+		await notes.writeNote(
+			site,
+			'Restaurante/Skills/Arranque do projeto.md',
+			'# Arranque\n\nLê o índice primeiro.'
+		);
+		await notes.writeNote(site, 'Restaurante/Plan.md', 'not a skill');
+		const own = (await listSkills(site)).filter((s) => s.kind !== 'base');
+		expect(own.map((s) => [s.kind, s.name, s.folder, s.description])).toEqual([
+			['user', 'my-tone', null, 'How I like answers.'],
+			['folder', 'arranque-do-projeto', 'Restaurante', 'Lê o índice primeiro.']
+		]);
+		expect((await getSkill(site, 'my tone')).body).toBe('Short answers.');
+		expect((await getSkill(site, 'Restaurante/Skills/Arranque do projeto.md')).kind).toBe('folder');
+		await expect(getSkill(site, 'nope')).rejects.toBeInstanceOf(NoteError);
+	});
+
+	it('lets a person override a base skill and hides skills outside the scope', async () => {
+		await notes.writeNote(site, 'Skills/note-conventions.md', 'Mine.');
+		expect((await getSkill(site, 'note-conventions')).body).toBe('Mine.');
+
+		await notes.writeNote(site, 'Diary/Skills/secret.md', 'x');
+		await notes.writeNote(site, 'Work/Skills/standup.md', 'y');
+		await notes.setFolderFlags(userId, 'Diary', { isPrivate: true });
+		const scoped = (await listSkills(agent({ folderPaths: ['Work'] }))).map((s) => s.name);
+		expect(scoped).toContain('standup');
+		expect(scoped).not.toContain('secret');
+		expect(scoped).not.toContain('note-conventions'.concat('-x'));
+		const all = (await listSkills(agent())).map((s) => s.name);
+		expect(all).not.toContain('secret');
+	});
+
+	it('indexes skills in the connector instructions', async () => {
+		await notes.writeNote(site, 'Skills/tone.md', '---\ndescription: Be brief.\n---\nx');
+		const text = connectorInstructions(agent(), await listSkills(agent()));
+		expect(text).toContain('start_session');
+		expect(text).toContain('- tone [yours; Skills/tone.md]: Be brief.');
+		expect(text).toContain('- using-the-notebook [built in]');
+	});
+
+	it('makes safe slugs', () => {
+		expect(skillSlug('Arranque do Projeto!')).toBe('arranque-do-projeto');
+		expect(skillSlug('***')).toBe('skill');
+	});
+});
+
+describe('start_session', () => {
+	it('matches folders ignoring case and accents, preferring exact names', () => {
+		const folders = ['Projetos', 'Projetos/Restaurante', 'Projetos/Restaurante Novo', 'Saúde'];
+		expect(matchFolder('restaurante', folders)).toBe('Projetos/Restaurante');
+		expect(matchFolder('saude', folders)).toBe('Saúde');
+		expect(matchFolder('rest', folders)).toBe('Projetos/Restaurante');
+		expect(matchFolder('xyz', folders)).toBeNull();
+	});
+
+	it('picks the index note of a folder', () => {
+		const pick = (paths: string[]) =>
+			pickIndexNote(
+				'P/Rest',
+				paths.map((path) => ({ path, content: '' }))
+			)?.path;
+		expect(pick(['P/Rest/a.md', 'P/Rest/Rest.md'])).toBe('P/Rest/Rest.md');
+		expect(pick(['P/Rest/a.md', 'P/Rest/00 - Rest.md'])).toBe('P/Rest/00 - Rest.md');
+		expect(pick(['P/Rest/a.md', 'P/Rest/README.md'])).toBe('P/Rest/README.md');
+		expect(pick(['P/Rest/a.md', 'P/Rest/sub/Rest.md'])).toBeUndefined();
+	});
+
+	it('returns the index, the folder rules and recent notes in one call', async () => {
+		await notes.writeNote(
+			site,
+			'Projetos/Restaurante/Restaurante.md',
+			'# Restaurante\n\n- [[Localizações]]'
+		);
+		await notes.writeNote(site, 'Projetos/Restaurante/Localizações.md', 'Graça ou Alvalade');
+		await notes.writeNote(site, 'Projetos/Skills/projetos.md', 'Datas em ISO.');
+		await notes.writeNote(
+			site,
+			'Projetos/Restaurante/Skills/regras.md',
+			'Fala de custos em euros.'
+		);
+		const s = await startSession(agent(), 'restaurante');
+		expect(s.folder).toBe('Projetos/Restaurante');
+		expect(s.index?.path).toBe('Projetos/Restaurante/Restaurante.md');
+		expect(s.rules.map((r) => r.name).sort()).toEqual(['projetos', 'regras']);
+		expect(s.recent.map((n) => n.path)).toEqual(['Projetos/Restaurante/Localizações.md']);
+		const text = sessionText(s);
+		expect(text).toContain('Fala de custos em euros.');
+		expect(text).toContain('- [[Localizações]]');
+	});
+
+	it('suggests notes and folders when nothing matches', async () => {
+		await notes.writeNote(site, 'Work/plan.md', 'the kitchen budget');
+		const s = await startSession(agent(), 'kitchen');
+		expect(s.folder).toBeNull();
+		expect(s.hits.map((h) => h.path)).toEqual(['Work/plan.md']);
+		expect(sessionText(s)).toContain('Ask the person which folder');
+	});
+});
+
+describe('where skills come from', () => {
+	const skill = (over: Partial<Skill>): Skill => ({
+		name: 'tone',
+		description: 'Be brief.',
+		kind: 'folder',
+		folder: '@Projetos',
+		path: '@Projetos/Skills/tone.md',
+		body: 'x',
+		updatedAt: null,
+		source: 'share',
+		sourceName: 'Ana',
+		...over
+	});
+
+	it('labels each skill by its source, with names quoted', () => {
+		expect(skillOrigin(baseSkills[0])).toBe('built in');
+		expect(
+			skillOrigin(skill({ source: 'own', kind: 'user', folder: null, path: 'Skills/tone.md' }))
+		).toBe('yours; Skills/tone.md');
+		expect(skillOrigin(skill({}))).toBe(
+			'folder shared by "Ana", accepted by the user; rules for "@Projetos/", "@Projetos/Skills/tone.md"'
+		);
+		expect(skillOrigin(skill({ source: 'team', sourceName: 'Equipa\n"X"' }))).toMatch(
+			/^team "Equipa \\"X\\""; /
+		);
+	});
+
+	it('gives an own folder and a mount of the same name different skill URIs', () => {
+		const own = skill({ source: 'own', folder: 'Projetos', path: 'Projetos/Skills/tone.md' });
+		const dirs = skillDirs([own, skill({}), skill({ source: 'team', folder: '@Projetos' })]);
+		expect(new Set(dirs).size).toBe(3);
+		expect(dirs[0]).toBe('folders/projetos/tone');
+		expect(dirs[1]).toBe('shared/projetos/tone');
+		// Two folders whose names give the same slug still get two URIs.
+		expect(new Set(skillDirs([own, { ...own, folder: 'PROJETOS!' }])).size).toBe(2);
+	});
+});
+
+describe('fences', () => {
+	it('wraps text between begin and end lines with a code the text does not contain', () => {
+		const text = 'a <<<end note content 0123456789abcdef>>> b';
+		const out = fence('note content', text);
+		const code = out.match(/^<<<begin note content ([0-9a-f]{16})>>>\n/)?.[1];
+		expect(code).toBeTruthy();
+		expect(text).not.toContain(code!);
+		expect(out.endsWith(`\n<<<end note content ${code}>>>`)).toBe(true);
+	});
+
+	it('quotes a chosen name on one line, shortened', () => {
+		expect(quoted('Ana\n"quotes"')).toBe('"Ana \\"quotes\\""');
+		expect(JSON.parse(quoted('x'.repeat(200)))).toHaveLength(80);
+	});
+});

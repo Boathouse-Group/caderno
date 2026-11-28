@@ -1,0 +1,86 @@
+<script lang="ts">
+	import '@fontsource-variable/fraunces';
+	import '@fontsource-variable/dm-sans';
+	import './layout.css';
+	import { onNavigate } from '$app/navigation';
+	import { page } from '$app/state';
+	import { PUBLIC_APP_NAME } from '$app/env/public';
+	import favicon from '#lib/assets/favicon.svg';
+	import { m } from '#lib/paraglide/messages.js';
+	import SiteHeader from '#lib/components/site/SiteHeader.svelte';
+	import SiteFooter from '#lib/components/site/SiteFooter.svelte';
+	import { isPublicRoute } from '#lib/components/site/public-routes.ts';
+	import { pageTransition } from '#lib/components/site/page-transition.ts';
+	import { live, liveRegionReady } from '#lib/components/ui/live.svelte.ts';
+	import { onMount } from 'svelte';
+	import { prefersReducedMotion } from 'svelte/motion';
+	import type { LayoutProps } from './$types';
+
+	let { data, children }: LayoutProps = $props();
+
+	onMount(liveRegionReady);
+
+	// The page transition, by the View Transitions API: the styles in layout.css. It starts once
+	// the new page's data is in, so it never makes the page wait; with reduced motion, or in a
+	// browser without the API, the page swaps at once.
+	let running: ViewTransition | undefined;
+
+	onNavigate((navigation) => {
+		const kind = pageTransition(navigation.from, navigation.to);
+		if (!kind || prefersReducedMotion.current) return;
+		if (typeof document.startViewTransition !== 'function') return;
+		const root = document.documentElement;
+		root.dataset.pageTransition = kind;
+		return new Promise<void>((ready) => {
+			const transition = document.startViewTransition(async () => {
+				ready();
+				// A navigation cancelled or failed still shows what is on screen.
+				await navigation.complete.catch(() => undefined);
+			});
+			running = transition;
+			// Skipped (another navigation, a hidden tab), the page has still changed.
+			transition.ready.catch(() => undefined);
+			const done = () => {
+				ready();
+				if (running !== transition) return;
+				running = undefined;
+				delete root.dataset.pageTransition;
+			};
+			transition.finished.then(done, done);
+		});
+	});
+</script>
+
+<svelte:head>
+	<link rel="icon" href={favicon} type="image/svg+xml" />
+	<link rel="icon" href="/favicon-32.png" sizes="32x32" type="image/png" />
+	<link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+	<link rel="manifest" href="/manifest.webmanifest" />
+	<title>{PUBLIC_APP_NAME}</title>
+	<meta name="theme-color" content="#FFFFFF" />
+</svelte:head>
+
+<div class="flex min-h-dvh flex-col">
+	<a
+		href="#main"
+		class="sr-only rounded-control bg-surface text-button font-semibold shadow-card focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-60 focus:border focus:border-line focus:px-4 focus:py-2.5"
+		data-testid="skip-link"
+	>
+		{m.nav_skip()}
+	</a>
+	<SiteHeader user={data.user} />
+
+	<main id="main" tabindex="-1" class="flex flex-1 flex-col focus:outline-none">
+		{@render children()}
+	</main>
+
+	<SiteFooter
+		variant={isPublicRoute(page.route.id) ? 'full' : 'short'}
+		word={page.route.id === '/'}
+		legal={data.legal}
+	/>
+</div>
+
+<div class="sr-only" aria-live="polite" aria-atomic="true" data-testid="live-region">
+	{live.text}
+</div>

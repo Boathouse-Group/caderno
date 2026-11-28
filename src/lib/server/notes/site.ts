@@ -1,0 +1,93 @@
+/**
+ * What the site's note and folder forms share: the path built from a name and a folder,
+ * which folders accept new notes, and refusals turned into codes the page can explain.
+ * The rules themselves live in the notes service; nothing here decides what is allowed.
+ */
+import { fail, type ActionFailure } from '@sveltejs/kit';
+import type { NoteActionError } from '#lib/notes/actions.ts';
+import { logger } from '#lib/server/logger.ts';
+import { LimitError } from '#lib/server/plans/plans.ts';
+import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
+import { NoteError } from './scope';
+import { isSharedPath, type WorkspaceFolder } from './workspace';
+
+/**
+ * A link from `resolve()` made absolute against the action's URL. `resolve()` may give a
+ * path relative to the request, and a form posted from another page would follow it from
+ * there.
+ */
+export function absolute(href: string, base: URL): string {
+	const url = new URL(href, base);
+	return `${url.pathname}${url.search}`;
+}
+
+/** `folder/name`, or `name` at the top. A name is one segment: no slashes. */
+export function childPath(folder: string, name: string): string {
+	const clean = name.trim();
+	if (/[/\\]/.test(clean)) throw new NoteError('invalid_path', `Invalid name: "${name}"`);
+	return folder ? `${folder}/${clean}` : clean;
+}
+
+/**
+ * Folders where the person can add notes from the site. Own folders always; in a mount,
+ * only with write access, outside protected folders and outside skills folders the person
+ * may not change. The service checks again on every write.
+ */
+export function creatableFolders(folders: WorkspaceFolder[]): string[] {
+	return folders
+		.filter(
+			(f) =>
+				!f.shared ||
+				(f.shared.access === 'write' &&
+					!f.isProtected &&
+					!(f.shared.skillsLocked && isInSkillsFolder(`${f.path}/_.md`)))
+		)
+		.map((f) => f.path);
+}
+
+export function actionError(err: unknown, shared: boolean): NoteActionError | null {
+	if (err instanceof LimitError) return { code: shared ? 'limit_shared' : 'limit', max: err.max };
+	if (!(err instanceof NoteError)) return null;
+	switch (err.code) {
+		case 'invalid_path':
+			return { code: 'name' };
+		case 'exists':
+		case 'conflict':
+			return { code: 'exists' };
+		case 'not_found':
+			return { code: 'not_found' };
+		case 'invalid_request':
+			return { code: err.reason === 'across' ? 'across' : 'same' };
+		case 'too_large':
+			return { code: 'too_large' };
+		case 'storage_full':
+			return { code: shared ? 'storage_full_shared' : 'storage_full' };
+		default:
+			return { code: err.reason ?? 'access' };
+	}
+}
+
+/** A refused change as a form failure the page shows; anything unexpected is logged. */
+export function siteFailure(
+	err: unknown,
+	path: string,
+	what: string
+): ActionFailure<{ error: NoteActionError }> {
+	const error = actionError(err, isSharedPath(path));
+	if (error) {
+		const status =
+			error.code === 'not_found'
+				? 404
+				: error.code.startsWith('limit') || error.code.startsWith('storage')
+					? 403
+					: 400;
+		return fail(status, { error });
+	}
+	logger.error({ err, path }, `${what} from the site failed`);
+	return fail(500, { error: { code: 'error' } });
+}
+
+/** An invalid form: the name is missing or too long. */
+export function invalidName(): ActionFailure<{ error: NoteActionError }> {
+	return fail(400, { error: { code: 'name' } });
+}

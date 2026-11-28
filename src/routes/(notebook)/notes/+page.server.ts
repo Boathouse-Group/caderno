@@ -1,0 +1,113 @@
+import { error, fail, redirect } from '@sveltejs/kit';
+import { ORIGIN } from '$app/env/private';
+import { getLocale } from '#lib/paraglide/runtime.js';
+import { getMilestones } from '#lib/server/onboarding/milestones.ts';
+import { applyTemplate, TEMPLATES, type TemplateName } from '#lib/server/onboarding/templates.ts';
+import { superValidate } from 'sveltekit-superforms/server';
+import { zod4 } from 'sveltekit-superforms/adapters';
+import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
+import { listFavourites, setFavourite } from '#lib/server/notes/favourites.ts';
+import { absolute, childPath, invalidName, siteFailure } from '#lib/server/notes/site.ts';
+import { createFolder, recentNotes, writeNote } from '#lib/server/notes/workspace.ts';
+import { createItemSchema, favouriteSchema } from '#lib/schemas/notes.ts';
+import { listPendingShares } from '#lib/server/sharing/sharing.ts';
+import { folderHref, noteHref } from '#lib/notes/href.ts';
+import { appPaths } from '#lib/paths.ts';
+import type { Actions, PageServerLoad } from './$types';
+
+export const load: PageServerLoad = async ({ locals, depends }) => {
+	if (!locals.user) redirect(303, appPaths.login);
+	depends('app:onboarding');
+	const [recent, favourites, milestones, pending] = await Promise.all([
+		recentNotes(siteScope(locals.user.id), 10),
+		listFavourites(locals.user.id),
+		getMilestones(locals.user.id),
+		listPendingShares(locals.user.id)
+	]);
+	const starred = new Set(favourites.map((n) => n.path));
+	return {
+		/** The person's favourites they can read now, by name. */
+		favourites: favourites.map(({ path, updatedAt }) => ({ path, updatedAt })),
+		recent: recent.map(({ path, updatedAt, version }) => ({
+			path,
+			updatedAt,
+			version,
+			favourite: starred.has(path)
+		})),
+		/** Folders shared with the person that wait for their answer. */
+		pendingShares: pending.length,
+		connectorUrl: new URL(appPaths.mcp, ORIGIN).href,
+		onboarding: {
+			connected: Boolean(milestones?.firstCallAt),
+			firstNote: milestones?.firstAgentNotePath ?? null,
+			activated: Boolean(milestones?.activatedAt),
+			templateUsed: milestones?.templateUsed ?? null
+		}
+	};
+};
+
+export const actions: Actions = {
+	createNote: async ({ request, locals, url }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(createItemSchema));
+		if (!form.valid) return invalidName();
+		let path = form.data.folder;
+		try {
+			path = childPath(form.data.folder, form.data.name);
+			// Version 0: only a note that does not exist yet.
+			const created = await writeNote(siteScope(locals.user.id), path, '', { expectedVersion: 0 });
+			path = created.path;
+		} catch (err) {
+			return siteFailure(err, path, 'creating a note');
+		}
+		redirect(303, `${absolute(noteHref(path), url)}?edit=1`);
+	},
+
+	createFolder: async ({ request, locals, url }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(createItemSchema));
+		if (!form.valid) return invalidName();
+		let path = form.data.folder;
+		try {
+			path = childPath(form.data.folder, form.data.name);
+			path = (await createFolder(siteScope(locals.user.id), path)).path;
+		} catch (err) {
+			return siteFailure(err, path, 'creating a folder');
+		}
+		redirect(303, absolute(folderHref(path), url));
+	},
+
+	favourite: async ({ request, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(favouriteSchema));
+		if (!form.valid || !form.data.path) return fail(400, { favourite: 'invalid' as const });
+		try {
+			await setFavourite(locals.user.id, form.data.path, form.data.value);
+		} catch (err) {
+			// A note the person cannot read answers as if it did not exist.
+			if (err instanceof NoteError) return fail(404, { favourite: 'not_found' as const });
+			throw err;
+		}
+		return { favourite: 'saved' as const };
+	},
+
+	template: async ({ request, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const name = (await request.formData()).get('template');
+		if (!TEMPLATES.includes(name as TemplateName)) return fail(400, { template: 'unknown' });
+		const { created, storageFull } = await applyTemplate(
+			locals.user.id,
+			name as TemplateName,
+			getLocale()
+		);
+		if (storageFull) return fail(403, { template: 'storage_full' as const });
+		// Open the template's index note: named like its folder, or index.md.
+		const isIndex = (p: string) => {
+			const [folder, file, ...rest] = p.split('/');
+			const name = file?.replace(/\.md$/i, '');
+			return rest.length === 0 && (name === folder || name === 'index');
+		};
+		const index = created.find(isIndex);
+		redirect(303, index ? noteHref(index) : appPaths.notes);
+	}
+};

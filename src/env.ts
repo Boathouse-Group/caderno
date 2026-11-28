@@ -1,0 +1,245 @@
+import { defineEnvVars } from '@sveltejs/kit/env';
+import { z } from 'zod';
+
+const optionalString = z.string().optional();
+
+/** DEV_TOOLS: `on`, `off`, or unset (the default for the mode). Anything else is an error. */
+export function parseDevTools(value: string | undefined): boolean | undefined {
+	if (value === undefined || value === '') return undefined;
+	if (value === 'on') return true;
+	if (value === 'off') return false;
+	throw new Error('DEV_TOOLS must be `on` or `off`');
+}
+
+const rateRule = z.object({
+	max: z.int().positive(),
+	window: z.int().positive(),
+	lockout: z.int().positive().optional()
+});
+
+/** RATE_LIMITS: unset (the defaults), `off`, or a JSON object of rules by name. */
+export function parseRateLimits(
+	value: string | undefined
+): 'off' | Record<string, z.infer<typeof rateRule>> | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	if (value.trim() === 'off') return 'off';
+	let parsed: unknown;
+	try {
+		parsed = JSON.parse(value);
+	} catch {
+		throw new Error('RATE_LIMITS must be `off` or a JSON object');
+	}
+	const result = z.record(z.string(), rateRule).safeParse(parsed);
+	if (!result.success) {
+		throw new Error(
+			'RATE_LIMITS must map limit names to {"max": <requests>, "window": <seconds>, "lockout"?: <seconds>}'
+		);
+	}
+	return result.data;
+}
+
+/**
+ * BODY_SIZE_LIMIT, as adapter-node reads it: bytes, with an optional K, M or G suffix, or
+ * `Infinity`. Unset: undefined (adapter-node then allows 512K; `vite dev` has no limit).
+ */
+export function parseBodySizeLimit(value: string | undefined): number | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	if (value.trim() === 'Infinity') return Infinity;
+	const match = value.trim().match(/^(\d+)([KMG]?)$/i);
+	if (!match) throw new Error('BODY_SIZE_LIMIT must be bytes, e.g. `52M`, or `Infinity`');
+	const unit = { '': 1, K: 1024, M: 1024 ** 2, G: 1024 ** 3 }[match[2].toUpperCase()]!;
+	return Number(match[1]) * unit;
+}
+
+/** TRUSTED_PROXIES: addresses or CIDR ranges, separated by commas. */
+export function parseTrustedProxies(value: string | undefined): string[] {
+	const entries = (value ?? '')
+		.split(',')
+		.map((s) => s.trim())
+		.filter(Boolean);
+	for (const e of entries) {
+		if (!/^[0-9a-fA-F:.]+(\/\d{1,3})?$/.test(e)) {
+			throw new Error(`TRUSTED_PROXIES: "${e}" is not an IP address or a CIDR range`);
+		}
+	}
+	return entries;
+}
+
+/** SUPPORT_EMAIL: an email address, or empty for none. */
+export const supportEmail = z.preprocess(
+	(value: string | undefined) => value || undefined,
+	z.email().optional()
+);
+
+export const variables = defineEnvVars({
+	DATABASE_URL: {
+		description: 'PostgreSQL connection string, e.g. `postgres://user:pass@localhost:5432/db`.',
+		schema: z.string().regex(/^postgres(ql)?:\/\//, 'must be a postgres:// URL')
+	},
+	ORIGIN: {
+		description:
+			'Public base URL of the app, e.g. `https://notes.example.com`. Used as OAuth issuer and MCP resource.',
+		schema: z.url()
+	},
+	BETTER_AUTH_SECRET: {
+		description: 'Secret for signing sessions and OAuth state. At least 32 random characters.',
+		schema: z.string().min(32)
+	},
+	SMTP_HOST: {
+		description:
+			'SMTP server host for outgoing email. Empty: personal-use mode, where emails (sign-in links included) are written to the server log instead.',
+		schema: optionalString
+	},
+	SMTP_PORT: {
+		description: 'SMTP server port.',
+		schema: (value) => {
+			const port = Number(value ?? 587);
+			if (!Number.isInteger(port) || port <= 0) throw new Error('SMTP_PORT must be a port number');
+			return port;
+		}
+	},
+	SMTP_SECURE: {
+		description: '`true` for implicit TLS (port 465). STARTTLS is negotiated otherwise.',
+		schema: (value) => value === 'true'
+	},
+	SMTP_USER: {
+		description: 'SMTP username. Leave empty for no authentication.',
+		schema: optionalString
+	},
+	SMTP_PASS: { description: 'SMTP password.', schema: optionalString },
+	MAIL_FROM: {
+		description: 'Sender address, e.g. `Notebook <hello@example.com>`.',
+		schema: z.string().default('Notebook <no-reply@localhost>')
+	},
+	PLANS_CONFIG: {
+		description:
+			'Path to the JSON file with the plans of the hosted service (see config/plans.example.json). Unset on self-hosted installs: no limits.',
+		schema: optionalString
+	},
+	SIGNUPS: {
+		description:
+			'Who may create an account: `open` (anyone) or `invite-only` (people a member shared a folder with, and the addresses in SIGNUP_ALLOW). Unset: open on the hosted service, invite-only on a self-hosted install.',
+		schema: z.preprocess((value) => value || undefined, z.enum(['open', 'invite-only']).optional())
+	},
+	SIGNUP_ALLOW: {
+		description:
+			'With invite-only sign-ups: emails and `@domain` entries, separated by commas, that may create an account.',
+		schema: optionalString
+	},
+	TEAM_CREATION: {
+		description:
+			'Who may create a team on a self-hosted install: `admin` (the instance admin, the default), `everyone` or `off`. Teams there have no trial, checkout or seat limit. Ignored on the hosted service, where the team plan in PLANS_CONFIG decides.',
+		schema: z.preprocess(
+			(value) => value || undefined,
+			z.enum(['admin', 'everyone', 'off']).default('admin')
+		)
+	},
+	SETTINGS_FILE: {
+		description:
+			'JSON file where the setup wizard and the instance settings page save their choices; scripts/start.ts loads it at start. Unset: settings cannot be saved from the app.',
+		schema: optionalString
+	},
+	SETTINGS_FROM_ENV: {
+		description:
+			'Set by scripts/start.ts: the settings fixed by the environment, shown read-only in the app.',
+		schema: optionalString
+	},
+	SETTINGS_RESTART: {
+		description:
+			'Set by scripts/start.ts (`on`): the app may exit so that it starts again with new settings.',
+		schema: (value) => value === 'on'
+	},
+	EMAIL_FLOWS_CONFIG: {
+		description:
+			'Optional JSON file that overrides lifecycle email categories, delays and on/off (see src/lib/server/emails/flows.ts).',
+		schema: optionalString
+	},
+	EMAIL_SCHEDULER: {
+		description: '`off` stops the timed lifecycle emails in this process (tests, extra instances).',
+		schema: (value) => value !== 'off'
+	},
+	DEV_TOOLS: {
+		description:
+			'`on` turns on development-only tools: simulating a failed payment and running the email scheduler at a chosen moment (`POST /dev/email-tick`). `off` turns them off. Unset: on under `pnpm dev`, off in a build. Any other value stops the start. Never on in production.',
+		schema: parseDevTools
+	},
+	PRICING_CONFIG: {
+		description:
+			'Optional JSON file with the public prices: a currency and, per plan, the amounts of a month and a year and whether they include VAT (see config/pricing.example.json). Without it the pricing page shows the plans without prices.',
+		schema: optionalString
+	},
+	CONTACT_EMAIL: {
+		description:
+			'Where the "Talk to us" form for companies is sent. Without it the form is hidden.',
+		schema: optionalString
+	},
+	SUPPORT_EMAIL: {
+		description:
+			'Address people write to for help, shown in the connector documentation, e.g. `support@example.com`. Unset or empty: the documentation has no support line.',
+		schema: supportEmail
+	},
+	BODY_SIZE_LIMIT: {
+		description:
+			"The largest request body the production server (adapter-node) accepts, e.g. `52M`: the zip import needs its 50 MB and the form around it. The image, compose file and Helm chart set `52M`. Unset: adapter-node's 512K. The import page states the smaller of this and the import's own limit.",
+		schema: parseBodySizeLimit
+	},
+	TRUSTED_PROXIES: {
+		description:
+			'Reverse proxies whose X-Forwarded-For header is believed, as IP addresses or CIDR ranges separated by commas, e.g. `10.42.0.0/16` for an ingress controller. The client address is the right-most address in X-Forwarded-For that is not one of these proxies, read only when the request itself comes from one of them. Unset: no proxy is trusted and the client address is the address of the connection.',
+		schema: parseTrustedProxies
+	},
+	RATE_LIMITS: {
+		description:
+			'Overrides the request limits (src/lib/server/rate-limit/rules.ts) as a JSON object, e.g. `{"signin_ip":{"max":60,"window":900}}`: `max` requests per `window` seconds, and for password attempts a `lockout` in seconds. `off` turns every limit off, Better Auth\'s included. Unset: the defaults.',
+		schema: parseRateLimits
+	},
+	OPENAI_APPS_CHALLENGE: {
+		description:
+			'Token served at /.well-known/openai-apps-challenge to prove domain control to the ChatGPT apps directory.',
+		schema: optionalString
+	},
+	REVIEW_ACCOUNT_EMAIL: {
+		description:
+			'Email of the account directory reviewers sign in with, using REVIEW_ACCOUNT_PASSWORD instead of a magic link. Unset: off.',
+		schema: optionalString
+	},
+	REVIEW_ACCOUNT_PASSWORD: {
+		description: 'Password of the review account, at least 16 characters. Unset: off.',
+		schema: (value) => {
+			if (value && value.length < 16)
+				throw new Error('REVIEW_ACCOUNT_PASSWORD must have at least 16 characters');
+			return value || undefined;
+		}
+	},
+	OIDC_CLIENT_ID: {
+		description:
+			'Client id of the OpenID Connect provider people may sign in with (Google by default, see OIDC_ISSUER). Sign-in with a provider is on only when OIDC_CLIENT_ID and OIDC_CLIENT_SECRET are both set.',
+		schema: optionalString
+	},
+	OIDC_CLIENT_SECRET: {
+		description:
+			'Client secret of the OpenID Connect provider. Unset: sign-in with a provider is off.',
+		schema: optionalString
+	},
+	OIDC_ISSUER: {
+		description:
+			'Issuer of the OpenID Connect provider, e.g. `https://keycloak.example.com/realms/home`; its discovery document is read from `<issuer>/.well-known/openid-configuration`. Unset: Google (`https://accounts.google.com`).',
+		schema: z.preprocess((value) => value || undefined, z.url().optional())
+	},
+	OIDC_NAME: {
+		description:
+			'Name of the provider on the sign-in button, e.g. `Keycloak`. Unset: `Google` for Google, otherwise the host of OIDC_ISSUER.',
+		schema: optionalString
+	},
+	PUBLIC_SOURCE_URL: {
+		description:
+			'Public repository of the source code, linked from the site footer and the self-hosted page.',
+		public: true,
+		schema: z.url().default('https://github.com/Boathouse-Group/caderno')
+	},
+	PUBLIC_APP_NAME: {
+		description: 'Product name shown in the UI, emails and connector instructions.',
+		public: true,
+		schema: z.string().min(1).default('Caderno')
+	}
+});

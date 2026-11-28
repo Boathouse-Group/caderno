@@ -1,0 +1,223 @@
+import { splitFrontmatter, noteNameFromPath } from '#lib/markdown/extract.ts';
+import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
+import { notesWithContent } from '#lib/server/notes/service.ts';
+import {
+	mountPath,
+	mountsForScope,
+	scopeInMount,
+	skillsFingerprint,
+	type Mount
+} from '#lib/server/sharing/sharing.ts';
+
+import { SKILLS_FOLDER } from './constants';
+
+export { SKILLS_FOLDER };
+
+const baseFiles = import.meta.glob<string>('./base/*.md', {
+	query: '?raw',
+	import: 'default',
+	eager: true
+});
+
+export interface Skill {
+	/** Lowercase, hyphenated identifier; unique within its folder. */
+	name: string;
+	description: string;
+	/** `base` ships with the product; `user` lives in `Skills/`; `folder` in `<folder>/Skills/`. */
+	kind: 'base' | 'user' | 'folder';
+	/** The folder a folder skill applies to. */
+	folder: string | null;
+	/** Path of the note, for user and folder skills. */
+	path: string | null;
+	/** The skill text without its front matter. */
+	body: string;
+	updatedAt: Date | null;
+	/**
+	 * Who the skill comes from: the product (`base`), the person's own notebook (`own`), a
+	 * folder someone shared whose skills the person accepted (`share`), or their team (`team`).
+	 */
+	source: 'base' | 'own' | 'share' | 'team';
+	/** The sharer's name, or the team's name. */
+	sourceName: string | null;
+}
+
+/** "Arranque do Projeto!" -> "arranque-do-projeto". */
+export function skillSlug(text: string): string {
+	return (
+		text
+			.normalize('NFD')
+			.replace(/\p{Diacritic}/gu, '')
+			.toLowerCase()
+			.replace(/[^a-z0-9]+/g, '-')
+			.replace(/^-+|-+$/g, '')
+			.slice(0, 64) || 'skill'
+	);
+}
+
+function firstParagraph(body: string): string {
+	const paragraph = body
+		.split(/\n\s*\n/)
+		.map((p) => p.trim())
+		.find((p) => p && !p.startsWith('#'));
+	return (paragraph ?? '').replace(/\s+/g, ' ').slice(0, 300);
+}
+
+function fromContent(
+	content: string,
+	fallbackName: string
+): Pick<Skill, 'name' | 'description' | 'body'> {
+	const { frontmatter, body } = splitFrontmatter(content);
+	const name =
+		typeof frontmatter.name === 'string' && frontmatter.name.trim()
+			? skillSlug(frontmatter.name)
+			: skillSlug(fallbackName);
+	const description =
+		typeof frontmatter.description === 'string' && frontmatter.description.trim()
+			? frontmatter.description.trim()
+			: firstParagraph(body);
+	return { name, description, body: body.trim() };
+}
+
+export const baseSkills: Skill[] = Object.entries(baseFiles)
+	.map(([file, content]) => ({
+		...fromContent(content, noteNameFromPath(file)),
+		kind: 'base' as const,
+		folder: null,
+		path: null,
+		updatedAt: null,
+		source: 'base' as const,
+		sourceName: null
+	}))
+	.sort((a, b) => a.name.localeCompare(b.name));
+
+/** The folder a skill note applies to: '' for `Skills/x.md`, 'Work' for `Work/Skills/x.md`. */
+export function skillFolderOf(path: string): string | null {
+	const parts = path.split('/');
+	if (parts.length < 2 || parts[parts.length - 2] !== SKILLS_FOLDER) return null;
+	return parts.slice(0, -2).join('/');
+}
+
+/** Every skill the scope can see: base skills, then the person's, then per-folder ones. */
+/** Skills written in a notebook (own, or a shared folder seen through `scope`). */
+async function notebookSkills(scope: Scope): Promise<Skill[]> {
+	const notes = await notesWithContent(scope, { folderNamed: SKILLS_FOLDER, limit: 500 });
+	const own: Skill[] = [];
+	for (const n of notes) {
+		const folder = skillFolderOf(n.path);
+		if (folder === null) continue;
+		own.push({
+			...fromContent(n.content, noteNameFromPath(n.path)),
+			kind: folder === '' ? 'user' : 'folder',
+			folder: folder === '' ? null : folder,
+			path: n.path,
+			updatedAt: n.updatedAt,
+			source: 'own',
+			sourceName: null
+		});
+	}
+	own.sort(
+		(a, b) => (a.folder ?? '').localeCompare(b.folder ?? '') || a.name.localeCompare(b.name)
+	);
+	return own;
+}
+
+export interface SharedSkills {
+	mount: Mount;
+	skills: Skill[];
+	/** What the recipient must accept for these skills to become active. */
+	fingerprint: string;
+	accepted: boolean;
+}
+
+/**
+ * Skills that live in folders shared with the person. They are text written by someone
+ * else, so they only become active once the recipient accepts this exact set. Team skills
+ * are active for every member at once: only team admins can write them.
+ */
+export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
+	const result: SharedSkills[] = [];
+	for (const m of await mountsForScope(scope)) {
+		const skills = (await notebookSkills(scopeInMount(scope, m))).map((k) => ({
+			...k,
+			kind: 'folder' as const,
+			folder: mountPath(m, k.folder ?? m.folderPath),
+			path: k.path ? mountPath(m, k.path) : null,
+			source: m.kind,
+			sourceName: m.ownerName
+		}));
+		if (skills.length === 0) continue;
+		const fingerprint = skillsFingerprint(skills);
+		const accepted = m.kind === 'team' || m.skillsAcceptedHash === fingerprint;
+		result.push({ mount: m, skills, fingerprint, accepted });
+	}
+	return result;
+}
+
+/** Every active skill the scope can see: base, own, and accepted ones from shared folders. */
+export async function listSkills(scope: Scope): Promise<Skill[]> {
+	const own = await notebookSkills(scope);
+	const shared = (await sharedSkills(scope)).filter((s) => s.accepted).flatMap((s) => s.skills);
+	return [...baseSkills, ...own, ...shared];
+}
+
+/** Finds a skill by name or by note path. A name shared by several skills needs the path. */
+export async function getSkill(scope: Scope, nameOrPath: string): Promise<Skill> {
+	const wanted = nameOrPath.trim();
+	const skills = await listSkills(scope);
+	const byPath = skills.find((s) => s.path && s.path.toLowerCase() === wanted.toLowerCase());
+	if (byPath) return byPath;
+	const slug = skillSlug(wanted);
+	const matches = skills.filter((s) => s.name === slug);
+	if (matches.length === 0) throw new NoteError('not_found', `No skill named "${wanted}"`);
+	// The person's general skills (Skills/) override a built-in one with the same name;
+	// folder skills, shared ones included, never shadow a built-in skill.
+	const ambiguous = (list: Skill[]) =>
+		new NoteError(
+			'invalid_request',
+			`Several skills are named "${slug}": ${list.map((s) => s.path).join(', ')}. Pass the path.`
+		);
+	const general = matches.filter((s) => s.kind === 'user');
+	if (general.length > 1) throw ambiguous(general);
+	if (general[0]) return general[0];
+	const base = matches.find((s) => s.kind === 'base');
+	if (base) return base;
+	if (matches.length > 1) throw ambiguous(matches);
+	return matches[0];
+}
+
+/** Skills that apply inside `folder`: its own and those of every parent folder. */
+export function skillsForFolder(skills: Skill[], folder: string): Skill[] {
+	return skills.filter(
+		(s) =>
+			s.kind === 'folder' && s.folder && (folder === s.folder || folder.startsWith(`${s.folder}/`))
+	);
+}
+
+/**
+ * Where a skill comes from, in one short phrase for agents: its source first (built in,
+ * yours, a folder shared by someone, a team), then the note. Names people chose are quoted.
+ */
+export function skillOrigin(skill: Skill): string {
+	if (skill.source === 'base') return 'built in';
+	const where =
+		skill.kind === 'user'
+			? (skill.path ?? 'Skills')
+			: `rules for ${JSON.stringify(`${skill.folder}/`)}, ${JSON.stringify(skill.path)}`;
+	const name = JSON.stringify(
+		(skill.sourceName ?? '').replace(/\s+/g, ' ').trim().slice(0, 60) || 'unknown'
+	);
+	if (skill.source === 'share') return `folder shared by ${name}, accepted by the user; ${where}`;
+	if (skill.source === 'team') return `team ${name}; ${where}`;
+	return `yours; ${where}`;
+}
+
+/** The note a new skill starts from: its name and when to use it, then its title. */
+export function skillTemplate(title: string, description: string): string {
+	return `---\nname: ${skillSlug(title)}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${title}\n\n`;
+}
+
+/** `SKILL.md` content for the Skills over MCP extension: front matter `name` and `description`, then the body. */
+export function skillMarkdown(skill: Skill): string {
+	const description = skill.description.replace(/\n/g, ' ').replace(/"/g, '\\"');
+	return `---\nname: ${skill.name}\ndescription: "${description}"\n---\n\n${skill.body}\n`;
+}

@@ -1,0 +1,291 @@
+// Deleting one account and everything in it, for an operator answering a deletion request
+// (the hosted service's privacy policy). Plain SQL on postgres.js and erasable TypeScript only,
+// so Node runs it inside the image like scripts/send-issue.ts. scripts/delete-account.ts is
+// the command; wiki/operations/hosted-service.md describes the procedure.
+import type postgres from 'postgres';
+
+type Sql = postgres.Sql | postgres.TransactionSql;
+
+/** The id prefix of a team space's own account (TEAM_OWNER_ID_PREFIX in src/lib/server/teams/state.ts). */
+export const TEAM_ACCOUNT_PREFIX = 'team_';
+
+/** What goes with the account, counted before anything is deleted. */
+export const DELETED = {
+	notes: 'notes',
+	notesInBin: 'notes in the recycle bin',
+	versions: 'versions of those notes',
+	folders: 'folders',
+	sharesMade: 'folder shares made (pending or declined)',
+	sharesReceived: 'folder shares received or addressed to the email',
+	declines: 'declines remembered for the email',
+	favourites: 'favourites',
+	connections: 'connections and API tokens',
+	usageDays: 'days of connection activity',
+	oauthClients: 'manual OAuth clients',
+	othersConnections: "other people's connections through those clients (revoked)",
+	oauthTokens: 'OAuth access and refresh tokens',
+	oauthConsents: 'OAuth consents',
+	sessions: 'sessions',
+	passkeys: 'passkeys',
+	signInMethods: 'sign-in methods (magic link, provider)',
+	emailLog: 'lifecycle emails sent',
+	emailPreference: 'email preferences',
+	milestones: 'onboarding milestones',
+	plan: 'plan',
+	subscription: 'simulated subscription',
+	billingProfile: 'billing profile',
+	inviteRedemptions: 'invitation records (invited by or inviting)',
+	teamMembership: 'team membership',
+	teamInvitations: 'team invitations to the email',
+	teamTrial: 'team trial record',
+	signInLinks: 'pending sign-in links',
+	requestCounters: 'request counters with the email, the account id or a connection id in the key'
+} as const;
+
+/** What stays, and why it is shown: it still names or came from the person. */
+export const KEPT = {
+	teamEvents: 'team audit log rows that name the person (decision 0028 keeps them)',
+	versionsInOthersNotes: "versions the person wrote in other people's notes (author removed)"
+} as const;
+
+export type RefusalCode = 'team_space' | 'instance_admin' | 'last_admin' | 'shared_folders';
+
+export interface Refusal {
+	code: RefusalCode;
+	message: string;
+}
+
+export interface AccountDeletionPlan {
+	account: { id: string; email: string; createdAt: Date };
+	deletes: Record<keyof typeof DELETED, number>;
+	keeps: Record<keyof typeof KEPT, number>;
+	/** Cases that need a decision: while there is one, nothing is deleted. */
+	refusals: Refusal[];
+}
+
+export class AccountDeletionError extends Error {
+	readonly code: 'not_found' | 'ambiguous' | 'refused';
+	readonly plan: AccountDeletionPlan | null;
+
+	constructor(
+		code: 'not_found' | 'ambiguous' | 'refused',
+		message: string,
+		plan: AccountDeletionPlan | null = null
+	) {
+		super(message);
+		this.name = 'AccountDeletionError';
+		this.code = code;
+		this.plan = plan;
+	}
+}
+
+function normalizeEmail(email: string): string {
+	return email.trim().toLowerCase();
+}
+
+/**
+ * The `rate_limit` rows to delete, as a condition. The limiter lowercases every subject
+ * (`enforce` in src/lib/server/rate-limit/limiter.ts) and builds keys as `<limit>:<subject>`,
+ * where a subject can be a pair (`share_pair:<owner id>:<email>`). A key matches when any of
+ * its `:`-separated parts after the limit's name is the email, the account id or the id of one
+ * of its connections, compared in lower case. Only a whole part matches, so another person's
+ * key that merely contains the email or the id stays.
+ */
+function counterKeyIsTheirs(sql: Sql, id: string, em: string) {
+	return sql`(string_to_array(lower(rate_limit.key), ':'))[2:] && (
+		array[${em}::text, ${id.toLowerCase()}::text]
+		|| array(select lower(c.id::text) from connection c where c.user_id = ${id}))`;
+}
+
+async function findAccount(
+	sql: Sql,
+	email: string,
+	lock: boolean
+): Promise<AccountDeletionPlan['account']> {
+	const rows = lock
+		? await sql<AccountDeletionPlan['account'][]>`
+				select id, email, created_at as "createdAt" from "user"
+				where lower(email) = ${normalizeEmail(email)} for update`
+		: await sql<AccountDeletionPlan['account'][]>`
+				select id, email, created_at as "createdAt" from "user"
+				where lower(email) = ${normalizeEmail(email)}`;
+	if (rows.length === 0) throw new AccountDeletionError('not_found', `No account has ${email}.`);
+	if (rows.length > 1) {
+		throw new AccountDeletionError(
+			'ambiguous',
+			`${rows.length} accounts match ${email} when case is ignored; delete by hand.`
+		);
+	}
+	return rows[0];
+}
+
+async function countsFor(
+	sql: Sql,
+	id: string,
+	email: string
+): Promise<Pick<AccountDeletionPlan, 'deletes' | 'keeps'>> {
+	const em = normalizeEmail(email);
+	const [row] = await sql<Record<keyof typeof DELETED | keyof typeof KEPT, number>[]>`
+		select
+			(select count(*) from note where owner_id = ${id} and deleted_at is null)::int as "notes",
+			(select count(*) from note where owner_id = ${id} and deleted_at is not null)::int as "notesInBin",
+			(select count(*) from note_version v join note n on n.id = v.note_id
+				where n.owner_id = ${id})::int as "versions",
+			(select count(*) from folder where owner_id = ${id})::int as "folders",
+			(select count(*) from share where owner_id = ${id} and status <> 'accepted')::int as "sharesMade",
+			(select count(*) from share where owner_id <> ${id}
+				and (grantee_id = ${id} or lower(grantee_email) = ${em}))::int as "sharesReceived",
+			(select count(*) from share_decline where lower(grantee_email) = ${em})::int as "declines",
+			(select count(*) from favourite where user_id = ${id})::int as "favourites",
+			(select count(*) from connection where user_id = ${id})::int as "connections",
+			(select count(*) from connection_usage u join connection c on c.id = u.connection_id
+				where c.user_id = ${id})::int as "usageDays",
+			(select count(*) from oauth_client where user_id = ${id})::int as "oauthClients",
+			(select count(*) from connection c
+				where c.client_id in (select client_id from oauth_client where user_id = ${id})
+				and c.user_id <> ${id} and c.kind = 'oauth' and c.status <> 'revoked')::int as "othersConnections",
+			((select count(*) from oauth_access_token where user_id = ${id})
+				+ (select count(*) from oauth_refresh_token where user_id = ${id}))::int as "oauthTokens",
+			(select count(*) from oauth_consent where user_id = ${id})::int as "oauthConsents",
+			(select count(*) from session where user_id = ${id})::int as "sessions",
+			(select count(*) from passkey where user_id = ${id})::int as "passkeys",
+			(select count(*) from account where user_id = ${id})::int as "signInMethods",
+			(select count(*) from email_log where user_id = ${id})::int as "emailLog",
+			(select count(*) from email_preference where user_id = ${id})::int as "emailPreference",
+			(select count(*) from user_milestone where user_id = ${id})::int as "milestones",
+			(select count(*) from user_plan where user_id = ${id})::int as "plan",
+			(select count(*) from subscription where user_id = ${id})::int as "subscription",
+			(select count(*) from billing_profile where user_id = ${id})::int as "billingProfile",
+			(select count(*) from invite_redemption
+				where new_user_id = ${id} or inviter_id = ${id})::int as "inviteRedemptions",
+			(select count(*) from team_member where user_id = ${id})::int as "teamMembership",
+			(select count(*) from team_invitation where lower(email) = ${em})::int as "teamInvitations",
+			(select count(*) from team_trial where user_id = ${id})::int as "teamTrial",
+			(select count(*) from verification
+				where position(${`"${em}"`} in lower(value)) > 0)::int as "signInLinks",
+			(select count(*) from rate_limit where ${counterKeyIsTheirs(sql, id, em)})::int as "requestCounters",
+			(select count(*) from team_event where actor_id = ${id} or lower(subject) = ${em}
+				or position(${`<${em}>`} in lower(actor_label)) > 0)::int as "teamEvents",
+			(select count(*) from note_version v join note n on n.id = v.note_id
+				where v.actor_user_id = ${id} and n.owner_id <> ${id})::int as "versionsInOthersNotes"`;
+	const deletes = {} as AccountDeletionPlan['deletes'];
+	for (const key of Object.keys(DELETED) as (keyof typeof DELETED)[]) deletes[key] = row[key];
+	const keeps = {} as AccountDeletionPlan['keeps'];
+	for (const key of Object.keys(KEPT) as (keyof typeof KEPT)[]) keeps[key] = row[key];
+	return { deletes, keeps };
+}
+
+async function refusalsFor(sql: Sql, id: string): Promise<Refusal[]> {
+	if (id.startsWith(TEAM_ACCOUNT_PREFIX)) {
+		return [
+			{
+				code: 'team_space',
+				message:
+					"This is a team space's own account. It goes only with its team, which this script does not delete."
+			}
+		];
+	}
+	const refusals: Refusal[] = [];
+	const [admin] = await sql`select 1 from instance where admin_user_id = ${id}`;
+	if (admin) {
+		refusals.push({
+			code: 'instance_admin',
+			message:
+				"This account is the installation's admin. The installation would have no admin left."
+		});
+	}
+	const lastAdmin = await sql<{ name: string; members: number }[]>`
+		select t.name, (select count(*) from team_member a where a.team_id = t.id)::int as members
+		from team_member m join team t on t.id = m.team_id
+		where m.user_id = ${id} and m.role = 'admin'
+			and (select count(*) from team_member a where a.team_id = t.id and a.role = 'admin') <= 1`;
+	for (const t of lastAdmin) {
+		refusals.push({
+			code: 'last_admin',
+			message: `The account is the only admin of the team "${t.name}" (${t.members} member${t.members === 1 ? '' : 's'}). A team always keeps one admin.`
+		});
+	}
+	const [shared] = await sql<{ folders: number; people: number }[]>`
+		select count(distinct folder_id)::int as folders,
+			count(distinct coalesce(grantee_id, lower(grantee_email)))::int as people
+		from share where owner_id = ${id} and status = 'accepted'`;
+	if (shared.folders > 0) {
+		refusals.push({
+			code: 'shared_folders',
+			message: `The account owns ${shared.folders} folder${shared.folders === 1 ? '' : 's'} that ${shared.people} other ${shared.people === 1 ? 'person has' : 'people have'} accepted. Deleting it would delete those folders for them too, with the notes they wrote there.`
+		});
+	}
+	return refusals;
+}
+
+/** What deleting the account of `email` would delete, keep and refuse. Changes nothing. */
+export async function planAccountDeletion(sql: Sql, email: string): Promise<AccountDeletionPlan> {
+	const account = await findAccount(sql, email, false);
+	const counts = await countsFor(sql, account.id, account.email);
+	return { account, ...counts, refusals: await refusalsFor(sql, account.id) };
+}
+
+/**
+ * Deletes the account of `email` and everything in it, in one transaction, or throws and
+ * changes nothing. The account's row, its team and its shares are locked first, so nobody
+ * becomes the last admin or accepts a share between the checks and the delete.
+ */
+export async function deleteAccount(
+	sql: postgres.Sql,
+	email: string
+): Promise<AccountDeletionPlan> {
+	return sql.begin(async (tx): Promise<AccountDeletionPlan> => {
+		const account = await findAccount(tx, email, true);
+		const id = account.id;
+		const em = normalizeEmail(account.email);
+		const [member] = await tx<{ teamId: string }[]>`
+			select team_id as "teamId" from team_member where user_id = ${id}`;
+		if (member) await tx`select id from team where id = ${member.teamId} for update`;
+		await tx`select id from share where owner_id = ${id} for update`;
+		const plan: AccountDeletionPlan = {
+			account,
+			...(await countsFor(tx, id, account.email)),
+			refusals: await refusalsFor(tx, id)
+		};
+		if (plan.refusals.length > 0) {
+			throw new AccountDeletionError('refused', 'The account needs a decision first.', plan);
+		}
+		// Deleting a manual client revokes every connection made through it (decision 0056).
+		await tx`
+			update connection set status = 'revoked', revoked_at = now(), pending_session_id = null,
+				updated_at = now()
+			where client_id in (select client_id from oauth_client where user_id = ${id})
+				and user_id <> ${id} and kind = 'oauth' and status <> 'revoked'`;
+		// Rows that hold the email without a reference to the account.
+		await tx`delete from share where owner_id <> ${id} and lower(grantee_email) = ${em}`;
+		await tx`delete from share_decline where lower(grantee_email) = ${em}`;
+		await tx`delete from team_invitation where lower(email) = ${em}`;
+		await tx`delete from verification where position(${`"${em}"`} in lower(value)) > 0`;
+		await tx`delete from rate_limit where ${counterKeyIsTheirs(tx, id, em)}`;
+		// Everything else references the account and goes with it (on delete cascade); versions
+		// in other people's notes and the team audit log keep their rows without the reference.
+		await tx`delete from "user" where id = ${id}`;
+		return plan;
+	});
+}
+
+/** The plan as lines for the terminal. */
+export function formatPlan(plan: AccountDeletionPlan): string {
+	const lines = [
+		`Account ${plan.account.id} <${plan.account.email}>, created ${plan.account.createdAt.toISOString()}`,
+		'Deleted with it:'
+	];
+	for (const [key, label] of Object.entries(DELETED)) {
+		const n = plan.deletes[key as keyof typeof DELETED];
+		if (n > 0) lines.push(`  ${String(n).padStart(6)}  ${label}`);
+	}
+	lines.push('Kept:');
+	for (const [key, label] of Object.entries(KEPT)) {
+		lines.push(`  ${String(plan.keeps[key as keyof typeof KEPT]).padStart(6)}  ${label}`);
+	}
+	if (plan.refusals.length > 0) {
+		lines.push('Refused, needs a decision first:');
+		for (const r of plan.refusals) lines.push(`  - [${r.code}] ${r.message}`);
+	}
+	return lines.join('\n');
+}

@@ -1,0 +1,19 @@
+{
+	"extends": "$app/tsconfig",
+	"compilerOptions": {
+		"strict": true,
+		"types": ["$app/types", "node"],
+		"allowImportingTsExtensions": true
+	},
+	"include": [
+		"src",
+		"scripts",
+		"tests",
+		"vite.config.ts",
+		"prettier.config.js",
+		"eslint.config.js",
+		"playwright.config.ts",
+		"playwright.selfhost.config.ts",
+		"drizzle.config.ts"
+	]
+}

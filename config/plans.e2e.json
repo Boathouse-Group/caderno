@@ -1,0 +1,29 @@
+{
+	"$comment": "Plans used by the development server and the end-to-end tests. Test numbers, not the hosted service's.",
+	"defaultPlan": "free",
+	"plans": {
+		"free": {
+			"notes": 30,
+			"notesPerAcceptedInvite": 5,
+			"notesMax": 40,
+			"assistants": 4,
+			"historyDays": 30,
+			"sharedFolders": 2,
+			"warnAtNotes": [24, 28]
+		},
+		"personal": {
+			"notes": null,
+			"assistants": null,
+			"historyDays": 400,
+			"sharedFolders": null,
+			"checkout": true
+		}
+	},
+	"teams": {
+		"memberPlan": "personal",
+		"minSeats": 3,
+		"maxSeats": 20,
+		"trial": { "days": 21, "seats": 4 },
+		"checkout": true
+	}
+}

@@ -1,0 +1,74 @@
+import { m } from '#lib/paraglide/messages.js';
+import { MAX_NOTE_KB } from './limits.ts';
+
+/** Why the site refused to create, rename, move or delete a note or a folder. */
+export type NoteActionCode =
+	| 'name'
+	| 'exists'
+	| 'not_found'
+	| 'same'
+	| 'access'
+	| 'protected'
+	| 'skills_team'
+	| 'skills_share'
+	| 'marked'
+	| 'shared'
+	| 'hidden'
+	| 'mount_root'
+	| 'across'
+	| 'limit'
+	| 'limit_shared'
+	| 'storage_full'
+	| 'storage_full_shared'
+	| 'too_large'
+	| 'error';
+
+export interface NoteActionError {
+	code: NoteActionCode;
+	/** The note limit, for `limit` and `limit_shared`. */
+	max?: number;
+}
+
+/** The refusal in plain words, for a note or for a folder. */
+export function noteActionMessage(error: NoteActionError, kind: 'note' | 'folder'): string {
+	switch (error.code) {
+		case 'name':
+			return m.notes_action_name();
+		case 'exists':
+			return kind === 'note' ? m.notes_action_exists_note() : m.notes_action_exists_folder();
+		case 'not_found':
+			return m.notes_action_not_found();
+		case 'same':
+			return m.notes_action_same();
+		case 'access':
+			return m.notes_action_access();
+		case 'protected':
+			return m.notes_action_protected();
+		case 'skills_team':
+			return m.notes_action_skills_team();
+		case 'skills_share':
+			return m.notes_action_skills_share();
+		case 'marked':
+			return m.notes_action_marked();
+		case 'shared':
+			return m.notes_action_shared();
+		case 'hidden':
+			return m.notes_action_hidden();
+		case 'mount_root':
+			return m.notes_action_mount_root();
+		case 'across':
+			return m.notes_action_across();
+		case 'limit':
+			return m.limit_notes({ max: error.max ?? 0 });
+		case 'limit_shared':
+			return m.notes_action_limit_shared({ max: error.max ?? 0 });
+		case 'storage_full':
+			return m.storage_full();
+		case 'storage_full_shared':
+			return m.storage_full_shared();
+		case 'too_large':
+			return m.notes_too_large({ kb: MAX_NOTE_KB });
+		default:
+			return m.notes_action_error();
+	}
+}

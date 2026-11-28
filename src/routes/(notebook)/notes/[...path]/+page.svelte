@@ -1,0 +1,537 @@
+<script lang="ts">
+	import { onMount, untrack, type Component } from 'svelte';
+	import type { Attachment } from 'svelte/attachments';
+	import { bindHold } from '@ui-sdk/core';
+	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
+	import { superForm } from 'sveltekit-superforms';
+	import type { Infer } from 'sveltekit-superforms';
+	import { invalidateAll, replaceState } from '$app/navigation';
+	import { page } from '$app/state';
+	import FolderInput from '@lucide/svelte/icons/folder-input';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
+	import X from '@lucide/svelte/icons/x';
+	import {
+		AlertDialog,
+		AlertDialogBackdrop,
+		AlertDialogClose,
+		AlertDialogContent,
+		AlertDialogDescription,
+		AlertDialogTitle
+	} from '@ui-sdk/svelte/alert-dialog';
+	import {
+		Dialog,
+		DialogBackdrop,
+		DialogClose,
+		DialogContent,
+		DialogTitle
+	} from '@ui-sdk/svelte/dialog';
+	import { noteActionMessage } from '#lib/notes/actions.ts';
+	import { MAX_NOTE_KB } from '#lib/notes/limits.ts';
+	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
+	import { folderOf, noteName } from '#lib/notes/tree.ts';
+	import { folderItems } from '#lib/notes/folder-items.ts';
+	import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
+	import { Input } from '@ui-sdk/svelte/input';
+	import {
+		Select,
+		SelectContent,
+		SelectItem,
+		SelectItemIndicator,
+		SelectTrigger,
+		SelectValue
+	} from '@ui-sdk/svelte/select';
+	import Check from '@lucide/svelte/icons/check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import { PUBLIC_APP_NAME } from '$app/env/public';
+	import ChevronRight from '@lucide/svelte/icons/chevron-right';
+	import Pencil from '@lucide/svelte/icons/pencil';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import Star from '@lucide/svelte/icons/star';
+	import History from '@lucide/svelte/icons/history';
+	import Download from '@lucide/svelte/icons/download';
+	import Printer from '@lucide/svelte/icons/printer';
+	import { resolve } from '$app/paths';
+	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { enhance as kitEnhance } from '$app/forms';
+	import { m } from '#lib/paraglide/messages.js';
+	import { formatDateTime } from '#lib/format.ts';
+	import type { noteEditSchema, NoteSaveMessage } from '#lib/schemas/notes.ts';
+	import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
+	import NoteHtml from '#lib/components/notes/NoteHtml.svelte';
+	import Alert from '#lib/components/ui/Alert.svelte';
+	import Badge from '#lib/components/ui/Badge.svelte';
+	import { Button } from '@ui-sdk/svelte/button';
+	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import type { PageProps } from './$types';
+
+	let { data }: PageProps = $props();
+
+	const note = $derived(data.note);
+	const folders = $derived(note.path.split('/').slice(0, -1));
+	let editing = $state(false);
+
+	// A note inside a mount only moves inside that mount.
+	const mountRoot = $derived(note.shared ? note.path.split('/')[0] : null);
+	const bin = $derived(
+		mountRoot ? (data.folders.find((f) => f.path === mountRoot)?.kind ?? 'share') : 'own'
+	);
+	const moveTargets = $derived(
+		data.targets.filter((t) =>
+			mountRoot ? t === mountRoot || t.startsWith(`${mountRoot}/`) : !t.startsWith('@')
+		)
+	);
+	const moveChoices = $derived(folderItems(moveTargets, !mountRoot));
+	let renaming = $state(false);
+	let deleting = $state(false);
+	const renameForm = $state<DialogFormState>({ pending: false, error: null });
+	const deleteForm = $state<DialogFormState>({ pending: false, error: null });
+	let newName = $state('');
+	let newFolder = $state<string | null>('');
+	/** Set after a move: how many notes had their links updated. */
+	let movedLinks = $state<number | null>(null);
+
+	/**
+	 * The note's actions: one row of icon buttons, each named by its tooltip. Edit comes first and
+	 * is the primary one. A link has `href`; protect submits the form outside the row.
+	 */
+	interface NoteAction {
+		id: string;
+		label: string;
+		icon: Component;
+		href?: string;
+		reload?: boolean;
+		onclick?: () => void;
+		form?: string;
+		pressed?: boolean;
+		/**
+		 * A toggle whose icon shows its state, filled when on (the favourite star): its frame stays
+		 * the same in both states.
+		 */
+		filled?: boolean;
+		variant?: 'primary' | 'ghost';
+		tone?: string;
+		/** A short explanation under the name in the tooltip, which then describes the button. */
+		hint?: string;
+	}
+
+	const historyHref = $derived(
+		!note.shared
+			? resolve('/history/[...path]', { path: encodeNotePath(note.path) })
+			: note.teamHistoryPath
+				? resolve('/settings/team/history/[...path]', {
+						path: encodeNotePath(note.teamHistoryPath)
+					})
+				: null
+	);
+
+	const offered: (NoteAction | false | null)[] = $derived([
+		note.canChange && {
+			id: 'edit',
+			label: m.notes_edit(),
+			icon: Pencil,
+			onclick: startEditing,
+			variant: 'primary' as const
+		},
+		{
+			id: 'favourite',
+			label: m.notes_favourite(),
+			icon: Star,
+			form: 'note-favourite-form',
+			pressed: note.favourite,
+			filled: true
+		},
+		!note.shared &&
+			!note.protectedByFolder && {
+				id: 'protect',
+				label: m.notes_protect(),
+				icon: ShieldCheck,
+				form: 'note-protect-form',
+				pressed: note.isProtected,
+				hint: m.notes_protect_hint()
+			},
+		historyHref && { id: 'history', label: m.history_open(), icon: History, href: historyHref },
+		{
+			id: 'download',
+			label: m.notes_download(),
+			icon: Download,
+			href: resolve('/export/note/[...path]', { path: encodeNotePath(note.path) }),
+			reload: true
+		},
+		{ id: 'print', label: m.notes_print(), icon: Printer, onclick: () => window.print() },
+		note.canChange && {
+			id: 'rename',
+			label: m.notes_rename(),
+			icon: FolderInput,
+			onclick: openRename
+		},
+		note.canChange && {
+			id: 'delete',
+			label: m.notes_delete(),
+			icon: Trash2,
+			onclick: openDelete,
+			tone: 'text-danger'
+		}
+	]);
+	const actions = $derived(offered.filter((a): a is NoteAction => Boolean(a)));
+
+	/** Tooltips shown by a long press: touch screens have no hover. */
+	let tips = $state<Record<string, boolean>>({});
+
+	function holdForName(id: string): Attachment<HTMLElement> {
+		return (el) =>
+			bindHold(el, {
+				keys: [],
+				onPress: ({ input }) => input === 'touch' || input === 'pen',
+				onHold: () => {
+					tips[id] = true;
+				}
+			});
+	}
+
+	function openRename() {
+		newName = noteName(note.path);
+		newFolder = folderOf(note.path);
+		renameForm.error = null;
+		renaming = true;
+	}
+
+	function openDelete() {
+		deleteForm.error = null;
+		deleting = true;
+	}
+
+	onMount(() => {
+		// One-off signals from the redirect that brought us here; the address drops them.
+		const params = page.url.searchParams;
+		const links = params.get('links');
+		if (links !== null) movedLinks = Number(links) || 0;
+		if (params.has('edit') && note.canChange) startEditing();
+		if (links !== null || params.has('edit')) {
+			void replaceState(
+				resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(note.path) }),
+				page.state
+			);
+		}
+	});
+
+	const { form, enhance, submitting, message, reset } = superForm<
+		Infer<typeof noteEditSchema>,
+		NoteSaveMessage
+	>(
+		untrack(() => data.form),
+		{
+			resetForm: false,
+			onUpdated({ form }) {
+				if (form.message?.kind === 'saved') editing = false;
+			}
+		}
+	);
+
+	function startEditing() {
+		reset({ data: data.form.data });
+		editing = true;
+	}
+
+	function stopEditing() {
+		reset({ data: data.form.data });
+		editing = false;
+	}
+
+	async function reloadNote() {
+		await invalidateAll();
+		reset({ data: data.form.data });
+	}
+</script>
+
+<svelte:head>
+	<title>{note.title} · {PUBLIC_APP_NAME}</title>
+</svelte:head>
+
+<article class="flex flex-col gap-8">
+	<header class="flex flex-col gap-5">
+		{#if folders.length > 0}
+			<nav aria-label={m.notes_breadcrumb()}>
+				<ol class="flex flex-wrap items-center gap-1 text-base text-ink-muted">
+					{#each folders as folder, i (i)}
+						<li class="flex items-center gap-1">
+							{#if i > 0}<ChevronRight aria-hidden="true" class="size-4" />{/if}
+							<a
+								href={resolve('/(notebook)/folder/[...path]', {
+									path: encodeNotePath(folders.slice(0, i + 1).join('/'))
+								})}
+								class="inline-flex min-h-11 items-center rounded-control px-1.5 hover:bg-wash hover:text-ink"
+							>
+								{folder}
+							</a>
+						</li>
+					{/each}
+				</ol>
+			</nav>
+		{/if}
+
+		<!-- The actions always sit on their own line under the title, whatever its length. -->
+		<div class="flex flex-col items-start gap-4">
+			<h1
+				data-testid="note-title"
+				class="max-w-full font-note-title text-4xl wrap-anywhere sm:text-5xl"
+			>
+				{note.title}
+			</h1>
+			{#if !editing}
+				<div class="flex flex-wrap items-center gap-3 print:hidden" data-testid="note-toolbar">
+					{#if note.shared}
+						<Badge tone="sun">{m.notes_shared_note()}</Badge>
+					{:else if note.protectedByFolder}
+						<Badge tone="outline" title={m.notes_protect_hint()}>
+							<ShieldCheck aria-hidden="true" class="size-4" />
+							{m.notes_protected_by_folder()}
+						</Badge>
+					{/if}
+					<!-- Icon buttons in one row at every width, each named by its tooltip. Eight 44 px
+					     targets fit a 390 px phone only edge to edge, so the gap starts at 640 px. -->
+					<div
+						role="group"
+						aria-label={m.notes_actions()}
+						class="flex items-center sm:gap-1"
+						data-testid="note-actions"
+					>
+						{#each actions as action (action.id)}
+							<Tooltip type={action.hint ? 'description' : 'label'} bind:open={tips[action.id]}>
+								<TooltipTrigger
+									aria-label={action.label}
+									data-variant={action.variant ?? 'ghost'}
+									data-size="icon"
+									data-toggle={action.filled ? 'icon' : undefined}
+									data-testid="note-{action.id}"
+									onclick={action.onclick}
+								>
+									{#snippet render({ props })}
+										{#if action.href}
+											<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() above -->
+											<a
+												{...props}
+												href={action.href}
+												type={undefined}
+												data-sveltekit-reload={action.reload || undefined}
+												{@attach holdForName(action.id)}
+											>
+												<action.icon aria-hidden="true" class={action.tone ?? 'text-navy'} />
+											</a>
+											<!-- eslint-enable svelte/no-navigation-without-resolve -->
+										{:else}
+											<button
+												{...props}
+												type={action.form ? 'submit' : 'button'}
+												form={action.form}
+												aria-pressed={action.pressed}
+												{@attach holdForName(action.id)}
+											>
+												<action.icon
+													aria-hidden="true"
+													class={action.variant === 'primary' ? '' : (action.tone ?? 'text-navy')}
+													fill={action.filled && action.pressed ? 'currentColor' : 'none'}
+												/>
+											</button>
+										{/if}
+									{/snippet}
+								</TooltipTrigger>
+								<TooltipContent side="bottom">
+									{#if action.hint}
+										<span class="block font-semibold">{action.label}</span>
+										<span class="block font-normal">{action.hint}</span>
+									{:else}
+										{action.label}
+									{/if}
+								</TooltipContent>
+							</Tooltip>
+						{/each}
+					</div>
+					<form id="note-favourite-form" method="POST" action="?/favourite" use:kitEnhance hidden>
+						<input type="hidden" name="value" value={note.favourite ? 'false' : 'true'} />
+					</form>
+					{#if !note.shared && !note.protectedByFolder}
+						<form id="note-protect-form" method="POST" action="?/protect" use:kitEnhance hidden>
+							<input type="hidden" name="value" value={note.isProtected ? 'false' : 'true'} />
+						</form>
+					{/if}
+				</div>
+			{/if}
+		</div>
+
+		<p class="flex flex-wrap gap-x-4 gap-y-1 text-base text-ink-muted">
+			<span>{m.notes_updated({ date: formatDateTime(note.updatedAt) })}</span>
+			<span aria-hidden="true">·</span>
+			<span>{m.notes_version({ version: note.version })}</span>
+		</p>
+
+		{#if note.tags.length > 0}
+			<div class="flex flex-col gap-2">
+				<h2 class="sr-only">{m.notes_tags()}</h2>
+				<ul class="flex flex-wrap gap-2">
+					{#each note.tags as tag (tag)}
+						<li><Badge tone="sun">#{tag}</Badge></li>
+					{/each}
+				</ul>
+			</div>
+		{/if}
+
+		{#if note.properties.length > 0}
+			<!-- From 1024 px as wide as the note's text, so both end at the same edge. -->
+			<details
+				class="max-w-[68ch] rounded-control border border-line bg-surface px-5 py-3 lg:max-w-none"
+				data-testid="note-properties"
+			>
+				<summary class="cursor-pointer text-base font-semibold">{m.notes_properties()}</summary>
+				<dl class="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-1.5 text-base">
+					{#each note.properties as property (property.key)}
+						<dt class="font-semibold text-ink-soft">{property.key}</dt>
+						<dd class="break-words">{property.value}</dd>
+					{/each}
+				</dl>
+			</details>
+		{/if}
+	</header>
+
+	{#if editing}
+		<form method="POST" action="?/save" use:enhance class="flex flex-col gap-5">
+			<h2 class="sr-only">{m.notes_editing_title()}</h2>
+			<input type="hidden" name="version" value={$form.version} />
+			<input type="hidden" name="content" value={$form.content} />
+
+			{#if $message?.kind === 'conflict'}
+				<Alert kind="error" title={m.notes_conflict_title()}>
+					{m.notes_conflict_body()}
+					{#snippet actions()}
+						<Button
+							data-variant="secondary"
+							onclick={reloadNote}
+							pendingAnnouncement={m.common_loading()}
+						>
+							{m.common_reload()}
+						</Button>
+					{/snippet}
+				</Alert>
+			{:else if $message?.kind === 'too_large'}
+				<Alert kind="error">{m.notes_too_large({ kb: MAX_NOTE_KB })}</Alert>
+			{:else if $message?.kind === 'storage_full'}
+				<Alert kind="error" data-testid="storage-full-alert">
+					{$message.shared ? m.storage_full_shared() : m.storage_full()}
+				</Alert>
+			{:else if $message?.kind === 'error'}
+				<Alert kind="error">{m.notes_save_error()}</Alert>
+			{/if}
+
+			<NoteEditor label={m.notes_editor_label()} bind:value={$form.content} />
+
+			<div class="flex flex-wrap gap-4">
+				<Button data-variant="primary" type="submit" disabled={$submitting}>
+					{#if $submitting}<Spinner
+							size="sm"
+							decorative
+						/>{m.common_saving()}{:else}{m.common_save()}{/if}
+				</Button>
+				<Button data-variant="secondary" onclick={stopEditing}>{m.common_cancel()}</Button>
+			</div>
+		</form>
+	{:else}
+		{#if $message?.kind === 'saved'}
+			<Alert kind="success" class="max-w-[68ch]">{m.notes_saved()}</Alert>
+		{:else if movedLinks !== null}
+			<Alert kind="success" class="max-w-[68ch]" data-testid="note-moved">
+				{movedLinks === 0 ? m.notes_moved() : m.notes_moved_links({ count: movedLinks })}
+			</Alert>
+		{/if}
+		<NoteHtml html={note.html} data-testid="note-content" />
+	{/if}
+</article>
+
+{#if note.canChange}
+	<Dialog bind:open={renaming}>
+		<DialogBackdrop />
+		<DialogContent initialFocus="[data-autofocus]" data-testid="rename-note-dialog">
+			<DialogTitle>{m.notes_rename_title()}</DialogTitle>
+			<form
+				method="POST"
+				action="?/move"
+				use:kitEnhance={dialogSubmit(renameForm, () => (renaming = false))}
+				class="flex flex-col gap-5"
+			>
+				{#if renameForm.error}
+					<Alert kind="error">{noteActionMessage(renameForm.error, 'note')}</Alert>
+				{/if}
+				<Field>
+					<FieldLabel>{m.notes_item_name()}</FieldLabel>
+					<FieldDescription>{m.notes_rename_hint()}</FieldDescription>
+					<Input
+						name="name"
+						required
+						maxlength={200}
+						autocomplete="off"
+						data-autofocus
+						bind:value={newName}
+					/>
+				</Field>
+				<Field>
+					<FieldLabel>{m.notes_item_folder()}</FieldLabel>
+					<Select name="folder" items={moveChoices} bind:value={newFolder}>
+						<SelectTrigger>
+							<SelectValue />
+							<ChevronDown aria-hidden="true" />
+						</SelectTrigger>
+						<SelectContent>
+							{#each moveChoices as choice (choice.value)}
+								<SelectItem value={choice.value}>
+									{choice.label}
+									<SelectItemIndicator><Check aria-hidden="true" /></SelectItemIndicator>
+								</SelectItem>
+							{/each}
+						</SelectContent>
+					</Select>
+				</Field>
+				<div class="flex flex-wrap gap-3">
+					<Button data-variant="primary" type="submit" disabled={renameForm.pending}>
+						{#if renameForm.pending}<Spinner size="sm" decorative />{/if}
+						{m.common_save()}
+					</Button>
+					<DialogClose data-variant="secondary">{m.common_cancel()}</DialogClose>
+				</div>
+			</form>
+			<DialogClose data-variant="icon" aria-label={m.common_close()}>
+				<X aria-hidden="true" />
+			</DialogClose>
+		</DialogContent>
+	</Dialog>
+
+	<!-- A question that needs an answer: a tap outside leaves it open, Cancel takes the focus. -->
+	<AlertDialog bind:open={deleting}>
+		<AlertDialogBackdrop />
+		<AlertDialogContent data-testid="delete-note-dialog">
+			<AlertDialogTitle>{m.notes_delete_title()}</AlertDialogTitle>
+			<AlertDialogDescription>
+				{bin === 'team'
+					? m.notes_delete_body_team({ name: noteName(note.path) })
+					: bin === 'share'
+						? m.notes_delete_body_share({ name: noteName(note.path) })
+						: m.notes_delete_body({ name: noteName(note.path) })}
+			</AlertDialogDescription>
+			<form
+				method="POST"
+				action="?/delete"
+				use:kitEnhance={dialogSubmit(deleteForm, () => (deleting = false))}
+				class="flex flex-col gap-5"
+			>
+				{#if deleteForm.error}
+					<Alert kind="error">{noteActionMessage(deleteForm.error, 'note')}</Alert>
+				{/if}
+				<div class="flex flex-wrap gap-3">
+					<Button type="submit" data-variant="danger" disabled={deleteForm.pending}>
+						{#if deleteForm.pending}<Spinner size="sm" decorative />{/if}
+						<Trash2 aria-hidden="true" class="size-5" />
+						{m.notes_delete_confirm()}
+					</Button>
+					<AlertDialogClose data-variant="secondary">{m.common_cancel()}</AlertDialogClose>
+				</div>
+			</form>
+		</AlertDialogContent>
+	</AlertDialog>
+{/if}

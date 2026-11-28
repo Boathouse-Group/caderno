@@ -1,0 +1,161 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUser } from '../../../../tests/helpers/users';
+import { createApiToken } from '#lib/server/connections.ts';
+import { db } from '#lib/server/db/index.ts';
+import { note, noteVersion } from '#lib/server/db/schema.ts';
+import { MAX_NOTE_BYTES } from '#lib/notes/limits.ts';
+import {
+	getVersion,
+	listActivity,
+	listTrash,
+	listVersions,
+	purgeFromTrash,
+	recordUsage,
+	restoreFromTrash,
+	restoreVersion
+} from './history';
+import { NoteError, siteScope, type Scope } from './scope';
+import * as notes from './service';
+
+let userId: string;
+let site: Scope;
+let agent: Scope;
+let connectionId: string;
+
+beforeEach(async () => {
+	userId = await createUser();
+	site = siteScope(userId);
+	const { connection } = await createApiToken({
+		userId,
+		name: 'Claude',
+		access: 'write',
+		folderIds: 'all'
+	});
+	connectionId = connection.id;
+	agent = { userId, connectionId, canWrite: true, folderPaths: null, agent: true };
+});
+
+describe('versions', () => {
+	it('records who made each change and restores an old version as a new one', async () => {
+		await notes.writeNote(agent, 'a.md', 'one');
+		await notes.editNote(site, 'a.md', { operation: 'append', content: ' two' });
+		const versions = await listVersions(userId, 'a.md');
+		expect(versions.map((v) => [v.version, v.kind, v.connectionName])).toEqual([
+			[2, 'update', null],
+			[1, 'create', 'Claude']
+		]);
+		expect((await getVersion(userId, 'a.md', 1)).content).toBe('one');
+
+		const restored = await restoreVersion(userId, 'a.md', 1);
+		expect(restored.version).toBe(3);
+		expect((await notes.readNote(site, 'a.md')).content).toBe('one');
+		expect((await listVersions(userId, 'a.md'))[0].kind).toBe('restore');
+		await expect(getVersion(userId, 'a.md', 99)).rejects.toBeInstanceOf(NoteError);
+	});
+});
+
+describe('recycle bin', () => {
+	it('lists deleted notes with who deleted them, and restores them', async () => {
+		await notes.writeNote(site, 'Work/gone.md', 'bye');
+		await notes.deleteNote(agent, 'Work/gone.md');
+		const [item] = await listTrash(userId);
+		expect(item).toMatchObject({ path: 'Work/gone.md', deletedBy: 'Claude' });
+		expect(await restoreFromTrash(userId, item.id)).toEqual({ path: 'Work/gone.md' });
+		expect((await notes.readNote(site, 'Work/gone.md')).content).toBe('bye');
+		expect(await listTrash(userId)).toEqual([]);
+	});
+
+	it('restores under a new name when the path is taken, and purges for good', async () => {
+		await notes.writeNote(site, 'x.md', 'old');
+		await notes.deleteNote(site, 'x.md');
+		await notes.writeNote(site, 'x.md', 'new');
+		const [item] = await listTrash(userId);
+		expect((await restoreFromTrash(userId, item.id)).path).toBe('x (restored).md');
+
+		await notes.deleteNote(site, 'x (restored).md');
+		const [again] = await listTrash(userId);
+		await purgeFromTrash(userId, again.id);
+		expect(await listTrash(userId)).toEqual([]);
+		await expect(purgeFromTrash(userId, again.id)).rejects.toBeInstanceOf(NoteError);
+	});
+
+	it('never touches another person’s bin', async () => {
+		await notes.writeNote(site, 'mine.md', 'x');
+		await notes.deleteNote(site, 'mine.md');
+		const [item] = await listTrash(userId);
+		const other = await createUser();
+		await expect(restoreFromTrash(other, item.id)).rejects.toBeInstanceOf(NoteError);
+		await expect(purgeFromTrash(other, item.id)).rejects.toBeInstanceOf(NoteError);
+	});
+});
+
+describe('changes by other people', () => {
+	it('never names another person’s connection to the owner of the notes', async () => {
+		const friend = await createUser();
+		const { connection } = await createApiToken({
+			userId: friend,
+			name: 'Rui’s private laptop',
+			access: 'write',
+			folderIds: 'all'
+		});
+		// As a recipient writing in a shared folder: the owner's notebook, the friend as actor.
+		const recipient: Scope = { ...agent, actorId: friend, connectionId: connection.id };
+		await notes.writeNote(agent, 'Shared/a.md', 'one');
+		await notes.editNote(recipient, 'Shared/a.md', { operation: 'append', content: ' two' });
+		await notes.deleteNote(recipient, 'Shared/a.md');
+
+		const [item] = await listTrash(userId);
+		expect(item).toMatchObject({ deletedBy: null, byOther: true });
+		// A team's admins audit the connections of members: they see the name.
+		const [named] = await listTrash(userId, { others: 'named' });
+		expect(named.deletedBy).toBe('Rui’s private laptop');
+
+		await restoreFromTrash(userId, item.id);
+		const versions = await listVersions(userId, 'Shared/a.md');
+		const byFriend = versions.find((v) => v.kind === 'update')!;
+		expect(byFriend).toMatchObject({ connectionName: null, byOther: true });
+		expect(versions.find((v) => v.kind === 'create')).toMatchObject({
+			connectionName: 'Claude',
+			byOther: false
+		});
+		expect(
+			(await listVersions(userId, 'Shared/a.md', 'named')).find((v) => v.kind === 'update')
+				?.connectionName
+		).toBe('Rui’s private laptop');
+	});
+});
+
+describe('restoring a version above the note cap', () => {
+	it('refuses it with a plain error and keeps the note as it is', async () => {
+		const { id } = await notes.writeNote(site, 'old.md', 'small').then(async () => {
+			const [row] = await db.select().from(note).where(eq(note.ownerId, userId));
+			return row;
+		});
+		// A version saved before the cap existed.
+		await db.insert(noteVersion).values({
+			noteId: id,
+			version: 99,
+			kind: 'update',
+			path: 'old.md',
+			content: 'x'.repeat(MAX_NOTE_BYTES + 1),
+			actorUserId: userId
+		});
+		await expect(restoreVersion(userId, 'old.md', 99)).rejects.toSatisfy(
+			(e) => e instanceof NoteError && e.code === 'too_large'
+		);
+		expect((await notes.readNote(site, 'old.md')).content).toBe('small');
+	});
+});
+
+describe('activity', () => {
+	it('sums reads and writes per connection and lists its changes', async () => {
+		await recordUsage(connectionId, 'read');
+		await recordUsage(connectionId, 'read');
+		await recordUsage(connectionId, 'write');
+		await notes.writeNote(agent, 'b.md', 'x');
+		const [a] = await listActivity(userId);
+		expect(a).toMatchObject({ name: 'Claude', reads: 2, writes: 1 });
+		expect(a.recent.map((r) => [r.path, r.kind])).toEqual([['b.md', 'create']]);
+	});
+});

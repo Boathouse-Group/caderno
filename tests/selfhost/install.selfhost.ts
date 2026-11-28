@@ -1,0 +1,320 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
+import net from 'node:net';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { expect, test, type Page } from '@playwright/test';
+import { axeFindings, describeFindings } from '../e2e/helpers/axe';
+
+/** Each step of the wizard passes the accessibility audit (WCAG 2.1 AA). */
+async function expectAccessible(page: Page, label: string): Promise<void> {
+	const found = await axeFindings(page, label);
+	expect(found, describeFindings(found)).toEqual([]);
+}
+
+/**
+ * From a clean copy of the repository, the documented single command brings up the app and
+ * its database, and the setup wizard leads to a signed-in admin. Nothing else answers before
+ * that, and afterwards a stranger cannot sign up on the invite-only instance.
+ *
+ * The browser opens the app at http://localhost, as on the machine that runs it: plain http
+ * works only on loopback addresses. The wizard moves the public address to 127.0.0.1, which
+ * exercises the restart at a new address, where the setup code is asked for again. The
+ * database password is not URL-safe, and empty variables are passed as a Compose file passes
+ * them.
+ *
+ * SELFHOST_SOURCE=clone (default) clones HEAD; `working-tree` copies the tracked and
+ * untracked files that git does not ignore, to test changes before they are committed.
+ * SELFHOST_PORT is the published port. SELFHOST_DOCKER_HOST names the machine where Docker
+ * publishes it when that is not this one (a container using the host's Docker): the test
+ * then forwards the port from this machine's loopback. SELFHOST_KEEP=1 leaves the
+ * containers and the copy for inspection.
+ */
+
+const repo = process.cwd();
+const port = Number(process.env.SELFHOST_PORT ?? 3917);
+const firstURL = `http://localhost:${port}`;
+const publicURL = `http://127.0.0.1:${port}`;
+const project = `notebook-selfhost-${process.pid}`;
+const brand = 'Selfhost Test Notebook';
+const adminEmail = 'admin@example.test';
+const strangerEmail = 'stranger@example.test';
+const dbPassword = 'p@ss:w/rd #1%';
+
+let dir = '';
+const forwarders: net.Server[] = [];
+
+const HOST_VARIABLES = [
+	'PATH',
+	'HOME',
+	'USER',
+	'TMPDIR',
+	'XDG_RUNTIME_DIR',
+	'DOCKER_HOST',
+	'DOCKER_CONFIG',
+	'DOCKER_CONTEXT'
+];
+
+function hostEnvironment(): NodeJS.ProcessEnv {
+	return Object.fromEntries(
+		HOST_VARIABLES.filter((key) => process.env[key] !== undefined).map((key) => [
+			key,
+			process.env[key]
+		])
+	);
+}
+
+function run(command: string, args: string[], timeout = 60_000): string {
+	return execFileSync(command, args, {
+		cwd: dir,
+		env: {
+			// A clean machine: only what Docker itself needs, none of the app's variables
+			// (CI sets PUBLIC_APP_NAME, SMTP_HOST and others for the other jobs).
+			...hostEnvironment(),
+			COMPOSE_PROJECT_NAME: project,
+			APP_PORT: String(port),
+			// Docker on another machine: its loopback is not ours, so publish on every interface.
+			...(process.env.SELFHOST_DOCKER_HOST ? { APP_BIND: '0.0.0.0' } : {}),
+			DB_PASSWORD: dbPassword,
+			// Empty counts as not set: the secret is generated and nothing is pinned.
+			BETTER_AUTH_SECRET: '',
+			ORIGIN: '',
+			SMTP_HOST: ''
+		},
+		encoding: 'utf8',
+		maxBuffer: 64 * 1024 * 1024,
+		timeout
+	});
+}
+
+const appLog = () => run('docker', ['compose', 'logs', '--no-color', 'app']);
+
+function copySource(): void {
+	dir = mkdtempSync(path.join(tmpdir(), 'notebook-selfhost-'));
+	if (process.env.SELFHOST_SOURCE === 'working-tree') {
+		const files = execFileSync('git', ['ls-files', '-z', '-co', '--exclude-standard'], {
+			cwd: repo
+		});
+		execFileSync('tar', ['-c', '--null', '-T', '-', '-f', path.join(dir, '.source.tar')], {
+			cwd: repo,
+			input: files
+		});
+		run('tar', ['-x', '-f', '.source.tar']);
+		rmSync(path.join(dir, '.source.tar'));
+	} else {
+		execFileSync('git', ['clone', '--quiet', repo, dir]);
+	}
+}
+
+/** Makes the published port answer on this machine's loopback addresses. */
+async function forwardLoopback(target: string): Promise<void> {
+	for (const host of ['127.0.0.1', '::1']) {
+		const server = net.createServer((client) => {
+			const upstream = net.connect(port, target);
+			// Let what was already received reach the browser when the app goes away.
+			client.on('error', () => upstream.destroy());
+			upstream.on('error', () => client.end());
+			client.pipe(upstream).pipe(client);
+		});
+		const listening = await new Promise<boolean>((done) => {
+			server.once('error', () => done(false));
+			server.listen(port, host, () => done(true));
+		});
+		// A machine without IPv6 loopback still answers on 127.0.0.1.
+		if (listening) forwarders.push(server);
+	}
+	if (forwarders.length === 0) throw new Error(`cannot listen on loopback port ${port}`);
+}
+
+async function status(url: string): Promise<number> {
+	try {
+		return (await fetch(url)).status;
+	} catch {
+		return 0;
+	}
+}
+
+test.describe.configure({ mode: 'serial' });
+
+test.beforeAll(async () => {
+	test.setTimeout(20 * 60_000);
+	copySource();
+	if (process.env.SELFHOST_DOCKER_HOST) await forwardLoopback(process.env.SELFHOST_DOCKER_HOST);
+	// The documented install command, run in the fresh copy.
+	run('docker', ['compose', 'up', '-d'], 15 * 60_000);
+	await expect
+		.poll(() => status(`${firstURL}/healthz`), { timeout: 180_000, intervals: [1000] })
+		.toBe(200);
+});
+
+test.afterAll(() => {
+	for (const server of forwarders) server.close();
+	if (process.env.SELFHOST_KEEP || !dir) return;
+	try {
+		run('docker', ['compose', 'down', '--volumes', '--rmi', 'local'], 120_000);
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+});
+
+test('before setup, only the setup page answers', async ({ page, request }) => {
+	await page.goto(`${firstURL}/login`);
+	await expect(page).toHaveURL(`${firstURL}/setup`);
+	await page.goto(`${firstURL}/notes`);
+	await expect(page).toHaveURL(`${firstURL}/setup`);
+
+	const signIn = await request.post(`${firstURL}/api/auth/sign-in/magic-link`, {
+		data: { email: strangerEmail }
+	});
+	expect(signIn.status()).toBe(503);
+	expect((await request.post(`${firstURL}/mcp`, { data: {} })).status()).toBe(503);
+	expect(await status(`${firstURL}/.well-known/oauth-authorization-server`)).toBe(503);
+});
+
+test('behind a proxy that rewrites Host, the wizard accepts the address the browser used', async ({
+	request
+}) => {
+	const form = { code: '0000-0000-0000-0000' };
+	const proxied = await request.post(`${firstURL}/setup?/code`, {
+		form,
+		headers: { origin: 'https://notes.example.com', 'x-forwarded-host': 'notes.example.com' }
+	});
+	expect(proxied.status()).not.toBe(403);
+	const crossSite = await request.post(`${firstURL}/setup?/code`, {
+		form,
+		headers: { origin: 'https://evil.example.com' }
+	});
+	expect(crossSite.status()).toBe(403);
+});
+
+test('the setup wizard leads to a signed-in admin', async ({ page }) => {
+	test.setTimeout(5 * 60_000);
+	const code = [...appLog().matchAll(/setup code ([0-9a-f]{4}(?:-[0-9a-f]{4}){3})/g)].at(-1)?.[1];
+	expect(code, 'the setup code is printed in the log').toBeTruthy();
+
+	await page.goto(`${firstURL}/setup`);
+	await expect(page.getByRole('heading', { name: 'Enter the setup code' })).toBeVisible();
+	await page.getByLabel('Setup code').fill('0000-0000-0000-0000');
+	await page.getByRole('button', { name: 'Continue' }).click();
+	await expect(page.getByText('That is not the setup code.')).toBeVisible();
+	await expectAccessible(page, 'setup code (wrong)');
+	await page.getByLabel('Setup code').fill(code!);
+	await page.getByRole('button', { name: 'Continue' }).click();
+
+	// Settings: the address the browser used is proposed as the public address.
+	await expect(page.getByRole('heading', { name: 'Settings for this notebook' })).toBeVisible();
+	const address = page.getByLabel('Public address');
+	await expect(address).toHaveValue(firstURL);
+	await page.getByLabel('Name of the notebook').fill(brand);
+	await expect(page.getByRole('radio', { name: /By invitation/ })).toBeChecked();
+	// SMTP is offered first; personal-use mode shows its warning.
+	await expect(page.getByLabel('SMTP server', { exact: true })).toBeVisible();
+	await page.getByText('No email, personal use only').click();
+	await expect(page.getByTestId('log-mode-warning')).toContainText(
+		'anyone who can read that log can sign in as anyone'
+	);
+	await expectAccessible(page, 'setup settings');
+	// Plain http on another machine would stop the app from starting: refused.
+	await address.fill('http://10.0.0.5:3000');
+	const refused = page.waitForResponse(
+		(r) => r.url().endsWith('?/settings') && r.request().method() === 'POST'
+	);
+	await page.getByRole('button', { name: 'Save and continue' }).click();
+	expect((await refused).status()).toBe(400);
+	await expect(address).toHaveAttribute('aria-invalid', 'true');
+	// The field's error; the same text also goes to the screen-reader announcer.
+	await expect(
+		page.locator('[data-slot="field-error"]', {
+			hasText: 'Write an https:// address without a path. Plain http:// works only for localhost.'
+		})
+	).toBeVisible();
+	await expectAccessible(page, 'setup settings (invalid address)');
+	// A valid address that does not reach this app is not saved: nothing restarts.
+	await address.fill('http://127.0.0.1:1');
+	await page.getByRole('button', { name: 'Save and continue' }).click();
+	await expect(page.getByTestId('address-unverified')).toBeVisible();
+	await expect(page.getByTestId('restarting')).toBeHidden();
+	// Nor is a changed address posted without the proof read from its /healthz.
+	const unproved = await page.request.post(`${firstURL}/setup?/settings`, {
+		form: {
+			appName: brand,
+			origin: 'http://127.0.0.1:1',
+			signups: 'invite-only',
+			mail: 'log',
+			smtpPort: '587',
+			smtpSecurity: 'starttls'
+		},
+		headers: { origin: firstURL }
+	});
+	expect(unproved.status()).toBe(400);
+	expect(appLog()).not.toContain('instance settings saved');
+
+	await address.fill(publicURL);
+	await expect(address).toHaveValue(publicURL);
+	await expect(address).not.toHaveAttribute('aria-invalid', 'true');
+	await page.getByRole('button', { name: 'Save and continue' }).click();
+
+	// The app restarts with the saved settings and the page goes on by itself, at the new
+	// address. The setup code does not travel with it: the wizard asks for it again.
+	await expect(page.getByTestId('restarting')).toBeVisible();
+	await expect(page.getByTestId('code-moved')).toBeVisible({ timeout: 120_000 });
+	await expect(page).toHaveURL(`${publicURL}/setup?moved=1`);
+	expect(page.url()).not.toContain(code!);
+	expect(appLog()).toContain('Settings saved: starting the server again.');
+	await page.getByLabel('Setup code').fill(code!);
+	await page.getByRole('button', { name: 'Continue' }).click();
+	await expect(page.getByRole('heading', { name: 'Create your account' })).toBeVisible();
+	await expect(page).toHaveURL(`${publicURL}/setup`);
+	await expect(page).toHaveTitle(`Set up ${brand}`);
+	await expectAccessible(page, 'setup account');
+
+	await page.getByLabel('Your name').fill('Admin');
+	await page.getByLabel('Your email').fill(adminEmail);
+	await page.getByRole('button', { name: 'Create the account and sign in' }).click();
+	await expect(page).toHaveURL(`${publicURL}/notes`);
+	await expect(page).toHaveTitle(new RegExp(brand));
+
+	await page.goto(`${publicURL}/settings/instance`);
+	await expect(page.getByRole('heading', { name: 'This notebook' })).toBeVisible();
+	await expect(page.getByLabel('Name of the notebook')).toHaveValue(brand);
+	await expect(page.getByLabel('Public address')).toHaveValue(publicURL);
+	await expectAccessible(page, '/settings/instance');
+	await page.screenshot({ path: 'test-results/selfhost/instance-settings.png', fullPage: true });
+});
+
+test('after setup, a stranger cannot sign up and the wizard is gone', async ({ page }) => {
+	await page.goto(`${publicURL}/setup`);
+	await expect(page).toHaveURL(`${publicURL}/login`);
+	// A self-hosted install keeps the invitation wording; only the hosted service opens soon.
+	await expect(page.getByTestId('login-signup-notice')).toHaveText(
+		'Accounts on this notebook are by invitation. If you have none, ask its admin.'
+	);
+	await expect(page.getByText('opens soon')).toHaveCount(0);
+	await page.getByLabel('Your email').fill(strangerEmail);
+	await page.getByRole('button', { name: 'Send me a link' }).click();
+	// The page looks the same as for a member, so it reveals nobody's account.
+	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+	await expect(page.getByTestId('login-sent-opening-soon')).toHaveCount(0);
+	// In personal-use mode a sent link would be in the log; this one was never sent.
+	await expect.poll(appLog).toContain('sign-in link not sent: sign-ups are by invitation');
+	expect(appLog()).not.toContain(strangerEmail);
+});
+
+test('the install serves none of the company texts and links to none', async ({ page }) => {
+	// The privacy policy and the terms are the hosted service's: not found here.
+	for (const path of ['/privacidade', '/termos']) {
+		expect((await page.goto(`${publicURL}${path}`))?.status(), path).toBe(404);
+	}
+	// No page links to them: the footer of the public site, the short one of the app, the docs.
+	for (const path of ['/', '/self-hosted', '/login', '/ajuda/conector']) {
+		const response = await page.goto(`${publicURL}${path}`, { waitUntil: 'networkidle' });
+		expect(response?.status(), path).toBe(200);
+		await expect(page.locator('a[href="/privacidade"], a[href="/termos"]'), path).toHaveCount(0);
+		await expect(page.getByRole('navigation', { name: 'Legal' }), path).toHaveCount(0);
+		await expect(page.getByRole('contentinfo'), path).toBeVisible();
+	}
+	// The connector documentation has no support section and none of our addresses.
+	await expect(page.getByRole('heading', { level: 2, name: 'Support' })).toHaveCount(0);
+	await expect(page.getByRole('main')).not.toContainText('caderno.io');
+	await expect(page.getByRole('main')).not.toContainText('privacy policy');
+});

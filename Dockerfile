@@ -1,0 +1,32 @@
+# syntax=docker/dockerfile:1
+FROM node:22-slim AS build
+WORKDIR /app
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+# The pnpm version pinned in package.json (corepack cannot run this pnpm major).
+RUN npm install -g "pnpm@$(node -p "require('./package.json').packageManager.split('@')[1]")"
+RUN pnpm install --frozen-lockfile
+COPY . .
+# The build loads the server code, which validates src/env.ts. These placeholders exist only
+# during the build: none of these variables is inlined, and the real values are read at start.
+RUN DATABASE_URL=postgres://build@localhost/build ORIGIN=http://localhost \
+	BETTER_AUTH_SECRET=build-time-placeholder-never-used-at-run \
+	pnpm build && pnpm prune --prod
+
+FROM node:22-slim
+WORKDIR /app
+# BODY_SIZE_LIMIT: the zip import takes 50 MB, plus its form (adapter-node's default is 512K).
+ENV NODE_ENV=production PORT=3000 SETTINGS_FILE=/data/settings.json BODY_SIZE_LIMIT=52M
+COPY --from=build /app/build ./build
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/drizzle ./drizzle
+COPY --from=build /app/package.json ./
+COPY --from=build /app/scripts/start.ts /app/scripts/settings-file.ts /app/scripts/send-issue.ts /app/scripts/issue-file.ts \
+	/app/scripts/delete-account.ts /app/scripts/account-deletion.ts ./scripts/
+# The settings file (setup wizard choices and the generated auth secret) lives in /data.
+RUN mkdir -p /data && chown node:node /data
+USER node
+VOLUME /data
+EXPOSE 3000
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
+	CMD ["node", "-e", "fetch('http://127.0.0.1:' + process.env.PORT + '/healthz').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))"]
+CMD ["node", "scripts/start.ts"]

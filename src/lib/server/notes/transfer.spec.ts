@@ -1,0 +1,91 @@
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUser } from '../../../../tests/helpers/users';
+import { MAX_NOTE_BYTES } from '#lib/notes/limits.ts';
+import { siteScope } from './scope';
+import * as notes from './service';
+import { exportNotebook, ImportError, importZip, IMPORT_LIMITS } from './transfer';
+
+let userId: string;
+
+beforeEach(async () => {
+	userId = await createUser();
+});
+
+describe('export and import', () => {
+	it('exports every live note, private ones included, and imports them into another notebook', async () => {
+		const site = siteScope(userId);
+		await notes.writeNote(site, 'Projetos/Plano.md', '# Plano');
+		await notes.writeNote(site, 'Diário/hoje.md', 'secreto');
+		await notes.writeNote(site, 'apagada.md', 'x');
+		await notes.deleteNote(site, 'apagada.md');
+		await notes.setFolderFlags(userId, 'Diário', { isPrivate: true });
+
+		const zip = await exportNotebook(userId, 'notebook-x');
+		const files = unzipSync(zip);
+		expect(Object.keys(files).sort()).toEqual([
+			'notebook-x/Diário/hoje.md',
+			'notebook-x/Projetos/Plano.md'
+		]);
+
+		const other = await createUser();
+		const result = await importZip(other, zip, { overwrite: false });
+		expect(result).toEqual({ created: 2, updated: 0, skipped: 0, ignored: [], tooLarge: [] });
+		expect((await notes.readNote(siteScope(other), 'Projetos/Plano.md')).content).toBe('# Plano');
+	});
+
+	it('skips or replaces existing notes, and leaves out other files', async () => {
+		await notes.writeNote(siteScope(userId), 'a.md', 'old');
+		const zip = zipSync({
+			'a.md': strToU8('new'),
+			'b.md': strToU8('b'),
+			'image.png': new Uint8Array([1, 2, 3]),
+			'bad|name.md': strToU8('x'),
+			'.obsidian/app.json': strToU8('{}'),
+			'__MACOSX/a.md': strToU8('junk')
+		});
+		expect(await importZip(userId, zip, { overwrite: false })).toEqual({
+			created: 1,
+			updated: 0,
+			skipped: 1,
+			ignored: ['bad|name.md', 'image.png'],
+			tooLarge: []
+		});
+		expect((await notes.readNote(siteScope(userId), 'a.md')).content).toBe('old');
+		const again = await importZip(userId, zip, { overwrite: true });
+		expect(again).toMatchObject({ updated: 2 });
+		expect((await notes.readNote(siteScope(userId), 'a.md')).content).toBe('new');
+	});
+
+	it('refuses files that are not zips and zips that unpack too large', async () => {
+		await expect(
+			importZip(userId, strToU8('not a zip'), { overwrite: false })
+		).rejects.toBeInstanceOf(ImportError);
+		const files: Record<string, Uint8Array> = {};
+		const each = IMPORT_LIMITS.fileBytes;
+		for (let i = 0; i * each <= IMPORT_LIMITS.totalBytes; i++) {
+			files[`n${i}.md`] = new Uint8Array(each).fill(97);
+		}
+		await expect(importZip(userId, zipSync(files), { overwrite: false })).rejects.toMatchObject({
+			code: 'too_large'
+		});
+		expect(strFromU8(strToU8('ok'))).toBe('ok');
+	});
+
+	it('leaves out a note above the note cap, names it, and imports the rest', async () => {
+		expect(IMPORT_LIMITS.fileBytes).toBe(MAX_NOTE_BYTES);
+		const zip = zipSync({
+			'vault/big.md': new Uint8Array(MAX_NOTE_BYTES + 1).fill(97),
+			'vault/small.md': strToU8('small'),
+			'vault/big.png': new Uint8Array(MAX_NOTE_BYTES + 1)
+		});
+		expect(await importZip(userId, zip, { overwrite: false })).toEqual({
+			created: 1,
+			updated: 0,
+			skipped: 0,
+			ignored: ['big.png'],
+			tooLarge: ['big.md']
+		});
+		expect((await notes.readNote(siteScope(userId), 'small.md')).content).toBe('small');
+	});
+});

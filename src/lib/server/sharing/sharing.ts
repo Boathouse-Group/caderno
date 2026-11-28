@@ -1,0 +1,707 @@
+import { createHash } from 'node:crypto';
+import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { db } from '#lib/server/db/index.ts';
+import {
+	connection,
+	connectionFolder,
+	favourite,
+	folder,
+	note,
+	share,
+	shareDecline,
+	team,
+	teamMember,
+	user
+} from '#lib/server/db/schema.ts';
+import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/server/notes/scope.ts';
+import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
+import { isTeamOwnerEmail, teamState } from '#lib/server/teams/state.ts';
+import type { TeamRole } from '#lib/teams.ts';
+
+export type Share = typeof share.$inferSelect;
+
+export class ShareError extends Error {
+	constructor(
+		readonly code: 'not_found' | 'self' | 'private' | 'overlap' | 'exists' | 'address',
+		message: string
+	) {
+		super(message);
+	}
+}
+
+/** A folder shared with the caller, as it appears in their notebook: `@<mount>/…`. */
+export interface Mount {
+	shareId: string;
+	mount: string;
+	ownerId: string;
+	ownerName: string;
+	folderId: string;
+	/** The folder's path in the owner's notebook. */
+	folderPath: string;
+	access: 'read' | 'write';
+	skillsAcceptedHash: string | null;
+	/** `team`: the space of the person's team (`shareId` is the team id). Its skills need no acceptance. */
+	kind: 'share' | 'team';
+	/** The person's role, in a team space. */
+	teamRole?: TeamRole;
+}
+
+export const MOUNT_PREFIX = '@';
+
+/** How a person is named to others: their name, or the part of their email before the @. */
+export function displayName(name: string | null | undefined, email: string): string {
+	return name?.trim() || email.split('@')[0];
+}
+
+function normalizeEmail(email: string): string {
+	return email.trim().toLowerCase();
+}
+
+/** The longest mount name, suffix included. */
+export const MOUNT_NAME_MAX = 60;
+/** The longest owner name inside a suffix: "Folder (Owner 2)". */
+const SUFFIX_OWNER_MAX = 24;
+
+/**
+ * Text chosen by someone else reduced to a short, safe mount name: letters, digits, spaces,
+ * hyphens, underscores, and dots that are not at either end. Everything else becomes a
+ * space. Mount names reach every recipient's assistant, so they never carry punctuation
+ * that reads as a sentence or as markup.
+ */
+export function safeMountName(text: string, max = MOUNT_NAME_MAX): string {
+	const clean = (s: string) =>
+		s
+			.replace(/\s+/g, ' ')
+			.trim()
+			.replace(/^[.\s]+|[.\s]+$/g, '');
+	const kept = clean(text.normalize('NFC').replace(/[^\p{L}\p{M}\p{N} ._-]/gu, ' '));
+	return clean([...kept].slice(0, Math.max(1, max)).join('')) || 'shared';
+}
+
+/** True for a name `freeMountName` could have chosen: the safe form, with an optional "(owner n)" suffix. */
+export function isSafeMountName(name: string): boolean {
+	if ([...name].length > MOUNT_NAME_MAX) return false;
+	const suffix = name.match(/^(.*) \(([^()]*)\)$/u);
+	const parts = suffix ? [suffix[1], suffix[2]] : [name];
+	return parts.every((p) => p !== '' && safeMountName(p) === p);
+}
+
+/**
+ * A mount name that is free among the person's mounts (shares and team space): the folder
+ * name, then "(owner)", then a number, each in the safe form of `safeMountName`.
+ */
+export async function freeMountName(
+	granteeId: string,
+	folderName: string,
+	ownerName: string,
+	/** A team whose own mount does not count as taken: it is the one being renamed. */
+	exceptTeamId?: string,
+	/** A share whose own mount does not count as taken: it is the one being renamed. */
+	exceptShareId?: string
+): Promise<string> {
+	// Compared as mountKey: two names that differ only in case or Unicode form are the same mount.
+	const [shares, teams] = await Promise.all([
+		db
+			.select({ m: share.mountName })
+			.from(share)
+			.where(
+				and(eq(share.granteeId, granteeId), exceptShareId ? ne(share.id, exceptShareId) : undefined)
+			),
+		db
+			.select({ m: teamMember.mountName })
+			.from(teamMember)
+			.where(
+				and(
+					eq(teamMember.userId, granteeId),
+					exceptTeamId ? ne(teamMember.teamId, exceptTeamId) : undefined
+				)
+			)
+	]);
+	const taken = new Set([...shares, ...teams].map((r) => mountKey(r.m ?? '')));
+	const owner = safeMountName(ownerName, SUFFIX_OWNER_MAX);
+	// The folder part gives up its end so that the whole name, suffix included, stays short.
+	const withSuffix = (label: string) =>
+		`${safeMountName(folderName, MOUNT_NAME_MAX - [...label].length - 3)} (${label})`;
+	const candidates = [safeMountName(folderName), withSuffix(owner)];
+	for (const c of candidates) if (!taken.has(mountKey(c))) return c;
+	for (let n = 2; ; n++) {
+		const c = withSuffix(`${owner} ${n}`);
+		if (!taken.has(mountKey(c))) return c;
+	}
+}
+
+/**
+ * Brings every stored mount name to the safe form (names chosen before the rule existed).
+ * Runs at start; a name already safe is left as it is, so a second run changes nothing.
+ */
+export async function normalizeStoredMountNames(): Promise<number> {
+	let changed = 0;
+	const shares = await db
+		.select({ s: share, path: folder.path, ownerName: user.name, ownerEmail: user.email })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.innerJoin(user, eq(user.id, share.ownerId))
+		.where(sql`${share.mountName} is not null`);
+	for (const r of shares) {
+		if (!r.s.granteeId || isSafeMountName(r.s.mountName ?? '')) continue;
+		const granteeId = r.s.granteeId;
+		await retryOnMountClash(async () => {
+			const mountName = await freeMountName(
+				granteeId,
+				r.s.mountName ?? r.path.split('/').at(-1) ?? r.path,
+				displayName(r.ownerName, r.ownerEmail),
+				undefined,
+				r.s.id
+			);
+			await db.update(share).set({ mountName }).where(eq(share.id, r.s.id));
+		});
+		changed++;
+	}
+	const members = await db
+		.select({
+			teamId: teamMember.teamId,
+			userId: teamMember.userId,
+			mountName: teamMember.mountName
+		})
+		.from(teamMember);
+	for (const m of members) {
+		if (isSafeMountName(m.mountName)) continue;
+		const mountName = await freeMountName(m.userId, m.mountName, m.mountName, m.teamId);
+		await db
+			.update(teamMember)
+			.set({ mountName })
+			.where(and(eq(teamMember.teamId, m.teamId), eq(teamMember.userId, m.userId)));
+		changed++;
+	}
+	return changed;
+}
+
+function uniqueViolation(err: unknown): string | null {
+	const e = err as {
+		code?: string;
+		constraint_name?: string;
+		cause?: { code?: string; constraint_name?: string };
+	};
+	const source = e?.code === '23505' ? e : e?.cause?.code === '23505' ? e.cause : null;
+	return source ? (source.constraint_name ?? 'unknown') : null;
+}
+
+/** Two shares to the same person at the same moment can pick the same name: pick again. */
+async function retryOnMountClash<T>(run: () => Promise<T>): Promise<T> {
+	for (let attempt = 0; ; attempt++) {
+		try {
+			return await run();
+		} catch (err) {
+			const constraint = uniqueViolation(err);
+			if (constraint === 'share_folder_email_idx') {
+				throw new ShareError('exists', 'This folder is already shared with this person');
+			}
+			if (constraint === null || attempt >= 3) throw err;
+		}
+	}
+}
+
+/** How mount names are compared: Unicode NFC, lower case. */
+export function mountKey(name: string): string {
+	return name.normalize('NFC').toLowerCase();
+}
+
+export interface NewShare {
+	ownerId: string;
+	folderId: string;
+	email: string;
+	access: 'read' | 'write';
+}
+
+/** After a decline, sharing the same folder with the same person again sends no email for this long. */
+export const DECLINE_QUIET_DAYS = 30;
+const DAY_MS = 24 * 3600 * 1000;
+
+/** Whether the person declined this folder within the quiet period before `now`. */
+export async function declinedRecently(
+	folderId: string,
+	email: string,
+	now = new Date()
+): Promise<boolean> {
+	const [row] = await db
+		.select({ at: shareDecline.declinedAt })
+		.from(shareDecline)
+		.where(
+			and(eq(shareDecline.folderId, folderId), eq(shareDecline.granteeEmail, normalizeEmail(email)))
+		);
+	return row !== undefined && now.getTime() - row.at.getTime() < DECLINE_QUIET_DAYS * DAY_MS;
+}
+
+/**
+ * Shares a folder. The share waits for the recipient's answer (decision 0049): nothing of
+ * it reaches their notebook or their assistant until they accept it. Without an account
+ * it also waits for someone to sign up with that email. A folder the person declined can
+ * be shared with them again; within the quiet period after the decline `notify` is false
+ * and no email goes.
+ */
+export async function createShare(
+	input: NewShare,
+	now = new Date()
+): Promise<{ share: Share; granteeExists: boolean; notify: boolean }> {
+	const email = normalizeEmail(input.email);
+	// The account behind a team space receives nothing (decision 0027).
+	if (isTeamOwnerEmail(email)) {
+		throw new ShareError('address', 'Nothing can be shared with this address');
+	}
+	const [owner] = await db.select().from(user).where(eq(user.id, input.ownerId));
+	if (!owner) throw new ShareError('not_found', 'Unknown owner');
+	if (normalizeEmail(owner.email) === email)
+		throw new ShareError('self', 'You cannot share with yourself');
+
+	const [target] = await db
+		.select()
+		.from(folder)
+		.where(and(eq(folder.id, input.folderId), eq(folder.ownerId, input.ownerId)));
+	if (!target) throw new ShareError('not_found', 'Unknown folder');
+	const privateAbove = await db
+		.select({ path: folder.path })
+		.from(folder)
+		.where(and(eq(folder.ownerId, input.ownerId), eq(folder.isPrivate, true)));
+	if (privateAbove.some((p) => isWithin(target.path, p.path))) {
+		throw new ShareError('private', 'A private folder cannot be shared');
+	}
+
+	// No nested shares with the same person: one folder inside another would appear twice.
+	// A declined share gives nothing, so only the same folder counts among those.
+	const sameGrantee = await db
+		.select({ id: share.id, path: folder.path, status: share.status })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.where(and(eq(share.ownerId, input.ownerId), eq(share.granteeEmail, email)));
+	const same = sameGrantee.find((s) => s.path === target.path);
+	if (same && same.status !== 'declined') {
+		throw new ShareError('exists', 'This folder is already shared with this person');
+	}
+	if (
+		sameGrantee.some(
+			(s) =>
+				s.status !== 'declined' && (isWithin(target.path, s.path) || isWithin(s.path, target.path))
+		)
+	) {
+		throw new ShareError(
+			'overlap',
+			'A folder above or below this one is already shared with this person'
+		);
+	}
+
+	await assertCanShareFolder(input.ownerId, target.id);
+	const [grantee] = await db
+		.select()
+		.from(user)
+		.where(sql`lower(${user.email}) = ${email}`);
+	const notify = !(await declinedRecently(target.id, email, now));
+	if (same) {
+		// Shared again after a decline: the same share waits for an answer once more.
+		const [row] = await db
+			.update(share)
+			.set({
+				access: input.access,
+				status: 'pending',
+				respondedAt: null,
+				mountName: null,
+				skillsAcceptedHash: null,
+				granteeId: grantee?.id ?? null,
+				createdAt: now
+			})
+			.where(and(eq(share.id, same.id), eq(share.status, 'declined')))
+			.returning();
+		if (!row) throw new ShareError('exists', 'This folder is already shared with this person');
+		return { share: row, granteeExists: Boolean(grantee), notify };
+	}
+	const created = await retryOnMountClash(async () => {
+		const [row] = await db
+			.insert(share)
+			.values({
+				folderId: target.id,
+				ownerId: input.ownerId,
+				granteeEmail: email,
+				granteeId: grantee?.id ?? null,
+				access: input.access,
+				status: 'pending',
+				createdAt: now
+			})
+			.returning();
+		return row;
+	});
+	return { share: created, granteeExists: Boolean(grantee), notify };
+}
+
+/**
+ * Gives a new account the shares that were made for its email before it existed. They stay
+ * pending: creating the account is not a yes to any folder (decision 0050), so the person
+ * accepts or declines each one under "Shared with me". Returns the owners, whose invitation
+ * brought a new account.
+ */
+export async function attachPendingShares(userId: string, email: string): Promise<string[]> {
+	const pending = await db
+		.update(share)
+		.set({ granteeId: userId })
+		.where(and(eq(share.granteeEmail, normalizeEmail(email)), isNull(share.granteeId)))
+		.returning({ ownerId: share.ownerId });
+	return [...new Set(pending.map((p) => p.ownerId))];
+}
+
+/**
+ * The recipient accepts a pending share: it gets its mount name and appears in their
+ * notebook, and for their assistants within each connection's folders. Its skills still
+ * wait for their own acceptance. Returns the mount name.
+ */
+export async function acceptShare(
+	granteeId: string,
+	shareId: string,
+	now = new Date()
+): Promise<string> {
+	const [row] = await db
+		.select({ s: share, path: folder.path, ownerName: user.name, ownerEmail: user.email })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.innerJoin(user, eq(user.id, share.ownerId))
+		.where(and(eq(share.id, shareId), eq(share.granteeId, granteeId), eq(share.status, 'pending')));
+	if (!row) throw new ShareError('not_found', 'Unknown share');
+	return retryOnMountClash(async () => {
+		const mountName = await freeMountName(
+			granteeId,
+			row.path.split('/').at(-1) ?? row.path,
+			displayName(row.ownerName, row.ownerEmail)
+		);
+		const updated = await db
+			.update(share)
+			.set({ status: 'accepted', respondedAt: now, mountName })
+			.where(and(eq(share.id, shareId), eq(share.status, 'pending')))
+			.returning({ id: share.id });
+		if (updated.length === 0) throw new ShareError('not_found', 'Unknown share');
+		return mountName;
+	});
+}
+
+/**
+ * The recipient declines a pending share. The owner sees "declined"; the decline is
+ * remembered for the folder and the address, so sharing it again within the quiet period
+ * sends no email.
+ */
+export async function declineShare(
+	granteeId: string,
+	shareId: string,
+	now = new Date()
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.update(share)
+			.set({ status: 'declined', respondedAt: now, mountName: null, skillsAcceptedHash: null })
+			.where(
+				and(eq(share.id, shareId), eq(share.granteeId, granteeId), eq(share.status, 'pending'))
+			)
+			.returning({ folderId: share.folderId, email: share.granteeEmail });
+		if (!row) throw new ShareError('not_found', 'Unknown share');
+		await tx
+			.insert(shareDecline)
+			.values({ folderId: row.folderId, granteeEmail: row.email, declinedAt: now })
+			.onConflictDoUpdate({
+				target: [shareDecline.folderId, shareDecline.granteeEmail],
+				set: { declinedAt: now }
+			});
+	});
+}
+
+/** A share waiting for the recipient's answer, as "Shared with me" shows it. */
+export interface PendingShare {
+	id: string;
+	/** The folder's own name, chosen by the owner. */
+	folderName: string;
+	ownerName: string;
+	ownerEmail: string;
+	access: 'read' | 'write';
+	createdAt: Date;
+}
+
+export async function listPendingShares(granteeId: string): Promise<PendingShare[]> {
+	const rows = await db
+		.select({
+			s: share,
+			path: folder.path,
+			isPrivate: folder.isPrivate,
+			ownerName: user.name,
+			ownerEmail: user.email
+		})
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.innerJoin(user, eq(user.id, share.ownerId))
+		.where(and(eq(share.granteeId, granteeId), eq(share.status, 'pending')))
+		.orderBy(asc(share.createdAt));
+	return rows
+		.filter((r) => !r.isPrivate)
+		.map(({ s, path, ownerName, ownerEmail }) => ({
+			id: s.id,
+			folderName: path.split('/').at(-1) ?? path,
+			ownerName: displayName(ownerName, ownerEmail),
+			ownerEmail,
+			access: s.access,
+			createdAt: s.createdAt
+		}));
+}
+
+/** How the owner sees a share: waiting for a sign-up, for an answer, accepted or declined. */
+export type ShareState = 'signup' | 'pending' | 'accepted' | 'declined';
+
+export function shareState(s: Pick<Share, 'granteeId' | 'status'>): ShareState {
+	if (s.status === 'pending' && s.granteeId === null) return 'signup';
+	return s.status;
+}
+
+export interface OwnShare {
+	id: string;
+	folderPath: string;
+	email: string;
+	access: 'read' | 'write';
+	state: ShareState;
+	createdAt: Date;
+}
+
+export async function listSharesByOwner(ownerId: string): Promise<OwnShare[]> {
+	const rows = await db
+		.select({ s: share, path: folder.path })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.where(eq(share.ownerId, ownerId))
+		.orderBy(asc(folder.path), asc(share.granteeEmail));
+	return rows.map(({ s, path }) => ({
+		id: s.id,
+		folderPath: path,
+		email: s.granteeEmail,
+		access: s.access,
+		state: shareState(s),
+		createdAt: s.createdAt
+	}));
+}
+
+/** Every folder shared with the user and accepted by them, whatever the caller's scope. */
+export async function listMounts(granteeId: string): Promise<Mount[]> {
+	const rows = await db
+		.select({
+			s: share,
+			path: folder.path,
+			ownerName: user.name,
+			ownerEmail: user.email,
+			isPrivate: folder.isPrivate
+		})
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.innerJoin(user, eq(user.id, share.ownerId))
+		// Pending and declined shares never reach the notebook, a connection or an assistant.
+		.where(and(eq(share.granteeId, granteeId), eq(share.status, 'accepted')))
+		.orderBy(asc(share.mountName));
+	const shares: Mount[] = rows
+		.filter((r) => !r.isPrivate && r.s.mountName)
+		.map(({ s, path, ownerName, ownerEmail }) => ({
+			shareId: s.id,
+			mount: s.mountName!,
+			ownerId: s.ownerId,
+			ownerName: displayName(ownerName, ownerEmail),
+			folderId: s.folderId,
+			folderPath: path,
+			access: s.access,
+			skillsAcceptedHash: s.skillsAcceptedHash,
+			kind: 'share' as const
+		}));
+	return [...(await teamMounts(granteeId)), ...shares];
+}
+
+/** The space of the person's team. After a trial that ended without payment it is read-only. */
+async function teamMounts(userId: string): Promise<Mount[]> {
+	const rows = await db
+		.select({ t: team, m: teamMember, path: folder.path })
+		.from(teamMember)
+		.innerJoin(team, eq(team.id, teamMember.teamId))
+		.innerJoin(folder, eq(folder.id, team.folderId))
+		.where(eq(teamMember.userId, userId));
+	return rows.map(({ t, m, path }) => ({
+		shareId: t.id,
+		mount: m.mountName,
+		ownerId: t.ownerUserId,
+		ownerName: t.name,
+		folderId: t.folderId,
+		folderPath: path,
+		access: teamState(t) === 'ended' ? 'read' : 'write',
+		skillsAcceptedHash: null,
+		kind: 'team',
+		teamRole: m.role
+	}));
+}
+
+/** The mounts a scope may use: all of them, or those its connection was given. */
+export async function mountsForScope(scope: Scope): Promise<Mount[]> {
+	const userId = scope.actorId ?? scope.userId;
+	const hidden = new Set(scope.hiddenFolderIds ?? []);
+	const mounts = (await listMounts(userId)).filter((m) => !hidden.has(m.folderId));
+	if (scope.folderPaths === null) return mounts;
+	const allowed = new Set(scope.sharedFolderIds ?? []);
+	return mounts.filter((m) => allowed.has(m.folderId));
+}
+
+/** Splits `@mount/rest` into the mount and the path inside it, or null for an own path. */
+export function splitMountPath(path: string): { mount: string; rest: string } | null {
+	const trimmed = path.trim().replace(/^\/+/, '');
+	if (!trimmed.startsWith(MOUNT_PREFIX)) return null;
+	const slash = trimmed.indexOf('/');
+	const mount = (slash === -1 ? trimmed : trimmed.slice(0, slash))
+		.slice(MOUNT_PREFIX.length)
+		.trim();
+	const rest = slash === -1 ? '' : trimmed.slice(slash + 1);
+	return { mount, rest };
+}
+
+export function mountPath(m: Mount, ownerPath: string): string {
+	const inside = ownerPath === m.folderPath ? '' : ownerPath.slice(m.folderPath.length + 1);
+	return `${MOUNT_PREFIX}${m.mount}${inside ? `/${inside}` : ''}`;
+}
+
+/**
+ * The scope that acts inside a shared folder: the owner's notebook, limited to that
+ * folder, with the recipient as actor. Private folders stay hidden and protected ones
+ * read-only even for the recipient on the site.
+ */
+export function scopeInMount(caller: Scope, m: Mount): Scope {
+	return {
+		userId: m.ownerId,
+		actorId: caller.actorId ?? caller.userId,
+		connectionId: caller.connectionId,
+		canWrite: caller.canWrite && m.access === 'write',
+		folderPaths: [m.folderPath],
+		pathBase: m.folderPath,
+		// Only the owner changes the skills of a shared folder, and only admins those of a team.
+		skillsLocked: m.kind === 'team' ? (m.teamRole === 'admin' ? undefined : 'team') : 'share',
+		agent: true
+	};
+}
+
+/**
+ * Resolves `@mount/rest` for a scope, or throws not_found as if the note did not exist.
+ * The owner's path is normalised here, the way the notes service stores it, so that every
+ * check on it sees the path that will be written.
+ */
+export async function resolveMount(
+	scope: Scope,
+	path: string
+): Promise<{ mount: Mount; ownerPath: string; scope: Scope } | null> {
+	const parts = splitMountPath(path);
+	if (!parts) return null;
+	const mount = (await mountsForScope(scope)).find(
+		(m) => mountKey(m.mount) === mountKey(parts.mount)
+	);
+	if (!mount) throw new NoteError('not_found', `No shared folder "@${parts.mount}"`);
+	const ownerPath = normalizeFolderPath(
+		parts.rest ? `${mount.folderPath}/${parts.rest}` : mount.folderPath
+	);
+	return { mount, ownerPath, scope: scopeInMount(scope, mount) };
+}
+
+/**
+ * A share that ends leaves no trace in the recipient's connections, so sharing the
+ * folder again later never brings back access the recipient did not choose again.
+ */
+export async function forgetInConnections(
+	folderId: string,
+	granteeId: string | null
+): Promise<void> {
+	if (!granteeId) return;
+	await db
+		.delete(connectionFolder)
+		.where(
+			and(
+				eq(connectionFolder.folderId, folderId),
+				inArray(
+					connectionFolder.connectionId,
+					db.select({ id: connection.id }).from(connection).where(eq(connection.userId, granteeId))
+				)
+			)
+		);
+}
+
+/**
+ * When a person loses a shared folder or a team space, their favourites of its notes go too,
+ * so sharing it again later starts with none. Reads hide them anyway (`favourites.ts`).
+ */
+export async function forgetFavouritesIn(
+	folderId: string,
+	granteeId: string | null
+): Promise<void> {
+	if (!granteeId) return;
+	const [root] = await db
+		.select({ ownerId: folder.ownerId, path: folder.path })
+		.from(folder)
+		.where(eq(folder.id, folderId));
+	if (!root) return;
+	await db.delete(favourite).where(
+		and(
+			eq(favourite.userId, granteeId),
+			inArray(
+				favourite.noteId,
+				db
+					.select({ id: note.id })
+					.from(note)
+					.where(
+						and(eq(note.ownerId, root.ownerId), sql`starts_with(${note.path}, ${`${root.path}/`})`)
+					)
+			)
+		)
+	);
+}
+
+export async function revokeShare(ownerId: string, shareId: string): Promise<void> {
+	const rows = await db
+		.delete(share)
+		.where(and(eq(share.id, shareId), eq(share.ownerId, ownerId)))
+		.returning({ folderId: share.folderId, granteeId: share.granteeId });
+	if (rows.length === 0) throw new ShareError('not_found', 'Unknown share');
+	await forgetInConnections(rows[0].folderId, rows[0].granteeId);
+	await forgetFavouritesIn(rows[0].folderId, rows[0].granteeId);
+}
+
+/** The recipient removes a shared folder from their notebook. */
+export async function leaveShare(granteeId: string, shareId: string): Promise<void> {
+	const rows = await db
+		.delete(share)
+		.where(and(eq(share.id, shareId), eq(share.granteeId, granteeId)))
+		.returning({ folderId: share.folderId });
+	if (rows.length === 0) throw new ShareError('not_found', 'Unknown share');
+	await forgetInConnections(rows[0].folderId, granteeId);
+	await forgetFavouritesIn(rows[0].folderId, granteeId);
+}
+
+/** Fingerprint of a set of skills: path and content of each, in path order. */
+export function skillsFingerprint(
+	skills: { path: string | null; name: string; description: string; body: string }[]
+): string {
+	const h = createHash('sha256');
+	for (const s of [...skills].sort((a, b) => (a.path ?? '').localeCompare(b.path ?? ''))) {
+		h.update(`${s.path}\0${s.name}\0${s.description}\0${s.body}\0`);
+	}
+	return h.digest('hex');
+}
+
+export async function acceptShareSkills(
+	granteeId: string,
+	shareId: string,
+	fingerprint: string
+): Promise<void> {
+	const rows = await db
+		.update(share)
+		.set({ skillsAcceptedHash: fingerprint })
+		.where(and(eq(share.id, shareId), eq(share.granteeId, granteeId), eq(share.status, 'accepted')))
+		.returning({ id: share.id });
+	if (rows.length === 0) throw new ShareError('not_found', 'Unknown share');
+}
+
+/** How many people a person shares folders with, for plan limits. */
+export async function countSharedFolders(ownerId: string): Promise<number> {
+	const [row] = await db
+		.select({ n: sql<number>`count(distinct ${share.folderId})`.mapWith(Number) })
+		.from(share)
+		.where(eq(share.ownerId, ownerId));
+	return row?.n ?? 0;
+}
