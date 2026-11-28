@@ -37,10 +37,11 @@ O produto nunca corre modelos de IA sobre as tuas notas. Quando ligas um assiste
 
 As tuas notas, a tua conta e as cópias de segurança ficam em servidores próprios da Boathouse Group, em Portugal.
 
-Usamos dois subcontratantes:
+Usamos três subcontratantes:
 
 - **Cloudflare, Inc.** (Estados Unidos). Todo o tráfego entre o teu browser ou o teu assistente e o nosso servidor passa pela rede da Cloudflare, que termina a ligação cifrada nos servidores dela e a volta a cifrar até nós. Por isso, a Cloudflare trata o teu endereço IP e o conteúdo dos pedidos enquanto eles passam, incluindo o texto das notas que lês ou escreves. Trata estes dados só para nos prestar o serviço, segundo o acordo de tratamento de dados que tem connosco. Essa passagem pode acontecer em servidores da Cloudflare fora da União Europeia, com as garantias que o RGPD exige para transferências internacionais.
 - **Brevo (Sendinblue SAS)** (França). Envia os nossos emails: recebe o teu endereço de email e o conteúdo de cada email que te enviamos.
+- **Sentry (Functional Software, Inc.)** (Estados Unidos), com os dados guardados na região da União Europeia, na Alemanha. Recebe relatórios técnicos dos erros que acontecem no servidor ou no teu browser e os avisos e erros dos registos do servidor, para os podermos corrigir. Antes de os enviarmos, retiramos deles o conteúdo, os títulos e os caminhos das notas, os endereços IP e os endereços de email. Os relatórios do teu browser passam pelo nosso servidor, por isso a Sentry nunca vê o teu endereço IP.
 
 Não vendemos dados nem os usamos para publicidade.
 

@@ -970,3 +970,9 @@ Verified against the project with a local production build: a server and a brows
 Tests: `src/lib/sentry/scrub.spec.ts`, `src/lib/server/sentry-tunnel.spec.ts`, `src/lib/server/shutdown.spec.ts` (new), `tests/e2e/security.e2e.ts`.
 
 Pages: [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [self-hosting](features/self-hosting.md), [testing](operations/testing.md).
+
+## [2026-11-28] fix | The privacy policy names Sentry
+
+Point 10 of [decision 0087](decisions/0087-error-reports-and-server-logs-in-sentry.md). The section on processors now counts three and adds Sentry (Functional Software, Inc.), with the data in its EU region in Germany: what it receives (technical error reports from the server and the browser, the server's warnings and errors), what is removed first (note content, titles and paths, IP addresses, emails) and that the browser's reports go through the app, so Sentry never sees the person's address. Both languages; the rest of the policy is unchanged.
+
+Pages: [hosted service](operations/hosted-service.md).

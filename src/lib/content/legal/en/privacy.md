@@ -37,10 +37,11 @@ The product never runs AI models on your notes. When you connect an assistant (f
 
 Your notes, your account and the backups are kept on Boathouse Group's own servers, in Portugal.
 
-We use two processors:
+We use three processors:
 
 - **Cloudflare, Inc.** (United States). All traffic between your browser or your assistant and our server goes through Cloudflare's network, which ends the encrypted connection on its servers and encrypts it again on the way to us. Cloudflare therefore handles your IP address and the content of requests as they pass, including the text of the notes you read or write. It handles this data only to provide its service to us, under the data processing agreement it has with us. This can happen on Cloudflare servers outside the European Union, with the safeguards the GDPR requires for international transfers.
 - **Brevo (Sendinblue SAS)** (France). It sends our emails: it receives your email address and the content of each email we send you.
+- **Sentry (Functional Software, Inc.)** (United States), with the data stored in its European Union region, in Germany. It receives technical reports of the errors that happen on the server or in your browser, and the warnings and errors in the server's logs, so that we can fix them. Before we send them, we remove the content, titles and paths of notes, IP addresses and email addresses. Reports from your browser go through our server, so Sentry never sees your IP address.
 
 We do not sell data or use it for advertising.
 
