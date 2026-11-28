@@ -134,6 +134,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0093 A recent sign-in in a window](decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md): every action of the Admin tab, a passkey or the sign-in code by email in a window, then the action goes on; supersedes 0043.
 - [0094 The status section and email send failures](decisions/0094-the-status-section-and-email-send-failures.md): `APP_VERSION`, the database, the last dump in `operation_run`, failures kept 30 days, totals.
 - [0095 Editing a connection in place](decisions/0095-editing-a-connection-in-place.md): access and folders of a connection or token changed in the settings, at the next request with the same token, a recent sign-in only to add access, each change in the activity view by folder id.
+- [0096 A connection's activity kept for 30 days](decisions/0096-connection-activity-kept-30-days.md): the tick's `retention` step deletes `connection_usage` and `connection_change` rows older than the activity view's period, one constant for both.
 
 ## Operations
 

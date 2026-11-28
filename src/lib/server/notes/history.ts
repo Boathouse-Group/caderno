@@ -284,8 +284,17 @@ export interface ConnectionActivity {
 	}[];
 }
 
+/**
+ * How far back the activity view looks. The tick deletes daily counts and access changes older
+ * than this (retention.ts).
+ */
+export const ACTIVITY_DAYS = 30;
+
 /** Reads and writes per connection over the last `days` days, with the latest changes each made. */
-export async function listActivity(userId: string, days = 30): Promise<ConnectionActivity[]> {
+export async function listActivity(
+	userId: string,
+	days = ACTIVITY_DAYS
+): Promise<ConnectionActivity[]> {
 	const since = new Date(Date.now() - days * 24 * 3600 * 1000);
 	const conns = await db
 		.select({

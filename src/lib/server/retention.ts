@@ -1,7 +1,15 @@
 import { lt, sql, type SQLWrapper } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { emailFailure, rateLimit, session, verification } from '#lib/server/db/schema.ts';
+import {
+	connectionChange,
+	connectionUsage,
+	emailFailure,
+	rateLimit,
+	session,
+	verification
+} from '#lib/server/db/schema.ts';
 import { expiredEmailFailures } from '#lib/server/emails/failures.ts';
+import { ACTIVITY_DAYS } from '#lib/server/notes/history.ts';
 
 /** How many rows one pass deleted, per table. */
 export interface Pruned {
@@ -9,6 +17,8 @@ export interface Pruned {
 	verifications: number;
 	rateLimits: number;
 	emailFailures: number;
+	connectionUsage: number;
+	connectionChanges: number;
 }
 
 /** Runs a delete and returns how many rows it removed, without sending the rows back. */
@@ -26,7 +36,8 @@ async function countDeleted(remove: SQLWrapper): Promise<number> {
  * address, email or account). Better Auth deletes a session or a verification only when it
  * reads it, so a row nobody reads again would stay. A counter whose window ended starts from
  * zero on its next request, so deleting it changes no limit. Email send failures go after
- * their retention window too.
+ * their retention window too, and a connection's daily counts and access changes once they are
+ * older than the activity view shows (`ACTIVITY_DAYS`).
  *
  * Sessions, verifications and email failures compare with `now`, the app's clock that wrote
  * them. Counters compare with the database's clock, which the limiter sets and reads them
@@ -43,5 +54,20 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	const emailFailures = await countDeleted(
 		db.delete(emailFailure).where(expiredEmailFailures(now))
 	);
-	return { sessions, verifications, rateLimits, emailFailures };
+	// The same cut-off as the activity view: a day it still sums stays.
+	const since = new Date(now.getTime() - ACTIVITY_DAYS * 24 * 3600 * 1000);
+	const connectionUsageDeleted = await countDeleted(
+		db.delete(connectionUsage).where(lt(connectionUsage.day, since.toISOString().slice(0, 10)))
+	);
+	const connectionChanges = await countDeleted(
+		db.delete(connectionChange).where(lt(connectionChange.createdAt, since))
+	);
+	return {
+		sessions,
+		verifications,
+		rateLimits,
+		emailFailures,
+		connectionUsage: connectionUsageDeleted,
+		connectionChanges
+	};
 }

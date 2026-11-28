@@ -1028,3 +1028,13 @@ Decision: [0095](decisions/0095-editing-a-connection-in-place.md).
 Tests: `src/lib/server/connections.spec.ts` (the same OAuth connection and the same API token before and after an edit, every tool refusing a removed folder), `src/lib/server/teams/teams.spec.ts`, `src/lib/server/admin/recent-sign-in.spec.ts`, `tests/e2e/connection-edit.e2e.ts` (new: the same OAuth access token before and after, the window and its code, the no-script path, a revoked connection).
 
 Pages: [connections and OAuth](features/connections-and-oauth.md), [API tokens](features/api-tokens.md), [versions and activity](features/versions-and-activity.md), [sign-in](features/sign-in.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-28] fix | Shared recent-sign-in pieces in src/lib, two texts, and 30 days of connection activity
+
+The recent sign-in window's components (`RecentSignInDialog.svelte`, `RecentSignInSteps.svelte`, `recent-sign-in.svelte.ts`) moved to `src/lib/components/recent-sign-in/` and `actionOn` to `src/lib/action-url.ts`, since the Admin tab and the connection edit both use them. The unused `instance_reauth_body`, `instance_reauth_link` and `instance_reauth_sent` texts are gone. Two texts the owner approved: the saved edit now says "Saved. The change applies from the assistant's next request." ("Guardado. A mudança vale a partir do próximo pedido do assistente."), and the activity view's list is "Mudanças no acesso" in pt-PT. The tick's `retention` step deletes `connection_usage` and `connection_change` rows older than the activity view's 30 days.
+
+Decision: [0096](decisions/0096-connection-activity-kept-30-days.md).
+
+Tests: `src/lib/server/retention.spec.ts`, `src/lib/action-url.spec.ts` (moved).
+
+Pages: [versions and activity](features/versions-and-activity.md), [connections and OAuth](features/connections-and-oauth.md), [emails](features/emails.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md), [index](index.md).

@@ -47,8 +47,8 @@
 	import { Input } from '@ui-sdk/svelte/input';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
-	import RecentSignInDialog from '../admin/RecentSignInDialog.svelte';
-	import { RecentSignIn } from '../admin/recent-sign-in.svelte';
+	import RecentSignInDialog from '#lib/components/recent-sign-in/RecentSignInDialog.svelte';
+	import { RecentSignIn } from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
 	import ConnectionEdit from './ConnectionEdit.svelte';
 	import type { PageProps } from './$types';
 	import type { ClientMessage, EditOutcome, TokenMessage } from './+page.server';

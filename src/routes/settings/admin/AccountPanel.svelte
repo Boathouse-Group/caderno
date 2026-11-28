@@ -7,7 +7,10 @@
 	import Unplug from '@lucide/svelte/icons/unplug';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Question } from '#lib/confirm.ts';
-	import { guarded, type RecentSignIn } from './recent-sign-in.svelte';
+	import {
+		guarded,
+		type RecentSignIn
+	} from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
 	import { formatBytes, formatDate } from '#lib/format.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
@@ -16,7 +19,7 @@
 	import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
 	import { page } from '$app/state';
-	import { actionOn } from './action-url';
+	import { actionOn } from '#lib/action-url.ts';
 	import { planLabel } from './texts';
 	import type { PageData } from './$types';
 

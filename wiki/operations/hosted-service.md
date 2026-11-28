@@ -58,7 +58,7 @@ The provider's login is always sent encrypted: with `SMTP_USER` set, `SMTP_SECUR
 
 ## The periodic tick
 
-The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so any number of instances may run it ([architecture overview](../architecture/overview.md)). Besides the timed emails, the end of trials and the billing clock, its `retention` step deletes expired sessions, sign-in links and request counters ([decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)), and email send failures older than 30 days ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). The privacy policy's periods for a session's IP address and browser and for request counts rely on it, so at least one instance must run without `EMAIL_SCHEDULER=off`.
+The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so any number of instances may run it ([architecture overview](../architecture/overview.md)). Besides the timed emails, the end of trials and the billing clock, its `retention` step deletes expired sessions, sign-in links and request counters ([decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)), email send failures older than 30 days ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)), and a connection's daily counts and access changes older than 30 days ([decision 0096](../decisions/0096-connection-activity-kept-30-days.md)). The privacy policy's periods for a session's IP address and browser and for request counts rely on it, so at least one instance must run without `EMAIL_SCHEDULER=off`.
 
 ## Backups
 

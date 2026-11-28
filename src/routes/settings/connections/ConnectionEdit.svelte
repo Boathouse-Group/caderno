@@ -11,9 +11,12 @@
 	import ScopeFields from '#lib/components/ScopeFields.svelte';
 	import type { ConnectionSummary } from '#lib/server/connections.ts';
 	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
-	import RecentSignInSteps from '../admin/RecentSignInSteps.svelte';
-	import { guarded, type RecentSignIn } from '../admin/recent-sign-in.svelte';
-	import { actionOn } from '../admin/action-url';
+	import RecentSignInSteps from '#lib/components/recent-sign-in/RecentSignInSteps.svelte';
+	import {
+		guarded,
+		type RecentSignIn
+	} from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
+	import { actionOn } from '#lib/action-url.ts';
 	import type { EditOutcome } from './+page.server';
 
 	/** The edit of one connection or token: the consent screen's choices, in its card. */

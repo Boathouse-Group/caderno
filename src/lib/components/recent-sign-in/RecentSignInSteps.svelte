@@ -10,8 +10,8 @@
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import { page } from '$app/state';
-	import type { RecentAnswer } from './+page.server';
-	import { actionOn } from './action-url';
+	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
+	import { actionOn } from '#lib/action-url.ts';
 
 	/**
 	 * The two ways to sign in again without leaving the tab: a passkey, or a code by email

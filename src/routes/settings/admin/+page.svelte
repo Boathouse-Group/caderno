@@ -35,10 +35,10 @@
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
 	import InstanceSettingsForm from '#lib/components/instance/InstanceSettingsForm.svelte';
 	import AccountPanel from './AccountPanel.svelte';
-	import RecentSignInDialog from './RecentSignInDialog.svelte';
-	import RecentSignInSteps from './RecentSignInSteps.svelte';
-	import { guarded, RecentSignIn } from './recent-sign-in.svelte';
-	import { actionOn } from './action-url';
+	import RecentSignInDialog from '#lib/components/recent-sign-in/RecentSignInDialog.svelte';
+	import RecentSignInSteps from '#lib/components/recent-sign-in/RecentSignInSteps.svelte';
+	import { guarded, RecentSignIn } from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
+	import { actionOn } from '#lib/action-url.ts';
 	import type { AdminOutcome, AdminSection, RecentAnswer } from './+page.server';
 	import {
 		adminActionText,

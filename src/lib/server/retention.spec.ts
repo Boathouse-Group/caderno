@@ -1,10 +1,19 @@
 import { randomUUID } from 'node:crypto';
-import { inArray } from 'drizzle-orm';
+import { eq, inArray } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { emailFailure, rateLimit, session, verification } from '#lib/server/db/schema.ts';
+import {
+	connection,
+	connectionChange,
+	connectionUsage,
+	emailFailure,
+	rateLimit,
+	session,
+	verification
+} from '#lib/server/db/schema.ts';
 import { runEmailTick } from '#lib/server/emails/engine.ts';
+import { ACTIVITY_DAYS } from '#lib/server/notes/history.ts';
 import { pruneExpired } from './retention';
 
 const MINUTE = 60_000;
@@ -125,6 +134,49 @@ describe('expired rows', () => {
 			.from(emailFailure)
 			.where(inArray(emailFailure.id, [old.id, recent.id]));
 		expect(left.map((r) => r.id)).toEqual([recent.id]);
+	});
+
+	it("deletes a connection's daily counts and access changes older than the activity view shows", async () => {
+		const now = new Date();
+		const [conn] = await db
+			.insert(connection)
+			.values({ userId, name: 'Claude', kind: 'oauth', access: 'read', allFolders: true })
+			.returning({ id: connection.id });
+		const day = (minutes: number) => at(now, minutes).toISOString().slice(0, 10);
+		await db.insert(connectionUsage).values([
+			{ connectionId: conn.id, day: day(-(ACTIVITY_DAYS + 1) * 24 * 60), reads: 3 },
+			{ connectionId: conn.id, day: day(-(ACTIVITY_DAYS - 1) * 24 * 60), reads: 2 }
+		]);
+		const [old, recent] = await db
+			.insert(connectionChange)
+			.values([
+				{
+					connectionId: conn.id,
+					access: 'write',
+					createdAt: at(now, -(ACTIVITY_DAYS * 24 + 1) * 60)
+				},
+				{
+					connectionId: conn.id,
+					access: 'read',
+					createdAt: at(now, -(ACTIVITY_DAYS * 24 - 1) * 60)
+				}
+			])
+			.returning({ id: connectionChange.id });
+
+		const pruned = await pruneExpired(now);
+
+		expect(pruned.connectionUsage).toBeGreaterThanOrEqual(1);
+		expect(pruned.connectionChanges).toBeGreaterThanOrEqual(1);
+		const usage = await db
+			.select({ day: connectionUsage.day })
+			.from(connectionUsage)
+			.where(eq(connectionUsage.connectionId, conn.id));
+		expect(usage.map((r) => r.day)).toEqual([day(-(ACTIVITY_DAYS - 1) * 24 * 60)]);
+		const changes = await db
+			.select({ id: connectionChange.id })
+			.from(connectionChange)
+			.where(inArray(connectionChange.id, [old.id, recent.id]));
+		expect(changes.map((r) => r.id)).toEqual([recent.id]);
 	});
 
 	it('runs in every tick of the scheduler, but not in a tick for one person', async () => {
