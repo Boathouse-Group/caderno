@@ -80,7 +80,31 @@ describe('the rate limiter', () => {
 			rules
 		);
 		// Off: nothing is counted or refused.
-		await enforce([['signin_email', 'ana@example.test']], null);
+		for (let i = 0; i < 10; i++) await enforce([['signin_email', 'ana@example.test']], null);
+	});
+
+	it('keeps the tries at a sign-in code per address even when limits are off', async () => {
+		const address = `${randomUUID()}@example.test`;
+		const { max } = DEFAULT_RATE_LIMITS.signin_code_email;
+		for (let i = 0; i < max; i++) await enforce([['signin_code_email', address]], null);
+		await expect(enforce([['signin_code_email', address]], null)).rejects.toBeInstanceOf(
+			RateLimitError
+		);
+		// Whoever types, the address is the same: another client's tries count too.
+		await expect(
+			enforce(
+				[
+					['signin_code_ip', randomUUID()],
+					['signin_code_email', address.toUpperCase()]
+				],
+				null
+			)
+		).rejects.toBeInstanceOf(RateLimitError);
+		// The other limits stay off, so a request that checks only them passes.
+		const client = randomUUID();
+		for (let i = 0; i < DEFAULT_RATE_LIMITS.signin_code_ip.max + 1; i++) {
+			await enforce([['signin_code_ip', client]], null);
+		}
 	});
 
 	it('serves Better Auth’s limiter from the same table', async () => {

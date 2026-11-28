@@ -1,16 +1,23 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { eq, like } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ORIGIN } from '$app/env/private';
 import { createUser } from '../../../../tests/helpers/users';
-import { sentMails } from '../../../../tests/setup/mail';
+import { failingMail, sentMails, stalledMail } from '../../../../tests/setup/mail';
+import { logger } from '#lib/server/logger.ts';
 import { auth } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
-import { folder, instance, share, user, verification } from '#lib/server/db/schema.ts';
+import { folder, instance, session, share, user, verification } from '#lib/server/db/schema.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
 import { completeSetup, resetSetupCacheForTests, setPendingAdmin } from '../instance/setup.ts';
 import { LINK_ONLY } from '../instance/sign-in-link.ts';
-import { codeFailure, createSignInCode, signInCodeState, SIGN_IN_CODE_ATTEMPTS } from './code.ts';
+import {
+	codeFailure,
+	createSignInCode,
+	hashSignInCode,
+	signInCodeState,
+	SIGN_IN_CODE_ATTEMPTS
+} from './code.ts';
 
 // Better Auth sets its cookies, and our sign-up hook reads its own, on the request event.
 vi.mock('$app/server', () => ({
@@ -67,9 +74,21 @@ function otherCode(code: string): string {
 	return code === '000000' ? '111111' : '000000';
 }
 
+function linkIn(text: string): string {
+	return /https?:\/\/\S+magic-link\/verify\S+/.exec(text)![0];
+}
+
+/** Opens the link of an email, as a browser does. It answers with a redirect. */
+async function openLink(text: string): Promise<void> {
+	const token = new URL(linkIn(text)).searchParams.get('token')!;
+	await auth.api
+		.magicLinkVerify({ query: { token, callbackURL: '/notes' }, headers: new Headers() })
+		.catch(() => undefined);
+}
+
 async function linkTokensOf(email: string) {
 	const rows = await db
-		.select({ value: verification.value })
+		.select({ identifier: verification.identifier, value: verification.value })
 		.from(verification)
 		.where(like(verification.identifier, 'magic-link:%'));
 	return rows.filter((r) => (JSON.parse(r.value) as { email: string }).email === email);
@@ -97,7 +116,7 @@ describe('the sign-in email', () => {
 		expect(token).toBeDefined();
 	});
 
-	it('stores only a hash of the code', async () => {
+	it('stores the code only as a keyed hash, not as the plain SHA-256 anyone could reverse', async () => {
 		const email = await emailOf(await createUser());
 		await requestEmail(email);
 		const code = codeIn(sentMails[0].text);
@@ -105,7 +124,25 @@ describe('the sign-in email', () => {
 			.select({ value: verification.value })
 			.from(verification)
 			.where(eq(verification.identifier, `sign-in-otp-${email}`));
-		expect(row.value).not.toContain(code);
+		const stored = row.value.slice(0, row.value.lastIndexOf(':'));
+		expect(stored).not.toBe(code);
+		// Better Auth's own "hashed" mode is a bare SHA-256 of the code in base64url.
+		expect(stored).not.toBe(createHash('sha256').update(code).digest('base64url'));
+		expect(stored).toBe(await hashSignInCode(code));
+		// Every one of the million codes has a different keyed hash: the table alone says nothing.
+		expect(await hashSignInCode(otherCode(code))).not.toBe(stored);
+	});
+
+	it('stores the link only as a hash, and the link still signs in', async () => {
+		const email = await emailOf(await createUser());
+		await requestEmail(email);
+		const token = new URL(linkIn(sentMails[0].text)).searchParams.get('token')!;
+		const [row] = await linkTokensOf(email);
+		expect(row.identifier).not.toContain(token);
+
+		await openLink(sentMails[0].text);
+		const [owner] = await db.select({ id: user.id }).from(user).where(eq(user.email, email));
+		expect(await db.select().from(session).where(eq(session.userId, owner.id))).toHaveLength(1);
 	});
 
 	it('has only the link when asked for so (the instance settings)', async () => {
@@ -170,22 +207,20 @@ describe('a sign-in code', () => {
 		expect(await typeCode(email, second)).toBeNull();
 	});
 
-	it('ends the links of its email, and a link ends the code', async () => {
+	it('ends the links of its address when it signs in', async () => {
 		const email = await emailOf(await createUser());
 		await requestEmail(email);
 		expect(await linkTokensOf(email)).toHaveLength(1);
 		expect(await typeCode(email, codeIn(sentMails[0].text))).toBeNull();
 		expect(await linkTokensOf(email)).toHaveLength(0);
+	});
 
+	it('survives the link being opened, as by a mail scanner that follows links', async () => {
+		const email = await emailOf(await createUser());
 		await requestEmail(email);
-		const url = new URL(/https?:\/\/\S+magic-link\/verify\S+/.exec(sentMails[1].text)![0]);
-		await auth.api
-			.magicLinkVerify({
-				query: { token: url.searchParams.get('token')!, callbackURL: '/notes' },
-				headers: new Headers()
-			})
-			.catch(() => undefined); // it answers with a redirect
-		expect(await signInCodeState(email)).toBe('none');
+		await openLink(sentMails[0].text);
+		expect(await signInCodeState(email)).toBe('live');
+		expect(await typeCode(email, codeIn(sentMails[0].text))).toBeNull();
 	});
 });
 
@@ -224,5 +259,63 @@ describe("the email OTP plugin's own routes", () => {
 			expect(res.status, path).toBe(404);
 		}
 		expect(sentMails).toHaveLength(0);
+	});
+});
+
+describe("the magic-link plugin's send route", () => {
+	function post(email: string) {
+		return auth.handler(
+			new Request(`${ORIGIN}/api/auth/sign-in/magic-link`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/json', origin: ORIGIN },
+				body: JSON.stringify({ email, callbackURL: '/notes' })
+			})
+		);
+	}
+
+	it('is closed over HTTP: a direct post sends no email and replaces no code', async () => {
+		const email = await emailOf(await createUser());
+		const code = await createSignInCode(email);
+		expect((await post(email)).status).toBe(404);
+		expect(sentMails).toHaveLength(0);
+		expect(await typeCode(email, code)).toBeNull();
+	});
+
+	it('leaves the check of a link open, which the emails point to', async () => {
+		const res = await auth.handler(
+			new Request(`${ORIGIN}/api/auth/magic-link/verify?token=nothing&callbackURL=/notes`)
+		);
+		expect(res.status).toBe(302);
+	});
+});
+
+describe('asking for the sign-in email', () => {
+	it('answers the same, at once, whether or not the address may sign in or the email can go out', async () => {
+		const known = await emailOf(await createUser());
+		const unreachable = await emailOf(await createUser());
+		const silent = await emailOf(await createUser());
+		const stranger = `${randomUUID()}@example.test`;
+		failingMail.add(unreachable);
+		stalledMail.add(silent);
+		const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		try {
+			const answers = [];
+			for (const email of [known, unreachable, silent, stranger]) {
+				answers.push(
+					await auth.api.signInMagicLink({
+						body: { email, callbackURL: '/notes' },
+						headers: new Headers()
+					})
+				);
+			}
+			expect(new Set(answers.map((a) => JSON.stringify(a))).size).toBe(1);
+			// Only the first was sent, and the failure of the second was logged, not shown.
+			expect(sentMails.map((m) => m.to)).toEqual([known]);
+			await vi.waitFor(() => expect(error).toHaveBeenCalledTimes(1));
+		} finally {
+			failingMail.delete(unreachable);
+			stalledMail.delete(silent);
+			error.mockRestore();
+		}
 	});
 });

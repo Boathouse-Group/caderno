@@ -163,8 +163,10 @@ test('before setup, only the setup page answers', async ({ page, request }) => {
 	await page.goto(`${firstURL}/notes`);
 	await expect(page).toHaveURL(`${firstURL}/setup`);
 
-	const signIn = await request.post(`${firstURL}/api/auth/sign-in/magic-link`, {
-		data: { email: strangerEmail }
+	// The sign-in page's form is the way to ask for a sign-in email.
+	const signIn = await request.post(`${firstURL}/login`, {
+		form: { email: strangerEmail },
+		headers: { origin: firstURL }
 	});
 	expect(signIn.status()).toBe(503);
 	expect((await request.post(`${firstURL}/mcp`, { data: {} })).status()).toBe(503);

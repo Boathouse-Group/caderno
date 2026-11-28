@@ -17,8 +17,10 @@ import { sendSignInEmail } from '#lib/server/emails.ts';
 import { SIGN_IN_CODE_LENGTH, SIGN_IN_MINUTES } from '#lib/schemas/auth.ts';
 import {
 	createSignInCode,
-	discardSignInEmails,
+	discardSignInLinks,
 	EMAIL_OTP_HTTP_PATHS,
+	hashSignInCode,
+	MAGIC_LINK_HTTP_PATHS,
 	SIGN_IN_CODE_ATTEMPTS
 } from '#lib/server/sign-in/code.ts';
 import { pendingConnectionForSession } from '#lib/server/connections.ts';
@@ -53,9 +55,15 @@ export const auth = betterAuth({
 	secret: BETTER_AUTH_SECRET,
 	database: drizzleAdapter(db, { provider: 'pg', schema }),
 	// The JWT plugin's own /token route is not part of the OAuth flow. Client management is
-	// reached only through the settings page (auth.api), never over HTTP. Sign-in codes are
-	// created and checked only by the sign-in page (sign-in/code.ts).
-	disabledPaths: ['/token', ...CLIENT_MANAGEMENT_PATHS, ...EMAIL_OTP_HTTP_PATHS],
+	// reached only through the settings page (auth.api), never over HTTP. The sign-in email is
+	// asked for, and its code checked, only by the sign-in page, the setup wizard and the
+	// instance settings (sign-in/code.ts); the link's check stays open.
+	disabledPaths: [
+		'/token',
+		...CLIENT_MANAGEMENT_PATHS,
+		...EMAIL_OTP_HTTP_PATHS,
+		...MAGIC_LINK_HTTP_PATHS
+	],
 	// Better Auth's own limits on its routes, counted in PostgreSQL with our other limits
 	// (shared by every instance), keyed by the client address our request hook resolved.
 	rateLimit: {
@@ -140,8 +148,8 @@ export const auth = betterAuth({
 					}
 					return Promise.resolve();
 				},
-				// One sign-in email signs in once: by its code or by its link, not both.
-				after: (session, ctx) => discardSignInEmails(session.userId, ctx?.path)
+				// Signing in by the code ends the links of that address.
+				after: (session, ctx) => discardSignInLinks(session.userId, ctx?.path)
 			}
 		}
 	},
@@ -176,6 +184,8 @@ export const auth = betterAuth({
 		// code by the email OTP plugin below.
 		magicLink({
 			expiresIn: SIGN_IN_MINUTES * 60,
+			// Links are stored hashed, so the table holds nothing that opens one.
+			storeToken: 'hashed',
 			sendMagicLink: async ({ email, url, metadata }) => {
 				// The setup wizard signs its admin in with the link itself.
 				if (captureSignInLink(metadata, url)) return;
@@ -187,7 +197,11 @@ export const auth = betterAuth({
 					logger.info('sign-in email not sent: sign-ups are by invitation');
 					return;
 				}
-				await sendSignInEmail(email, { url, code });
+				// Sent in the background: the answer takes as long, and says as much, for every
+				// address, so the response does not tell which addresses may sign in.
+				void sendSignInEmail(email, { url, code }).catch((err: unknown) =>
+					logger.error({ err }, 'sign-in email not sent')
+				);
 			}
 		}),
 		// The code of the sign-in email. Its HTTP routes are closed (disabledPaths), so nothing
@@ -196,7 +210,7 @@ export const auth = betterAuth({
 			otpLength: SIGN_IN_CODE_LENGTH,
 			expiresIn: SIGN_IN_MINUTES * 60,
 			allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
-			storeOTP: 'hashed',
+			storeOTP: { hash: hashSignInCode },
 			sendVerificationOTP: () =>
 				Promise.reject(new Error('Sign-in codes are sent only with the sign-in email'))
 		}),

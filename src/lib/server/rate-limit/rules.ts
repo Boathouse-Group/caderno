@@ -75,6 +75,12 @@ export const BETTER_AUTH_PATHS = {
 export type RateLimitName = keyof typeof DEFAULT_RATE_LIMITS;
 
 /**
+ * Limits that stay in force with their default values when RATE_LIMITS is `off`: the tries at
+ * a sign-in code, the only bound on guessing it besides the 3 tries each code allows.
+ */
+export const ALWAYS_ON_LIMITS: readonly RateLimitName[] = ['signin_code_email'];
+
+/**
  * The rules in force: the defaults with the configured overrides, or null when limits are
  * off. An override for a name that does not exist is an error, so a typo does not go unseen.
  */

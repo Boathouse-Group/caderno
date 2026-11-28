@@ -191,7 +191,7 @@ export const variables = defineEnvVars({
 	},
 	RATE_LIMITS: {
 		description:
-			'Overrides the request limits (src/lib/server/rate-limit/rules.ts) as a JSON object, e.g. `{"signin_ip":{"max":60,"window":900}}`: `max` requests per `window` seconds, and for password attempts a `lockout` in seconds. `off` turns every limit off, Better Auth\'s included. Unset: the defaults.',
+			'Overrides the request limits (src/lib/server/rate-limit/rules.ts) as a JSON object, e.g. `{"signin_ip":{"max":60,"window":900}}`: `max` requests per `window` seconds, and for password attempts a `lockout` in seconds. `off` turns every limit off, Better Auth\'s included, except the tries at a sign-in code per address (`signin_code_email`), which stay at their defaults: they are the only bound on guessing a 6-digit code. Unset: the defaults.',
 		schema: parseRateLimits
 	},
 	OPENAI_APPS_CHALLENGE: {

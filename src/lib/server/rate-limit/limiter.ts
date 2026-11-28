@@ -3,7 +3,14 @@ import { RATE_LIMITS } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
 import { rateLimit } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
-import { BETTER_AUTH_PATHS, effectiveRules, type RateLimitName, type RateRule } from './rules';
+import {
+	ALWAYS_ON_LIMITS,
+	BETTER_AUTH_PATHS,
+	DEFAULT_RATE_LIMITS,
+	effectiveRules,
+	type RateLimitName,
+	type RateRule
+} from './rules';
 
 /** The rules in force, or null when RATE_LIMITS is `off`. */
 export const rateRules = effectiveRules(RATE_LIMITS);
@@ -58,16 +65,18 @@ export async function consume(key: string, rule: RateRule): Promise<Decision> {
 /**
  * Counts a request against each named limit for its subject (an address, an email, a user
  * id) and throws RateLimitError when any of them is over. Every limit is counted, so a
- * refused request still uses up its place in the others. Does nothing when limits are off.
+ * refused request still uses up its place in the others. When limits are off, only the
+ * ALWAYS_ON_LIMITS are counted, with their default values.
  */
 export async function enforce(
 	checks: [name: RateLimitName, subject: string][],
 	rules: Record<RateLimitName, RateRule> | null = rateRules
 ): Promise<void> {
-	if (!rules) return;
+	const counted = rules ? checks : checks.filter(([name]) => ALWAYS_ON_LIMITS.includes(name));
+	const table = rules ?? DEFAULT_RATE_LIMITS;
 	let refused: RateLimitError | null = null;
-	for (const [name, subject] of checks) {
-		const decision = await consume(`${name}:${subject.toLowerCase()}`, rules[name]);
+	for (const [name, subject] of counted) {
+		const decision = await consume(`${name}:${subject.toLowerCase()}`, table[name]);
 		if (!decision.allowed && (!refused || decision.retryAfter > refused.retryAfter)) {
 			refused = new RateLimitError(name, decision.retryAfter);
 		}

@@ -1,5 +1,7 @@
+import { createHmac, hkdfSync } from 'node:crypto';
 import { and, eq, like, sql } from 'drizzle-orm';
 import { APIError } from 'better-auth/api';
+import { BETTER_AUTH_SECRET } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
 import { user, verification } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -7,6 +9,18 @@ import { SIGNUP_CLOSED } from './errors.ts';
 
 /** Tries one code allows. After the last wrong one only a new code signs in. */
 export const SIGN_IN_CODE_ATTEMPTS = 3;
+
+let codeKey: Buffer | undefined;
+
+/**
+ * What the `verification` table keeps of a sign-in code: an HMAC keyed by a key derived from
+ * BETTER_AUTH_SECRET. A code has a million values, so a plain hash could be reversed by
+ * anyone who reads the table; this one cannot without the secret.
+ */
+export function hashSignInCode(code: string): Promise<string> {
+	codeKey ??= Buffer.from(hkdfSync('sha256', BETTER_AUTH_SECRET, '', 'sign-in-code', 32));
+	return Promise.resolve(createHmac('sha256', codeKey).update(code).digest('base64url'));
+}
 
 /**
  * The routes of Better Auth's email OTP plugin, closed over HTTP. The sign-in page creates the
@@ -26,8 +40,15 @@ export const EMAIL_OTP_HTTP_PATHS = [
 	'/email-otp/change-email'
 ];
 
-/** Sign-ins that use a sign-in email: by its code, or by its link. */
-const SIGN_IN_EMAIL_PATHS = new Set(['/sign-in/email-otp', '/magic-link/verify']);
+/**
+ * The magic-link plugin's send route, closed over HTTP: a direct post would run our sender and
+ * replace an address's code without the sign-in page's limits. The page, the setup wizard and
+ * the instance settings ask for the email through `auth.api`.
+ */
+export const MAGIC_LINK_HTTP_PATHS = ['/sign-in/magic-link'];
+
+/** The sign-in by a code, the one that ends the links of its address. */
+const CODE_SIGN_IN_PATH = '/sign-in/email-otp';
 
 /** The verification row in which the email OTP plugin keeps an address's sign-in code. */
 function codeIdentifier(email: string): string {
@@ -81,12 +102,12 @@ export async function codeFailure(err: unknown, email: string): Promise<CodeFail
 }
 
 /**
- * After a sign-in by the code or by the link of a sign-in email, the rest of what was sent to
- * that address stops working: its code and its links. A link that an email provider copied
- * for click tracking dies as soon as the person types the code.
+ * After a sign-in by a code, the links sent to that address stop working. A link that an email
+ * provider copied for click tracking dies as soon as the person types the code. Opening a link
+ * leaves the code alone: a mail scanner that opens links must not spend it.
  */
-export async function discardSignInEmails(userId: string, path: string | undefined) {
-	if (!path || !SIGN_IN_EMAIL_PATHS.has(path)) return;
+export async function discardSignInLinks(userId: string, path: string | undefined) {
+	if (path !== CODE_SIGN_IN_PATH) return;
 	try {
 		const [owner] = await db
 			.select({ email: user.email })
@@ -95,7 +116,6 @@ export async function discardSignInEmails(userId: string, path: string | undefin
 			.limit(1);
 		if (!owner) return;
 		const email = owner.email.toLowerCase();
-		await db.delete(verification).where(eq(verification.identifier, codeIdentifier(email)));
 		// A link's row holds its email in a JSON value (Better Auth's magic-link plugin).
 		await db
 			.delete(verification)
@@ -106,6 +126,6 @@ export async function discardSignInEmails(userId: string, path: string | undefin
 				)
 			);
 	} catch (err) {
-		logger.warn({ err }, 'the other sign-in credentials of an email were not discarded');
+		logger.warn({ err }, 'the links of a sign-in email were not discarded');
 	}
 }

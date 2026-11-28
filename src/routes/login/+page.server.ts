@@ -52,10 +52,28 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	};
 };
 
-/** Step one: an email with a code and a link, to an address that may sign in. */
+/** The code step for an address: its form, with the address filled in and no errors. */
+function codeStepFor(email: string) {
+	return superValidate({ email }, zod4(signInCodeSchema), { id: CODE_FORM, errors: false });
+}
+
+/**
+ * Step one: an email with a code and a link, to an address that may sign in. The answer is the
+ * same for every address: the email goes out in the background, and a failure to send it is
+ * only logged.
+ */
 async function requestEmail({ request, url, cookies, locals }: RequestEvent, data: FormData) {
 	const form = await superValidate(data, zod4(loginSchema));
 	if (!form.valid) return fail(400, { form });
+	/**
+	 * A refusal or a failure. From "Send me a new code" the code form comes back too, so a page
+	 * without scripts still shows the field: the code sent before keeps working.
+	 */
+	const refused = async (kind: 'limited' | 'error', status: 429 | 500) => {
+		if (!form.data.resend) return message(form, { kind }, { status });
+		form.message = { kind };
+		return fail(status, { form, codeForm: await codeStepFor(form.data.email) });
+	};
 	// Our own limits: the email is asked for through auth.api, which Better Auth's limiter
 	// does not see. Per address, so nobody fills an inbox; per client, so nobody sends in bulk.
 	try {
@@ -64,7 +82,7 @@ async function requestEmail({ request, url, cookies, locals }: RequestEvent, dat
 			['signin_email', form.data.email.trim()]
 		]);
 	} catch (err) {
-		if (err instanceof RateLimitError) return message(form, { kind: 'limited' }, { status: 429 });
+		if (err instanceof RateLimitError) return refused('limited', 429);
 		throw err;
 	}
 
@@ -88,13 +106,10 @@ async function requestEmail({ request, url, cookies, locals }: RequestEvent, dat
 		});
 	} catch (err) {
 		logger.error({ err }, 'sign-in email request failed');
-		return message(form, { kind: 'error' }, { status: 500 });
+		return refused('error', 500);
 	}
 	// The code step, for the address the email went to (or would have gone to).
-	const codeForm = await superValidate({ email: form.data.email }, zod4(signInCodeSchema), {
-		id: CODE_FORM,
-		errors: false
-	});
+	const codeForm = await codeStepFor(form.data.email);
 	form.message = { kind: 'sent', email: form.data.email, again: form.data.resend };
 	return { form, codeForm };
 }

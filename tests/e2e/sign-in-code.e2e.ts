@@ -177,6 +177,25 @@ test('the code works without JavaScript', async ({ browser }) => {
 	await context.close();
 });
 
+test('without JavaScript, a new code refused by the limit keeps the code field, and the code sent before works', async ({
+	browser
+}) => {
+	const context = await browser.newContext({ javaScriptEnabled: false });
+	const page = await context.newPage();
+	const email = `e2e-code-nojs-limit-${stamp}@example.test`;
+	await page.goto('/login');
+	const first = signInCode(await requestCode(page, email));
+	// The address has used up its places in the window of the limit on sign-in emails.
+	await sql(`update rate_limit set count = 5 where key = $1`, [`signin_email:${email}`]);
+
+	await page.getByTestId('sign-in-code-new').click();
+	await expect(page.getByTestId('rate-limited')).toBeVisible();
+	await expect(page.getByLabel('Code from the email')).toBeVisible();
+	await typeCode(page, first);
+	await expect(page).toHaveURL(/\/notes/);
+	await context.close();
+});
+
 test('signing in with the code resumes an assistant authorization', async ({
 	browser,
 	baseURL
