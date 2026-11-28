@@ -976,3 +976,11 @@ Pages: [architecture overview](architecture/overview.md), [hosted service](opera
 Point 10 of [decision 0087](decisions/0087-error-reports-and-server-logs-in-sentry.md). The section on processors now counts three and adds Sentry (Functional Software, Inc.), with the data in its EU region in Germany: what it receives (technical error reports from the server and the browser, the server's warnings and errors), what is removed first (note content, titles and paths, IP addresses, emails) and that the browser's reports go through the app, so Sentry never sees the person's address. Both languages; the rest of the policy is unchanged.
 
 Pages: [hosted service](operations/hosted-service.md).
+
+## [2026-11-28] feature | The source link in every footer, a README header and the code example of the homepage
+
+Three owner-approved changes. (1) The source link: the full footer already linked `PUBLIC_SOURCE_URL` as "Source code" in its Product column; that link now carries a mark (GitHub's Invertocat from GitHub's logo kit, path unchanged, in the text colour, when the host is `github.com`, else a neutral code icon), and the short footer, which had none, gets the mark alone before the language switch. The accessible name is "Source code on GitHub" ("Código-fonte no GitHub") for GitHub and "Source code" ("Código-fonte") otherwise, the mark is 24 px in a 44 px target. (2) The top of `README.md`: the Passagem mark with light and dark variants in a `<picture>`, the name, the tagline "A notebook you share with your AI assistant.", a row of links and four badges that cannot break (license, CI of `main`, the container image on ghcr.io, DCO); the first sentence of the intro, now said by the tagline, became "Notes are plain markdown, with folders, tags and wikilinks." No screenshot. (3) The homepage's "Code documentation" example now documents how sign-in works and why passwords were dropped (the owner's exact copy, both languages).
+
+Tests: `src/lib/components/site/source-link.spec.ts` and `SourceLink.svelte.spec.ts` (new), `src/lib/brand.spec.ts`, `tests/e2e/footer-source.e2e.ts` (new).
+
+Pages: [public site](features/public-site.md), [design system](features/design-system.md), [testing](operations/testing.md).

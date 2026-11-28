@@ -49,6 +49,20 @@ describe('the Passagem mark', () => {
 		expect(svg).toContain(`stroke-width="${MARK.strokeWidth}"`);
 	});
 
+	it("draws the README's header in the logo's crop, navy on white and white on ink", () => {
+		const colours = {
+			'./assets/brand/passagem-readme.svg': BRAND_COLOURS.navy,
+			'./assets/brand/passagem-readme-dark.svg': BRAND_COLOURS.white
+		};
+		for (const [file, hand] of Object.entries(colours)) {
+			const svg = read(file);
+			expect(svg, file).toContain('viewBox="4 28 92 46"');
+			expect(svg, file).toContain(`d="${MARK.hand}" fill="none" stroke="${hand}"`);
+			expect(svg, file).toContain(`d="${MARK.steps}" fill="none" stroke="${BRAND_COLOURS.sky}"`);
+			expect(svg, file).toContain(`stroke-width="${MARK.strokeWidth}"`);
+		}
+	});
+
 	it('crops the same drawing for the small sizes: its source, the favicon and the app icon', () => {
 		expect(MARK_CROP.hand).toBe(MARK.hand);
 		expect(MARK_CROP.steps).toBe(MARK.steps);

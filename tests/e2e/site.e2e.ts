@@ -1011,8 +1011,10 @@ test('the language switch chooses with the mouse and keeps the page', async ({ p
 test('the language switch works with the keyboard only', async ({ page }) => {
 	await page.goto('/login', { waitUntil: 'networkidle' });
 	const footer = page.getByRole('contentinfo');
-	// Tab from the footer's last link reaches the button.
+	// Tab from the footer's last link (the source's) reaches the button, after the legal links.
 	await footer.getByRole('link', { name: 'Terms' }).focus();
+	await page.keyboard.press('Tab');
+	await expect(footer.getByTestId('site-footer-source')).toBeFocused();
 	await page.keyboard.press('Tab');
 	await expect(languageButton(page)).toBeFocused();
 	// Space and Enter open and close it.

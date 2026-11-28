@@ -1,6 +1,24 @@
+<div align="center">
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="src/lib/assets/brand/passagem-readme-dark.svg">
+  <img src="src/lib/assets/brand/passagem-readme.svg" alt="The Caderno mark: a handwritten line that turns into steps" width="160">
+</picture>
+
 # Caderno
 
-Caderno is a markdown notebook that you share with your AI assistant. The assistant (Claude, ChatGPT, Cursor or any MCP client) reads and writes your notes through a remote MCP connector. You read and edit the same notes in a web app.
+**A notebook you share with your AI assistant.**
+
+[Website](https://caderno.io) · [Connect your assistant](https://caderno.io/ajuda/conector) · [Self-hosting](wiki/features/self-hosting.md) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md)
+
+[![License: AGPL-3.0](https://img.shields.io/badge/license-AGPL--3.0-blue)](LICENSE)
+[![CI](https://github.com/Boathouse-Group/caderno/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Boathouse-Group/caderno/actions/workflows/ci.yml)
+[![Container image on ghcr.io](https://img.shields.io/badge/container-ghcr.io-blue)](https://github.com/Boathouse-Group/caderno/pkgs/container/caderno)
+[![DCO: sign-off required](https://img.shields.io/badge/DCO-sign--off%20required-blue)](CONTRIBUTING.md#sign-your-commits-developer-certificate-of-origin)
+
+</div>
+
+Notes are plain markdown, with folders, tags and wikilinks. The assistant (Claude, ChatGPT, Cursor or any MCP client) reads and writes your notes through a remote MCP connector. You read and edit the same notes in a web app.
 
 The idea is "you and your assistant, in the same notebook", for long sessions and complex ideas. Your assistant stays yours: the app never runs an LLM.
 

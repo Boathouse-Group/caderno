@@ -4,6 +4,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import Logo from '#lib/components/ui/Logo.svelte';
 	import LocaleSwitch from '#lib/components/LocaleSwitch.svelte';
+	import SourceLink from './SourceLink.svelte';
 	import { SITE_GUIDES, SOURCE_URL } from './links';
 
 	interface Props {
@@ -28,6 +29,8 @@
 		href: string;
 		label: string;
 		external?: boolean;
+		/** Drawn by SourceLink: the mark of the repository's host beside the label. */
+		source?: boolean;
 	}
 
 	const legalLinks = $derived<FooterLink[]>(
@@ -46,7 +49,7 @@
 				{ href: resolve('/precos'), label: m.site_link_pricing() },
 				{ href: resolve('/self-hosted'), label: m.site_link_self_hosted() },
 				{ href: resolve('/migrar'), label: m.site_link_migrate() },
-				{ href: SOURCE_URL, label: m.site_link_source(), external: true }
+				{ href: SOURCE_URL, label: m.site_link_source(), external: true, source: true }
 			]
 		},
 		{
@@ -100,6 +103,7 @@
 					</ul>
 				</nav>
 			{/if}
+			<SourceLink url={SOURCE_URL} class="-ml-2.5 sm:ml-0" />
 			<LocaleSwitch />
 		</div>
 	</footer>
@@ -116,15 +120,19 @@
 							<ul class="flex flex-col">
 								{#each column.links as link (link.href)}
 									<li>
-										<!-- eslint-disable svelte/no-navigation-without-resolve -- internal links are built with resolve() above -->
-										<a
-											href={link.href}
-											rel={link.external ? 'noopener' : undefined}
-											class="inline-flex min-h-11 items-center text-lg underline-offset-4 hover:underline"
-										>
-											{link.label}
-										</a>
-										<!-- eslint-enable svelte/no-navigation-without-resolve -->
+										{#if link.source}
+											<SourceLink url={link.href} text />
+										{:else}
+											<!-- eslint-disable svelte/no-navigation-without-resolve -- internal links are built with resolve() above -->
+											<a
+												href={link.href}
+												rel={link.external ? 'noopener' : undefined}
+												class="inline-flex min-h-11 items-center text-lg underline-offset-4 hover:underline"
+											>
+												{link.label}
+											</a>
+											<!-- eslint-enable svelte/no-navigation-without-resolve -->
+										{/if}
 									</li>
 								{/each}
 							</ul>

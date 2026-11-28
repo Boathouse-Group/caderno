@@ -57,7 +57,10 @@ const callbacks = new CallbackServer(31688);
 test.beforeAll(() => callbacks.start());
 test.afterAll(() => callbacks.stop());
 
-/** Inside the app: the brand, the tagline, the legal links and the language switch, nothing else. */
+/**
+ * Inside the app: the brand, the tagline, the legal links, the source link and the language
+ * switch, nothing else.
+ */
 async function expectShortFooter(page: Page) {
 	const footer = page.getByRole('contentinfo');
 	await expect(footer).toHaveAttribute('data-testid', 'site-footer-short');
@@ -65,10 +68,11 @@ async function expectShortFooter(page: Page) {
 		'Um projeto open source da Boathouse Group'
 	);
 	// The languages wait in the switch's closed list.
-	await expect(footer.getByRole('link').filter({ visible: true })).toHaveText([
-		'Privacidade',
-		'Termos'
-	]);
+	await expect(
+		footer.locator('a:not([data-testid="site-footer-source"])').filter({ visible: true })
+	).toHaveText(['Privacidade', 'Termos']);
+	// The source link is the mark alone, after the legal links.
+	await expect(footer.getByTestId('site-footer-source')).toBeVisible();
 	await expect(
 		footer.getByRole('navigation', { name: 'Língua' }).getByTestId('locale-switch-button')
 	).toHaveText('Português');
