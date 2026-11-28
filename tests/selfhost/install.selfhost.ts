@@ -291,12 +291,12 @@ test('after setup, a stranger cannot sign up and the wizard is gone', async ({ p
 	);
 	await expect(page.getByText('opens soon')).toHaveCount(0);
 	await page.getByLabel('Your email').fill(strangerEmail);
-	await page.getByRole('button', { name: 'Send me a link' }).click();
+	await page.getByRole('button', { name: 'Send me a code' }).click();
 	// The page looks the same as for a member, so it reveals nobody's account.
 	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 	await expect(page.getByTestId('login-sent-opening-soon')).toHaveCount(0);
-	// In personal-use mode a sent link would be in the log; this one was never sent.
-	await expect.poll(appLog).toContain('sign-in link not sent: sign-ups are by invitation');
+	// In personal-use mode a sent email would be in the log; this one was never sent.
+	await expect.poll(appLog).toContain('sign-in email not sent: sign-ups are by invitation');
 	expect(appLog()).not.toContain(strangerEmail);
 });
 

@@ -914,3 +914,11 @@ Engineering decision of 2026-11-28 ([decision 0084](decisions/0084-smtp-credenti
 Tests: `src/lib/server/smtp-transport.spec.ts`.
 
 Pages: [emails](features/emails.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [development](operations/development.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-28] feature | Sign-in by a code in the email
+
+Owner decision of 2026-11-28 ([decision 0085](decisions/0085-sign-in-by-a-code-in-the-email.md), new): the hosted service's email provider rewrites links for click tracking and its tracking domain fails, and people want to read the email on the phone and sign in on the computer. The sign-in email now has a 6-digit code first and the link second; the sign-in page asks for the code after the email step, with and without scripts, and continues to an assistant's authorization or `next` as after the link. Better Auth's `emailOTP` plugin makes the code through its server-only API, hashed, for every address (sent only where the gate allows), with its HTTP routes closed. The code and the link last 10 minutes (the link had 5) and work once; a code allows 3 tries; a sign-in by either ends the other. New limits `signin_code_ip` and `signin_code_email`. The instance settings' new sign-in keeps an email with only the link. No migration. The texts are new or changed in both languages and wait for the owner's approval before a push; the "link sent" line of [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md) now speaks of the email (0078 marked partly superseded).
+
+Tests: `src/lib/server/sign-in/code.spec.ts`, `tests/e2e/sign-in-code.e2e.ts` (new), `tests/e2e/sign-in-provider.e2e.ts`, `tests/selfhost/install.selfhost.ts`.
+
+Pages: [sign-in](features/sign-in.md), [emails](features/emails.md), [self-hosting](features/self-hosting.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [development](operations/development.md), [testing](operations/testing.md), [decision 0078](decisions/0078-the-hosted-service-says-it-opens-soon.md), [index](index.md).

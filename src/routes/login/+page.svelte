@@ -8,18 +8,27 @@
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import MailCheck from '@lucide/svelte/icons/mail-check';
 	import { m } from '#lib/paraglide/messages.js';
-	import { loginSchema } from '#lib/schemas/auth.ts';
+	import {
+		loginSchema,
+		SIGN_IN_CODE_LENGTH,
+		SIGN_IN_MINUTES,
+		signInCodeSchema
+	} from '#lib/schemas/auth.ts';
 	import { providerRefusalText, signupHintText } from '#lib/sign-in-text.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
-	import { Field, FieldError, FieldLabel } from '@ui-sdk/svelte/field';
+	import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import type { PageProps } from './$types';
 
-	type LoginMessage = { kind: 'sent'; email: string } | { kind: 'error' } | { kind: 'limited' };
+	type LoginMessage =
+		{ kind: 'sent'; email: string; again: boolean } | { kind: 'error' } | { kind: 'limited' };
+	type CodeMessage = {
+		kind: 'wrong' | 'expired' | 'attempts' | 'closed' | 'failed' | 'limited';
+	};
 
 	let { data }: PageProps = $props();
 
@@ -30,6 +39,55 @@
 		untrack(() => data.form),
 		{ validators: zod4Client(loginSchema), resetForm: false }
 	);
+
+	const {
+		form: codeForm,
+		errors: codeErrors,
+		enhance: codeEnhance,
+		submitting: codeSubmitting,
+		message: codeMessage
+	} = superForm<Infer<typeof signInCodeSchema>, CodeMessage>(
+		untrack(() => data.codeForm),
+		{ validators: zod4Client(signInCodeSchema), resetForm: false }
+	);
+
+	/** The email went out (or would have): the page asks for its code. */
+	const codeStep = $derived($codeForm.email !== '');
+
+	const codeErrorText = $derived.by(() => {
+		switch ($codeMessage?.kind) {
+			case 'wrong':
+				return m.login_code_wrong();
+			case 'expired':
+				return m.login_code_expired();
+			case 'attempts':
+				return m.login_code_attempts();
+			case 'closed':
+				return providerRefusalText(data.signupNotice, PUBLIC_APP_NAME);
+			case 'failed':
+				return m.login_code_failed();
+			case 'limited':
+				return m.rate_limited();
+			default:
+				return null;
+		}
+	});
+
+	/** A new email for the same address, from the code step; it keeps the consent given first. */
+	function prepareResend() {
+		$form.email = $codeForm.email;
+		$form.resend = true;
+		codeMessage.set(undefined);
+	}
+
+	/** Back to the email field. Without scripts, the form around the button opens a fresh page. */
+	function changeEmail(event: MouseEvent) {
+		event.preventDefault();
+		message.set(undefined);
+		codeMessage.set(undefined);
+		$form.resend = false;
+		codeForm.set({ email: '', code: '' });
+	}
 
 	const client = $derived(data.client);
 	const title = $derived(client ? m.login_title_connect({ client: client.name }) : m.login_title());
@@ -78,26 +136,101 @@
 
 <div class="flex flex-1 items-start justify-center px-4 py-14 sm:py-24">
 	<Card class="w-full max-w-xl" padding="lg">
-		{#if $message?.kind === 'sent'}
-			<div class="flex flex-col items-start gap-5" role="status">
-				<span
-					aria-hidden="true"
-					class="grid size-16 place-items-center rounded-card bg-selection text-navy"
-				>
-					<MailCheck class="size-8" />
-				</span>
-				<h1 class="text-4xl sm:text-5xl">{m.login_sent_title()}</h1>
-				<p class="text-xl">{m.login_sent_body({ email: $message.email })}</p>
-				<p class="text-lg text-ink-muted">{m.login_sent_hint()}</p>
-				{#if data.signupNotice === 'opening-soon'}
-					<!-- The same for every address, so it reveals nobody's account. -->
-					<p class="text-lg text-ink-muted" data-testid="login-sent-opening-soon">
-						{m.login_sent_opening_soon({ app: PUBLIC_APP_NAME })}
+		{#if codeStep}
+			<div class="flex flex-col gap-6">
+				<div class="flex flex-col items-start gap-5" role="status">
+					<span
+						aria-hidden="true"
+						class="grid size-16 place-items-center rounded-card bg-selection text-navy"
+					>
+						<MailCheck class="size-8" />
+					</span>
+					<h1 class="text-4xl sm:text-5xl">{m.login_sent_title()}</h1>
+					<p class="text-xl">
+						{$message?.kind === 'sent' && $message.again
+							? m.login_sent_body_again({ email: $codeForm.email })
+							: m.login_sent_body({ email: $codeForm.email })}
 					</p>
+					<p class="text-lg text-ink-muted">{m.login_sent_hint()}</p>
+					{#if data.signupNotice === 'opening-soon'}
+						<!-- The same for every address, so it reveals nobody's account. -->
+						<p class="text-lg text-ink-muted" data-testid="login-sent-opening-soon">
+							{m.login_sent_opening_soon({ app: PUBLIC_APP_NAME })}
+						</p>
+					{/if}
+				</div>
+
+				{#if codeErrorText}
+					<Alert kind="error" data-testid="code-error">{codeErrorText}</Alert>
+				{:else if $message?.kind === 'error'}
+					<!-- A new code was asked for and could not be sent. -->
+					<Alert kind="error" title={m.login_error_title()}>{m.login_error_body()}</Alert>
+				{:else if $message?.kind === 'limited'}
+					<Alert kind="error" data-testid="rate-limited">{m.rate_limited()}</Alert>
 				{/if}
-				<Button data-variant="ghost" class="-ml-4.5" onclick={() => message.set(undefined)}>
-					{m.login_sent_again()}
-				</Button>
+
+				<!-- No action attribute: the post keeps this address's query, an assistant's authorization too. -->
+				<form method="POST" use:codeEnhance class="flex flex-col gap-6" novalidate>
+					<input type="hidden" name="email" value={$codeForm.email} />
+					<Field invalid={!!$codeErrors.code}>
+						<FieldLabel>{m.login_code_label()}</FieldLabel>
+						<FieldDescription>
+							{m.login_code_hint({ length: SIGN_IN_CODE_LENGTH, minutes: SIGN_IN_MINUTES })}
+						</FieldDescription>
+						<Input
+							name="code"
+							type="text"
+							autocomplete="one-time-code"
+							inputmode="numeric"
+							maxlength={12}
+							required
+							class="max-w-48"
+							bind:value={$codeForm.code}
+							data-testid="sign-in-code"
+						/>
+						{#if $codeErrors.code}
+							<FieldError match>{m.login_code_invalid({ length: SIGN_IN_CODE_LENGTH })}</FieldError>
+						{/if}
+					</Field>
+					<Button
+						data-variant="primary"
+						type="submit"
+						disabled={$codeSubmitting}
+						class="self-start"
+						data-testid="sign-in-code-submit"
+					>
+						{#if $codeSubmitting}
+							<Spinner size="sm" decorative />
+							{m.login_code_checking()}
+						{:else}
+							{m.login_code_submit()}
+						{/if}
+					</Button>
+				</form>
+
+				<div class="flex flex-wrap gap-4 border-t border-line pt-6">
+					<form method="POST" use:enhance>
+						<input type="hidden" name="email" value={$codeForm.email} />
+						<input type="hidden" name="resend" value="true" />
+						<Button
+							type="submit"
+							data-variant="secondary"
+							disabled={$submitting}
+							onclick={prepareResend}
+							data-testid="sign-in-code-new"
+						>
+							{m.login_code_new()}
+						</Button>
+					</form>
+					<form method="GET" action={resolve('/login')}>
+						{#each data.query as [name, value], i (i)}
+							<input type="hidden" {name} {value} />
+						{/each}
+						<Button type="submit" data-variant="ghost" onclick={changeEmail}>
+							{m.login_sent_again()}
+						</Button>
+					</form>
+				</div>
 			</div>
 		{:else}
 			<div class="flex flex-col gap-6">

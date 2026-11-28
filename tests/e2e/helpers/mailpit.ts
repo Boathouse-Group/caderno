@@ -44,6 +44,13 @@ export async function waitForEmail(
 	throw new Error(`No email for ${to} within ${timeoutMs} ms`);
 }
 
+/** The sign-in code of a sign-in email: the line that is only six digits, above the link. */
+export function signInCode(text: string): string {
+	const code = /^(\d{6})$/m.exec(text)?.[1];
+	if (!code) throw new Error('No sign-in code in the email');
+	return code;
+}
+
 export function firstLink(text: string, pathFragment: string): string {
 	const link = text.match(/https?:\/\/\S+/g)?.find((l) => l.includes(pathFragment));
 	if (!link) throw new Error(`No link containing ${pathFragment} in the email`);

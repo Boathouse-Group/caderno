@@ -1,6 +1,7 @@
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { ORIGIN } from '$app/env/private';
 import { m } from '#lib/paraglide/messages.js';
+import { SIGN_IN_MINUTES } from '#lib/schemas/auth.ts';
 import { sendMail } from './mail';
 
 function escapeHtml(value: string): string {
@@ -21,18 +22,26 @@ function brand(): string {
 </tr></table>`;
 }
 
+/** A paragraph of an email, or a code to type, shown large and spaced. */
+type Paragraph = string | { code: string };
+
+function paragraph(p: Paragraph): string {
+	if (typeof p === 'string') return `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`;
+	return `<p style="margin:0 0 20px;font-family:Menlo,Consolas,'Courier New',monospace;font-size:32px;font-weight:600;letter-spacing:6px;color:#1A1D24">${escapeHtml(p.code)}</p>`;
+}
+
 /**
  * Plain, brand-coloured layout shared by every email: paragraphs of text (or sanitised HTML
- * written by people), optional plain links, and one button.
+ * written by people), optional plain links, one button and an optional note under it.
  */
 export function layout(
 	title: string,
-	paragraphs: string[] | { html: string },
+	paragraphs: Paragraph[] | { html: string },
 	action: Link,
-	footer: { links?: Link[]; signature?: string; unsubscribe?: Link } = {}
+	footer: { links?: Link[]; note?: string; signature?: string; unsubscribe?: Link } = {}
 ): string {
 	const body = Array.isArray(paragraphs)
-		? paragraphs.map((p) => `<p style="margin:0 0 16px">${escapeHtml(p)}</p>`).join('')
+		? paragraphs.map(paragraph).join('')
 		: `<div style="font-size:16px;line-height:1.5">${paragraphs.html}</div>`;
 	const links = footer.links?.length
 		? `<ul style="margin:0 0 16px;padding-left:20px">${footer.links
@@ -48,19 +57,41 @@ ${brand()}
 <h1 style="font-family:'Fraunces',Georgia,serif;font-size:28px;font-weight:600;line-height:1.2;margin:0 0 16px">${escapeHtml(title)}</h1>
 ${body}${links}
 <p style="margin:32px 0"><a href="${escapeHtml(action.url)}" style="display:inline-block;background:#89CDFC;color:#1A1D24;text-decoration:none;font-size:15px;font-weight:600;padding:12px 20px;border-radius:8px;border:1px solid #89CDFC">${escapeHtml(action.label)}</a></p>
-${footer.signature ? `<p style="margin:0 0 24px">${escapeHtml(footer.signature)}</p>` : ''}${footer.unsubscribe ? `<p style="margin:0;font-size:13px;color:#5A5F6B"><a href="${escapeHtml(footer.unsubscribe.url)}" style="color:#5A5F6B">${escapeHtml(footer.unsubscribe.label)}</a></p>` : ''}
+${footer.note ? `<p style="margin:0 0 24px;color:#5A5F6B">${escapeHtml(footer.note)}</p>` : ''}${footer.signature ? `<p style="margin:0 0 24px">${escapeHtml(footer.signature)}</p>` : ''}${footer.unsubscribe ? `<p style="margin:0;font-size:13px;color:#5A5F6B"><a href="${escapeHtml(footer.unsubscribe.url)}" style="color:#5A5F6B">${escapeHtml(footer.unsubscribe.label)}</a></p>` : ''}
 </div></body></html>`;
 }
 
-export async function sendMagicLinkEmail(to: string, url: string): Promise<void> {
+/**
+ * The sign-in email: the code first, to type on the sign-in page (on another device too), then
+ * the link, which signs in on the device that opens it. Without a code, only the link.
+ */
+export async function sendSignInEmail(
+	to: string,
+	sign: { url: string; code: string | null }
+): Promise<void> {
 	const app = PUBLIC_APP_NAME;
+	const minutes = SIGN_IN_MINUTES;
 	const title = m.email_magic_link_title({ app });
-	const lines = [m.email_magic_link_body(), m.email_magic_link_ignore()];
+	const ignore = m.email_magic_link_ignore();
+	const action = { label: m.email_magic_link_action(), url: sign.url };
+	if (sign.code === null) {
+		const body = m.email_magic_link_body({ minutes });
+		await sendMail({
+			to,
+			subject: m.email_magic_link_subject({ app }),
+			text: `${title}\n\n${body}\n\n${sign.url}\n\n${ignore}\n`,
+			html: layout(title, [body, ignore], action)
+		});
+		return;
+	}
+	const intro = m.email_sign_in_code();
+	const expiry = m.email_sign_in_expiry({ minutes });
+	const link = m.email_sign_in_link();
 	await sendMail({
 		to,
-		subject: m.email_magic_link_subject({ app }),
-		text: `${title}\n\n${lines[0]}\n\n${url}\n\n${lines[1]}\n`,
-		html: layout(title, lines, { label: m.email_magic_link_action(), url })
+		subject: m.email_sign_in_subject({ app }),
+		text: `${title}\n\n${intro}\n\n${sign.code}\n\n${expiry}\n\n${link}\n${sign.url}\n\n${ignore}\n`,
+		html: layout(title, [intro, { code: sign.code }, expiry, link], action, { note: ignore })
 	});
 }
 

@@ -18,6 +18,13 @@ export const DEFAULT_RATE_LIMITS = {
 	signin_ip: { max: 100, window: 15 * 60 },
 	/** Sign-in links per recipient address, whoever asks. */
 	signin_email: { max: 5, window: 15 * 60 },
+	/** Sign-in codes typed on /login, per client address. */
+	signin_code_ip: { max: 100, window: 15 * 60 },
+	/**
+	 * Sign-in codes typed for one address, whoever types them: the tries of a few codes (each
+	 * allows 3), so asking for new codes does not buy more guesses.
+	 */
+	signin_code_email: { max: 10, window: 15 * 60 },
 	/** Password attempts on /login/review, per client address. */
 	password_ip: { max: 20, window: 15 * 60 },
 	/** Password attempts per account, then locked for a while. */

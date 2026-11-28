@@ -22,7 +22,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Teams](features/teams.md): the team plan, its space, administration, audit log and trial.
 - [Versions and activity](features/versions-and-activity.md): a version per write, the recycle bin, restore and per-connection activity.
 - [Export and import](features/export-import.md): zip, single note and PDF export, zip import.
-- [Sign-in](features/sign-in.md): magic link, Google or another OpenID Connect provider by configuration, and passkeys.
+- [Sign-in](features/sign-in.md): a sign-in email with a code and a link, Google or another OpenID Connect provider by configuration, and passkeys.
 - [i18n](features/i18n.md): Portuguese (pt-PT) and English from day one, the browser's language by default, the language switch in the footer.
 - [Plans and limits](features/plans-and-limits.md): the behaviour of limits, the team trial and payments, with no numbers.
 - [Emails](features/emails.md): SMTP emails and the lifecycle flows A to H, their categories and how to send an issue.
@@ -115,13 +115,14 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0075 The repository moves to Boathouse-Group/caderno](decisions/0075-the-repository-moves-to-boathouse-group-caderno.md): the source link, the chart, the image at `ghcr.io/boathouse-group/caderno` and the package name follow it; private until the owner makes it public.
 - [0076 Expired personal data deleted by the tick](decisions/0076-expired-personal-data-deleted-by-the-tick.md): the email tick's `retention` step deletes sessions and verification rows past their end and request counters past their window, as the privacy policy promises.
 - [0077 The team checkout by configuration](decisions/0077-team-checkout-by-configuration.md): `teams.checkout` in `PLANS_CONFIG`, off when absent; without it only the trial is offered (no trial either since 0080), so the hosted service runs with no simulated payment.
-- [0078 The hosted service says it opens soon](decisions/0078-the-hosted-service-says-it-opens-soon.md): with plans and invite-only sign-ups, the sign-in page, the provider refusal and the "link sent" screen say that the service opens soon; a self-hosted install keeps "by invitation".
+- [0078 The hosted service says it opens soon](decisions/0078-the-hosted-service-says-it-opens-soon.md): with plans and invite-only sign-ups, the sign-in page, the provider refusal and the "link sent" screen say that the service opens soon; a self-hosted install keeps "by invitation" (the "link sent" line worded for the email by 0085).
 - [0079 The team plan's numbers in the configuration](decisions/0079-team-numbers-in-configuration.md): `teams.minSeats` (1 when absent) and `teams.trial` (days and seats; absent, no trial) in `PLANS_CONFIG`, placeholders in the repository, every text that states them reading them from there.
 - [0080 No team trial without the team checkout](decisions/0080-no-team-trial-without-the-team-checkout.md): with `teams.checkout` off, no page offers the trial and the server refuses it; the pricing card and `/equipas` lead to the business contact.
 - [0081 Account deletion on request](decisions/0081-account-deletion-by-an-operator-script.md): `scripts/delete-account.ts`, a dry run by default and one transaction with `--delete`, refusing the cases that need a product decision.
 - [0082 The trial emails follow the trial's length](decisions/0082-the-trial-emails-follow-the-trial-length.md): the delays of flow F are for 30 days and shrink in proportion in a shorter trial, F23 states the days left.
 - [0083 The privacy policy and the terms only on the hosted service](decisions/0083-privacy-policy-and-terms-only-on-the-hosted-service.md): `/privacidade` and `/termos` answer 404 without `PLANS_CONFIG`, and no footer, page or document links them.
 - [0084 SMTP credentials only over TLS](decisions/0084-smtp-credentials-only-over-tls.md): with an SMTP user and without implicit TLS the transport requires STARTTLS, so a stripped offer fails the send instead of leaking the password.
+- [0085 Sign-in by a code in the email](decisions/0085-sign-in-by-a-code-in-the-email.md): one email with a 6-digit code first and the link second, both for 10 minutes and once, 3 tries per code, the same gate, the `emailOTP` routes closed over HTTP, our own limits on typed codes.
 
 ## Operations
 

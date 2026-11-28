@@ -1,10 +1,34 @@
 import { z } from 'zod';
 import { CLIENT_AUTH_METHODS, MAX_REDIRECT_URIS, redirectLines } from '#lib/oauth-clients.ts';
 
+/** Digits of the code in the sign-in email. */
+export const SIGN_IN_CODE_LENGTH = 6;
+
+/** Minutes the code and the link of one sign-in email work for. */
+export const SIGN_IN_MINUTES = 10;
+
 export const loginSchema = z.object({
 	email: z.email().max(254),
 	/** Tips and news by email: a separate consent, off by default. */
-	marketing: z.boolean().default(false)
+	marketing: z.boolean().default(false),
+	/** Asked again from the code step: the consent given with the first request stays. */
+	resend: z.boolean().default(false)
+});
+
+/** The code as typed, without the spaces or dashes a paste may bring. */
+export function normalizeSignInCode(code: string): string {
+	return code.replace(/[\s-]/g, '');
+}
+
+const codeDigits = new RegExp(`^\\d{${SIGN_IN_CODE_LENGTH}}$`);
+
+/** The code from the sign-in email, for the address it was sent to. */
+export const signInCodeSchema = z.object({
+	email: z.email().max(254),
+	code: z
+		.string()
+		.max(20)
+		.refine((code) => codeDigits.test(normalizeSignInCode(code)))
 });
 
 /** The directory reviewers' account, the only one that signs in with a password. */

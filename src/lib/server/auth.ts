@@ -1,7 +1,7 @@
 import { ORIGIN, BETTER_AUTH_SECRET } from '$app/env/private';
 import { betterAuth } from 'better-auth/minimal';
 import { drizzleAdapter } from 'better-auth/adapters/drizzle';
-import { genericOAuth, jwt, magicLink } from 'better-auth/plugins';
+import { emailOTP, genericOAuth, jwt, magicLink } from 'better-auth/plugins';
 import { passkey } from '@better-auth/passkey';
 import { sveltekitCookies } from 'better-auth/svelte-kit';
 import { PUBLIC_APP_NAME } from '$app/env/public';
@@ -13,7 +13,14 @@ import { APIError, createAuthMiddleware } from 'better-auth/api';
 import { isReviewAccount, reviewAccountEnabled } from '#lib/server/review-account.ts';
 import { db } from '#lib/server/db/index.ts';
 import * as schema from '#lib/server/db/schema.ts';
-import { sendMagicLinkEmail } from '#lib/server/emails.ts';
+import { sendSignInEmail } from '#lib/server/emails.ts';
+import { SIGN_IN_CODE_LENGTH, SIGN_IN_MINUTES } from '#lib/schemas/auth.ts';
+import {
+	createSignInCode,
+	discardSignInEmails,
+	EMAIL_OTP_HTTP_PATHS,
+	SIGN_IN_CODE_ATTEMPTS
+} from '#lib/server/sign-in/code.ts';
 import { pendingConnectionForSession } from '#lib/server/connections.ts';
 import { appPaths } from '#lib/paths.ts';
 import { attachPendingShares } from '#lib/server/sharing/sharing.ts';
@@ -21,7 +28,7 @@ import { markFirstSignIn } from '#lib/server/onboarding/milestones.ts';
 import { emailPreferences, sendFlowEmail } from '#lib/server/emails/engine.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
-import { captureSignInLink } from '#lib/server/instance/sign-in-link.ts';
+import { captureSignInLink, linkOnly } from '#lib/server/instance/sign-in-link.ts';
 import { accountRefusal, maySendSignInLink } from '#lib/server/instance/signups.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
 import { EMAIL_UNVERIFIED, SIGNUP_CLOSED } from '#lib/server/sign-in/errors.ts';
@@ -46,8 +53,9 @@ export const auth = betterAuth({
 	secret: BETTER_AUTH_SECRET,
 	database: drizzleAdapter(db, { provider: 'pg', schema }),
 	// The JWT plugin's own /token route is not part of the OAuth flow. Client management is
-	// reached only through the settings page (auth.api), never over HTTP.
-	disabledPaths: ['/token', ...CLIENT_MANAGEMENT_PATHS],
+	// reached only through the settings page (auth.api), never over HTTP. Sign-in codes are
+	// created and checked only by the sign-in page (sign-in/code.ts).
+	disabledPaths: ['/token', ...CLIENT_MANAGEMENT_PATHS, ...EMAIL_OTP_HTTP_PATHS],
 	// Better Auth's own limits on its routes, counted in PostgreSQL with our other limits
 	// (shared by every instance), keyed by the client address our request hook resolved.
 	rateLimit: {
@@ -131,7 +139,9 @@ export const auth = betterAuth({
 						throw new APIError('FORBIDDEN', { message: 'This account cannot sign in' });
 					}
 					return Promise.resolve();
-				}
+				},
+				// One sign-in email signs in once: by its code or by its link, not both.
+				after: (session, ctx) => discardSignInEmails(session.userId, ctx?.path)
 			}
 		}
 	},
@@ -162,17 +172,33 @@ export const auth = betterAuth({
 			rpName: PUBLIC_APP_NAME,
 			origin: new URL(ORIGIN).origin
 		}),
+		// One sign-in email carries a code and a link, made here: the link by this plugin, the
+		// code by the email OTP plugin below.
 		magicLink({
+			expiresIn: SIGN_IN_MINUTES * 60,
 			sendMagicLink: async ({ email, url, metadata }) => {
 				// The setup wizard signs its admin in with the link itself.
 				if (captureSignInLink(metadata, url)) return;
+				// A code for every address, sent or not (as the link's token, stored before this
+				// runs), so a typed code gets the same answers whether or not the address may sign in.
+				const code = linkOnly(metadata) ? null : await createSignInCode(email);
 				// No email for an address that may not sign up; the page looks the same either way.
 				if (!(await maySendSignInLink(email))) {
-					logger.info('sign-in link not sent: sign-ups are by invitation');
+					logger.info('sign-in email not sent: sign-ups are by invitation');
 					return;
 				}
-				await sendMagicLinkEmail(email, url);
+				await sendSignInEmail(email, { url, code });
 			}
+		}),
+		// The code of the sign-in email. Its HTTP routes are closed (disabledPaths), so nothing
+		// sends a code but the sender above, and nothing checks one but the sign-in page.
+		emailOTP({
+			otpLength: SIGN_IN_CODE_LENGTH,
+			expiresIn: SIGN_IN_MINUTES * 60,
+			allowedAttempts: SIGN_IN_CODE_ATTEMPTS,
+			storeOTP: 'hashed',
+			sendVerificationOTP: () =>
+				Promise.reject(new Error('Sign-in codes are sent only with the sign-in email'))
 		}),
 		jwt({ disableSettingJwtHeader: true }),
 		mcp({

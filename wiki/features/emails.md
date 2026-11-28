@@ -30,12 +30,16 @@ Built 2026-11-26: the engine and flows A, B, C, D, E, F and H, with the sign-up 
 - Every email has a send condition and a stop condition: whoever already did the step does not get the request.
 - One email, one button, short text, signed by the team of the product (the name comes from configuration).
 - pt-PT by default, English for people who chose it.
-- **Transactional** emails always go: sign-in link, expired or revoked connection, limits, payments, invitations, security.
+- **Transactional** emails always go: sign-in code and link, expired or revoked connection, limits, payments, invitations, security.
 - **Marketing** emails (tips, weekly summary, news, re-activation) need a separate consent given at sign-up, off by default, and every one carries an unsubscribe link.
 - Notes are never deleted for lack of payment or inactivity.
 - Delays and conditions are configuration. Texts live in the repository with their ID.
 - Emails leave the app through an SMTP server given by configuration. In development all emails go to a dedicated MailPit that never delivers outside ([development](../operations/development.md)).
 - The SMTP login never goes over an unencrypted connection: with `SMTP_USER` set and `SMTP_SECURE` not `true`, the transport requires STARTTLS and a send fails when the server does not offer it. `SMTP_SECURE=true` is TLS from the start. Without `SMTP_USER` nothing is required ([decision 0084](../decisions/0084-smtp-credentials-only-over-tls.md)).
+
+### The sign-in email (decided 2026-11-28, owner)
+
+One transactional email per request ([sign-in](sign-in.md), [decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md)), `sendSignInEmail` in `src/lib/server/emails.ts`: subject "Your sign-in code for {app}", then "Type this code on the sign-in page:", the 6-digit code shown large, "The code and the link work once and expire in 10 minutes.", "Or sign in on this device with the link:" with the "Sign in" button, and "If you did not ask for this, you can ignore this email." under it. The plain-text part has the code alone on its line and the link's address. The instance settings' new sign-in sends the earlier email with only the link (`email_magic_link_*`, now stating 10 minutes). Neither is sent to an address that may not sign up.
 
 ### Milestones the flows react to
 
@@ -54,7 +58,7 @@ After E3, every marketing email stops for that person until their assistant is a
 
 | ID  | When                                               | Subject idea                                                                                                                | Stops when                 |
 | --- | -------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------- | -------------------------- |
-| A0  | Sign-up                                            | Sign-in link                                                                                                                | (transactional)            |
+| A0  | Sign-up                                            | Sign-in code and link                                                                                                       | (transactional)            |
 | A1  | After the first sign-in                            | "Your notebook is ready", button to connect the assistant                                                                   |                            |
 | A2  | +24 h without a connected assistant                | "One step left", with the guide for the client                                                                              | an assistant is connected  |
 | A3  | +3 days without a connection                       | "Need help connecting?", replies reach people                                                                               | an assistant is connected  |
@@ -148,7 +152,7 @@ The audience comes from the issue's list: news goes to people with the marketing
 - [Decision 0034](../decisions/0034-team-billing-and-the-marketing-pause.md): how team billing and the marketing pause are built
 - [Decision 0051](../decisions/0051-seat-changes-and-lapsed-team-emails.md): the emails of a lapsed team
 - [Folder sharing](folder-sharing.md): S1
-- [Sign-in](sign-in.md)
+- [Sign-in](sign-in.md) and [decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md): the sign-in email
 - [i18n](i18n.md)
 - [Plans and limits](plans-and-limits.md)
 - [Teams](teams.md)

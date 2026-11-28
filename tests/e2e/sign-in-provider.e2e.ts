@@ -154,7 +154,7 @@ test('the magic link says that the service opens soon, the same way for every ad
 }) => {
 	const page = await (await browser.newContext()).newPage();
 	const sentLine =
-		/^\s*If you have no account yet and nobody has invited you, the link will not arrive: \S+ opens soon\.\s*$/;
+		/^\s*If you have no account yet and nobody has invited you, the email will not arrive: \S+ opens soon\.\s*$/;
 
 	await test.step('a stranger sees the line and gets no email', async () => {
 		const stranger = `e2e-soon-${stamp}@example.test`;
@@ -166,6 +166,12 @@ test('the magic link says that the service opens soon, the same way for every ad
 		const found = await axeFindings(page, '/login (link sent, opening soon)');
 		expect(found, describeFindings(found)).toEqual([]);
 		expect(await existingEmailIds(stranger)).toEqual(new Set());
+		// A guessed code gets the answer any address would.
+		await page.getByLabel('Code from the email').fill('123456');
+		await page.getByTestId('sign-in-code-submit').click();
+		await expect(page.getByTestId('code-error')).toHaveText(
+			'That code is not right. Check the email and try again.'
+		);
 	});
 
 	await test.step('an allowed address sees the same screen, and its link arrives', async () => {
@@ -187,7 +193,7 @@ test('the magic link says that the service opens soon, the same way for every ad
 		await pt.locator('input[name="email"]').fill(`e2e-soon-pt-${stamp}@example.test`);
 		await pt.locator('form:has(input[name="email"]) button[type="submit"]').click();
 		await expect(pt.getByTestId('login-sent-opening-soon')).toHaveText(
-			/^\s*Se ainda não tens conta e ninguém te convidou, o link não chega: o \S+ abre brevemente\.\s*$/
+			/^\s*Se ainda não tens conta e ninguém te convidou, o email não chega: o \S+ abre brevemente\.\s*$/
 		);
 	});
 });

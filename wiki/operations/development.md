@@ -60,7 +60,7 @@ To set up such a review, with `<review-host>` standing for the name the other ma
 
 3. In `.env`, set `ORIGIN=https://<review-host>:5190` and point `DEV_HTTPS_CERT` and `DEV_HTTPS_KEY` at the two files. Node clients (the demo script, the end-to-end tests' MCP client) trust the certificate through `NODE_EXTRA_CA_CERTS` set to the certificate's path.
 4. The reviewer opens `https://<review-host>:5190`. The browser warns that the certificate is not trusted: open the advanced details and continue to the site. The browser remembers the choice for a while.
-5. Sign in with any `@example.test` address. The link arrives in the development MailPit (its web page is at `MAILPIT_URL`); open it in the same browser. To see a full notebook, sign in with `demo@example.test`: the `Restaurante` and `Pessoal` folders from the [demo account](#demo-account) script.
+5. Sign in with any `@example.test` address. The sign-in email arrives in the development MailPit (its web page is at `MAILPIT_URL`): type its code on the sign-in page, or open its link in the same browser. To see a full notebook, sign in with `demo@example.test`: the `Restaurante` and `Pessoal` folders from the [demo account](#demo-account) script.
 
 What does not work through such an address, by choice: passkeys (browsers refuse WebAuthn on a page with a certificate error) and assistants or other MCP clients that do not trust the certificate.
 

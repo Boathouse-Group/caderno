@@ -3,6 +3,7 @@ import { auth } from '#lib/server/auth.ts';
 import { logger } from '#lib/server/logger.ts';
 import { FRESH_SIGN_IN_MINUTES, isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import { isInstanceAdmin } from '#lib/server/instance/setup.ts';
+import { LINK_ONLY } from '#lib/server/instance/sign-in-link.ts';
 import {
 	saveSettingsAction,
 	settingsFormData,
@@ -51,7 +52,7 @@ export const actions: Actions = {
 				['signin_email', email]
 			]);
 			await auth.api.signInMagicLink({
-				body: { email, callbackURL: '/settings/instance' },
+				body: { email, callbackURL: '/settings/instance', metadata: LINK_ONLY },
 				headers: event.request.headers
 			});
 		} catch (err) {

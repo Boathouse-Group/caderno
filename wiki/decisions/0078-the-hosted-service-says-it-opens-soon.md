@@ -6,6 +6,8 @@ status: accepted
 
 # 0078 The hosted service says it opens soon
 
+Partly superseded on 2026-11-28 by [decision 0085](0085-sign-in-by-a-code-in-the-email.md): the line on the "link sent" screen, now the code step, says that the email will not arrive instead of the link. The other texts stand as decided here.
+
 ## Context
 
 The hosted service at caderno.io starts with sign-ups closed while the owner tests it: `SIGNUPS=invite-only` with an allow list. Accounts are then made only for the allow list, people a member shared a folder with and people invited to a team ([decision 0025](0025-self-hosted-signups-by-invitation.md)). The sign-in page said what a self-hosted install says, that accounts are by invitation and to ask the admin, which on the hosted service points at an admin nobody can reach.
