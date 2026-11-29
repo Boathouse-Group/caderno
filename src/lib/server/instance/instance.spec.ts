@@ -85,10 +85,37 @@ describe('sign-ups held in the database', () => {
 			.orderBy(desc(adminAction.at));
 		expect(row).toMatchObject({
 			action: 'signups_changed',
-			details: { mode: 'invite-only', allowEntries: 2 }
+			details: {
+				mode: 'invite-only',
+				modeChanged: configuredSignupMode() !== 'invite-only',
+				added: 2,
+				removed: 0,
+				total: 2
+			}
 		});
 		// The log keeps counts, never the addresses.
 		expect(JSON.stringify(row.details)).not.toContain('allowed.example');
+
+		// The same list again, in another order and case: a row that says nothing changed.
+		await saveSignupSettings(actor, {
+			mode: 'invite-only',
+			allowText: `@ALLOWED.example\n${guest}, ${guest}`
+		});
+		// One address out and one in, from the Admin tab's form as from any other caller.
+		await saveSignupSettings(actor, {
+			mode: 'invite-only',
+			allowText: `${guest}, @other.example`
+		});
+		const rows = await db
+			.select({ details: adminAction.details })
+			.from(adminAction)
+			.where(eq(adminAction.actorId, actor))
+			.orderBy(desc(adminAction.at));
+		expect(rows.map((r) => r.details)).toEqual([
+			{ mode: 'invite-only', modeChanged: false, added: 1, removed: 1, total: 2 },
+			{ mode: 'invite-only', modeChanged: false, added: 0, removed: 0, total: 2 },
+			expect.objectContaining({ added: 2 })
+		]);
 
 		await saveSignupSettings(actor, { mode: 'open', allowText: '' });
 		expect(await mayCreateAccount(`${randomUUID()}@elsewhere.example`)).toBe(true);

@@ -493,7 +493,7 @@
 								{/if}
 								{#if details}<span class="text-ink-soft"> · {details}</span>{/if}
 							</span>
-							<span class="text-ink-muted">
+							<span class="wrap-anywhere text-ink-muted">
 								{formatDateTime(row.at)} · {row.byConfiguration
 									? m.admin_log_by_configuration()
 									: (row.actorEmail ?? m.admin_log_deleted_account())}

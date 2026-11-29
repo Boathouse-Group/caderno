@@ -3,6 +3,7 @@ import { CallbackServer } from './helpers/callback-server';
 import { sql } from './helpers/database';
 import { authorizeInBrowser, createTokenInUi, signUp } from './helpers/flows';
 import { existingEmailIds, signInCode, waitForEmail } from './helpers/mailpit';
+import { ageSessions, confirmWithCode } from './helpers/recent-sign-in';
 import {
 	BrowserOAuthProvider,
 	connect,
@@ -321,6 +322,50 @@ test('the plans list shows the Team and Enterprise plans next to the configured 
 	await expect(plans.getByTestId('admin-plan-enterprise')).toContainText(
 		'Handled by contact, with no price or limits in the configuration.'
 	);
+});
+
+test.describe('the allow list', () => {
+	// The run starts with no sign-ups saved (global-setup.ts); other tests need it that way.
+	test.afterEach(async () => {
+		await sql('update instance set signups = null, signup_allow = null');
+	});
+
+	test('a change shows in the log right after the save, with its counts', async ({ page }) => {
+		const stamp = Date.now();
+		const adminEmail = `e2e-admin-allow-${stamp}@example.test`;
+		await admin(page, adminEmail);
+		await page.goto('/settings/admin', { waitUntil: 'networkidle' });
+		const signups = page.getByTestId('admin-signups');
+		const allow = signups.locator('textarea[name="allow"]');
+		const rows = page.getByTestId('admin-log-rows');
+
+		await allow.fill(`guest-${stamp}@example.test, @allowed-${stamp}.example`);
+		await signups.getByTestId('admin-signups-save').click();
+		await expect(signups.getByTestId('admin-done')).toHaveText('Sign-ups saved.');
+		await expect(allow).toHaveValue(`guest-${stamp}@example.test, @allowed-${stamp}.example`);
+		const newest = rows.getByRole('listitem').first();
+		await expect(newest).toContainText('Sign-ups saved');
+		await expect(newest).toContainText('Addresses added: 2, removed: 0, in the list: 2');
+		await expect(newest).toContainText(adminEmail);
+		// The log never names the addresses.
+		await expect(rows).not.toContainText(`allowed-${stamp}`);
+
+		// After an old sign-in, the window and then the same save.
+		await ageSessions(adminEmail);
+		await page.reload({ waitUntil: 'networkidle' });
+		await allow.fill(`@allowed-${stamp}.example`);
+		await signups.getByTestId('admin-signups-save').click();
+		await confirmWithCode(page.getByTestId('recent-sign-in-dialog'), adminEmail);
+		await expect(signups.getByTestId('admin-done')).toHaveText('Sign-ups saved.');
+		await expect(allow).toHaveValue(`@allowed-${stamp}.example`);
+		await expect(rows.getByRole('listitem').filter({ hasText: adminEmail })).toHaveCount(2);
+		await expect(newest).toContainText('Addresses added: 0, removed: 1, in the list: 1');
+
+		// Saving the same again is a row that says so.
+		await signups.getByTestId('admin-signups-save').click();
+		await expect(rows.getByRole('listitem').filter({ hasText: adminEmail })).toHaveCount(3);
+		await expect(newest).toContainText('Nothing changed');
+	});
 });
 
 test('the Admin tab answers 404 to everyone who is not an admin', async ({ page }) => {

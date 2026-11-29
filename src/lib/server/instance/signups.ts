@@ -42,22 +42,54 @@ export async function signupSettings(): Promise<SignupSettings> {
 	return { mode, allowText, allow: parseAllowList(allowText), saved };
 }
 
-/** Saves who may sign up, with its row in the admin log, in one transaction. */
+/**
+ * What a save of the sign-ups changed against the values in force before it, in counts only:
+ * the log never names an address or a domain of the allow list.
+ */
+export function signupChanges(
+	before: { mode: SignupMode; allow: string[] },
+	after: { mode: SignupMode; allow: string[] }
+): { mode: SignupMode; modeChanged: boolean; added: number; removed: number; total: number } {
+	const old = new Set(before.allow);
+	const now = new Set(after.allow);
+	return {
+		mode: after.mode,
+		modeChanged: before.mode !== after.mode,
+		added: [...now].filter((entry) => !old.has(entry)).length,
+		removed: [...old].filter((entry) => !now.has(entry)).length,
+		total: now.size
+	};
+}
+
+/**
+ * Saves who may sign up, with its row in the admin log, in one transaction. Every save writes
+ * a row, one that changes nothing included.
+ */
 export async function saveSignupSettings(
 	actorId: string,
 	input: { mode: SignupMode; allowText: string }
 ): Promise<void> {
 	await instanceState();
-	const allowText = parseAllowList(input.allowText).join(', ');
+	const allow = [...new Set(parseAllowList(input.allowText))];
 	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ signups: instance.signups, signupAllow: instance.signupAllow })
+			.from(instance)
+			.where(eq(instance.id, 1))
+			.for('update');
+		const saved = row?.signups != null;
+		const before = {
+			mode: saved ? (row.signups as SignupMode) : configuredSignupMode(),
+			allow: parseAllowList(saved ? (row.signupAllow ?? '') : configuredSignupAllow)
+		};
 		await tx
 			.update(instance)
-			.set({ signups: input.mode, signupAllow: allowText, updatedAt: new Date() })
+			.set({ signups: input.mode, signupAllow: allow.join(', '), updatedAt: new Date() })
 			.where(eq(instance.id, 1));
 		await recordAdminAction(tx, {
 			actorId,
 			action: 'signups_changed',
-			details: { mode: input.mode, allowEntries: parseAllowList(allowText).length }
+			details: signupChanges(before, { mode: input.mode, allow })
 		});
 	});
 }

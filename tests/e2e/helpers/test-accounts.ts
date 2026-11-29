@@ -57,7 +57,9 @@ export async function deleteAccountsWhere(url: string, condition: string): Promi
 				delete from verification v using doomed d
 				where position('"' || d.em || '"' in lower(v.value)) > 0
 					or v.identifier = 'sign-in-otp-' || d.em`;
-			await tx`delete from admin_action where target_user_id in (select id from doomed)`;
+			await tx`
+				delete from admin_action
+				where target_user_id in (select id from doomed) or actor_id in (select id from doomed)`;
 			const deleted = await tx`delete from "user" where id in (select id from doomed) returning 1`;
 			const [kept] = await tx<{ n: number }[]>`select count(*)::int as n from "user"`;
 			return { deleted: deleted.length, kept: kept.n };

@@ -82,7 +82,7 @@ export function adminDetailsText(action: string, details: Details): string | nul
 		case 'connections_revoked':
 			return String(details.connections ?? 0);
 		case 'signups_changed':
-			return details.mode === 'open' ? m.admin_log_open() : m.instance_signups_invite();
+			return signupsText(details);
 		case 'admin_added':
 		case 'admin_removed':
 			if (details.source === 'configuration') return m.admin_admin_source_configuration();
@@ -93,9 +93,31 @@ export function adminDetailsText(action: string, details: Details): string | nul
 				.split(',')
 				.map((group) => GROUPS[group]?.())
 				.filter(Boolean);
-			return names.length > 0 ? names.join(', ') : null;
+			return names.length > 0 ? names.join(', ') : m.admin_log_nothing_changed();
 		}
 		default:
 			return null;
 	}
+}
+
+/**
+ * A save of the sign-ups: the mode in force, what changed in counts, or that nothing did.
+ * Rows written before the counts existed show the mode only.
+ */
+function signupsText(details: Details): string {
+	const mode = details.mode === 'open' ? m.admin_log_open() : m.instance_signups_invite();
+	if (typeof details.added !== 'number' || typeof details.removed !== 'number') return mode;
+	const parts = [details.modeChanged ? m.admin_log_signups_mode_changed({ mode }) : mode];
+	if (details.added > 0 || details.removed > 0) {
+		parts.push(
+			m.admin_log_signups_allow({
+				added: details.added,
+				removed: details.removed,
+				total: Number(details.total ?? 0)
+			})
+		);
+	} else if (!details.modeChanged) {
+		parts.push(m.admin_log_nothing_changed());
+	}
+	return parts.join(' · ');
 }

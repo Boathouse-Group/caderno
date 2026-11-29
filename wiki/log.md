@@ -1118,3 +1118,11 @@ The plans list of the Admin tab's Limits section now shows the four plans of the
 Tests: `src/lib/server/admin/plans.spec.ts` (new) and `tests/e2e/admin.e2e.ts`.
 
 Pages: [admin tab](features/admin.md).
+
+## [2026-11-29] fix | Every save of the sign-ups says what changed in the admin log
+
+An address added to the allow list did not show in the admin log. Reproduced end to end: the row was written and shown right after the save, with and without the recent sign-in's window, but it said only the mode, so a change to the list read the same as no change. The row now compares the save with the values in force and says the mode, a change of mode, and the addresses added and removed with the new total, in counts only, or "Nothing changed"; a save of the installation settings that changes nothing says so too. The row's name is "Sign-ups saved". A test lists the tab's actions and fails when one has no kind of row. The setup wizard's answer stays a first value without a row. The log's actor line wraps a long address on a phone, and the end-to-end run also deletes the log rows its own accounts wrote, so the development log keeps only real rows. The run's setup now copies the sign-ups saved in the Admin tab to a git-ignored file before it clears them, the teardown puts them back from it, and a copy left by an interrupted run is put back at the start of the next one; the development database had lost the owner's saved sign-ups, most likely to an interrupted run. Playwright's output folder moves to `test-results/e2e` so the copy outlives the folder's deletion at the start of a run. Closes [#12](https://github.com/Boathouse-Group/caderno/issues/12).
+
+Tests: `src/lib/server/instance/instance.spec.ts`, `src/routes/settings/admin/log.spec.ts` (new), `tests/e2e/helpers/saved-signups.spec.ts` (new) and `tests/e2e/admin.e2e.ts`.
+
+Pages: [admin tab](features/admin.md), [testing](operations/testing.md).

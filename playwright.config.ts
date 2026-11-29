@@ -42,6 +42,9 @@ export default defineConfig({
 	testDir: 'tests/e2e',
 	testMatch: '**/*.e2e.ts',
 	globalSetup: './tests/e2e/helpers/global-setup.ts',
+	// Each run deletes this folder before its global setup, so the copy of the saved sign-ups
+	// (`saved-signups.ts`) sits beside it, in `test-results`.
+	outputDir: 'test-results/e2e',
 	timeout: 120_000,
 	// Locally one worker, on a machine that also runs the dev servers; CI keeps Playwright's default.
 	workers: process.env.CI ? undefined : 1,
