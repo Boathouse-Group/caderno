@@ -267,7 +267,8 @@ test('a manual OAuth client: create, authorize with PKCE and HTTP Basic, rotate,
 			.locator('form[action="?/deleteClient"] button')
 			.click();
 		await page.getByRole('alertdialog').getByRole('button', { name: 'Delete' }).click();
-		await expect(page.getByText('Client "E2E enterprise" deleted')).toBeVisible();
+		// The notice and its live-region copy carry the same text.
+		await expect(page.getByText('Client "E2E enterprise" deleted').first()).toBeVisible();
 		await expect(page.getByTestId('client-card')).toHaveCount(0);
 		await expect(connectWithToken(serverUrl, accessToken)).rejects.toThrow();
 
