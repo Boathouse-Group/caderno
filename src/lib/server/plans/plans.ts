@@ -229,10 +229,28 @@ export async function assertCanStore(
 	opts: { create?: boolean } = {}
 ): Promise<void> {
 	if ((added <= 0 && !opts.create) || !storageCapConfigured()) return;
+	if (!fitsStorage(await storageUse(ownerId, q), added, opts)) throw new StorageFullError();
+}
+
+/** The owner's storage cap and the bytes stored, or null when no cap applies. */
+export async function storageUse(
+	ownerId: string,
+	q: Q = db
+): Promise<{ cap: number; stored: number } | null> {
+	if (!storageCapConfigured()) return null;
 	const cap = (await getPlan(ownerId, q))?.limits.storageBytes ?? null;
-	if (cap === null) return;
-	const total = await storedBytes(ownerId, q);
-	if (total + added > cap || (opts.create && total >= cap)) throw new StorageFullError();
+	if (cap === null) return null;
+	return { cap, stored: await storedBytes(ownerId, q) };
+}
+
+/** Whether a write that adds `added` bytes fits under the cap, by the rule of `assertCanStore`. */
+export function fitsStorage(
+	use: { cap: number; stored: number } | null,
+	added: number,
+	opts: { create?: boolean } = {}
+): boolean {
+	if (use === null) return true;
+	return !(use.stored + added > use.cap || (opts.create && use.stored >= use.cap));
 }
 
 /** Counts a note creation the limit refused, for the C4 email. */

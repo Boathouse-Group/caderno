@@ -1370,3 +1370,13 @@ Decisions: [0111](decisions/0111-migrations-run-with-a-lock-timeout.md).
 Tests: `src/lib/server/db/migrations.spec.ts` (new).
 
 Pages: [hosted service](operations/hosted-service.md), [Kubernetes](operations/kubernetes.md), [self-hosting](features/self-hosting.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-29] decision | Starter notes written in one transaction
+
+The Demo folder's cost at sign-up was measured before changing it ([#44](https://github.com/Boathouse-Group/caderno/issues/44)): about 80 ms and 75 to 103 statements of a 121 to 126 ms in-process sign-up by code. `createTemplateNotes` now writes the Demo folder and the starter vaults in one transaction with the rules of `writeNote` for a new template note (parse, version, storage cap, no note limit, existing paths kept, order of the recent notes), and the Demo takes about 37 ms and 8 to 12 statements. It is still written inside the sign-up request, so the folder is complete on the first page. `assertCanStore` shares its rule with `fitsStorage` and `storageUse`.
+
+Decisions: [0112](decisions/0112-starter-notes-written-in-one-transaction.md).
+
+Tests: `src/lib/server/onboarding/demo.spec.ts`, `src/lib/server/plans/storage.spec.ts`; `scripts/demo-signup-timing.spec.ts` (new, the measurement, skipped in the suite).
+
+Pages: [onboarding](features/onboarding.md), [architecture overview](architecture/overview.md).

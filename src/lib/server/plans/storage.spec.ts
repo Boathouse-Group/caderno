@@ -182,6 +182,21 @@ describe('storage cap: refusals', () => {
 		});
 	});
 
+	it('stops starter notes at the first that does not fit, keeping those before it', async () => {
+		await service.writeNote(site, 'a.md', text(CAP - 15));
+		const notes = [
+			{ path: 'T/b.md', content: text(10) },
+			{ path: 'T/c.md', content: text(10) },
+			{ path: 'T/d.md', content: text(1) }
+		];
+		expect(await service.createTemplateNotes(userId, notes)).toEqual({
+			created: ['T/b.md'],
+			storageFull: true
+		});
+		expect((await service.listNotes(site)).map((n) => n.path).sort()).toEqual(['T/b.md', 'a.md']);
+		expect(await storedBytes(userId)).toBe(CAP - 5);
+	});
+
 	it('stops an import at the cap and keeps what was imported', async () => {
 		await service.writeNote(site, 'a.md', text(CAP - 15));
 		const zip = zipSync({

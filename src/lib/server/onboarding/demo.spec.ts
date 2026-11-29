@@ -1,11 +1,14 @@
+import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { createUser } from '../../../../tests/helpers/users';
 import { analyzeNote } from '#lib/markdown/extract.ts';
 import { linkResolver } from '#lib/markdown/render.ts';
-import { listTrash } from '#lib/server/notes/history.ts';
+import { db } from '#lib/server/db/index.ts';
+import { note } from '#lib/server/db/schema.ts';
+import { listTrash, listVersions } from '#lib/server/notes/history.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
-import { listFolders, listNotes, writeNote } from '#lib/server/notes/service.ts';
+import { listFolders, listNotes, readNote, writeNote } from '#lib/server/notes/service.ts';
 import { sessionText, startSession } from '#lib/server/notes/session.ts';
 import { deleteFolder } from '#lib/server/notes/workspace.ts';
 import { countNotes } from '#lib/server/plans/plans.ts';
@@ -92,6 +95,37 @@ describe('the Demo folder', () => {
 		]);
 		expect(await countNotes(userId)).toBe(1);
 		expect((await getMilestones(userId))?.demoCreatedAt).toBeInstanceOf(Date);
+	});
+
+	it('writes each note as writeNote would: parsed, at version 1, with its first version', async () => {
+		const created = await createDemoFolder(userId, 'en');
+		for (const n of demoNotes('en')) {
+			const [row] = await db
+				.select()
+				.from(note)
+				.where(and(eq(note.ownerId, userId), eq(note.path, n.path)));
+			expect(row).toMatchObject({ content: n.content, version: 1, isTemplate: true, isDemo: true });
+			const parsed = analyzeNote(n.content, n.path);
+			expect(row.frontmatter).toEqual(parsed.frontmatter);
+			expect(row.tags).toEqual(parsed.tags);
+			expect(row.links).toEqual([...new Set(parsed.links.map((l) => l.target))]);
+			expect((await listVersions(userId, n.path)).map((v) => [v.version, v.kind])).toEqual([
+				[1, 'create']
+			]);
+		}
+		// Written in order: the welcome note leads the recent notes, the MOC follows it.
+		const recent = await listNotes(site, { sortBy: 'modified', limit: created.length });
+		expect(recent.map((n) => n.path).slice(0, 2)).toEqual([DEMO_WELCOME.en, 'Demo/Demo.md']);
+		expect(new Set(recent.map((n) => n.updatedAt.getTime())).size).toBe(created.length);
+	});
+
+	it('keeps a note already at one of its paths and writes the others', async () => {
+		await writeNote(site, 'Demo/Playbook.md', 'mine');
+		const created = await createDemoFolder(userId, 'en');
+		expect(created).not.toContain('Demo/Playbook.md');
+		expect(created).toHaveLength(demoNotes('en').length - 1);
+		expect((await readNote(site, 'Demo/Playbook.md')).content).toBe('mine');
+		expect(await countNotes(userId)).toBe(1);
 	});
 
 	it('is a folder start_session finds, with its MOC, its rules and its playbook', async () => {

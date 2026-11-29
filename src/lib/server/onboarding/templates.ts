@@ -1,5 +1,4 @@
-import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
-import { writeNote } from '#lib/server/notes/service.ts';
+import { createTemplateNotes } from '#lib/server/notes/service.ts';
 import { markTemplateUsed } from './milestones';
 
 const files = import.meta.glob<string>('./templates/*/*/**/*.md', {
@@ -34,20 +33,7 @@ export async function applyTemplate(
 	name: TemplateName,
 	locale: string
 ): Promise<{ created: string[]; storageFull: boolean }> {
-	const created: string[] = [];
-	let storageFull = false;
-	for (const n of templateNotes(name, locale)) {
-		try {
-			await writeNote(siteScope(userId), n.path, n.content, { expectedVersion: 0, template: true });
-			created.push(n.path);
-		} catch (err) {
-			if (err instanceof NoteError && err.code === 'storage_full') {
-				storageFull = true;
-				break;
-			}
-			if (!(err instanceof NoteError && err.code === 'conflict')) throw err;
-		}
-	}
+	const { created, storageFull } = await createTemplateNotes(userId, templateNotes(name, locale));
 	// Refused before its first note, the starter vault is still on offer.
 	if (!storageFull || created.length > 0) await markTemplateUsed(userId, name);
 	return { created, storageFull };

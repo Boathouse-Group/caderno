@@ -1,6 +1,5 @@
 import { PUBLIC_APP_NAME } from '$app/env/public';
-import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
-import { writeNote } from '#lib/server/notes/service.ts';
+import { createTemplateNotes } from '#lib/server/notes/service.ts';
 import { markDemoCreated } from './milestones';
 
 const files = import.meta.glob<string>('./demo/*/**/*.md', {
@@ -45,15 +44,5 @@ export function demoNotes(locale: string): { path: string; content: string }[] {
  */
 export async function createDemoFolder(userId: string, locale: string): Promise<string[]> {
 	if (!(await markDemoCreated(userId))) return [];
-	const created: string[] = [];
-	for (const n of demoNotes(locale)) {
-		try {
-			await writeNote(siteScope(userId), n.path, n.content, { expectedVersion: 0, demo: true });
-			created.push(n.path);
-		} catch (err) {
-			if (err instanceof NoteError && err.code === 'storage_full') break;
-			if (!(err instanceof NoteError && err.code === 'conflict')) throw err;
-		}
-	}
-	return created;
+	return (await createTemplateNotes(userId, demoNotes(locale), { demo: true })).created;
 }

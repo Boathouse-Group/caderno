@@ -3,8 +3,10 @@ import { db } from '#lib/server/db/index.ts';
 import {
 	assertCanCreateNote,
 	assertCanStore,
+	fitsStorage,
 	LimitError,
-	recordRefusedCreate
+	recordRefusedCreate,
+	storageUse
 } from '#lib/server/plans/plans.ts';
 import { afterNoteCreated } from '#lib/server/emails/engine.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -37,6 +39,7 @@ import {
 	isWithin,
 	normalizeFolderPath,
 	normalizeNotePath,
+	siteScope,
 	type Scope
 } from './scope';
 
@@ -187,8 +190,8 @@ function derived(content: string, path: string) {
 	};
 }
 
-export async function ensureFolders(tx: Tx, userId: string, notePath: string): Promise<void> {
-	const paths = ancestorFolders(notePath);
+export async function ensureFolders(tx: Tx, userId: string, ...notePaths: string[]): Promise<void> {
+	const paths = [...new Set(notePaths.flatMap(ancestorFolders))];
 	if (paths.length === 0) return;
 	await tx
 		.insert(folder)
@@ -196,23 +199,40 @@ export async function ensureFolders(tx: Tx, userId: string, notePath: string): P
 		.onConflictDoNothing();
 }
 
+type VersionKind = 'create' | 'update' | 'move' | 'delete' | 'restore';
+type VersionedRow = Pick<NoteRow, 'id' | 'version' | 'path' | 'content'>;
+
 export async function recordVersion(
 	tx: Tx,
 	scope: Scope,
-	row: Pick<NoteRow, 'id' | 'version' | 'path' | 'content'>,
-	kind: 'create' | 'update' | 'move' | 'delete' | 'restore',
+	row: VersionedRow,
+	kind: VersionKind,
 	previousPath?: string
 ): Promise<void> {
-	await tx.insert(noteVersion).values({
-		noteId: row.id,
-		version: row.version,
-		kind,
-		path: row.path,
-		content: row.content,
-		actorUserId: scope.actorId ?? scope.userId,
-		connectionId: scope.connectionId
-	});
-	await recordTeamNoteChange(tx, scope, row.path, kind, previousPath);
+	await recordVersions(tx, scope, [row], kind, previousPath);
+}
+
+/** One version per row, in one statement. */
+async function recordVersions(
+	tx: Tx,
+	scope: Scope,
+	rows: VersionedRow[],
+	kind: VersionKind,
+	previousPath?: string
+): Promise<void> {
+	if (rows.length === 0) return;
+	await tx.insert(noteVersion).values(
+		rows.map((row) => ({
+			noteId: row.id,
+			version: row.version,
+			kind,
+			path: row.path,
+			content: row.content,
+			actorUserId: scope.actorId ?? scope.userId,
+			connectionId: scope.connectionId
+		}))
+	);
+	for (const row of rows) await recordTeamNoteChange(tx, scope, row.path, kind, previousPath);
 }
 
 function checkVersion(row: NoteRow, expected: number | undefined): void {
@@ -649,6 +669,87 @@ export async function writeNote(
 			throw new NoteError('conflict', `"${path}" was created at the same time. Try again.`);
 		throw err;
 	}
+}
+
+/**
+ * Creates starter notes on the site (a starter vault, or the Demo folder with `demo`) in one
+ * transaction, with the rules `writeNote` applies to a new template note there: the parse, a
+ * version each, the storage cap and no note limit. A path that has a note keeps it. The storage
+ * cap stops at the first note that does not fit, keeping those before it. The notes get
+ * timestamps in their order, so the last one leads the recent notes. Returns the paths created.
+ */
+export async function createTemplateNotes(
+	userId: string,
+	notes: { path: string; content: string }[],
+	opts: { demo?: boolean } = {}
+): Promise<{ created: string[]; storageFull: boolean }> {
+	const scope = siteScope(userId);
+	const wanted = notes.map((n) => ({ path: normalizeNotePath(n.path), content: n.content }));
+	for (const n of wanted) assertNoteSize(n.content);
+	if (wanted.length === 0) return { created: [], storageFull: false };
+	const demo = Boolean(opts.demo);
+	const result = await db.transaction(async (tx) => {
+		const existing = await tx
+			.select({ path: note.path })
+			.from(note)
+			.where(
+				and(
+					eq(note.ownerId, userId),
+					inArray(
+						note.path,
+						wanted.map((n) => n.path)
+					),
+					isNull(note.deletedAt)
+				)
+			)
+			.for('update');
+		const taken = new Set(existing.map((r) => r.path));
+		const use = await storageUse(userId, tx);
+		const fitting: typeof wanted = [];
+		let storageFull = false;
+		for (const n of wanted) {
+			if (taken.has(n.path)) continue;
+			const bytes = Buffer.byteLength(n.content, 'utf8');
+			if (!fitsStorage(use, bytes, { create: true })) {
+				storageFull = true;
+				break;
+			}
+			if (use) use.stored += bytes;
+			taken.add(n.path);
+			fitting.push(n);
+		}
+		if (fitting.length === 0) return { created: [], storageFull };
+		await ensureFolders(tx, userId, ...fitting.map((n) => n.path));
+		const rows = await tx
+			.insert(note)
+			.values(
+				fitting.map((n, i) => {
+					const at = sql`now() + ${sql.raw(String(i))} * interval '1 millisecond'`;
+					return {
+						ownerId: userId,
+						path: n.path,
+						content: n.content,
+						isTemplate: true,
+						isDemo: demo,
+						createdAt: at,
+						updatedAt: at,
+						...derived(n.content, n.path)
+					};
+				})
+			)
+			// A note created at the same moment keeps its place, as a conflict does in `writeNote`.
+			.onConflictDoNothing()
+			.returning();
+		await recordVersions(tx, scope, rows, 'create');
+		const made = new Set(rows.map((r) => r.path));
+		return { created: fitting.filter((n) => made.has(n.path)).map((n) => n.path), storageFull };
+	});
+	if (result.created.length > 0) {
+		afterNoteCreated(userId).catch((err: unknown) =>
+			logger.warn({ err }, 'plan emails not checked')
+		);
+	}
+	return result;
 }
 
 export interface EditInput {

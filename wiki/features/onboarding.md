@@ -36,19 +36,19 @@ The guides have one source, used by the public pages and by the guide in the set
 
 ### Starter templates
 
-On an empty notebook the person can start from a template, in their language: **Personal project** (index, decisions, next steps, project rules as a folder skill) or **LLM Wiki** (index, log, sources, and skills to ingest, query and tidy, after Andrej Karpathy's pattern). Template notes are marked `is_template` and never count toward the plan; existing notes are never overwritten. Templates live in `src/lib/server/onboarding/templates/<name>/<locale>/`. The templates are offered while the person has no notes besides the Demo folder's.
+On an empty notebook the person can start from a template, in their language: **Personal project** (index, decisions, next steps, project rules as a folder skill) or **LLM Wiki** (index, log, sources, and skills to ingest, query and tidy, after Andrej Karpathy's pattern). Template notes are marked `is_template` and never count toward the plan; existing notes are never overwritten. A starter vault is written in one transaction, like the Demo folder ([decision 0112](../decisions/0112-starter-notes-written-in-one-transaction.md)). Templates live in `src/lib/server/onboarding/templates/<name>/<locale>/`. The templates are offered while the person has no notes besides the Demo folder's.
 
 ### The Demo folder
 
 [Decision 0107](../decisions/0107-a-demo-folder-for-every-new-account.md). Every new account starts with a folder "Demo" (the same name in both languages), written in the language of the sign-up, that the person deletes like any folder.
 
 - **Notes.** `Demo.md`, the folder's MOC, which says what a MOC is, how the person and the assistant use it, lists the notes and has an example "Where the work is" section ("Onde está o trabalho"); a long welcome note ("Welcome", "Boas-vindas") on what the product is, how it differs from an assistant's own memory (a table), why to keep the work there, the three steps, sentences to paste ("Start a session on the Demo folder", "Get to know me", a rule saved as a skill, a diagram) and what a note can hold; "Mermaid diagrams" ("Diagramas Mermaid") with three diagrams; "Built-in skills" ("Skills incluídas"): the five built-in skills, editing one as one's own copy, and adding a skill for everything; "How skills work" ("Como funcionam as skills"): where skills live, the folder's skill, how the assistant finds skills, writing one and safety; the example `Playbook.md` and its folder skill `Skills/playbook.md`, as [`session-start-playbook`](skills.md) writes them. The notes link each other with wikilinks and show tags (all share `demo`), front matter, tables and task lists. Files in `src/lib/server/onboarding/demo/<locale>/Demo/`, with `{{app}}` replaced by the configured brand; no link to the hosted service and no plan number.
-- **When.** At sign-up, in the `user.create.after` hook, by any sign-up method; the review account gets it in English. Never on an existing account. Once per account (the `demo_created_at` milestone): after the person deletes the folder, its notes are in the recycle bin and nothing writes them again. A failure is logged and the sign-up goes on.
+- **When.** At sign-up, in the `user.create.after` hook, by any sign-up method; the review account gets it in English. Never on an existing account. Once per account (the `demo_created_at` milestone): after the person deletes the folder, its notes are in the recycle bin and nothing writes them again. A failure is logged and the sign-up goes on. The notes are written in one transaction, inside the sign-up request, so the folder is complete on the first page; it adds about 37 ms to the sign-up ([decision 0112](../decisions/0112-starter-notes-written-in-one-transaction.md)).
 - **Limits.** The notes never count toward the note limit and are ignored by the lifecycle emails, like starter-vault notes (`is_template`); they count toward the reasonable-use storage cap like every note ([plans and limits](plans-and-limits.md)). Notes added to the folder count as usual.
 - **Onboarding.** They are marked `is_demo` and do not make the notebook "have notes": the three steps and the templates still show. They appear in Recent and in the sidebar.
 - **Self-hosted.** The same folder, with the install's brand.
 
-Proved by `src/lib/server/onboarding/demo.spec.ts` and `tests/e2e/demo-folder.e2e.ts`.
+Proved by `src/lib/server/onboarding/demo.spec.ts` and `tests/e2e/demo-folder.e2e.ts`. `scripts/demo-signup-timing.spec.ts` measures what it adds to the sign-up.
 
 ### Welcome skill
 
@@ -62,6 +62,7 @@ The built-in skill `welcome-interview` has the assistant ask up to six questions
 ## Related
 
 - [Decision 0107: a Demo folder for every new account](../decisions/0107-a-demo-folder-for-every-new-account.md)
+- [Decision 0112: starter notes written in one transaction](../decisions/0112-starter-notes-written-in-one-transaction.md)
 - [Visuals](visuals.md)
 - [Emails](emails.md)
 - [Skills](skills.md)
