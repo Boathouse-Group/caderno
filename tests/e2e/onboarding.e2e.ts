@@ -10,11 +10,21 @@ test('three live steps until the first note is opened', async ({ page, baseURL }
 
 	await page.goto('/notes', { waitUntil: 'networkidle' });
 	const status = page.getByTestId('onboarding-status');
+	const steps = page.getByTestId('onboarding');
 	await expect(status).toContainText('Waiting for your assistant');
+	await expect(steps.getByText('Your connector link')).toBeVisible();
+	await expect(steps.getByTestId('onboarding-guides')).toBeVisible();
+	await expect(steps.getByTestId('onboarding-connect-done')).toHaveCount(0);
 
 	const client = await connectWithToken(new URL('/mcp', baseURL), token);
 	await client.callTool({ name: 'list_notes', arguments: {} });
 	await expect(status).toContainText('Your assistant is connected', { timeout: 15_000 });
+	// Connected and still no notes: the step is done and gets out of the way.
+	await expect(steps.getByTestId('onboarding-connect-done')).toBeVisible();
+	await expect(steps.getByText('Your connector link')).toHaveCount(0);
+	await expect(steps.getByTestId('onboarding-guides')).toHaveCount(0);
+	// The link and the guides are still in the settings.
+	expect((await page.request.get('/settings/connections')).status()).toBe(200);
 
 	await client.callTool({
 		name: 'write_note',

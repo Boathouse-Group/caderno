@@ -58,32 +58,49 @@
 		<li class="flex gap-4">
 			{@render marker(connected, 1)}
 			<div class="flex min-w-0 flex-1 flex-col gap-3">
-				<p class="pt-1 text-xl font-semibold">{m.onboarding_step_connect()}</p>
-				<CopyField value={connectorUrl} label={m.notes_connector_label()} />
-				<p class="flex flex-wrap items-center gap-2 text-ink-soft">
-					{m.onboarding_guides()}
-					{#each guides as g (g.client)}
-						<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() above -->
-						<a
-							href={g.href}
-							class="inline-flex min-h-11 items-center rounded-control border border-line-strong px-3 text-button font-semibold text-ink hover:bg-wash sm:min-h-9"
-						>
-							{g.label}
-						</a>
-						<!-- eslint-enable svelte/no-navigation-without-resolve -->
-					{/each}
+				<!-- Connected: a tick that a word joiner keeps on the line of the last word; the status
+				line below says it once to assistive technology. -->
+				<p class="pt-1 text-xl font-semibold">
+					{m.onboarding_step_connect()}{#if connected}<span class="whitespace-nowrap">
+							&#8288;<Check
+								aria-hidden="true"
+								class="ml-1.5 inline-block size-6 align-[-0.25em] text-navy"
+								strokeWidth={2.5}
+								data-testid="onboarding-connect-done"
+							/>
+						</span>{/if}
 				</p>
+				<!-- Connected: the link and the guides stay in the settings' Connections tab. -->
+				{#if !connected}
+					<CopyField value={connectorUrl} label={m.notes_connector_label()} />
+					<p
+						class="flex flex-wrap items-center gap-2 text-ink-soft"
+						data-testid="onboarding-guides"
+					>
+						{m.onboarding_guides()}
+						{#each guides as g (g.client)}
+							<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() above -->
+							<a
+								href={g.href}
+								class="inline-flex min-h-11 items-center rounded-control border border-line-strong px-3 text-button font-semibold text-ink hover:bg-wash sm:min-h-9"
+							>
+								{g.label}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						{/each}
+					</p>
+				{/if}
 				<p
 					class="flex items-center gap-2 font-semibold"
 					data-testid="onboarding-status"
 					aria-live="polite"
 				>
 					{#if connected}
-						<span class="size-3 rounded-full bg-navy"></span>
+						<span class="size-3 shrink-0 rounded-full bg-navy"></span>
 						{m.onboarding_connected()}
 					{:else}
 						<span
-							class="size-3 animate-pulse rounded-full border border-navy bg-sky motion-reduce:animate-none"
+							class="size-3 shrink-0 animate-pulse rounded-full border border-navy bg-sky motion-reduce:animate-none"
 						></span>
 						{m.onboarding_waiting()}
 					{/if}

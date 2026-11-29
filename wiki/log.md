@@ -1134,3 +1134,11 @@ On the notes page, the guide buttons of "Connect your assistant" open the guide 
 Tests: `tests/e2e/onboarding.e2e.ts`.
 
 Pages: [onboarding](features/onboarding.md).
+
+## [2026-11-29] feature | The first step shows as done once an assistant is connected
+
+On the notes page, once an assistant has made its first call and while the notebook has no notes, "Connect your assistant" shows as done: a tick after its title, and the connection link and the guide buttons hidden. The status line still announces the connection once. Before the connection nothing changes. The status line's dot no longer shrinks when its text wraps on a phone. Closes [#8](https://github.com/Boathouse-Group/caderno/issues/8).
+
+Tests: `tests/e2e/onboarding.e2e.ts`.
+
+Pages: [onboarding](features/onboarding.md).
