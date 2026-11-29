@@ -170,6 +170,20 @@ test.beforeAll(async ({ browser, baseURL }) => {
 	const freshContext = await browser.newContext();
 	const fresh = await freshContext.newPage();
 	await signUp(fresh, freshEmail);
+	// A new account starts with the Demo folder: delete it and empty the recycle bin, so every
+	// page of this person is empty again.
+	await fresh.goto('/folder/Demo', { waitUntil: 'networkidle' });
+	await fresh.getByTestId('folder-delete').click();
+	await fresh
+		.getByRole('alertdialog', { name: 'Delete this folder?' })
+		.getByRole('button', { name: 'Delete folder' })
+		.click();
+	await expect(fresh).toHaveURL(/\/notes$/);
+	await sql(
+		`delete from note where deleted_at is not null
+		 and owner_id = (select id from "user" where email = $1)`,
+		[freshEmail]
+	);
 
 	const [{ id: ownerId }] = await sql<{ id: string }>(`select id from "user" where email = $1`, [
 		ownerEmail

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './helpers/test';
+import { sql } from './helpers/database';
 import { createTokenInUi, signUp } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
@@ -80,10 +81,51 @@ test('public pages fit a phone', async ({ page }) => {
 		'/ajuda/conector',
 		'/privacidade',
 		'/login',
-		'/login/review'
+		'/login/review',
+		'/account-deleted',
+		'/account-deleted?email=failed'
 	]) {
 		await check(page, path);
 	}
+});
+
+test('the page to delete the account fits a phone, also for a person who sees a refusal', async ({
+	page,
+	context,
+	baseURL
+}) => {
+	test.setTimeout(180_000);
+	const stamp = Date.now();
+	const email = `e2e-phone-delete-${stamp}@example.test`;
+	const guest = `e2e-phone-guest-${stamp}@example.test`;
+	const userId = async (address: string) =>
+		(await sql<{ id: string }>('select id from "user" where email = $1', [address]))[0].id;
+	// The setup helpers read English labels.
+	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'en', url: baseURL! }]);
+	await signUp(page, guest);
+	await context.clearCookies();
+	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'en', url: baseURL! }]);
+	await signUp(page, email);
+	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'pt-pt', url: baseURL! }]);
+
+	await check(page, '/settings/data/delete', 'delete account');
+
+	// A shared folder someone accepted and the admin role: two refusals, a link each.
+	const [f] = await sql<{ id: string }>(
+		`insert into folder (owner_id, path) values ($1, 'Partilhada') returning id`,
+		[await userId(email)]
+	);
+	await sql(
+		`insert into share (folder_id, owner_id, grantee_email, grantee_id, access, status, mount_name)
+		values ($1, $2, $3, $4, 'read', 'accepted', 'Partilhada')`,
+		[f.id, await userId(email), guest, await userId(guest)]
+	);
+	await sql(`insert into admin (user_id, source) values ($1, 'admin') on conflict do nothing`, [
+		await userId(email)
+	]);
+	await check(page, '/settings/data/delete', 'delete account refused');
+	await expect(page.getByTestId('delete-refused').getByRole('link')).toHaveCount(2);
+	await sql('delete from admin where user_id = $1', [await userId(email)]);
 });
 
 test('the notebook and the settings fit a phone, and the editor works', async ({

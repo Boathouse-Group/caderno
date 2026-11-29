@@ -1250,3 +1250,11 @@ Decisions: [0104](decisions/0104-a-person-deletes-their-own-account-in-the-setti
 Tests: `src/routes/settings/data/delete/delete-account.spec.ts`, `tests/e2e/delete-account.e2e.ts`.
 
 Pages: [export and import](features/export-import.md), [index](index.md).
+
+## [2026-11-29] fix | The accessibility audit sees the empty states, and the phone suite covers the delete pages
+
+The "fresh" person of `tests/e2e/accessibility.e2e.ts` deletes the Demo folder and empties its recycle bin, so `/notes`, `/settings/folders` and `/settings/skills` are audited empty. `tests/e2e/phone.e2e.ts` checks `/settings/data/delete`, also for a person who sees refusals, and `/account-deleted` at 390 px.
+
+Tests: `tests/e2e/accessibility.e2e.ts`, `tests/e2e/phone.e2e.ts`.
+
+Pages: [testing](operations/testing.md), [index](index.md).
