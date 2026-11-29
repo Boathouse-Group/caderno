@@ -586,6 +586,28 @@ describe('team playbooks', () => {
 			['skill_deleted', 'Outra/playbook.md']
 		]);
 	});
+
+	it('log a move as a skill change when the old or the new path is locked', async () => {
+		const { admin, teamId, mount } = await teamWith(1);
+		const as = siteScope(admin);
+		await ws.writeNote(as, `${mount}/Obra/Playbook.md`, '1. Read [[Obra]].');
+		await ws.writeNote(as, `${mount}/Obra/Skills/tom.md`, 'tom');
+		await ws.writeNote(as, `${mount}/Obra/Notas.md`, 'x');
+		await ws.moveNote(as, `${mount}/Obra/Playbook.md`, `${mount}/Obra/Antigo.md`);
+		await ws.moveNote(as, `${mount}/Obra/Skills/tom.md`, `${mount}/Obra/Tom.md`);
+		await ws.moveNote(as, `${mount}/Obra/Notas.md`, `${mount}/Obra/Diário.md`);
+		await ws.moveNote(as, `${mount}/Obra/Diário.md`, `${mount}/Obra/Skills/diario.md`);
+
+		const moved = (await listTeamEvents(teamId, { order: 'asc' }))
+			.filter((e) => /_moved$/.test(e.kind))
+			.map((e) => [e.kind, e.subject]);
+		expect(moved).toEqual([
+			['skill_moved', 'Obra/Antigo.md'],
+			['skill_moved', 'Obra/Tom.md'],
+			['note_moved', 'Obra/Diário.md'],
+			['skill_moved', 'Obra/Skills/diario.md']
+		]);
+	});
 });
 
 describe('administration', () => {
@@ -893,6 +915,24 @@ describe('the recycle bin and the history of the team space', () => {
 		expect(restored.map((e) => [e.kind, e.subject, e.actorId])).toEqual([
 			['note_restored', 'Plano (restored).md', admin],
 			['skill_restored', 'Skills/tom.md', admin]
+		]);
+	});
+
+	it('logs the restore of a playbook as a skill change, even when it comes back under another name', async () => {
+		const { admin, teamId, mount } = await teamWith(1);
+		await ws.writeNote(siteScope(admin), `${mount}/Obra/Playbook.md`, 'v1');
+		await ws.deleteNote(siteScope(admin), `${mount}/Obra/Playbook.md`);
+		await ws.writeNote(siteScope(admin), `${mount}/Obra/Playbook.md`, 'v2');
+		const [deleted] = await listTeamTrash(admin);
+		expect(await restoreTeamTrash(admin, deleted.id)).toEqual({
+			path: 'Obra/Playbook (restored).md'
+		});
+
+		const restored = (await listTeamEvents(teamId, { order: 'asc' })).filter((e) =>
+			e.kind.endsWith('_restored')
+		);
+		expect(restored.map((e) => [e.kind, e.subject])).toEqual([
+			['skill_restored', 'Obra/Playbook (restored).md']
 		]);
 	});
 

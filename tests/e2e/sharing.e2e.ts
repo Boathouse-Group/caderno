@@ -115,6 +115,19 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 		await expect(friendPage.getByTestId('accept-skills')).toHaveText(
 			'Accept the skills and the playbook'
 		);
+		// The owner changes the playbook while the friend reads: the first accept is refused,
+		// the page shows the new text, and the next accept goes through with no reload.
+		await owner.callTool({
+			name: 'write_note',
+			arguments: { path: 'Projetos/Playbook.md', content: '1. Lê o [[Plano]] e as [[Ideias]].' }
+		});
+		await friendPage.getByTestId('accept-skills').click();
+		await expect(
+			friendPage.getByRole('alert').filter({ hasText: 'changed while you were' })
+		).toBeVisible();
+		await expect(friendPage.getByTestId('playbook-source')).toHaveText(
+			'1. Lê o [[Plano]] e as [[Ideias]].'
+		);
 		await friendPage.getByTestId('accept-skills').click();
 		await expect(friendPage.getByTestId('accept-skills')).toHaveCount(0);
 		await expect(friendPage.getByTestId('shared-card')).toContainText(

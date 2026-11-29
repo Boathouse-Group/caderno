@@ -1,5 +1,7 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
+	import type { SubmitFunction } from '$app/forms';
+	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
@@ -26,6 +28,14 @@
 	let { data, form }: PageProps = $props();
 
 	const ask = createConfirm<Question>();
+
+	/** After a refusal the page reads the set again, so the next accept carries its new fingerprint. */
+	const refreshOnRefusal: SubmitFunction =
+		() =>
+		async ({ result, update }) => {
+			if (result.type === 'failure') await invalidateAll();
+			await update();
+		};
 
 	const answered = $derived(form && 'answered' in form ? form.answered : undefined);
 </script>
@@ -236,7 +246,7 @@
 								{/each}
 							</ul>
 							{#if !mt.skills.accepted}
-								<form method="POST" action="?/accept" use:enhance>
+								<form method="POST" action="?/accept" use:enhance={refreshOnRefusal}>
 									<input type="hidden" name="id" value={mt.shareId} />
 									<input type="hidden" name="fingerprint" value={mt.skills.fingerprint} />
 									<Button data-variant="primary" type="submit" data-testid="accept-skills">

@@ -233,7 +233,7 @@ export async function restoreFromTrash(
 			.set({ path, deletedAt: null, version: row.version + 1, updatedAt: new Date() })
 			.where(eq(note.id, row.id))
 			.returning();
-		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore');
+		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore', row.path);
 		return { path };
 	});
 }

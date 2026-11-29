@@ -225,9 +225,13 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 /**
  * Whether `start_session` may name this playbook: always in the person's own notebook and in
  * their team space; in a shared folder only once the person accepted its skills and playbooks
- * as they are now.
+ * as they are now. A caller that already holds `sharedSkills(scope)` passes it in.
  */
-export async function playbookAccepted(scope: Scope, path: string): Promise<boolean> {
+export async function playbookAccepted(
+	scope: Scope,
+	path: string,
+	shared?: SharedSkills[]
+): Promise<boolean> {
 	const parts = splitMountPath(path);
 	if (!parts) return true;
 	const mount = (await mountsForScope(scope)).find(
@@ -235,7 +239,9 @@ export async function playbookAccepted(scope: Scope, path: string): Promise<bool
 	);
 	if (!mount) return false;
 	if (mount.kind === 'team') return true;
-	const set = (await sharedSkills(scope)).find((s) => s.mount.shareId === mount.shareId);
+	const set = (shared ?? (await sharedSkills(scope))).find(
+		(s) => s.mount.shareId === mount.shareId
+	);
 	return Boolean(set?.accepted && set.playbooks.some((p) => p.path === path));
 }
 
@@ -244,15 +250,17 @@ export async function playbookAccepted(scope: Scope, path: string): Promise<bool
  * general skill of the person's with a built-in skill's name replaces it, so the assistant
  * gets one skill under that name.
  */
-export async function listSkills(scope: Scope): Promise<Skill[]> {
+export async function listSkills(scope: Scope, shared?: SharedSkills[]): Promise<Skill[]> {
 	const own = (await notebookSkills(scope)).map((s) =>
 		s.kind === 'user' && baseSkills.some((b) => b.name === s.name)
 			? { ...s, replacesBase: true }
 			: s
 	);
-	const shared = (await sharedSkills(scope)).filter((s) => s.accepted).flatMap((s) => s.skills);
+	const accepted = (shared ?? (await sharedSkills(scope)))
+		.filter((s) => s.accepted)
+		.flatMap((s) => s.skills);
 	const base = baseSkills.filter((b) => !own.some((s) => s.replacesBase && s.name === b.name));
-	return [...base, ...own, ...shared];
+	return [...base, ...own, ...accepted];
 }
 
 /** Finds a skill by name or by note path. A name shared by several skills needs the path. */

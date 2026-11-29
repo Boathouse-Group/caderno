@@ -200,7 +200,8 @@ export async function recordVersion(
 	tx: Tx,
 	scope: Scope,
 	row: Pick<NoteRow, 'id' | 'version' | 'path' | 'content'>,
-	kind: 'create' | 'update' | 'move' | 'delete' | 'restore'
+	kind: 'create' | 'update' | 'move' | 'delete' | 'restore',
+	previousPath?: string
 ): Promise<void> {
 	await tx.insert(noteVersion).values({
 		noteId: row.id,
@@ -211,7 +212,7 @@ export async function recordVersion(
 		actorUserId: scope.actorId ?? scope.userId,
 		connectionId: scope.connectionId
 	});
-	await recordTeamNoteChange(tx, scope, row.path, kind);
+	await recordTeamNoteChange(tx, scope, row.path, kind, previousPath);
 }
 
 function checkVersion(row: NoteRow, expected: number | undefined): void {
@@ -425,7 +426,8 @@ export async function notesDirectlyIn(
 				startsWith(`${f}/`),
 				sql`strpos(substr(${note.path}, ${f.length + 2}), '/') = 0`
 			)
-		);
+		)
+		.orderBy(asc(note.path));
 }
 
 function escapeLike(value: string): string {
@@ -826,7 +828,7 @@ async function moveInTx(
 		.set({ path: to, version: row.version + 1, updatedAt: new Date() })
 		.where(eq(note.id, row.id))
 		.returning();
-	await recordVersion(tx, scope, moved, 'move');
+	await recordVersion(tx, scope, moved, 'move', from);
 
 	// A bare-name link only points here if no other live note has the same name.
 	const oldName = noteNameFromPath(from);

@@ -3,6 +3,8 @@ import { fold, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import {
 	listSkills,
 	playbookAccepted,
+	sharedSkills,
+	skillFolderOf,
 	skillOrigin,
 	skillsForFolder,
 	SKILLS_FOLDER,
@@ -86,11 +88,17 @@ export function pickIndexNote(
 		.sort((a, b) => a.s - b.s)[0]?.n;
 }
 
-/** A folder's playbook: the note named "Playbook" directly inside it (case and accents ignored). */
+/**
+ * A folder's playbook: the note named "Playbook" directly inside it (case and accents
+ * ignored), never a note inside a Skills folder. Of several twins, the first in `notes`.
+ */
 export function pickPlaybook<T extends { path: string }>(folder: string, notes: T[]): T | null {
 	return (
 		notes.find(
-			(n) => n.path.slice(0, n.path.lastIndexOf('/')) === folder && isPlaybookPath(n.path)
+			(n) =>
+				n.path.slice(0, n.path.lastIndexOf('/')) === folder &&
+				isPlaybookPath(n.path) &&
+				skillFolderOf(n.path) === null
 		) ?? null
 	);
 }
@@ -111,7 +119,8 @@ export interface SessionStart {
 
 /** Everything an agent needs to start working on a topic, in one call. */
 export async function startSession(scope: Scope, topic: string): Promise<SessionStart> {
-	const [folders, skills] = await Promise.all([listFolders(scope), listSkills(scope)]);
+	const [folders, shared] = await Promise.all([listFolders(scope), sharedSkills(scope)]);
+	const skills = await listSkills(scope, shared);
 	const folderPaths = folders.map((f) => f.path);
 	const general = skills.filter((s) => s.kind !== 'folder');
 	const folder = matchFolder(topic, folderPaths);
@@ -137,7 +146,7 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 	);
 	// Only the owner or a team admin writes a playbook in a mount, and a shared folder's is
 	// named, like its skills, once the person accepted it.
-	const named = found && (await playbookAccepted(scope, found.path)) ? found.path : null;
+	const named = found && (await playbookAccepted(scope, found.path, shared)) ? found.path : null;
 	const recent = notes
 		.filter(
 			(n) =>

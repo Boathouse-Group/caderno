@@ -213,6 +213,43 @@ describe('start_session', () => {
 		expect(pick(['P/Rest/Playbook old.md'])).toBeNull();
 	});
 
+	it('never names a note inside a Skills folder as the playbook', async () => {
+		expect(pickPlaybook('P/Skills', [{ path: 'P/Skills/playbook.md' }])).toBeNull();
+		expect(pickPlaybook('Skills', [{ path: 'Skills/Playbook.md' }])).toBeNull();
+		expect(pickPlaybook('P', [{ path: 'P/Skills/playbook.md' }])).toBeNull();
+
+		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
+		await notes.writeNote(site, 'Obra/Skills/playbook.md', 'Not a playbook.');
+		for (const topic of ['Skills', 'Obra']) {
+			expect((await startSession(agent(), topic)).playbook, topic).toBeNull();
+		}
+	});
+
+	it('names the same twin of the playbook name in every session', async () => {
+		// Two notebooks with the same twins. Neither the order they were written in nor their
+		// sizes (the order of the table's index) may decide which one is named.
+		const named: (string | null)[] = [];
+		for (const twins of [
+			[
+				['Obra/playbook.md', 1],
+				['Obra/Playbook.md', 9]
+			],
+			[
+				['Obra/Playbook.md', 1],
+				['Obra/playbook.md', 9]
+			]
+		] as const) {
+			const owner = await createUser();
+			await notes.writeNote(siteScope(owner), 'Obra/Obra.md', '# Obra');
+			for (const [path, size] of twins) {
+				await notes.writeNote(siteScope(owner), path, 'x'.repeat(size));
+			}
+			named.push((await startSession(agent({ userId: owner }), 'obra')).playbook);
+		}
+		expect(named[0]).toMatch(/^Obra\/[Pp]laybook\.md$/);
+		expect(named[1]).toBe(named[0]);
+	});
+
 	it('points to the playbook when the folder has one, and only then', async () => {
 		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
 		await notes.writeNote(site, 'Obra/Notas.md', 'x');

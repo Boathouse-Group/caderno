@@ -85,12 +85,16 @@ const VERSION_KINDS = {
 	restore: 'restored'
 } as const;
 
-/** Records a change to a note of a team space. Does nothing for every other notebook. */
+/**
+ * Records a change to a note of a team space. Does nothing for every other notebook. A move
+ * or a restore counts as a skill change when the old or the new path is a skill or a playbook.
+ */
 export async function recordTeamNoteChange(
 	q: Q,
 	scope: Scope,
 	path: string,
-	kind: keyof typeof VERSION_KINDS
+	kind: keyof typeof VERSION_KINDS,
+	previousPath?: string
 ): Promise<void> {
 	if (!isTeamOwnerId(scope.userId)) return;
 	const [t] = await q
@@ -99,8 +103,10 @@ export async function recordTeamNoteChange(
 		.innerJoin(folder, eq(folder.id, team.folderId))
 		.where(eq(team.ownerUserId, scope.userId));
 	if (!t) return;
-	const inside = path.startsWith(`${t.base}/`) ? path.slice(t.base.length + 1) : path;
-	const isSkill = isLockedPath(inside);
+	const within = (p: string) => (p.startsWith(`${t.base}/`) ? p.slice(t.base.length + 1) : p);
+	const inside = within(path);
+	const isSkill =
+		isLockedPath(inside) || (previousPath !== undefined && isLockedPath(within(previousPath)));
 	const [via] = scope.connectionId
 		? await q
 				.select({ name: connection.name })

@@ -1320,3 +1320,13 @@ Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playb
 Tests: `src/lib/server/teams/teams.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `tests/e2e/sharing.e2e.ts`, `tests/e2e/teams.e2e.ts`.
 
 Pages: [folder sharing](features/folder-sharing.md), [teams](features/teams.md).
+
+## [2026-11-29] fix | Gaps the review found in the playbook lock
+
+The folder lookup never names a note inside `Skills/` as the playbook, as acceptance already did, and twins of the name always give the same note (the notes directly in a folder are ordered by path). The /shared page reloads its data after a "changed while reading" refusal, so the next accept carries the new fingerprint. The team log counts a move or a restore as a skill change when the old or the new path is locked. `start_session` loads a shared folder's skills once. Decision 0105 names the real accept buttons, says that a recipient accepts again at deploy and after any change to a playbook, and points to the Demo folder of decision 0107.
+
+Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md) (edited, not pushed).
+
+Tests: `src/lib/server/skills/skills.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts`.
+
+Pages: [skills](features/skills.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md).
