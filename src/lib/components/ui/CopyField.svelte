@@ -6,14 +6,20 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import { Field, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
+	import { Textarea } from '@ui-sdk/svelte/textarea';
 
 	interface Props {
 		value: string;
 		label: string;
+		/**
+		 * A text longer than a line, such as a prompt: it wraps in a box as tall as the text,
+		 * up to a maximum, and scrolls past it, so all of it can be read before copying.
+		 */
+		multiline?: boolean;
 		class?: ClassValue;
 	}
 
-	let { value, label, class: className }: Props = $props();
+	let { value, label, multiline = false, class: className }: Props = $props();
 
 	let copied = $state(false);
 	let timer: ReturnType<typeof setTimeout> | undefined;
@@ -24,7 +30,11 @@
 		} catch {
 			// Clipboard blocked: select the text so the user can copy it by hand.
 			const field = (event.currentTarget as HTMLElement).closest('[data-slot="field"]');
-			field?.querySelector<HTMLInputElement>('[data-slot="input"]')?.select();
+			field
+				?.querySelector<HTMLInputElement | HTMLTextAreaElement>(
+					'[data-slot="input"], [data-slot="textarea"]'
+				)
+				?.select();
 			return;
 		}
 		copied = true;
@@ -35,13 +45,25 @@
 
 <Field class={className}>
 	<FieldLabel>{label}</FieldLabel>
-	<div class="flex flex-col gap-3 sm:flex-row sm:items-center">
-		<Input
-			readOnly
-			{value}
-			class="flex-1 bg-wash font-mono"
-			onfocus={(e: FocusEvent) => (e.currentTarget as HTMLInputElement).select()}
-		/>
+	<div
+		class={['flex flex-col gap-3 sm:flex-row', multiline ? 'sm:items-start' : 'sm:items-center']}
+	>
+		{#if multiline}
+			<Textarea
+				readOnly
+				{value}
+				autoResize
+				rows={1}
+				class="max-h-40 min-h-(--field-min-size) flex-1 resize-none overflow-y-auto bg-wash font-mono"
+			/>
+		{:else}
+			<Input
+				readOnly
+				{value}
+				class="flex-1 bg-wash font-mono"
+				onfocus={(e: FocusEvent) => (e.currentTarget as HTMLInputElement).select()}
+			/>
+		{/if}
 		<Button
 			data-variant={copied ? 'secondary' : 'primary'}
 			onclick={copy}

@@ -1142,3 +1142,11 @@ On the notes page, once an assistant has made its first call and while the noteb
 Tests: `tests/e2e/onboarding.e2e.ts`.
 
 Pages: [onboarding](features/onboarding.md).
+
+## [2026-11-29] feature | The text to paste wraps and scrolls
+
+The sentence of "Ask it to save something" was in a one-line field that cut a longer prompt. `CopyField` gains a `multiline` option: a read-only ui-sdk Textarea with `autoResize`, as tall as its text from one line up to 10 rem, then scrolling. The connection link keeps the one-line field. Closes [#9](https://github.com/Boathouse-Group/caderno/issues/9).
+
+Tests: `tests/e2e/onboarding.e2e.ts`.
+
+Pages: [onboarding](features/onboarding.md).

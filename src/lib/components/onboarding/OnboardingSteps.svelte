@@ -111,7 +111,7 @@
 			{@render marker(Boolean(firstNote), 2)}
 			<div class="flex min-w-0 flex-1 flex-col gap-3">
 				<p class="pt-1 text-xl font-semibold">{m.onboarding_step_ask()}</p>
-				<CopyField value={m.onboarding_ask_sentence()} label={m.onboarding_ask_label()} />
+				<CopyField multiline value={m.onboarding_ask_sentence()} label={m.onboarding_ask_label()} />
 			</div>
 		</li>
 		<li class="flex gap-4">

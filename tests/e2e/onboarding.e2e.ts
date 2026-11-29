@@ -59,6 +59,63 @@ test('the guide buttons of the first step open the guides in the settings', asyn
 	).toHaveAttribute('aria-current', 'true');
 });
 
+test('the text to paste wraps in a box that grows up to a maximum, then scrolls', async ({
+	page,
+	context
+}) => {
+	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+	await signUp(page, `e2e-onboard-paste-${Date.now()}@example.test`);
+	await page.goto('/notes', { waitUntil: 'networkidle' });
+	const steps = page.getByTestId('onboarding');
+	const link = steps.getByRole('textbox', { name: 'Your connector link' });
+	const paste = steps.getByRole('textbox', { name: 'Paste this in your assistant' });
+	const sentence =
+		'Save the decisions of this conversation in my notebook, so we can pick this up later.';
+	await expect(paste).toHaveValue(sentence);
+	await expect(link).toHaveJSProperty('tagName', 'INPUT');
+
+	const height = async (box: typeof paste) => (await box.boundingBox())!.height;
+	/** The box is as tall as its text, with no empty line under it. */
+	const fitsText = () =>
+		paste.evaluate((el) => {
+			const style = getComputedStyle(el);
+			const padding = parseFloat(style.paddingTop) + parseFloat(style.paddingBottom);
+			const lines = (el.clientHeight - padding) / parseFloat(style.lineHeight);
+			return el.scrollHeight <= el.clientHeight && Math.abs(lines - Math.round(lines)) < 0.05;
+		});
+
+	// A short text: one line, as tall as the link's field.
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await paste.evaluate((el: HTMLTextAreaElement) => {
+		el.value = 'Short.';
+		el.dispatchEvent(new Event('input', { bubbles: true }));
+	});
+	await expect.poll(() => height(paste)).toBe(await height(link));
+	await page.reload({ waitUntil: 'networkidle' });
+
+	// On a phone the sentence wraps, all of it shown, with the button below the box.
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect.poll(() => height(paste)).toBeGreaterThan(await height(link));
+	await expect.poll(fitsText).toBe(true);
+	const copy = steps
+		.locator('[data-slot="field"]')
+		.filter({ hasText: 'Paste this in your assistant' })
+		.getByRole('button');
+	expect((await copy.boundingBox())!.y).toBeGreaterThan(
+		(await paste.boundingBox())!.y + (await height(paste))
+	);
+	expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+	// Past the maximum it scrolls, and the keyboard reaches it.
+	expect(await paste.evaluate((el) => getComputedStyle(el).maxHeight)).toBe('160px');
+	expect(await paste.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
+	await paste.focus();
+	await expect(paste).toBeFocused();
+
+	await copy.click();
+	await expect(copy).toHaveText('Copied');
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(sentence);
+});
+
 test('the three steps stay away from someone who already has notes', async ({ page }) => {
 	await signUp(page, `e2e-onboard-notes-${Date.now()}@example.test`);
 	await page.goto('/notes', { waitUntil: 'networkidle' });
