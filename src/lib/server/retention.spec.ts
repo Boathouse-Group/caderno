@@ -7,6 +7,7 @@ import {
 	connection,
 	connectionChange,
 	connectionUsage,
+	deletedAccount,
 	emailFailure,
 	rateLimit,
 	session,
@@ -14,7 +15,7 @@ import {
 } from '#lib/server/db/schema.ts';
 import { runEmailTick } from '#lib/server/emails/engine.ts';
 import { ACTIVITY_DAYS } from '#lib/server/notes/history.ts';
-import { pruneExpired } from './retention';
+import { DELETED_ACCOUNT_DAYS, pruneExpired } from './retention';
 
 const MINUTE = 60_000;
 const at = (now: Date, minutes: number) => new Date(now.getTime() + minutes * MINUTE);
@@ -177,6 +178,25 @@ describe('expired rows', () => {
 			.from(connectionChange)
 			.where(inArray(connectionChange.id, [old.id, recent.id]));
 		expect(changes.map((r) => r.id)).toEqual([recent.id]);
+	});
+
+	it('deletes the hash of a deleted account once no backup can hold it', async () => {
+		const now = new Date();
+		const old = randomUUID();
+		const recent = randomUUID();
+		await db.insert(deletedAccount).values([
+			{ idHash: old, deletedAt: at(now, -(DELETED_ACCOUNT_DAYS * 24 + 1) * 60) },
+			{ idHash: recent, deletedAt: at(now, -(DELETED_ACCOUNT_DAYS * 24 - 1) * 60) }
+		]);
+
+		const pruned = await pruneExpired(now);
+
+		expect(pruned.deletedAccounts).toBeGreaterThanOrEqual(1);
+		const left = await db
+			.select({ idHash: deletedAccount.idHash })
+			.from(deletedAccount)
+			.where(inArray(deletedAccount.idHash, [old, recent]));
+		expect(left.map((r) => r.idHash)).toEqual([recent]);
 	});
 
 	it('runs in every tick of the scheduler, but not in a tick for one person', async () => {

@@ -3,6 +3,7 @@ import { db } from '#lib/server/db/index.ts';
 import {
 	connectionChange,
 	connectionUsage,
+	deletedAccount,
 	emailFailure,
 	rateLimit,
 	session,
@@ -19,7 +20,14 @@ export interface Pruned {
 	emailFailures: number;
 	connectionUsage: number;
 	connectionChanges: number;
+	deletedAccounts: number;
 }
+
+/**
+ * How long the hash of a deleted account's id stays: as long as a backup can hold the account
+ * (the hosted service's backups are replaced within 30 days).
+ */
+export const DELETED_ACCOUNT_DAYS = 30;
 
 /** Runs a delete and returns how many rows it removed, without sending the rows back. */
 async function countDeleted(remove: SQLWrapper): Promise<number> {
@@ -37,7 +45,8 @@ async function countDeleted(remove: SQLWrapper): Promise<number> {
  * reads it, so a row nobody reads again would stay. A counter whose window ended starts from
  * zero on its next request, so deleting it changes no limit. Email send failures go after
  * their retention window too, and a connection's daily counts and access changes once they are
- * older than the activity view shows (`ACTIVITY_DAYS`).
+ * older than the activity view shows (`ACTIVITY_DAYS`), and the hash of a deleted account's id
+ * once no backup can bring the account back (`DELETED_ACCOUNT_DAYS`).
  *
  * Sessions, verifications and email failures compare with `now`, the app's clock that wrote
  * them. Counters compare with the database's clock, which the limiter sets and reads them
@@ -62,7 +71,18 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	const connectionChanges = await countDeleted(
 		db.delete(connectionChange).where(lt(connectionChange.createdAt, since))
 	);
+	const deletedAccounts = await countDeleted(
+		db
+			.delete(deletedAccount)
+			.where(
+				lt(
+					deletedAccount.deletedAt,
+					new Date(now.getTime() - DELETED_ACCOUNT_DAYS * 24 * 3600 * 1000)
+				)
+			)
+	);
 	return {
+		deletedAccounts,
 		sessions,
 		verifications,
 		rateLimits,

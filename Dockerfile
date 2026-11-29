@@ -31,7 +31,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/drizzle ./drizzle
 COPY --from=build /app/package.json ./
 COPY --from=build /app/scripts/start.ts /app/scripts/settings-file.ts /app/scripts/send-issue.ts /app/scripts/issue-file.ts \
-	/app/scripts/delete-account.ts /app/scripts/account-deletion.ts ./scripts/
+	/app/scripts/delete-account.ts /app/scripts/account-deletion.ts /app/scripts/allow-list.ts ./scripts/
 # The settings file (setup wizard choices and the generated auth secret) lives in /data.
 RUN mkdir -p /data && chown node:node /data
 USER node

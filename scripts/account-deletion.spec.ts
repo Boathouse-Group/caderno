@@ -1,8 +1,8 @@
-import { randomUUID } from 'node:crypto';
-import { eq, inArray, sql as raw } from 'drizzle-orm';
+import { createHash, randomUUID } from 'node:crypto';
+import { desc, eq, inArray, sql as raw } from 'drizzle-orm';
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createUser } from '../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import {
@@ -12,10 +12,12 @@ import {
 	billingProfile,
 	connection,
 	connectionUsage,
+	deletedAccount,
 	emailLog,
 	emailPreference,
 	favourite,
 	folder,
+	instance,
 	inviteRedemption,
 	note,
 	noteVersion,
@@ -42,11 +44,15 @@ import {
 import { enforce } from '#lib/server/rate-limit/limiter.ts';
 import { effectiveRules, type RateLimitName } from '#lib/server/rate-limit/rules.ts';
 import { TEAM_OWNER_EMAIL_DOMAIN, TEAM_OWNER_ID_PREFIX } from '#lib/server/teams/state.ts';
+import { analyticsId } from '#lib/server/posthog.ts';
 import {
 	AccountDeletionError,
 	deleteAccount,
+	deletedAccountHash,
 	formatPlan,
 	planAccountDeletion,
+	planRedeletion,
+	redeleteFromHashes,
 	TEAM_ACCOUNT_PREFIX
 } from './account-deletion.ts';
 
@@ -278,6 +284,19 @@ describe('deleting an account', () => {
 				identifier: randomUUID(),
 				value: `{"email":"x${email}"}`,
 				expiresAt: new Date(Date.now() + DAY)
+			},
+			// A sign-in code holds the email in its identifier, never in its value.
+			{
+				id: randomUUID(),
+				identifier: `sign-in-otp-${email.toLowerCase()}`,
+				value: 'hash:0',
+				expiresAt: new Date(Date.now() + DAY)
+			},
+			{
+				id: randomUUID(),
+				identifier: `sign-in-otp-x${email.toLowerCase()}`,
+				value: 'hash:0',
+				expiresAt: new Date(Date.now() + DAY)
 			}
 		]);
 		const later = new Date(Date.now() + 3600_000);
@@ -321,10 +340,17 @@ describe('deleting an account', () => {
 			teamInvitations: 1,
 			teamTrial: 1,
 			suspension: 1,
-			signInLinks: 1,
-			requestCounters: 3
+			signInLinks: 2,
+			requestCounters: 3,
+			allowList: 0,
+			setupAdminEmail: 0
 		});
-		expect(plan.keeps).toEqual({ teamEvents: 2, versionsInOthersNotes: 1, adminActions: 0 });
+		expect(plan.keeps).toEqual({
+			teamEvents: 2,
+			versionsInOthersNotes: 1,
+			adminActions: 0,
+			deletionHash: 1
+		});
 		const text = formatPlan(plan);
 		expect(text).toContain(`<${email}>`);
 		expect(text).toMatch(/1 {2}notes in the recycle bin/);
@@ -355,9 +381,13 @@ describe('deleting an account', () => {
 		expect(await db.select().from(teamInvitation).where(eq(teamInvitation.email, email))).toEqual(
 			[]
 		);
-		const links = await db.select({ value: verification.value }).from(verification);
+		const links = await db
+			.select({ identifier: verification.identifier, value: verification.value })
+			.from(verification);
 		expect(links.map((l) => l.value)).not.toContain(`{"email":"${email}","name":""}`);
 		expect(links.map((l) => l.value)).toContain(`{"email":"x${email}"}`);
+		expect(links.map((l) => l.identifier)).not.toContain(`sign-in-otp-${email.toLowerCase()}`);
+		expect(links.map((l) => l.identifier)).toContain(`sign-in-otp-x${email.toLowerCase()}`);
 		const counters = await db.select({ key: rateLimit.key }).from(rateLimit);
 		expect(counters.map((c) => c.key).filter((k) => k.includes(email) || k.includes(id))).toEqual([
 			strayKey
@@ -489,16 +519,31 @@ describe('deleting an account', () => {
 		}
 	});
 
-	it('runs the caller’s record step in the same transaction, and keeps the admin log rows', async () => {
+	it('runs the caller’s record step in the same transaction, and keeps the admin log rows without the id', async () => {
 		const id = await createUser();
-		await db.insert(adminAction).values({ action: 'account_suspended', targetUserId: id });
+		const [earlier] = await db
+			.insert(adminAction)
+			.values({ action: 'account_suspended', targetUserId: id, details: { sessions: 2 } })
+			.returning({ id: adminAction.id });
 		const plan = await deleteAccount(client, await emailOf(id), {
 			record: (tx) =>
 				tx`insert into admin_action (action, target_user_id) values ('account_deleted', ${id})`
 		});
 		expect(plan.keeps.adminActions).toBe(1);
-		const rows = await db.select().from(adminAction).where(eq(adminAction.targetUserId, id));
-		expect(rows.map((r) => r.action).sort()).toEqual(['account_deleted', 'account_suspended']);
+		expect(await db.select().from(adminAction).where(eq(adminAction.targetUserId, id))).toEqual([]);
+		const [kept] = await db.select().from(adminAction).where(eq(adminAction.id, earlier.id));
+		expect(kept).toMatchObject({
+			action: 'account_suspended',
+			targetUserId: null,
+			details: { sessions: 2, deletedAccount: true }
+		});
+		const [recorded] = await db
+			.select()
+			.from(adminAction)
+			.where(eq(adminAction.action, 'account_deleted'))
+			.orderBy(desc(adminAction.at))
+			.limit(1);
+		expect(recorded).toMatchObject({ targetUserId: null, details: { deletedAccount: true } });
 
 		// A failing record step undoes the delete.
 		const other = await createUser();
@@ -575,5 +620,148 @@ describe('deleting an account', () => {
 			.from(user)
 			.where(inArray(user.id, [id, ...bystanders]));
 		expect(left.map((u) => u.id).sort()).toEqual([...bystanders].sort());
+	});
+
+	describe('the hash of a deleted account, and deleting again after a restore', () => {
+		it('keeps a labelled one-way hash of the id, never the analytics id or a bare digest', async () => {
+			const id = await createUser();
+			await deleteAccount(client, await emailOf(id));
+			const hash = deletedAccountHash(id);
+			expect(hash).toMatch(/^[0-9a-f]{64}$/);
+			const [row] = await db.select().from(deletedAccount).where(eq(deletedAccount.idHash, hash));
+			expect(row).toBeDefined();
+			expect(JSON.stringify(await db.select().from(deletedAccount))).not.toContain(id);
+			const analytics = analyticsId(id);
+			expect(hash).not.toBe(analytics);
+			expect(hash).not.toBe(Buffer.from(analytics, 'base64url').toString('hex'));
+			expect(hash).not.toBe(createHash('sha256').update(id).digest('hex'));
+		});
+
+		it('finds the restored accounts by their hash and deletes them again in one transaction', async () => {
+			const ana = await createUser('Ana');
+			const anaEmail = await emailOf(ana);
+			const rui = await createUser('Rui');
+			const ruiEmail = await emailOf(rui);
+			const stays = await createUser('Bea');
+			await deleteAccount(client, anaEmail);
+			await deleteAccount(client, ruiEmail);
+			// A restore brings both back, Rui now an admin of the installation.
+			await db.insert(user).values([
+				{ id: ana, name: 'Ana', email: anaEmail, emailVerified: true },
+				{ id: rui, name: 'Rui', email: ruiEmail, emailVerified: true }
+			]);
+			await addNote(ana, 'Restored.md');
+			await db.insert(admin).values({ userId: rui, source: 'admin' });
+			try {
+				const plans = await planRedeletion(client);
+				const mine = plans.filter((p) => [ana, rui].includes(p.account.id));
+				expect(mine.map((p) => p.account.id).sort()).toEqual([ana, rui].sort());
+				expect(plans.map((p) => p.account.id)).not.toContain(stays);
+				expect(mine.find((p) => p.account.id === ana)?.deletes.notes).toBe(1);
+
+				// One refusal and nothing changes.
+				await expect(redeleteFromHashes(client)).rejects.toThrow(AccountDeletionError);
+				expect((await rowsOf(ana)).users).toBe(1);
+			} finally {
+				await db.delete(admin).where(eq(admin.userId, rui));
+			}
+
+			const done = await redeleteFromHashes(client);
+			expect(done.map((p) => p.account.id)).toEqual(expect.arrayContaining([ana, rui]));
+			expect(await rowsOf(ana)).toMatchObject({ users: 0, notes: 0 });
+			expect((await rowsOf(rui)).users).toBe(0);
+			expect((await rowsOf(stays)).users).toBe(1);
+			expect(await planRedeletion(client)).toEqual([]);
+		});
+	});
+
+	describe('the installation settings that hold the email', () => {
+		afterEach(async () => {
+			await db
+				.update(instance)
+				.set({ signups: null, signupAllow: null, adminEmail: null })
+				.where(eq(instance.id, 1));
+		});
+
+		it('takes the email out of the saved allow list, with a log row in counts, and clears the setup address', async () => {
+			const id = await createUser();
+			const email = await emailOf(id);
+			const actor = await createUser('Admin');
+			await db.insert(instance).values({ id: 1 }).onConflictDoNothing();
+			await db
+				.update(instance)
+				.set({
+					signups: 'invite-only',
+					signupAllow: `x${email}, ${email.toUpperCase()}; @example.org ${email}`,
+					adminEmail: email.toLowerCase()
+				})
+				.where(eq(instance.id, 1));
+
+			const plan = await planAccountDeletion(client, email);
+			expect(plan.deletes.allowList).toBe(1);
+			expect(plan.deletes.setupAdminEmail).toBe(1);
+
+			await deleteAccount(client, email, { actor: { actorId: actor } });
+			const [row] = await db.select().from(instance).where(eq(instance.id, 1));
+			expect(row.signupAllow).toBe(`x${email.toLowerCase()}, @example.org`);
+			expect(row.signups).toBe('invite-only');
+			expect(row.adminEmail).toBeNull();
+			const [logged] = await db
+				.select()
+				.from(adminAction)
+				.where(
+					raw`${adminAction.action} = 'signups_changed' and ${adminAction.actorId} = ${actor}`
+				);
+			expect(logged.details).toEqual({
+				mode: 'invite-only',
+				modeChanged: false,
+				added: 0,
+				removed: 1,
+				total: 2
+			});
+			expect(JSON.stringify(logged.details)).not.toContain(email.toLowerCase());
+		});
+
+		it('leaves a list the Admin tab never saved, and names the script as the actor', async () => {
+			const id = await createUser();
+			const email = await emailOf(id);
+			await db.insert(instance).values({ id: 1 }).onConflictDoNothing();
+			await db
+				.update(instance)
+				.set({ signups: null, signupAllow: email, adminEmail: 'someone-else@example.test' })
+				.where(eq(instance.id, 1));
+			const plan = await planAccountDeletion(client, email);
+			expect(plan.deletes.allowList).toBe(0);
+			expect(plan.deletes.setupAdminEmail).toBe(0);
+			const before = await db.select({ id: adminAction.id }).from(adminAction);
+			await deleteAccount(client, email);
+			const [row] = await db.select().from(instance).where(eq(instance.id, 1));
+			expect(row.signupAllow).toBe(email);
+			expect(row.adminEmail).toBe('someone-else@example.test');
+			expect(await db.select({ id: adminAction.id }).from(adminAction)).toHaveLength(before.length);
+
+			// A saved list: the script's row says the script did it.
+			const other = await createUser();
+			const otherEmail = await emailOf(other);
+			await db
+				.update(instance)
+				.set({ signups: 'open', signupAllow: otherEmail })
+				.where(eq(instance.id, 1));
+			await deleteAccount(client, otherEmail);
+			const rows = (
+				await db
+					.select()
+					.from(adminAction)
+					.where(eq(adminAction.action, 'signups_changed'))
+					.orderBy(adminAction.at)
+			).filter((r) => r.details.by === 'script');
+			expect(rows.at(-1)?.details).toMatchObject({
+				by: 'script',
+				removed: 1,
+				total: 0,
+				mode: 'open'
+			});
+			expect(rows.at(-1)?.actorId).toBeNull();
+		});
 	});
 });

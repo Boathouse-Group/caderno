@@ -211,6 +211,7 @@ const publicPages = [
 	'/ligar/gemini-enterprise',
 	'/login',
 	'/login/review',
+	'/account-deleted',
 	'/modelos/unknown'
 ];
 
@@ -273,6 +274,7 @@ for (const size of WIDTHS) {
 					'/settings/activity',
 					'/settings/sign-in',
 					'/settings/data',
+					'/settings/data/delete',
 					'/settings/plan',
 					'/settings/team',
 					'/notes/Nao/existe.md'

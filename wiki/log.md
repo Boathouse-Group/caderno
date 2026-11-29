@@ -1168,3 +1168,13 @@ Decisions: [0103](decisions/0103-a-sitemap-and-robots-txt-served-by-routes.md) (
 Tests: `src/lib/server/site/sitemap.spec.ts` (new) and `tests/e2e/sitemap.e2e.ts` (new).
 
 Pages: [public site](features/public-site.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-29] decision | A person deletes their own account in the settings
+
+"Your data" ends with "Delete your account", which leads to `/settings/data/delete`: the export first, what is deleted (with counts) and what stays as the privacy policy says it, then the account's email typed and "Delete … for good?", behind the recent sign-in's window. It runs the operator script's deletion in one transaction and shows its refusals with what to do. The session ends on `/account-deleted`, and a service email confirms the deletion. Checking the deletion against the privacy policy, every deletion (settings, Admin tab, script) now also removes the address's sign-in code, takes the address out of the allow list the Admin tab saved (with a "Sign-ups saved" row in counts), clears the setup wizard's address, and clears the account's id from the admin log's rows about it, which show "a deleted account". Every deletion also writes a labelled SHA-256 of the account's id into `deleted_account` (migration `0018`), which the tick empties after 30 days, and `scripts/delete-account.ts --redelete-from-hashes` deletes again the accounts a backup restore brought back; the hosted service page has the restore procedure. The allow list's parsing moved to `scripts/allow-list.ts`, shared by the app and the image's script. The privacy policy's deletion bullet names the settings, the email provider's sending logs and the one-way identifier kept for restores. Closes [#10](https://github.com/Boathouse-Group/caderno/issues/10).
+
+Decisions: [0104](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md) (new), [0081](decisions/0081-account-deletion-by-an-operator-script.md) and [0089](decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md) (superseded in part).
+
+Tests: `src/routes/settings/data/delete/delete-account.spec.ts` (new), `tests/e2e/delete-account.e2e.ts` (new), `scripts/account-deletion.spec.ts`, `src/lib/server/retention.spec.ts`, `src/lib/server/admin/admin.spec.ts`, `src/routes/settings/admin/log.spec.ts`.
+
+Pages: [export and import](features/export-import.md), [admin tab](features/admin.md), [emails](features/emails.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md), [index](index.md).

@@ -110,3 +110,9 @@ export const passkeyNameSchema = z.object({
 });
 
 export const passkeyIdSchema = z.object({ id: z.string().min(1).max(200) });
+
+/** Deleting one's own account: the email typed, then `confirmed` from the second question. */
+export const ownDeletionSchema = z.object({
+	email: z.string().trim().min(1).max(254),
+	confirmed: z.literal('yes').optional().catch(undefined)
+});

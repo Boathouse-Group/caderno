@@ -2,7 +2,9 @@
 // (the hosted service's privacy policy). Plain SQL on postgres.js and erasable TypeScript only,
 // so Node runs it inside the image like scripts/send-issue.ts. scripts/delete-account.ts is
 // the command; wiki/operations/hosted-service.md describes the procedure.
+import { createHash } from 'node:crypto';
 import type postgres from 'postgres';
+import { parseAllowList } from './allow-list.ts';
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -39,16 +41,23 @@ export const DELETED = {
 	teamInvitations: 'team invitations to the email',
 	teamTrial: 'team trial record',
 	suspension: 'suspension',
-	signInLinks: 'pending sign-in links',
-	requestCounters: 'request counters with the email, the account id or a connection id in the key'
+	signInLinks: 'pending sign-in links and codes',
+	requestCounters: 'request counters with the email, the account id or a connection id in the key',
+	allowList: 'the email in the sign-up allow list saved in the Admin tab (logged as a change)',
+	setupAdminEmail: "the setup wizard's admin address"
 } as const;
 
 /** What stays, and why it is shown: it still names or came from the person. */
 export const KEPT = {
 	teamEvents: 'team audit log rows that name the person (decision 0028 keeps them)',
 	versionsInOthersNotes: "versions the person wrote in other people's notes (author removed)",
-	adminActions: 'admin log rows about the account (its id only, no email)'
+	adminActions: 'admin log rows about the account (kept without its id, as "a deleted account")',
+	deletionHash: 'a one-way hash of the account id, for 30 days, to delete it again after a restore'
 } as const;
+
+/** Who deletes, for the admin log rows the deletion writes: an admin, the person or this script. */
+export type DeletionActor =
+	{ actorId: string; by?: never } | { actorId: null; by: 'owner' | 'script' };
 
 export type RefusalCode = 'team_space' | 'instance_admin' | 'last_admin' | 'shared_folders';
 
@@ -99,6 +108,16 @@ function counterKeyIsTheirs(sql: Sql, id: string, em: string) {
 		|| array(select lower(c.id::text) from connection c where c.user_id = ${id}))`;
 }
 
+/**
+ * The `verification` rows of the email, as a condition: a sign-in link holds it in its JSON
+ * value (Better Auth's magic-link plugin), a sign-in code in its identifier (the email OTP
+ * plugin, `codeIdentifier` in src/lib/server/sign-in/code.ts).
+ */
+function signInRowIsTheirs(sql: Sql, em: string) {
+	return sql`(position(${`"${em}"`} in lower(verification.value)) > 0
+		or verification.identifier = ${`sign-in-otp-${em}`})`;
+}
+
 async function findAccount(
 	sql: Sql,
 	email: string,
@@ -127,7 +146,9 @@ async function countsFor(
 	email: string
 ): Promise<Pick<AccountDeletionPlan, 'deletes' | 'keeps'>> {
 	const em = normalizeEmail(email);
-	const [row] = await sql<Record<keyof typeof DELETED | keyof typeof KEPT, number>[]>`
+	const [row] = await sql<
+		Record<Exclude<keyof typeof DELETED, 'allowList'> | keyof typeof KEPT, number>[]
+	>`
 		select
 			(select count(*) from note where owner_id = ${id} and deleted_at is null)::int as "notes",
 			(select count(*) from note where owner_id = ${id} and deleted_at is not null)::int as "notesInBin",
@@ -165,18 +186,67 @@ async function countsFor(
 			(select count(*) from team_trial where user_id = ${id})::int as "teamTrial",
 			(select count(*) from user_suspension where user_id = ${id})::int as "suspension",
 			(select count(*) from verification
-				where position(${`"${em}"`} in lower(value)) > 0)::int as "signInLinks",
+				where ${signInRowIsTheirs(sql, em)})::int as "signInLinks",
 			(select count(*) from rate_limit where ${counterKeyIsTheirs(sql, id, em)})::int as "requestCounters",
+			(select count(*) from instance where lower(admin_email) = ${em})::int as "setupAdminEmail",
 			(select count(*) from team_event where actor_id = ${id} or lower(subject) = ${em}
 				or position(${`<${em}>`} in lower(actor_label)) > 0)::int as "teamEvents",
 			(select count(*) from note_version v join note n on n.id = v.note_id
 				where v.actor_user_id = ${id} and n.owner_id <> ${id})::int as "versionsInOthersNotes",
-			(select count(*) from admin_action where target_user_id = ${id})::int as "adminActions"`;
+			(select count(*) from admin_action where target_user_id = ${id})::int as "adminActions",
+			1 as "deletionHash"`;
+	const counts = { ...row, allowList: (await savedAllowList(sql, em))?.has ? 1 : 0 };
 	const deletes = {} as AccountDeletionPlan['deletes'];
-	for (const key of Object.keys(DELETED) as (keyof typeof DELETED)[]) deletes[key] = row[key];
+	for (const key of Object.keys(DELETED) as (keyof typeof DELETED)[]) deletes[key] = counts[key];
 	const keeps = {} as AccountDeletionPlan['keeps'];
-	for (const key of Object.keys(KEPT) as (keyof typeof KEPT)[]) keeps[key] = row[key];
+	for (const key of Object.keys(KEPT) as (keyof typeof KEPT)[]) keeps[key] = counts[key];
 	return { deletes, keeps };
+}
+
+/**
+ * The sign-up allow list the Admin tab saved, and whether the email is one of its entries;
+ * null while the tab never saved it (SIGNUP_ALLOW gives it then, and stays as configured).
+ * `saveSignupSettings` in src/lib/server/instance/signups.ts writes it.
+ */
+async function savedAllowList(
+	sql: Sql,
+	em: string,
+	lock = false
+): Promise<{ mode: string; entries: string[]; has: boolean } | null> {
+	const [row] = lock
+		? await sql<{ signups: string | null; allow: string | null }[]>`
+				select signups, signup_allow as allow from instance where id = 1 for update`
+		: await sql<{ signups: string | null; allow: string | null }[]>`
+				select signups, signup_allow as allow from instance where id = 1`;
+	if (!row || row.signups === null) return null;
+	const entries = [...new Set(parseAllowList(row.allow))];
+	return { mode: row.signups, entries, has: entries.includes(em) };
+}
+
+/**
+ * Takes the email out of the saved allow list, with the admin log row any change to the list
+ * writes (counts only), and clears the setup wizard's address when it is this one.
+ */
+async function forgetInInstance(
+	tx: postgres.TransactionSql,
+	em: string,
+	actor: DeletionActor
+): Promise<void> {
+	await tx`update instance set admin_email = null, updated_at = now() where lower(admin_email) = ${em}`;
+	const list = await savedAllowList(tx, em, true);
+	if (!list?.has) return;
+	const rest = list.entries.filter((entry) => entry !== em);
+	await tx`update instance set signup_allow = ${rest.join(', ')}, updated_at = now() where id = 1`;
+	const details = {
+		mode: list.mode,
+		modeChanged: false,
+		added: 0,
+		removed: 1,
+		total: rest.length,
+		...(actor.by ? { by: actor.by } : {})
+	};
+	await tx`insert into admin_action (actor_id, action, details)
+		values (${actor.actorId}, 'signups_changed', ${JSON.stringify(details)}::jsonb)`;
 }
 
 async function refusalsFor(sql: Sql, id: string): Promise<Refusal[]> {
@@ -234,47 +304,116 @@ export async function planAccountDeletion(sql: Sql, email: string): Promise<Acco
  * changes nothing. The account's row, its team and its shares are locked first, so nobody
  * becomes the last admin or accepts a share between the checks and the delete. `record`
  * runs in the same transaction after the delete (the Admin tab writes its log row there).
+ * `actor` is who the admin log names for the allow-list change; this script by default.
+ * Every admin log row about the account, `record`'s included, then loses the account's id.
  */
 export async function deleteAccount(
 	sql: postgres.Sql,
 	email: string,
 	opts: {
 		record?: (tx: postgres.TransactionSql, plan: AccountDeletionPlan) => Promise<unknown>;
+		actor?: DeletionActor;
 	} = {}
 ): Promise<AccountDeletionPlan> {
-	return sql.begin(async (tx): Promise<AccountDeletionPlan> => {
-		const account = await findAccount(tx, email, true);
-		const id = account.id;
-		const em = normalizeEmail(account.email);
-		const [member] = await tx<{ teamId: string }[]>`
-			select team_id as "teamId" from team_member where user_id = ${id}`;
-		if (member) await tx`select id from team where id = ${member.teamId} for update`;
-		await tx`select id from share where owner_id = ${id} for update`;
-		const plan: AccountDeletionPlan = {
-			account,
-			...(await countsFor(tx, id, account.email)),
-			refusals: await refusalsFor(tx, id)
-		};
-		if (plan.refusals.length > 0) {
-			throw new AccountDeletionError('refused', 'The account needs a decision first.', plan);
+	return sql.begin((tx) => deleteInTransaction(tx, email, opts));
+}
+
+async function deleteInTransaction(
+	tx: postgres.TransactionSql,
+	email: string,
+	opts: {
+		record?: (tx: postgres.TransactionSql, plan: AccountDeletionPlan) => Promise<unknown>;
+		actor?: DeletionActor;
+	}
+): Promise<AccountDeletionPlan> {
+	const actor: DeletionActor = opts.actor ?? { actorId: null, by: 'script' };
+	const account = await findAccount(tx, email, true);
+	const id = account.id;
+	const em = normalizeEmail(account.email);
+	const [member] = await tx<{ teamId: string }[]>`
+		select team_id as "teamId" from team_member where user_id = ${id}`;
+	if (member) await tx`select id from team where id = ${member.teamId} for update`;
+	await tx`select id from share where owner_id = ${id} for update`;
+	const plan: AccountDeletionPlan = {
+		account,
+		...(await countsFor(tx, id, account.email)),
+		refusals: await refusalsFor(tx, id)
+	};
+	if (plan.refusals.length > 0) {
+		throw new AccountDeletionError('refused', 'The account needs a decision first.', plan);
+	}
+	// Deleting a manual client revokes every connection made through it (decision 0056).
+	await tx`
+		update connection set status = 'revoked', revoked_at = now(), pending_session_id = null,
+			updated_at = now()
+		where client_id in (select client_id from oauth_client where user_id = ${id})
+			and user_id <> ${id} and kind = 'oauth' and status <> 'revoked'`;
+	// Rows that hold the email without a reference to the account.
+	await tx`delete from share where owner_id <> ${id} and lower(grantee_email) = ${em}`;
+	await tx`delete from share_decline where lower(grantee_email) = ${em}`;
+	await tx`delete from team_invitation where lower(email) = ${em}`;
+	await tx`delete from verification where ${signInRowIsTheirs(tx, em)}`;
+	await tx`delete from rate_limit where ${counterKeyIsTheirs(tx, id, em)}`;
+	// Everything else references the account and goes with it (on delete cascade); versions
+	// in other people's notes and the team audit log keep their rows without the reference.
+	await tx`delete from "user" where id = ${id}`;
+	await forgetInInstance(tx, em, actor);
+	if (opts.record) await opts.record(tx, plan);
+	// The admin log keeps what was done, for "a deleted account" without its id.
+	await tx`
+		update admin_action
+		set target_user_id = null, details = details || '{"deletedAccount":true}'::jsonb
+		where target_user_id = ${id}`;
+	await tx`
+		insert into deleted_account (id_hash) values (${deletedAccountHash(id)})
+		on conflict (id_hash) do update set deleted_at = now()`;
+	return plan;
+}
+
+/**
+ * The fixed label of the one-way hash of a deleted account's id. It keeps the hash apart from
+ * any other digest of the id, and from the analytics id, which is an HMAC keyed from
+ * BETTER_AUTH_SECRET (`analyticsId` in src/lib/server/posthog.ts).
+ */
+export const DELETED_ACCOUNT_LABEL = 'caderno deleted account v1:';
+
+/** SHA-256 of the label and the account's id, in hex. Account ids are random, so it cannot be guessed back. */
+export function deletedAccountHash(id: string): string {
+	return createHash('sha256').update(`${DELETED_ACCOUNT_LABEL}${id}`, 'utf8').digest('hex');
+}
+
+/**
+ * The accounts whose id hash is in `deleted_account`: deleted after the backup a restore
+ * brought back. The same hash in SQL, so no id leaves the database to be compared.
+ */
+async function restoredAccounts(sql: Sql): Promise<{ email: string }[]> {
+	return sql<{ email: string }[]>`
+		select email from "user"
+		where encode(sha256(convert_to(${DELETED_ACCOUNT_LABEL} || id, 'UTF8')), 'hex')
+			in (select id_hash from deleted_account)
+		order by email`;
+}
+
+/** What re-deleting the restored accounts would delete, keep and refuse. Changes nothing. */
+export async function planRedeletion(sql: Sql): Promise<AccountDeletionPlan[]> {
+	const plans: AccountDeletionPlan[] = [];
+	for (const { email } of await restoredAccounts(sql)) {
+		plans.push(await planAccountDeletion(sql, email));
+	}
+	return plans;
+}
+
+/**
+ * Deletes again, in one transaction, every account a backup restore brought back after it was
+ * deleted, with the same deletion and refusals: one refusal and nothing changes.
+ */
+export async function redeleteFromHashes(sql: postgres.Sql): Promise<AccountDeletionPlan[]> {
+	return sql.begin(async (tx) => {
+		const plans: AccountDeletionPlan[] = [];
+		for (const { email } of await restoredAccounts(tx)) {
+			plans.push(await deleteInTransaction(tx, email, {}));
 		}
-		// Deleting a manual client revokes every connection made through it (decision 0056).
-		await tx`
-			update connection set status = 'revoked', revoked_at = now(), pending_session_id = null,
-				updated_at = now()
-			where client_id in (select client_id from oauth_client where user_id = ${id})
-				and user_id <> ${id} and kind = 'oauth' and status <> 'revoked'`;
-		// Rows that hold the email without a reference to the account.
-		await tx`delete from share where owner_id <> ${id} and lower(grantee_email) = ${em}`;
-		await tx`delete from share_decline where lower(grantee_email) = ${em}`;
-		await tx`delete from team_invitation where lower(email) = ${em}`;
-		await tx`delete from verification where position(${`"${em}"`} in lower(value)) > 0`;
-		await tx`delete from rate_limit where ${counterKeyIsTheirs(tx, id, em)}`;
-		// Everything else references the account and goes with it (on delete cascade); versions
-		// in other people's notes and the team audit log keep their rows without the reference.
-		await tx`delete from "user" where id = ${id}`;
-		if (opts.record) await opts.record(tx, plan);
-		return plan;
+		return plans;
 	});
 }
 

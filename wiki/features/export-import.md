@@ -1,14 +1,16 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # Export and import
 
 ## Summary
 
-A person can take their notes out and bring notes in without leaving markdown. Export keeps working even when an account has reached its limits.
+A person can take their notes out and bring notes in without leaving markdown, and delete their account and everything in it from the same tab ("Your data"), after the export is offered. Export keeps working even when an account has reached its limits.
+
+Deleting the account was built 2026-11-29 ([decision 0104](../decisions/0104-a-person-deletes-their-own-account-in-the-settings.md); `/settings/data/delete`, `/account-deleted`, `src/lib/server/account/deletion.ts`), proved by `src/routes/settings/data/delete/delete-account.spec.ts`, `scripts/account-deletion.spec.ts` and `tests/e2e/delete-account.e2e.ts`.
 
 Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export/notebook.zip`, `/export/note/<path>`), proved by `tests/e2e/data.e2e.ts` and `src/lib/server/notes/transfer.spec.ts`. Site search (`/search`, magnifier in the header) was built in the same change; it uses the same index as `search_notes` and covers shared folders the person accepted. Its excerpts are plain text with the matches highlighted, as described for `search_notes` in the [MCP connector](mcp-connector.md).
 
@@ -36,6 +38,16 @@ Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export
 - Private folders and protected notes are included in the exports of their owner.
 - Favourites are not exported, and an import creates none ([decision 0064](../decisions/0064-favourites-per-person-follow-the-note.md)).
 
+### Deleting the account
+
+- **Where.** The last card of "Your data" ("Delete your account") leads to `/settings/data/delete`, which keeps the tab current. The page has three parts: "Delete your account" with "Download the zip" (the export comes first), "What is deleted" (one sentence and the counts of notes, folders and connections) with "What stays", and "Confirm the deletion".
+- **What stays**, as the hosted privacy policy says it, each line only where the install has it: the changes made in other people's notes, without the name; the team's activity log with the name and email (teams on); the PostHog data under the pseudonymous identifier until its retention ends (`PUBLIC_POSTHOG_KEY`); the email provider's sending logs and previews for 30 days, the backups within 30 days and, for 30 days, a one-way identifier of the deleted account, only to delete it again after a backup restore (the hosted service). No line links to the privacy policy, so a self-hosted install shows the same page without it ([decision 0083](../decisions/0083-privacy-policy-and-terms-only-on-the-hosted-service.md)).
+- **Asking twice, after a recent sign-in.** The person types the account's email (case ignored) and presses "Delete my account". A sign-in older than 10 minutes opens the recent sign-in's window first (a passkey first when there is one, or the code by email), then the action goes on ([decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md)). Then "Delete … for good?" with "Delete for good" and "Cancel". Without scripts the code's steps show on the page, and the second question is a step of the page whose button posts again.
+- **What it refuses**, shown instead of the form with what to do: the only admin of a team (make another member an admin; "Open the Team tab"), folders other people accepted (stop sharing them; "Open the Sharing tab"), an admin of the installation (leave the admins or ask another admin; "Open the Admin tab"), and any other case (a team space's own account, two accounts with the email in different case: ask the admins). These wait for the decisions of [#26](https://github.com/Boathouse-Group/caderno/issues/26).
+- **The deletion** is the operator script's, in one transaction ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md), [hosted service](../operations/hosted-service.md)): what it deletes, keeps and clears is listed there. Sessions, connections, API tokens and OAuth tokens go with the account, so they stop at the next request.
+- **After it** the session cookie is cleared and the person lands on "Your account was deleted" (`/account-deleted`, which sends a signed-in visitor to the notes), with "An email to the account's address confirms it." unless the email failed. The email is a service email (subject "Your {app} account was deleted"): when (Lisbon time), that assistants and tokens lost access and that it is the last email about the account, and, with `SUPPORT_EMAIL`, whom to write to if it was not the person. It has no button.
+- **The admin log** gets an "Account deleted" row with "a deleted account", the counts and "the account's owner, in the settings" as the actor, never the email or the id ([admin tab](admin.md)).
+
 ## Open questions
 
 - How import handles name collisions and front matter that is not valid YAML.
@@ -48,3 +60,5 @@ Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export
 - [Versions and activity](versions-and-activity.md)
 - [Plans and limits](plans-and-limits.md)
 - [Self-hosting](self-hosting.md)
+- [Admin tab](admin.md)
+- [Hosted service](../operations/hosted-service.md)

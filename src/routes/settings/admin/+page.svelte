@@ -486,7 +486,7 @@
 						<li class="flex flex-col gap-1 px-2 py-3">
 							<span class="text-lg">
 								<span class="font-semibold">{adminActionText(row.action)}</span>
-								{#if row.targetUserId}
+								{#if row.targetUserId || row.targetDeleted}
 									<span class="break-all">
 										· {row.targetEmail ?? m.admin_log_deleted_account()}
 									</span>
@@ -496,7 +496,11 @@
 							<span class="wrap-anywhere text-ink-muted">
 								{formatDateTime(row.at)} · {row.byConfiguration
 									? m.admin_log_by_configuration()
-									: (row.actorEmail ?? m.admin_log_deleted_account())}
+									: row.byOwner
+										? m.admin_log_by_owner()
+										: row.byScript
+											? m.admin_log_by_script()
+											: (row.actorEmail ?? m.admin_log_deleted_account())}
 							</span>
 						</li>
 					{/each}

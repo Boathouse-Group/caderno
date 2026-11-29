@@ -49,6 +49,13 @@ describe('the admin log', () => {
 		expect(text({ mode: 'invite-only', allowEntries: 2 })).toBe('By invitation');
 	});
 
+	it('says what a deletion took, in counts, and nothing for rows written before the counts', () => {
+		expect(adminDetailsText('account_deleted', { notes: 3, connections: 1, by: 'owner' })).toBe(
+			'Notes: 3, connections: 1'
+		);
+		expect(adminDetailsText('account_deleted', {})).toBeNull();
+	});
+
 	it('says when a save of the installation settings changed nothing', () => {
 		expect(adminDetailsText('instance_settings_saved', { groups: 'smtp,name' })).toBe(
 			'email server, name'

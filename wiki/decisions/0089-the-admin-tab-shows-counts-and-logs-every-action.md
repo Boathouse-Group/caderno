@@ -6,6 +6,8 @@ status: accepted
 
 # 0089 The Admin tab shows counts, never content, and logs every action
 
+Partly superseded on 2026-11-29 by [decision 0104](0104-a-person-deletes-their-own-account-in-the-settings.md): a deletion clears the account's id from the admin log's rows about it, and the log also holds rows written by the account's owner and by the deletion script. The rest stands as decided here.
+
 ## Context
 
 Running the hosted service needs a way to find an account, change its plan, stop abuse, end sessions and connections, and answer deletion requests without a terminal. Notes are private: whoever runs the service must not read them through its own tools.

@@ -6,6 +6,8 @@ status: accepted
 
 # 0081 Account deletion on request, by an operator script
 
+Partly superseded on 2026-11-29 by [decision 0104](0104-a-person-deletes-their-own-account-in-the-settings.md): a person deletes their own account in the settings with this deletion, which now also clears the sign-in code, the saved allow list's entry, the setup address and the account's id in the admin log. The rest stands as decided here.
+
 ## Context
 
 The privacy policy of the hosted service tells people to ask for the deletion of their account by email and promises to delete the account and everything in it within 30 days. The app has no self-service deletion. Almost every table references the account with `on delete cascade`, so a bare `delete from "user"` removes most of it, but some rows hold the email without a reference (shares and team invitations addressed to it, remembered declines, pending sign-in links, request counters), and some deletions reach other people: the folders they accepted, the team the person is the only admin of, the connections made through the person's manual OAuth clients.

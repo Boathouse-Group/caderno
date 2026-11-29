@@ -77,6 +77,10 @@ export function adminDetailsText(action: string, details: Details): string | nul
 				? m.admin_account_plan_until({ plan, date: formatDate(details.endsAt) })
 				: plan;
 		}
+		case 'account_deleted':
+			return typeof details.notes === 'number' && typeof details.connections === 'number'
+				? m.admin_log_deleted_counts({ notes: details.notes, connections: details.connections })
+				: null;
 		case 'sessions_ended':
 			return String(details.sessions ?? 0);
 		case 'connections_revoked':

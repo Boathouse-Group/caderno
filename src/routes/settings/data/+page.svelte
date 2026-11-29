@@ -5,6 +5,7 @@
 	import Download from '@lucide/svelte/icons/download';
 	import Upload from '@lucide/svelte/icons/upload';
 	import Mail from '@lucide/svelte/icons/mail';
+	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import { m } from '#lib/paraglide/messages.js';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -189,5 +190,27 @@
 				</Button>
 			</div>
 		</form>
+	</Card>
+
+	<Card padding="lg" class="flex flex-col gap-5" data-testid="delete-account-card">
+		<h2 class="flex items-center gap-3 text-2xl">
+			<Trash2 aria-hidden="true" class="size-6 text-danger" />
+			{m.delete_title()}
+		</h2>
+		<p class="text-lg text-ink-soft">{m.data_delete_body()}</p>
+		<div>
+			<Button data-variant="secondary">
+				{#snippet render({ props })}
+					<a
+						{...props}
+						type={undefined}
+						href={resolve('/settings/data/delete')}
+						data-testid="delete-account-link"
+					>
+						{m.data_delete_action()}
+					</a>
+				{/snippet}
+			</Button>
+		</div>
 	</Card>
 </div>

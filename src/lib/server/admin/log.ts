@@ -51,9 +51,15 @@ export interface AdminLogRow {
 	id: string;
 	at: Date;
 	action: string;
-	/** Null for the configuration (`byConfiguration`), or an actor whose account is gone. */
+	/** Null for the configuration (`byConfiguration`), the owner, or an actor whose account is gone. */
 	actorEmail: string | null;
 	byConfiguration: boolean;
+	/** The person deleted their own account in the settings (`details.by` is `owner`). */
+	byOwner: boolean;
+	/** The operator's deletion script (`details.by` is `script`). */
+	byScript: boolean;
+	/** The row was about an account since deleted, whose id the deletion removed. */
+	targetDeleted: boolean;
 	targetUserId: string | null;
 	/** Null when the target account no longer exists. */
 	targetEmail: string | null;
@@ -139,6 +145,9 @@ async function logRows(where: SQL | undefined, order: 'asc' | 'desc'): Promise<A
 		action: r.action,
 		actorEmail: r.actorEmail,
 		byConfiguration: r.details.by === 'configuration',
+		byOwner: r.details.by === 'owner',
+		byScript: r.details.by === 'script',
+		targetDeleted: r.details.deletedAccount === true,
 		targetUserId: r.targetUserId,
 		targetEmail: r.targetEmail,
 		details: r.details

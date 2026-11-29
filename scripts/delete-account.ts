@@ -8,6 +8,13 @@
  * space's own account, an admin of the installation, the last admin of a team, folders others
  * accepted): then nothing changes and it exits with code 1. Needs DATABASE_URL, or the
  * DB_HOST variables of the Compose install. See wiki/operations/hosted-service.md.
+ *
+ * After a backup restore, with the table of deleted accounts loaded back from before it:
+ *
+ *   node --env-file-if-exists=.env scripts/delete-account.ts --redelete-from-hashes [--delete]
+ *
+ * deletes again every account whose id hash is in that table, the same way, in one
+ * transaction.
  */
 import { parseArgs } from 'node:util';
 import postgres from 'postgres';
@@ -15,16 +22,21 @@ import {
 	AccountDeletionError,
 	deleteAccount,
 	formatPlan,
-	planAccountDeletion
+	planAccountDeletion,
+	planRedeletion,
+	redeleteFromHashes
 } from './account-deletion.ts';
 import { databaseUrlFromParts } from './settings-file.ts';
 
-const usage =
-	'Usage: node --env-file-if-exists=.env scripts/delete-account.ts --email <address> [--delete]';
+const usage = [
+	'Usage: node --env-file-if-exists=.env scripts/delete-account.ts --email <address> [--delete]',
+	'       node --env-file-if-exists=.env scripts/delete-account.ts --redelete-from-hashes [--delete]'
+].join('\n');
 
 const { values } = parseArgs({
 	options: {
 		email: { type: 'string' },
+		'redelete-from-hashes': { type: 'boolean', default: false },
 		delete: { type: 'boolean', default: false },
 		help: { type: 'boolean', default: false }
 	}
@@ -39,15 +51,35 @@ if (values.help) {
 	console.log(usage);
 	process.exit(0);
 }
-if (!values.email?.trim()) fail(`--email is needed.\n${usage}`);
+const redelete = values['redelete-from-hashes'];
+if (redelete && values.email)
+	fail(`--email and --redelete-from-hashes do not go together.\n${usage}`);
+if (!redelete && !values.email?.trim()) fail(`--email is needed.\n${usage}`);
 const url = process.env.DATABASE_URL || databaseUrlFromParts(process.env);
 if (!url) fail('DATABASE_URL is not set.');
 
 const sql = postgres(url, { max: 1, onnotice: () => {} });
 let code = 0;
 try {
-	if (!values.delete) {
-		const plan = await planAccountDeletion(sql, values.email);
+	if (redelete) {
+		if (!values.delete) {
+			const plans = await planRedeletion(sql);
+			for (const plan of plans) console.log(formatPlan(plan));
+			if (plans.some((plan) => plan.refusals.length > 0)) {
+				console.log('Nothing deleted. Resolve the cases above first.');
+				code = 1;
+			} else {
+				console.log(
+					`Dry run, nothing deleted. ${plans.length} account(s) to delete again; add --delete.`
+				);
+			}
+		} else {
+			const plans = await redeleteFromHashes(sql);
+			for (const plan of plans) console.log(formatPlan(plan));
+			console.log(`Deleted ${plans.length} account(s) again.`);
+		}
+	} else if (!values.delete) {
+		const plan = await planAccountDeletion(sql, values.email!);
 		console.log(formatPlan(plan));
 		if (plan.refusals.length > 0) {
 			console.log('Nothing deleted. Resolve the cases above first.');
@@ -56,7 +88,7 @@ try {
 			console.log('Dry run, nothing deleted. Add --delete to delete the account.');
 		}
 	} else {
-		const plan = await deleteAccount(sql, values.email);
+		const plan = await deleteAccount(sql, values.email!);
 		console.log(formatPlan(plan));
 		console.log(`Deleted the account ${plan.account.id}.`);
 	}

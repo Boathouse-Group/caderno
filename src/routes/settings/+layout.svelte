@@ -35,7 +35,9 @@
 		<h1 class="text-4xl sm:text-5xl">{m.settings_title()}</h1>
 		<nav aria-label={m.settings_title()} class="flex flex-wrap gap-2">
 			{#each tabs as tab (tab.href)}
-				{@const current = page.url.pathname === tab.href}
+				<!-- A tab's own pages (deleting the account under the data) keep it current. -->
+				{@const current =
+					page.url.pathname === tab.href || page.url.pathname.startsWith(`${tab.href}/`)}
 				<a
 					href={tab.href}
 					aria-current={current ? 'page' : undefined}

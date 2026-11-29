@@ -213,6 +213,7 @@ export async function deleteAccountByAdmin(
 	}
 	try {
 		await deleteAccount(db.$client, account.email, {
+			actor: { actorId },
 			record: (tx, plan) =>
 				tx`insert into admin_action (actor_id, action, target_user_id, details)
 					values (${actorId}, 'account_deleted', ${userId}, ${JSON.stringify({

@@ -1,12 +1,8 @@
 import { z } from 'zod';
+import { parseAllowList } from '../../../scripts/allow-list.ts';
 
 /** Splits the sign-up allow list ("ana@example.com, @example.org") into lowercase entries. */
-export function parseAllowList(text: string | undefined): string[] {
-	return (text ?? '')
-		.split(/[\s,;]+/)
-		.map((entry) => entry.trim().toLowerCase())
-		.filter(Boolean);
-}
+export { parseAllowList };
 
 const domainEntry = /^@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 

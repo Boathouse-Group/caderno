@@ -21,6 +21,7 @@ import type { Breadcrumb, ErrorEvent, Log, StackFrame } from '@sentry/sveltekit'
 export const ROUTE_IDS = [
 	'/',
 	'/[icon=icon]',
+	'/account-deleted',
 	'/ajuda/conector',
 	'/connect',
 	'/consultores',
@@ -61,6 +62,7 @@ export const ROUTE_IDS = [
 	'/settings/admin',
 	'/settings/connections',
 	'/settings/data',
+	'/settings/data/delete',
 	'/settings/folders',
 	'/settings/plan',
 	'/settings/plan/cancel',

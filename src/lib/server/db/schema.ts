@@ -524,6 +524,20 @@ export const emailFailure = pgTable(
 );
 
 /**
+ * A one-way hash of a deleted account's id (`deletedAccountHash` in scripts/account-deletion.ts),
+ * kept only to delete the account again after a backup restore. The tick deletes rows older
+ * than 30 days.
+ */
+export const deletedAccount = pgTable(
+	'deleted_account',
+	{
+		idHash: text('id_hash').primaryKey(),
+		deletedAt: timestamp('deleted_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [index('deleted_account_deleted_at_idx').on(t.deletedAt)]
+);
+
+/**
  * Runs of operations outside the app, such as the nightly database dump, which inserts a row
  * after each successful run.
  */

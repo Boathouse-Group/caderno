@@ -298,7 +298,7 @@ describe('accounts', () => {
 		expect((await lastAction(person)).details).toEqual({ connections: 1 });
 	});
 
-	it('deletes on request with the typed email, logging only the id, and shows the refusals', async () => {
+	it('deletes on request with the typed email, logging no email or id, and shows the refusals', async () => {
 		const boss = await createUser('Boss');
 		const person = await createUser('Person');
 		await onlyAdmins(boss);
@@ -309,10 +309,21 @@ describe('accounts', () => {
 
 		await deleteAccountByAdmin(boss, person, ` ${(await emailOf(person)).toUpperCase()} `);
 		expect(await accountCard(person)).toBeNull();
-		const row = await lastAction(person);
-		expect(row).toMatchObject({ action: 'account_deleted', actorId: boss, targetUserId: person });
+		expect(await lastAction(person)).toBeUndefined();
+		const [row] = await db
+			.select()
+			.from(adminAction)
+			.where(and(eq(adminAction.actorId, boss), eq(adminAction.action, 'account_deleted')));
+		expect(row).toMatchObject({
+			targetUserId: null,
+			details: { deletedAccount: true, notes: 0, connections: 0 }
+		});
 		const log = await adminLog();
-		expect(log.rows.find((r) => r.id === row.id)?.targetEmail).toBeNull();
+		expect(log.rows.find((r) => r.id === row.id)).toMatchObject({
+			targetEmail: null,
+			targetDeleted: true,
+			actorEmail: (await emailOf(boss)).toLowerCase()
+		});
 
 		const err = await deleteAccountByAdmin(boss, boss, await emailOf(boss)).catch(
 			(e: unknown) => e
