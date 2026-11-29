@@ -5,6 +5,7 @@ import * as notes from '#lib/server/notes/service.ts';
 import {
 	matchFolder,
 	pickIndexNote,
+	pickPlaybook,
 	sessionText,
 	startSession
 } from '#lib/server/notes/session.ts';
@@ -34,6 +35,7 @@ describe('skills', () => {
 		expect(baseSkills.map((s) => s.name)).toEqual([
 			'note-conventions',
 			'save-session-decisions',
+			'session-start-playbook',
 			'using-the-notebook',
 			'welcome-interview'
 		]);
@@ -133,6 +135,38 @@ describe('start_session', () => {
 		const text = sessionText(s);
 		expect(text).toContain('Fala de custos em euros.');
 		expect(text).toContain('- [[Localizações]]');
+	});
+
+	it('finds a playbook only by its name, directly in the folder', () => {
+		const pick = (paths: string[]) =>
+			pickPlaybook(
+				'P/Rest',
+				paths.map((path) => ({ path }))
+			);
+		expect(pick(['P/Rest/a.md', 'P/Rest/playbook.md'])).toBe('P/Rest/playbook.md');
+		expect(pick(['P/Rest/PLAYBOOK.md'])).toBe('P/Rest/PLAYBOOK.md');
+		expect(pick(['P/Rest/sub/Playbook.md', 'P/Playbook.md'])).toBeNull();
+		expect(pick(['P/Rest/Playbook old.md'])).toBeNull();
+	});
+
+	it('points to the playbook when the folder has one, and only then', async () => {
+		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
+		await notes.writeNote(site, 'Obra/Notas.md', 'x');
+		const without = await startSession(agent(), 'obra');
+		expect(without.playbook).toBeNull();
+		expect(sessionText(without)).not.toContain('## Playbook');
+
+		await notes.writeNote(site, 'Obra/Playbook.md', '1. Read [[Obra]].');
+		const s = await startSession(agent(), 'obra');
+		expect(s.playbook).toBe('Obra/Playbook.md');
+		expect(s.recent.map((n) => n.path)).toEqual(['Obra/Notas.md']);
+		const text = sessionText(s);
+		expect(text).toContain('## Playbook\n\n[path: "Obra/Playbook.md"]');
+		expect(text).toContain('session-start-playbook');
+		// The server names the playbook; its text is not in the result.
+		expect(text).not.toContain('1. Read [[Obra]].');
+		// A playbook outside the connection's folders is not named.
+		expect((await startSession(agent({ folderPaths: ['Outra'] }), 'obra')).playbook).toBeNull();
 	});
 
 	it('suggests notes and folders when nothing matches', async () => {

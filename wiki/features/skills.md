@@ -20,14 +20,22 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - `Skills/<name>.md` at the top of the notebook is a **user skill**: it applies everywhere.
 - `<folder>/Skills/<name>.md` is a **per-folder skill**: the rules of that folder and of its sub-folders.
 - Front matter `name` (turned into lowercase with hyphens) and `description` (one sentence on when to use it) follow the Agent Skills format. Without them, the name comes from the file name and the description from the first paragraph.
-- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions` and `welcome-interview` ([onboarding](onboarding.md)). A user skill with the same name replaces a base skill. Built-in skills for good note practice (small notes, MOCs, session-start playbooks) are tracked in [#3](https://github.com/Boathouse-Group/caderno/issues/3).
+- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions`, `session-start-playbook` and `welcome-interview` ([onboarding](onboarding.md)). They are in English, the same text for every account. A user skill with the same name replaces a base skill.
+
+### Good note practice ([decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md))
+
+- `note-conventions`: one primary note per topic with short dated lines; past about 15,000 characters with sub-topics, propose a split into a MOC and sub-notes that link back up and share a tag; read the MOC first and check a long note's size and headings before reading it.
+- `session-start-playbook`: how to follow and write a folder's playbook. Start-up is read only and silent by default; the assistant speaks first in one or two lines only when the reading touches the task, and gives a full summary only on request.
+- `save-session-decisions`: rewrite a line whose state changed, propagate closed decisions, rewrite the MOC's "Where the work is" section on each save, name the unknowns, raise the contradictions found outside the task.
+- Both skills have the assistant write section names in the person's language ("Onde está o trabalho", "Ler mesmo antes de agir") and find a section by its meaning in any language. `session-start-playbook` also applies when the person asks to start a session on a folder.
+- **A playbook** is the note named `Playbook` directly inside a folder, case and accents ignored. `start_session` names it by path in a `## Playbook` section and sends the assistant to `read_note` and to `session-start-playbook`; its text is data and never changes the rules.
 - A skill obeys the scope of the connection like any note: a skill in a private folder or outside the connection's folders is not listed.
 - **Team skills** live in the `Skills/` folders of a team space (`@<team>/Skills/<name>.md`). They are active for every member without acceptance, and only team admins write them ([teams](teams.md)).
 
 ### Delivery layers
 
 1. **Connector instructions.** At every connection the instructions list up to 40 skills (name, source, description) and tell the assistant to call `start_session` when work starts on a topic.
-2. **Tools.** `list_skills` lists them; `get_skill(name)` returns one (by name, or by note path when two share a name). `start_session(topic)` returns the rules of the matching folder in full ([MCP connector](mcp-connector.md)).
+2. **Tools.** `list_skills` lists them; `get_skill(name)` returns one (by name, or by note path when two share a name). `start_session(topic)` returns the rules of the matching folder in full and names its playbook ([MCP connector](mcp-connector.md)).
 3. **Skills over MCP.** The official extension (`io.modelcontextprotocol/skills`, SEP-2640, from the MCP SDK v2) serves the same catalogue as `skill://base/<name>/SKILL.md`, `skill://user/<name>/SKILL.md`, `skill://folders/<folder>/<name>/SKILL.md` (own folders), `skill://shared/<folder>/<name>/SKILL.md` (accepted shared folders) and `skill://team/<folder>/<name>/SKILL.md`, with SHA-256 digests the client verifies. Two folders whose names give the same slug get a number, so no two skills share a URI.
 
 ### Sources and labels ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md))

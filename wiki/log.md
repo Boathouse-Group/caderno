@@ -1184,3 +1184,13 @@ Pages: [export and import](features/export-import.md), [admin tab](features/admi
 The email provider's retention rule is now active: sending logs are deleted after 1 month, and no email previews are stored. The privacy policy and the delete page say so instead of 30 days for logs and previews.
 
 Pages: [export and import](features/export-import.md), [hosted service](operations/hosted-service.md), [decision 0104](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md).
+
+## [2026-11-29] feature | Built-in skills for good note practice, and the playbook pointer
+
+`note-conventions` gains one primary note per topic, small notes and MOCs, and a reading order; the new built-in skill `session-start-playbook` says how to follow and write a folder's playbook; `save-session-decisions` integrates the session into the notes and keeps a "Where the work is" section in the MOC; `using-the-notebook` sends the assistant to the playbook. A playbook is the note named `Playbook` directly in the folder, and `start_session` names it by path in a `## Playbook` section and in its structured content, without its text. Closes [#3](https://github.com/Boathouse-Group/caderno/issues/3).
+
+Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md) (new).
+
+Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`.
+
+Pages: [skills](features/skills.md), [MCP connector](features/mcp-connector.md), [glossary](product/glossary.md), [index](index.md).

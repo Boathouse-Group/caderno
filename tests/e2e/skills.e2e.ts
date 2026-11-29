@@ -37,6 +37,7 @@ test('skills reach the assistant by tools, instructions and the skills extension
 		const writes: [string, string][] = [
 			['Projetos/Restaurante/Restaurante.md', '# Restaurante\n\n- [[Comparação de localizações]]'],
 			['Projetos/Restaurante/Comparação de localizações.md', 'Decisão: avançar com a Graça.'],
+			['Projetos/Restaurante/Playbook.md', '1. Ler [[Restaurante]].'],
 			[
 				'Projetos/Restaurante/Skills/regras.md',
 				'---\nname: regras\ndescription: Regras do projeto Restaurante.\n---\nValores sempre em euros.'
@@ -56,6 +57,7 @@ test('skills reach the assistant by tools, instructions and the skills extension
 		);
 		expect(session).toContain('# Session: "Projetos/Restaurante/"');
 		expect(session).toContain('Valores sempre em euros.');
+		expect(session).toContain('## Playbook\n\n[path: "Projetos/Restaurante/Playbook.md"]');
 		// The index note is data, between markers its text cannot forge.
 		expect(session).toMatch(
 			/<<<begin note content ([0-9a-f]{16})>>>\n# Restaurante\n\n- \[\[Comparação de localizações\]\]\n<<<end note content \1>>>/

@@ -14,6 +14,7 @@ Terms in alphabetical order. Use them with these meanings everywhere in the wiki
 - **MOC**: map of content. A note that indexes a topic and links to the notes about it. `start_session` returns the MOC of a topic. See [MCP connector](../features/mcp-connector.md).
 - **Note**: a markdown document with optional YAML front matter. It lives in one folder. UI: note / nota. The front matter shows as properties / propriedades, and its tags as tags / etiquetas.
 - **Passkey**: a sign-in key kept on a device. UI: passkey / chave de acesso. See [sign-in](../features/sign-in.md).
+- **Playbook**: a note named `Playbook` directly inside a folder, with the reading order that brings a new conversation to the level of the last one. `start_session` names it, and the built-in skill `session-start-playbook` says how to follow and write one. See [decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md).
 - **Private folder**: a folder visible in the web app and invisible to every agent. UI: private / privada. See [private folders and protected notes](../features/private-folders-and-protected-notes.md).
 - **Protected note**: a note that agents can read and cannot change. UI: protected / protegida.
 - **Recycle bin**: where deleted notes wait until they are restored or purged. Its content does not count toward note limits. UI: recycle bin / reciclagem; bringing something back is restore / restaurar. See [versions and activity](../features/versions-and-activity.md).
