@@ -189,30 +189,76 @@ test('a homepage question opens and closes with a motion, and at once with reduc
 		const answer = item.getByText(/The code is open, under the AGPL-3.0 licence/);
 		const closed = (await item.boundingBox())!.height;
 		const height = () => item.evaluate((el) => el.getBoundingClientRect().height);
-		const chevronTurn = () =>
-			item.locator('summary svg').evaluate((el) => getComputedStyle(el).transitionDuration);
-		const contentTurn = () =>
-			item.evaluate((el) => getComputedStyle(el, '::details-content').transitionDuration);
+		/**
+		 * Clicks the question and reads, in the same task and so before any frame can move or end
+		 * a transition: the height, the chevron's CSS transitions, and the answer's box. Chrome
+		 * lists no animation of `::details-content` in `getAnimations()`, so the box is read from
+		 * its computed style: a transition holds it at its start value until the next frame, and
+		 * without one it already has the new state's value.
+		 */
+		const toggle = () =>
+			item.evaluate((details) => {
+				const chevron = details.querySelector('summary svg')!;
+				details.querySelector('summary')!.click();
+				const box = getComputedStyle(details, '::details-content');
+				return {
+					height: details.getBoundingClientRect().height,
+					chevron: chevron
+						.getAnimations()
+						.filter((animation) => animation instanceof CSSTransition)
+						.map((transition) => ({
+							property: transition.transitionProperty,
+							state: transition.playState,
+							ms: Number(transition.effect!.getTiming().duration)
+						})),
+					answer: {
+						blockSize: parseFloat(box.blockSize),
+						opacity: box.opacity,
+						duration: box.transitionDuration
+					}
+				};
+			});
+		const settled = () =>
+			item.evaluate(
+				(details) =>
+					details.querySelector('summary svg')!.getAnimations().length === 0 &&
+					getComputedStyle(details, '::details-content').opacity === '1'
+			);
+		const turning = [{ property: 'rotate', state: 'running', ms: 300 }];
 
-		await item.locator('summary').click();
+		const opening = await toggle();
 		if (reducedMotion === 'reduce') {
-			// Fully open on the next frame, and nothing moves.
-			const open = await height();
-			expect(open).toBeGreaterThan(closed + 40);
-			// The theme's reduced-motion rule leaves 0.01 ms on transitions.
-			expect(parseFloat(await chevronTurn())).toBeLessThan(0.001);
-			expect(parseFloat(await contentTurn())).toBeLessThan(0.001);
+			// Fully open in the click's own task. The theme's reduced-motion rule leaves 0.01 ms
+			// on the chevron, and the answer's box has no transition.
+			expect(opening.height).toBeGreaterThan(closed + 40);
+			expect(opening.chevron.filter(({ ms }) => ms >= 1)).toEqual([]);
+			expect(opening.answer).toMatchObject({ opacity: '1', duration: '0s' });
+			expect(opening.answer.blockSize).toBeGreaterThan(40);
 		} else {
-			// Part of the way, then the whole answer.
-			const midway = await height();
-			expect(midway).toBeLessThan(closed + (await answer.evaluate((el) => el.scrollHeight)));
-			expect(await chevronTurn()).toBe('0.3s');
-			expect(await contentTurn()).toBe('0.3s');
-			await expect.poll(height).toBeGreaterThan(closed + 40);
+			// Open, but every part still where the closed question had it: the chevron turns and
+			// the answer grows and fades in over the page transition's time.
+			expect(opening.height).toBe(closed);
+			expect(opening.chevron).toEqual(turning);
+			expect(opening.answer).toEqual({ blockSize: 0, opacity: '0', duration: '0.3s' });
 		}
+		await expect.poll(height).toBeGreaterThan(closed + 40);
 		await expect(answer).toBeVisible();
+		await expect.poll(settled).toBe(true);
 
-		await item.locator('summary').click();
+		const closing = await toggle();
+		if (reducedMotion === 'reduce') {
+			expect(closing.height).toBe(closed);
+			expect(closing.chevron.filter(({ ms }) => ms >= 1)).toEqual([]);
+			expect(closing.answer).toEqual({ blockSize: 0, opacity: '0', duration: '0s' });
+		} else {
+			// Closed, but still fully open: the chevron turns back over the whole time and the
+			// answer goes in 40 % of it.
+			expect(closing.height).toBeGreaterThan(closed + 40);
+			expect(closing.chevron).toEqual(turning);
+			// One duration for each of block-size, opacity and content-visibility.
+			expect(closing.answer).toMatchObject({ opacity: '1', duration: '0.12s, 0.12s, 0.12s' });
+			expect(closing.answer.blockSize).toBeGreaterThan(40);
+		}
 		await expect.poll(height).toBe(closed);
 		// Closed, the answer is out of reach of assistive technology.
 		await expect(answer).toBeHidden();
