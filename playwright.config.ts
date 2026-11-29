@@ -28,11 +28,8 @@ const providersURL = process.env.E2E_PROVIDERS_URL ?? `http://localhost:${testPr
  * The tests of the second app: sign-in with a provider, the team plan with its checkout off, and
  * PostHog, which only the second app has, sending to a fake PostHog (fake-posthog.ts).
  */
-const providerTests = [
-	'**/sign-in-provider.e2e.ts',
-	'**/team-checkout-off.e2e.ts',
-	'**/analytics-on.e2e.ts'
-];
+const analyticsTests = '**/analytics-on.e2e.ts';
+const providerTests = ['**/sign-in-provider.e2e.ts', '**/team-checkout-off.e2e.ts', analyticsTests];
 
 /**
  * Both apps share the database, so the rate limits too, and every test signs in from the same
@@ -61,7 +58,19 @@ export default defineConfig({
 	},
 	projects: [
 		{ name: 'app', testIgnore: providerTests, use: { baseURL } },
-		{ name: 'providers', testMatch: providerTests, use: { baseURL: providersURL } }
+		{
+			name: 'providers',
+			testMatch: providerTests.filter((pattern) => pattern !== analyticsTests),
+			use: { baseURL: providersURL }
+		},
+		// The fake PostHog counts every event of the second app, so the PostHog tests run after
+		// the other tests of that app, which also send events (refused sign-ups).
+		{
+			name: 'analytics',
+			testMatch: analyticsTests,
+			dependencies: ['providers'],
+			use: { baseURL: providersURL }
+		}
 	],
 	// Locally the tests reuse the running dev servers. CI tests the production build, made in
 	// an earlier step, which also avoids dev-only page reloads while Vite discovers dependencies.

@@ -1068,3 +1068,9 @@ Decisions: [0098](decisions/0098-new-access-needs-a-recent-sign-in.md), [0100](d
 Tests: `src/lib/posthog/options.spec.ts`, `src/lib/server/posthog-proxy.spec.ts`, `src/lib/server/redirect-response.spec.ts` (new), `src/lib/server/admin/review-fixes.spec.ts`, `src/lib/server/connections.spec.ts`, `tests/e2e/admin.e2e.ts` and `tests/e2e/analytics-on.e2e.ts`.
 
 Pages: [admin tab](features/admin.md), [connections and OAuth](features/connections-and-oauth.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-29] fix | The PostHog end-to-end tests run after the other tests of the second app
+
+In CI the tests run in parallel, and a provider sign-in test refused a sign-up while the PostHog test counted the refused sign-ups, so it saw three events instead of two. The PostHog tests are now their own Playwright project, `analytics`, which depends on `providers`.
+
+Pages: [testing](operations/testing.md).
