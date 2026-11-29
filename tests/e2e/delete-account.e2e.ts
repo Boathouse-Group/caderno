@@ -111,6 +111,26 @@ test('a person deletes their account: sign in again, type the email, confirm, si
 	});
 });
 
+test('a wrong email is refused before the question opens, and a right one in other case opens it', async ({
+	page
+}) => {
+	const email = `e2e-delete-typed-${Date.now()}@example.test`;
+	await signUp(page, email);
+	await page.goto('/settings/data/delete', { waitUntil: 'networkidle' });
+	await page.getByTestId('delete-email').fill(`x${email}`);
+	await page.getByTestId('delete-submit').click();
+	await expect(page.getByTestId('delete-error')).toContainText("That is not your account's email.");
+	await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
+	expect(await userId(email)).not.toBeNull();
+
+	await page.getByTestId('delete-email').fill(` ${email.toUpperCase()} `);
+	await page.getByTestId('delete-submit').click();
+	await expect(page.getByTestId('confirm-dialog')).toContainText(`Delete ${email} for good?`);
+	await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Cancel' }).click();
+	await expect(page.getByTestId('confirm-dialog')).toHaveCount(0);
+	expect(await userId(email)).not.toBeNull();
+});
+
 /** A page with scripts turned off, signed in as the person of `page`. */
 async function withoutScripts(browser: Browser, page: Page, baseURL: string) {
 	const context = await browser.newContext({

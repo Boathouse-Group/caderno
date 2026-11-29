@@ -1240,3 +1240,13 @@ The run's copy of the sign-ups goes back only while they are still cleared, the 
 Tests: `tests/e2e/helpers/saved-signups.spec.ts`.
 
 Pages: [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-29] fix | The delete page checks the typed email first, and a second post ends at the goodbye page
+
+With scripts the typed email is compared with the account's before the "Delete … for good?" question opens; a wrong one shows the refusal text and opens nothing (the server still checks it). A second post of the same form, after the first deleted the account, goes to `/account-deleted` instead of the "contact us" refusal. The refusal links have 44 px targets. The email logs' retention in decision 0104 reads "1 month", as the page says.
+
+Decisions: [0104](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md) (edited, not pushed).
+
+Tests: `src/routes/settings/data/delete/delete-account.spec.ts`, `tests/e2e/delete-account.e2e.ts`.
+
+Pages: [export and import](features/export-import.md), [index](index.md).

@@ -142,6 +142,22 @@ describe('deleting your own account in the settings', () => {
 		expect(mail?.text).toContain('Lisbon time');
 	});
 
+	it('sends a second post of the same form to the goodbye page, with no second email', async () => {
+		const ana = await person();
+		const before = sentMails.length;
+		expect(await post(ana, { email: ana.email, confirmed: 'yes' })).toEqual({
+			location: '/account-deleted'
+		});
+		const mails = sentMails.slice(before).filter((m) => m.to === ana.email).length;
+		expect(mails).toBe(1);
+
+		// The account is gone when the second post reaches the deletion.
+		expect(await post(ana, { email: ana.email, confirmed: 'yes' })).toEqual({
+			location: '/account-deleted'
+		});
+		expect(sentMails.slice(before).filter((m) => m.to === ana.email)).toHaveLength(mails);
+	});
+
 	it('goes on when the email does not go, and the page leaves out the email line', async () => {
 		const ana = await person();
 		failingMail.add(ana.email);

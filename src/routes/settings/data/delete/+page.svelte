@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack } from 'svelte';
-	import { enhance } from '$app/forms';
+	import { enhance, type SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
@@ -44,6 +44,20 @@
 
 	const outcome = $derived(form && !('recent' in form) ? (form as DeletionOutcome) : null);
 	const recentAnswer = $derived(form && 'recent' in form ? (form.recent as RecentAnswer) : null);
+	const confirmed = guarded(recent, ask, {
+		title: untrack(() => m.delete_confirm_title({ email: data.email })),
+		description: m.delete_confirm_body(),
+		action: m.delete_confirm_action(),
+		danger: true
+	});
+	/** The typed email is not the account's: the question does not open. The server checks it too. */
+	let typedWrong = $state(false);
+	const submitDeletion: SubmitFunction = (input) => {
+		const field = input.formData.get('email');
+		const typed = (typeof field === 'string' ? field : '').trim().toLowerCase();
+		typedWrong = typed !== data.email.trim().toLowerCase();
+		return typedWrong ? input.cancel() : confirmed(input);
+	};
 	/** What stops the deletion: what the page found, or what the last post refused. */
 	const refusals = $derived(outcome?.refused ?? data.preview.refusals);
 
@@ -166,7 +180,10 @@
 					<li class="flex flex-col gap-1" data-refusal={code}>
 						<span>{refusal.text}</span>
 						{#if refusal.link}
-							<a href={resolve(refusal.link.route)} class="font-semibold text-navy underline">
+							<a
+								href={resolve(refusal.link.route)}
+								class="inline-flex min-h-11 items-center self-start font-semibold text-navy underline"
+							>
 								{refusal.link.label}
 							</a>
 						{/if}
@@ -206,16 +223,11 @@
 					method="POST"
 					action={actionOn(page.url, 'deleteAccount')}
 					class="flex flex-col gap-5"
-					use:enhance={guarded(recent, ask, {
-						title: m.delete_confirm_title({ email: data.email }),
-						description: m.delete_confirm_body(),
-						action: m.delete_confirm_action(),
-						danger: true
-					})}
+					use:enhance={submitDeletion}
 				>
 					<h2 class="text-2xl">{m.delete_form_title()}</h2>
 					<p class="text-ink-soft">{m.delete_reauth_line({ minutes: data.freshMinutes })}</p>
-					{#if outcome?.error === 'email_mismatch'}
+					{#if typedWrong || outcome?.error === 'email_mismatch'}
 						<Alert kind="error" data-testid="delete-error">{m.delete_email_mismatch()}</Alert>
 					{/if}
 					<Field>

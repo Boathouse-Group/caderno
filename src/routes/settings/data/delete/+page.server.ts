@@ -75,6 +75,8 @@ export const actions: Actions = {
 		if (input.data.confirmed !== 'yes') {
 			return { confirm: { email: person.email } } as DeletionOutcome;
 		}
+		// The account is gone when a second post of the same form finds it deleted after the lock.
+		let alreadyGone = false;
 		try {
 			await deleteOwnAccount(person, input.data.email);
 		} catch (err) {
@@ -82,16 +84,22 @@ export const actions: Actions = {
 			if (err.code === 'email_mismatch') {
 				return fail(400, { error: 'email_mismatch' } as DeletionOutcome);
 			}
-			const refused: OwnDeletionRefusal[] = err.refusals.length > 0 ? err.refusals : ['ambiguous'];
-			return fail(409, { refused } as DeletionOutcome);
+			if (err.code !== 'not_found') {
+				const refused: OwnDeletionRefusal[] =
+					err.refusals.length > 0 ? err.refusals : ['ambiguous'];
+				return fail(409, { refused } as DeletionOutcome);
+			}
+			alreadyGone = true;
 		}
-		logger.info('account deleted by its owner');
+		if (!alreadyGone) logger.info('account deleted by its owner');
 		// The session's row went with the account; this clears its cookie.
 		try {
 			await auth.api.signOut({ headers: request.headers });
 		} catch (err) {
 			logger.warn({ err }, 'sign out after the deletion failed');
 		}
+		// The post that deleted it sends the email and has its own goodbye.
+		if (alreadyGone) redirect(303, '/account-deleted');
 		const sent = await sendAccountDeletedEmail(person.email, getLocale() === 'en' ? 'en' : 'pt-pt');
 		redirect(303, sent ? '/account-deleted' : '/account-deleted?email=failed');
 	}
