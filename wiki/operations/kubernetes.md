@@ -26,6 +26,10 @@ kubectl logs deployment/notes-notebook | grep "SETUP REQUIRED"
 
 Then open `https://notes.example.com/setup` and enter the setup code ([decision 0024](../decisions/0024-setup-code-and-first-admin.md)). Without an ingress, `kubectl port-forward service/notes-notebook 3000:80` and open `http://localhost:3000/setup`; the wizard proposes the address in the browser, so change it to the real public address before saving.
 
+## Upgrades
+
+A new image tag and a restart: the app applies the migrations when it starts. With `strategy: Recreate` the old pod has stopped before the new one starts, so only a session from outside the app (a `psql` session left inside a transaction, a backup) can hold a lock a migration needs. A migration waits for it at most 5 s; then none is applied, the log shows `Database migrations gave up: one waited more than 5s for a lock another session holds`, the container ends with code 1, and Kubernetes restarts it with a growing back-off (`CrashLoopBackOff`) until an attempt gets its locks ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)).
+
 ## Client addresses and request size
 
 - `trustedProxies` sets `TRUSTED_PROXIES`: the addresses of the ingress controller's pods, usually the cluster's pod range (`10.42.0.0/16` on k3s). The app then reads the client address from the right of X-Forwarded-For, skipping those proxies. Left empty, every request counts as coming from the ingress, and all people share one set of request limits ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)).

@@ -1360,3 +1360,13 @@ Decisions: [0110](decisions/0110-end-to-end-tests-on-their-own-database.md).
 Tests: `tests/e2e/helpers/database.spec.ts` (new); `tests/e2e/helpers/saved-signups.spec.ts` (removed).
 
 Pages: [testing](operations/testing.md), [development](operations/development.md).
+
+## [2026-11-29] decision | Migrations run with a lock timeout
+
+`runMigrations` gives drizzle's migrator a client of its own, with one connection and a 5 s `lock_timeout` as a connection parameter, and closes it afterwards; the app's pool keeps no lock timeout ([#43](https://github.com/Boathouse-Group/caderno/issues/43)). A migration that waits longer for a lock rolls back with the other pending ones and fails the start with an error that says so; the process ends with code 1 and Kubernetes or Compose starts it again, while during a rolling update the old pod keeps serving. The hosted-service runbook says what the failed start looks like, how it retries and how to find the session that holds the lock.
+
+Decisions: [0111](decisions/0111-migrations-run-with-a-lock-timeout.md).
+
+Tests: `src/lib/server/db/migrations.spec.ts` (new).
+
+Pages: [hosted service](operations/hosted-service.md), [Kubernetes](operations/kubernetes.md), [self-hosting](features/self-hosting.md), [architecture overview](architecture/overview.md).

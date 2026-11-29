@@ -150,6 +150,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0108 Storybook for the components](decisions/0108-storybook-for-the-components.md): Storybook 11.0.0-rc.1 (the first line with SvelteKit 3), Svelte CSF stories beside every component in both languages, the app's theme and Vite config, SvelteKit's modules mocked and `$app/env/public` from a file, `pnpm test:storybook` with axe apart from `pnpm test`, nothing in the image; `/design` stays the visual identity's page.
 - [0109 Assistants do not manage favourites](decisions/0109-assistants-do-not-manage-favourites.md): the connector gets no favourite tools and shows no favourites; #33 is closed as not planned.
 - [0110 End-to-end tests on their own database](decisions/0110-end-to-end-tests-on-their-own-database.md): both end-to-end apps start on `cais_e2e`, emptied and migrated by the first app's command, the main one on port 5192 beside the dev server; the saved sign-ups' copy and the deletion of test accounts go.
+- [0111 Migrations run with a lock timeout](decisions/0111-migrations-run-with-a-lock-timeout.md): the migrations run on a connection of their own with a 5 s `lock_timeout`, so one that cannot get its lock fails the start, which the platform retries, while the old pod keeps serving; the app's pool has no lock timeout.
 
 ## Operations
 
