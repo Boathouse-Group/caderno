@@ -20,7 +20,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), a company with its registere
 
 Payments are not live yet, so we collect no billing data. Before we turn them on, we update this policy.
 
-We use no advertising cookies. To understand how the service is used, we use PostHog (see below), which sets no cookies and keeps nothing in your browser. Our cookies keep your session, your language, whether the notebook's sidebar is open (also kept in your browser's storage), your answer about tips and news between asking for a sign-in link and creating the account (for one hour) and, if you came through an invitation, who invited you. A few cookies last only minutes and serve only to finish signing in with a passkey or an identity provider.
+We use no advertising cookies. To understand how the service is used, we use PostHog (see below), which sets no cookies and keeps nothing in your browser. Our cookies keep your session, your language, whether the notebook's sidebar is open (also kept in your browser's storage), your answer about tips and news between asking to sign in and creating the account (for one hour) and, if you came through an invitation, who invited you. A few cookies last only minutes and serve only to finish signing in with a passkey or an identity provider.
 
 ## Your AI assistant
 
