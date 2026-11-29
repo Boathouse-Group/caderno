@@ -325,7 +325,7 @@ test('the plans list shows the Team and Enterprise plans next to the configured 
 });
 
 test.describe('the allow list', () => {
-	// The run starts with no sign-ups saved (global-setup.ts); other tests need it that way.
+	// The run starts on an empty database, with no sign-ups saved; other tests need it that way.
 	test.afterEach(async () => {
 		await sql('update instance set signups = null, signup_allow = null');
 	});

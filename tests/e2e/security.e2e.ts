@@ -12,7 +12,7 @@ test('every response carries the security headers, and pages a strict policy', a
 	request,
 	baseURL
 }) => {
-	// HSTS only over https (CI runs over http, a dev server for a review over https).
+	// HSTS only over https; the apps under test run over http.
 	const hsts = baseURL!.startsWith('https:') ? 'max-age=31536000; includeSubDomains' : undefined;
 	for (const path of ['/', '/login', '/healthz', '/.well-known/oauth-authorization-server']) {
 		const res = await request.get(path);

@@ -1,10 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
-import { loadEnv } from 'vite';
 import { expect, test, type Page } from './helpers/test';
 import { nextWeeklySlot } from '../../src/lib/server/emails/schedule';
 import { createTokenInUi, signUp, startTeamTrial } from './helpers/flows';
-import { sql } from './helpers/database';
+import { e2eDatabaseUrl, sql } from './helpers/database';
 import { firstLink, waitForEmail } from './helpers/mailpit';
 import { connectWithToken } from './helpers/mcp-client';
 
@@ -237,7 +236,7 @@ test('an issue of the releases list, sent with the script, and its own unsubscri
 	);
 	const env = {
 		...process.env,
-		DATABASE_URL: loadEnv('development', process.cwd(), '').DATABASE_URL
+		DATABASE_URL: e2eDatabaseUrl()
 	};
 	const run = (...extra: string[]) =>
 		execFileSync(

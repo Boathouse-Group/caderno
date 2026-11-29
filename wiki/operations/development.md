@@ -26,7 +26,7 @@ Request limits are on in development too ([decision 0040](../decisions/0040-rate
 
 ## Database
 
-Create two databases, one for the dev server and one that the test suite wipes on every run:
+Create two databases, one for the dev server and one that the test suite wipes on every run. The end-to-end run creates its own, `cais_e2e`, on the same server when it is missing ([testing](testing.md)):
 
 ```sh
 createdb cais_dev
@@ -60,15 +60,15 @@ To set up such a review, with `<review-host>` standing for the name the other ma
      -addext "subjectAltName=DNS:<review-host>,DNS:localhost,IP:127.0.0.1"
    ```
 
-3. In `.env`, set `ORIGIN=https://<review-host>:5190` and point `DEV_HTTPS_CERT` and `DEV_HTTPS_KEY` at the two files. Node clients (the demo script, the end-to-end tests' MCP client) trust the certificate through `NODE_EXTRA_CA_CERTS` set to the certificate's path.
+3. In `.env`, set `ORIGIN=https://<review-host>:5190` and point `DEV_HTTPS_CERT` and `DEV_HTTPS_KEY` at the two files. Node clients (the demo script) trust the certificate through `NODE_EXTRA_CA_CERTS` set to the certificate's path.
 4. The reviewer opens `https://<review-host>:5190`. The browser warns that the certificate is not trusted: open the advanced details and continue to the site. The browser remembers the choice for a while.
 5. Sign in with any `@example.test` address. The sign-in email arrives in the development MailPit (its web page is at `MAILPIT_URL`): type its code on the sign-in page, or open its link in the same browser. To see a full notebook, sign in with `demo@example.test`: the `Restaurante` and `Pessoal` folders from the [demo account](#demo-account) script. To see the Admin tab, set `ADMIN_EMAIL` to your account's address in `.env.local` (git-ignored) and restart the dev server ([admin tab](../features/admin.md)).
 
 What does not work through such an address, by choice: passkeys (browsers refuse WebAuthn on a page with a certificate error) and assistants or other MCP clients that do not trust the certificate.
 
-A review can show the hosted service's limits: point `PLANS_CONFIG` in `.env` at a plans file kept outside the repository, so the numbers stay out of the public code. CI and the end-to-end tests use the test numbers in `config/plans.e2e.json`. On a machine short on memory, run locally only the end-to-end tests of the area that changed, against the dev server, with one worker and no second app instance; tests that depend on the test numbers, and the provider sign-in tests, then run in CI.
+A review can show the hosted service's limits: point `PLANS_CONFIG` in `.env` at a plans file kept outside the repository, so the numbers stay out of the public code. CI and the end-to-end tests use the test numbers in `config/plans.e2e.json`, which the tests' apps set themselves.
 
-Locally the end-to-end tests reach the dev server at its `ORIGIN` (read from `.env` like the dev server does; `E2E_BASE_URL` still overrides it). When that is an https address, Playwright ignores the certificate error in the browser, as a person accepting the warning would, and Node clients in the tests trust `DEV_HTTPS_CERT` through `NODE_EXTRA_CA_CERTS`. Set `E2E_PROVIDERS_URL` to the same `ORIGIN` so Playwright starts no second app, for example `E2E_PROVIDERS_URL=https://<review-host>:5190 pnpm exec playwright test tests/e2e/history.e2e.ts --project=app --workers=1`. CI sets `ORIGIN=http://localhost:5190` and is unchanged.
+The end-to-end tests never reach the dev server: they start their own apps on `http://localhost:5192` and `http://localhost:5191`, on the `cais_e2e` database, whatever the dev server's `ORIGIN` ([testing](testing.md)). A run with one file is `pnpm exec playwright test tests/e2e/history.e2e.ts --workers=1`.
 
 With `PLANS_CONFIG` set, as in the development `.env` and CI, the app behaves as the hosted service and never runs the self-hosted setup wizard. Without it, a fresh database starts in setup mode and only `/setup` answers ([self-hosting](../features/self-hosting.md)). To run the production build the way the image does, `pnpm build && node scripts/start.ts`; it keeps its settings file in `data/` (ignored by git).
 

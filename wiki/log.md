@@ -1350,3 +1350,13 @@ Pages: [home and favourites](features/home-and-favourites.md).
 In the shared development environment, the dev databases (`cais_dev`, `cais_test` and `cais_e2e`) move from a PostgreSQL inside the dev container to their own PostgreSQL 16 service with a persistent volume, so they survive a replaced dev container. A git-ignored `.env.test.local` points the Vitest suite at it. The service and the dev MailPit stay stopped when nobody develops.
 
 Pages: [development](operations/development.md).
+
+## [2026-11-29] decision | End-to-end tests on their own database
+
+The end-to-end suite starts both of its apps on `cais_e2e`, locally and in CI, and never reaches the dev server or `cais_dev` ([#39](https://github.com/Boathouse-Group/caderno/issues/39)). The database URL is the development one with the name replaced. The first app's command empties and migrates the database before the app starts, and creates it when missing, through the reset the Vitest setup uses, now with a name suffix for each suite. The main app moves to port 5192 with the end-to-end plans file, and neither app is reused between runs. The global setup, the saved sign-ups' copy and the deletion of test accounts by pattern go, with their unit test, and so do `E2E_BASE_URL` and `E2E_PROVIDERS_URL`.
+
+Decisions: [0110](decisions/0110-end-to-end-tests-on-their-own-database.md).
+
+Tests: `tests/e2e/helpers/database.spec.ts` (new); `tests/e2e/helpers/saved-signups.spec.ts` (removed).
+
+Pages: [testing](operations/testing.md), [development](operations/development.md).

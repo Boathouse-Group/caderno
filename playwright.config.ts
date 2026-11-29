@@ -1,28 +1,28 @@
 import { defineConfig, devices } from '@playwright/test';
 import { loadEnv } from 'vite';
+import { e2eDatabaseUrl } from './tests/e2e/helpers/database';
 import { fakePostHog, testProvider } from './tests/e2e/helpers/test-provider';
 
-/** The environment the dev server reads (`.env` under the process environment). */
+/** The environment the apps read (`.env` under the process environment). */
 const env = loadEnv('development', process.cwd(), '');
 
-const baseURL = process.env.E2E_BASE_URL ?? env.ORIGIN ?? 'http://localhost:5190';
+// The apps send to the development MailPit, and the tests read it (tests/e2e/helpers/mailpit.ts).
+if (env.MAILPIT_URL) process.env.MAILPIT_URL ??= env.MAILPIT_URL;
 
 /**
- * A dev server on HTTPS with its own certificate (DEV_HTTPS_CERT): the browser accepts it the
- * way a person accepts the warning, and Node clients in the tests (MCP, fetch) trust it.
+ * The main app under test, the hosted service with open sign-ups, on a port of its own and on
+ * the end-to-end database, so a run never reaches the dev server nor its data.
  */
-const devHttps = baseURL.startsWith('https:') && !process.env.CI;
-if (devHttps && env.DEV_HTTPS_CERT) process.env.NODE_EXTRA_CA_CERTS ??= env.DEV_HTTPS_CERT;
-
-// The tests read the dev server's MailPit (tests/e2e/helpers/mailpit.ts).
-if (env.MAILPIT_URL) process.env.MAILPIT_URL ??= env.MAILPIT_URL;
+const appPort = 5192;
+const baseURL = `http://localhost:${appPort}`;
+const databaseURL = e2eDatabaseUrl();
 
 /**
  * A second app for sign-in with a provider: configured with the test OpenID Connect provider,
  * with invite-only sign-ups and with the team checkout off, which the main app (the hosted
  * service, open sign-ups, the team plan on sale) cannot be. It shares the database and MailPit with the main app.
  */
-const providersURL = process.env.E2E_PROVIDERS_URL ?? `http://localhost:${testProvider.appPort}`;
+const providersURL = `http://localhost:${testProvider.appPort}`;
 
 /**
  * The tests of the second app: sign-in with a provider, the team plan with its checkout off, and
@@ -41,12 +41,9 @@ const e2eRateLimits = JSON.stringify({ signin_ip: { max: 2000, window: 15 * 60 }
 export default defineConfig({
 	testDir: 'tests/e2e',
 	testMatch: '**/*.e2e.ts',
-	globalSetup: './tests/e2e/helpers/global-setup.ts',
-	// Each run deletes this folder before its global setup, so the copy of the saved sign-ups
-	// (`saved-signups.ts`) sits beside it, in `test-results`.
 	outputDir: 'test-results/e2e',
 	timeout: 120_000,
-	// Locally one worker, on a machine that also runs the dev servers; CI keeps Playwright's default.
+	// Locally one worker, on a machine that also runs the dev server; CI keeps Playwright's default.
 	workers: process.env.CI ? undefined : 1,
 	expect: { timeout: 15_000 },
 	reporter: [['list']],
@@ -56,8 +53,7 @@ export default defineConfig({
 		// Without smooth scrolling: a forced action clicks where its target was measured, and a
 		// page still scrolling (after a fill, for one) would move the target from under it.
 		reducedMotion: 'reduce',
-		trace: 'retain-on-failure',
-		...(devHttps ? { ignoreHTTPSErrors: true } : {})
+		trace: 'retain-on-failure'
 	},
 	projects: [
 		{ name: 'app', testIgnore: providerTests, use: { baseURL } },
@@ -75,16 +71,25 @@ export default defineConfig({
 			use: { baseURL: providersURL }
 		}
 	],
-	// Locally the tests reuse the running dev servers. CI tests the production build, made in
-	// an earlier step, which also avoids dev-only page reloads while Vite discovers dependencies.
+	// Locally both apps run `vite dev` beside the dev server, each with its own dependency cache
+	// (VITE_CACHE_DIR), so they never rewrite the dev server's. CI tests the production build,
+	// made in an earlier step, which also avoids dev-only page reloads while Vite discovers
+	// dependencies. Neither app is ever reused: each run starts them on a database emptied first.
 	webServer: [
 		{
-			command: process.env.CI ? 'PORT=5190 node build' : 'pnpm dev',
+			command: `node tests/e2e/helpers/reset-database.ts && ${
+				process.env.CI ? `PORT=${appPort} node build` : `pnpm exec vite dev --port ${appPort}`
+			}`,
 			url: baseURL,
-			ignoreHTTPSErrors: devHttps,
-			reuseExistingServer: !process.env.CI,
+			reuseExistingServer: false,
 			timeout: 300_000,
-			env: { RATE_LIMITS: e2eRateLimits }
+			env: {
+				DATABASE_URL: databaseURL,
+				ORIGIN: baseURL,
+				RATE_LIMITS: e2eRateLimits,
+				PLANS_CONFIG: 'config/plans.e2e.json',
+				VITE_CACHE_DIR: 'node_modules/.vite-e2e'
+			}
 		},
 		{
 			command: 'node tests/e2e/helpers/oidc-provider.ts',
@@ -107,10 +112,10 @@ export default defineConfig({
 				? `PORT=${testProvider.appPort} node build`
 				: `pnpm exec vite dev --port ${testProvider.appPort}`,
 			url: providersURL,
-			ignoreHTTPSErrors: providersURL.startsWith('https:') && !process.env.CI,
-			reuseExistingServer: !process.env.CI,
+			reuseExistingServer: false,
 			timeout: 300_000,
 			env: {
+				DATABASE_URL: databaseURL,
 				ORIGIN: providersURL,
 				OIDC_ISSUER: testProvider.issuer,
 				OIDC_CLIENT_ID: testProvider.clientId,
@@ -126,7 +131,6 @@ export default defineConfig({
 				// PostHog on, to the fake one; the main app has no key, so it loads no PostHog code.
 				PUBLIC_POSTHOG_KEY: fakePostHog.key,
 				PUBLIC_POSTHOG_HOST: fakePostHog.host,
-				// Its own dependency cache, so it never rewrites the running dev server's.
 				VITE_CACHE_DIR: 'node_modules/.vite-providers'
 			}
 		}
