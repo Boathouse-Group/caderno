@@ -62,7 +62,7 @@ pnpm test:storybook           # every Storybook story as a browser test, with ax
 pnpm test:e2e                 # Playwright end-to-end test against the dev server and MailPit
 ```
 
-`pnpm storybook` shows every component in its states at http://127.0.0.1:6006.
+`pnpm storybook` shows every component in its states at http://127.0.0.1:6190.
 
 Self-hosting with Docker: see [compose.yaml](compose.yaml).
 

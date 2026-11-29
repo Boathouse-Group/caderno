@@ -1258,3 +1258,11 @@ The "fresh" person of `tests/e2e/accessibility.e2e.ts` deletes the Demo folder a
 Tests: `tests/e2e/accessibility.e2e.ts`, `tests/e2e/phone.e2e.ts`.
 
 Pages: [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-29] setup | Storybook on port 6190, and its tests in their own CI job
+
+`pnpm storybook` serves on port 6190 (6006 belongs to other tools on the development machine), and `pnpm storybook:dev-server` serves on every interface for the shared development environment, next to `pnpm dev`. The Storybook tests run in a `storybook` job of the CI, beside `checks`, and the image is published only when it passes.
+
+Decisions: [0108](decisions/0108-storybook-for-the-components.md) (edited, not pushed).
+
+Pages: [development](operations/development.md), [testing](operations/testing.md), [index](index.md).

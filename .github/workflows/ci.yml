@@ -69,8 +69,6 @@ jobs:
       - run: pnpm test:unit --run
         env:
           DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_test
-      # Every Storybook story renders, passes its interactions and axe (wiki/operations/testing.md).
-      - run: pnpm test:storybook
       # Both end-to-end apps (the main one and the one with the test sign-in provider) run this build.
       - run: pnpm build
       # No source map in the output, and no Sentry debug-ID snippet in the client's chunks.
@@ -82,6 +80,24 @@ jobs:
           name: playwright-traces
           path: test-results
           retention-days: 7
+
+  # Every Storybook story renders, passes its interactions and axe, in Chromium through Vitest's
+  # browser mode (wiki/operations/testing.md). No database: it runs beside `checks`.
+  storybook:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Generate code (SvelteKit types, Paraglide messages)
+        run: pnpm exec svelte-kit sync && pnpm i18n:compile
+      - run: pnpm test:storybook
 
   # The one-command install from a clean clone, through the setup wizard (wiki/operations/testing.md).
   selfhost:
@@ -110,7 +126,7 @@ jobs:
   # every check passed. The package stays private while the repository is private. No deploy.
   publish-image:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: [checks, selfhost]
+    needs: [checks, storybook, selfhost]
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:

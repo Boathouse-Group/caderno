@@ -74,7 +74,8 @@ With `PLANS_CONFIG` set, as in the development `.env` and CI, the app behaves as
 
 Every component in `src/lib/components/` has its stories beside it, in a `*.stories.svelte` file, shown by Storybook with the app's theme and messages ([decision 0108](../decisions/0108-storybook-for-the-components.md)).
 
-- `pnpm storybook` serves it at `http://127.0.0.1:6006`. The toolbar's globe switches between Português and English; the a11y panel runs axe on the open story.
+- `pnpm storybook` serves it at `http://127.0.0.1:6190` (not Storybook's usual 6006, which other tools on a developer's machine use). The toolbar's globe switches between Português and English; the a11y panel runs axe on the open story.
+- **In the shared development environment**, run `pnpm storybook:dev-server` next to `pnpm dev`: the same Storybook on `0.0.0.0:6190`, over plain HTTP, reachable through WARP at `http://devserver-caderno-storybook.devserver-ns.svc.cluster.local:6190` (the Service is created outside the repository). It runs only while the dev server runs: start it after `pnpm dev` and stop it with it, and stop both before any browser test (`pnpm test:storybook`, Playwright).
 - `pnpm build-storybook` writes a static copy to `storybook-static/` (ignored by git and never in the image).
 - `pnpm test:storybook` runs every story as a test in a headless browser, with axe ([testing](testing.md)). It is a browser test: stop `vite dev` and Storybook's dev server first.
 
@@ -135,7 +136,7 @@ Options: `--base <url>` (default `ORIGIN`, else `http://localhost:5190`; over th
 
 ## Quality gates
 
-Before every push, all at zero: `pnpm lint`, `pnpm check`, `pnpm test:unit --run`, `pnpm test:storybook` and `pnpm test:e2e` ([testing](testing.md)). CI runs the same steps on every push to `main` (`.github/workflows/ci.yml`), with PostgreSQL and MailPit as services.
+Before every push, all at zero: `pnpm lint`, `pnpm check`, `pnpm test:unit --run`, `pnpm test:storybook` and `pnpm test:e2e` ([testing](testing.md)). CI runs the same steps on every push to `main` (`.github/workflows/ci.yml`): the `checks` job, with PostgreSQL and MailPit as services, and the `storybook` job beside it.
 
 ## Working with the wiki
 
