@@ -23,6 +23,7 @@ Boathouse Group runs the hosted service at https://caderno.io from the published
 - `EMAIL_SCHEDULER` stays unset (on) in at least one instance (see the tick below).
 - `BODY_SIZE_LIMIT` keeps the image's value, enough for the zip import ([decision 0048](../decisions/0048-self-hosted-port-and-body-size.md)).
 - `PUBLIC_SENTRY_DSN` is the DSN of the Sentry project, in Sentry's EU region (see "Error reports" below).
+- `PUBLIC_POSTHOG_KEY` is the project key of the PostHog project and `PUBLIC_POSTHOG_HOST` is `https://eu.i.posthog.com`, PostHog's EU cloud (see "Product analytics" below). A project key is public, so both sit in the ConfigMap, never in this repository.
 
 ### Client addresses
 
@@ -43,8 +44,17 @@ Server and browser errors, the server's error and fatal log lines (as issues too
 - **Alert.** One issue alert rule in the project emails the owner for each new issue.
 - **What Sentry receives.** Technical error reports and log lines with route ids instead of paths, and no note content, title, path, IP address or email address, and no parameter list of a failed database query. Events reach Sentry from the app's own address, the browser's through `/erros` too, so Sentry never sees a visitor's address.
 - **Not built.** No tracing and no Session Replay.
-- **On SIGTERM** the email scheduler stops at once (a tick in progress is awaited for up to 3 seconds, then given up on), the server drains its open requests for up to `SHUTDOWN_TIMEOUT`, then the database pool closes (up to 2 seconds) and Sentry sends what it holds (up to 2 seconds), and the process ends by itself. A timer set when the server has drained ends the process 4.5 seconds later, with code 1 if a step had not finished, so a stuck step cannot hold it. With the 45 s grace period and the 10 s `preStop` sleep, a full 30 s drain leaves about 5 s for the last steps.
+- **On SIGTERM** the email scheduler stops at once (a tick in progress is awaited for up to 3 seconds, then given up on), the server drains its open requests for up to `SHUTDOWN_TIMEOUT`, then the database pool closes (up to 2 seconds) and Sentry and PostHog send what they hold, side by side (up to 2 seconds), and the process ends by itself. A timer set when the server has drained ends the process 4.5 seconds later, with code 1 if a step had not finished, so a stuck step cannot hold it. With the 45 s grace period and the 10 s `preStop` sleep, a full 30 s drain leaves about 5 s for the last steps.
 - **An unhandled promise rejection** is reported and ends the process with code 1, as Node does by default.
+
+## Product analytics
+
+Page views, clicks and session replays go to a PostHog project in PostHog's EU cloud, which the privacy policy names ([decision 0097](../decisions/0097-product-analytics-and-session-replay-in-posthog.md)). The browser sends them to `/eventos` on the app, which forwards them to PostHog, so PostHog never sees a visitor's address and the Content-Security-Policy stays at `connect-src 'self'`.
+
+- **What PostHog receives.** Route ids instead of paths, no query strings and no page titles; recordings with every text and input masked and only layout and styling attributes; clicks by element and position, without text or attributes; no console logs, network requests, exceptions or heatmaps, whatever the project's settings say. A signed-in browser is known by an HMAC of the account id.
+- **Nothing in the browser.** No cookie and no storage: the SDK keeps its state in page memory, so each full page load starts a new anonymous session.
+- **Refused sign-ups.** While sign-ups are closed, the server counts each refused attempt as `signup_refused_closed`, with the way in (email or provider), the page and the language, a new random id and no person profile.
+- **Project settings.** Session replay has to be on in the PostHog project's settings: a recording starts only when the project and the app both allow it. The masking and every other switch come from the app's options, which win over the project's.
 
 ## Database
 

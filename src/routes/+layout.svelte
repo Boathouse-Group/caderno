@@ -2,7 +2,7 @@
 	import '@fontsource-variable/fraunces';
 	import '@fontsource-variable/dm-sans';
 	import './layout.css';
-	import { onNavigate } from '$app/navigation';
+	import { afterNavigate, onNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import { m } from '#lib/paraglide/messages.js';
@@ -11,6 +11,7 @@
 	import { isPublicRoute } from '#lib/components/site/public-routes.ts';
 	import { pageTransition } from '#lib/components/site/page-transition.ts';
 	import { live, liveRegionReady } from '#lib/components/ui/live.svelte.ts';
+	import { analytics } from '#lib/posthog/index.ts';
 	import { onMount } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { LayoutProps } from './$types';
@@ -18,6 +19,14 @@
 	let { data, children }: LayoutProps = $props();
 
 	onMount(liveRegionReady);
+
+	// PostHog, only with a key: a page view after each navigation, with the browser identified
+	// by an opaque id while someone is signed in and a new anonymous id after signing out
+	// (decision 0097).
+	afterNavigate(() => {
+		const id = data.analyticsId;
+		void analytics()?.then((module) => module?.pageView(id));
+	});
 
 	// The page transition, by the View Transitions API: the styles in layout.css. It starts once
 	// the new page's data is in, so it never makes the page wait; with reduced motion, or in a

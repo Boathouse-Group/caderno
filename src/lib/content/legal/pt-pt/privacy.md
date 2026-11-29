@@ -13,14 +13,14 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), sociedade com sede em Portug
 - **As tuas notas:** o texto das notas, as pastas, as versões, a reciclagem e as notas que marcas como favoritas.
 - **Ligações:** os assistentes e tokens que ligaste, com o nome que lhes deste, o âmbito que escolheste e quando foram usados. Dos tokens guardamos só uma impressão digital, nunca o token.
 - **Convites:** o email das pessoas a quem partilhas uma pasta ou que convidas para uma equipa, para lhes enviarmos o convite.
-- **Atividade:** contagens diárias de leituras e escritas por ligação, para te mostrarmos o que cada assistente fez.
+- **Atividade:** contagens diárias de leituras e escritas por ligação e as mudanças que fazes ao acesso de cada ligação, durante 30 dias, para te mostrarmos o que cada assistente fez.
 - **Emails:** que emails te enviámos e quando, e a tua escolha sobre dicas e novidades.
 - **Contactos de empresas:** o nome, o email, a empresa e a mensagem que envias pelo formulário da página para empresas, que nos chegam por email.
 - **Registos técnicos:** o endereço IP e o browser de cada sessão iniciada, e contagens de pedidos por endereço IP para travar abusos. Os registos de erros do servidor não guardam o teu endereço IP.
 
 Os pagamentos ainda não estão ativos, por isso não recolhemos dados de faturação. Antes de os ativarmos, atualizamos esta política.
 
-Não usamos cookies de publicidade nem ferramentas de análise de terceiros. Os cookies que usamos servem para manter a sessão, a língua, se a barra lateral do caderno está aberta (guardado também no armazenamento do teu browser), a tua resposta sobre dicas e novidades entre o pedido do link de entrada e a criação da conta (durante uma hora) e, se vieres por um convite, quem te convidou. Há ainda cookies de poucos minutos que só servem para concluir a entrada com uma passkey ou com um fornecedor de identidade.
+Não usamos cookies de publicidade. Para percebermos como o serviço é usado, usamos o PostHog (ver abaixo), que não põe cookies nem guarda nada no teu browser. Os cookies que usamos servem para manter a sessão, a língua, se a barra lateral do caderno está aberta (guardado também no armazenamento do teu browser), a tua resposta sobre dicas e novidades entre o pedido do link de entrada e a criação da conta (durante uma hora) e, se vieres por um convite, quem te convidou. Há ainda cookies de poucos minutos que só servem para concluir a entrada com uma passkey ou com um fornecedor de identidade.
 
 ## O teu assistente de IA
 
@@ -32,16 +32,18 @@ O produto nunca corre modelos de IA sobre as tuas notas. Quando ligas um assiste
 - Enviar emails sobre a tua conta: entrada, primeiros passos para ligar o assistente, limites, segurança (execução do contrato).
 - Enviar dicas e novidades, só se disseres que sim; podes sair em qualquer email (consentimento).
 - Proteger o serviço e corrigir erros (interesse legítimo).
+- Perceber como o serviço é usado, para o melhorar (interesse legítimo).
 
 ## Onde ficam e com quem partilhamos
 
 As tuas notas, a tua conta e as cópias de segurança ficam em servidores próprios da Boathouse Group, em Portugal.
 
-Usamos três subcontratantes:
+Usamos quatro subcontratantes:
 
 - **Cloudflare, Inc.** (Estados Unidos). Todo o tráfego entre o teu browser ou o teu assistente e o nosso servidor passa pela rede da Cloudflare, que termina a ligação cifrada nos servidores dela e a volta a cifrar até nós. Por isso, a Cloudflare trata o teu endereço IP e o conteúdo dos pedidos enquanto eles passam, incluindo o texto das notas que lês ou escreves. Trata estes dados só para nos prestar o serviço, segundo o acordo de tratamento de dados que tem connosco. Essa passagem pode acontecer em servidores da Cloudflare fora da União Europeia, com as garantias que o RGPD exige para transferências internacionais.
 - **Brevo (Sendinblue SAS)** (França). Envia os nossos emails: recebe o teu endereço de email e o conteúdo de cada email que te enviamos.
 - **Sentry (Functional Software, Inc.)** (Estados Unidos), com os dados guardados na região da União Europeia, na Alemanha. Recebe relatórios técnicos dos erros que acontecem no servidor ou no teu browser e os avisos e erros dos registos do servidor, para os podermos corrigir. Antes de os enviarmos, retiramos deles o conteúdo, os títulos e os caminhos das notas, os endereços IP e os endereços de email. Os relatórios do teu browser passam pelo nosso servidor, por isso a Sentry nunca vê o teu endereço IP.
+- **PostHog, Inc.** (Estados Unidos), com os dados guardados na região da União Europeia, em Frankfurt, na Alemanha. Recebe do teu browser as páginas que abres, os cliques que dás, o tipo de browser e de dispositivo, o tamanho do ecrã, a língua e o fuso horário, e gravações das tuas sessões em que todo o texto e tudo o que escreves aparece mascarado, para percebermos como o serviço é usado. O conteúdo, os títulos e os caminhos das notas e os nomes das pastas nunca chegam à PostHog: os endereços das páginas chegam-lhe sem eles (por exemplo, "/notes/[...path]"), sem pesquisas e sem o título da página. Com a sessão iniciada, a PostHog conhece-te por um identificador que derivamos da tua conta, que não é o teu email nem o teu nome. Do nosso servidor recebe ainda uma contagem das tentativas de criar conta enquanto os registos estão fechados, com a página, a língua e se a tentativa foi por email ou por um fornecedor de identidade, sem o endereço de email nem o endereço IP. A PostHog não põe cookies nem guarda nada no teu browser, e os pedidos do teu browser passam pelo nosso servidor, por isso nunca vê o teu endereço IP.
 
 Não vendemos dados nem os usamos para publicidade.
 
@@ -55,6 +57,7 @@ As ligações são cifradas (TLS) entre ti e a Cloudflare e entre a Cloudflare e
 - Guardamos as versões de cada nota enquanto a nota existir. O teu plano define até onde consegues ver e restaurar o histórico.
 - Nunca apagamos notas por falta de pagamento ou por inatividade.
 - O endereço IP e o browser de uma sessão ficam guardados enquanto a sessão estiver aberta, e são apagados até 7 dias depois de ela terminar. As contagens de pedidos por endereço IP são apagadas ao fim de uma hora.
+- A atividade das ligações (as contagens diárias e as mudanças ao acesso) é apagada ao fim de 30 dias.
 - Para apagar a conta, escreve para privacy@caderno.io a partir do email da conta. Apagamos a conta e tudo o que ela contém até 30 dias depois do pedido. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome, e o registo de atividade da equipa, que guarda o teu nome e email para os administradores. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois.
 
 ## Os teus direitos
@@ -65,4 +68,4 @@ Podes pedir acesso, retificação, apagamento, portabilidade e limitação do tr
 
 Se mudarmos esta política de forma importante, avisamos por email antes de a mudança valer.
 
-Última atualização: 28 de novembro de 2026.
+Última atualização: 29 de novembro de 2026.

@@ -31,6 +31,7 @@ export const ROUTE_IDS = [
 	'/empresas',
 	'/equipas',
 	'/erros',
+	'/eventos/[...path]',
 	'/export/note/[...path]',
 	'/export/notebook.zip',
 	'/folder/[...path]',

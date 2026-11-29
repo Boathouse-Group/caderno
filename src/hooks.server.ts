@@ -21,6 +21,7 @@ import {
 	stopEmailScheduler
 } from '#lib/server/emails/engine.ts';
 import { shutDownOnSignal } from '#lib/server/shutdown.ts';
+import { closePostHog, postHogEnabled } from '#lib/server/posthog.ts';
 import { PUBLIC_SENTRY_DSN } from '$app/env/public';
 import { logOnlyMail } from '#lib/server/mail.ts';
 import { warnTeamsWithoutCheckout } from '#lib/server/teams/checkout-warning.ts';
@@ -70,7 +71,12 @@ export const init: ServerInit = async () => {
 	await warnTeamsWithoutCheckout();
 	if (EMAIL_SCHEDULER) startEmailScheduler();
 	shutDownOnSignal(
-		{ stopScheduler: stopEmailScheduler, closeDatabase, closeSentry: sentry?.closeSentry },
+		{
+			stopScheduler: stopEmailScheduler,
+			closeDatabase,
+			closeSentry: sentry?.closeSentry,
+			closePostHog: postHogEnabled ? closePostHog : undefined
+		},
 		// adapter-node handles these two signals in production; `vite dev` handles its own.
 		{ signals: dev ? [] : ['SIGTERM', 'SIGINT'] }
 	);

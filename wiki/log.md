@@ -1038,3 +1038,13 @@ Decision: [0096](decisions/0096-connection-activity-kept-30-days.md).
 Tests: `src/lib/server/retention.spec.ts`, `src/lib/action-url.spec.ts` (moved).
 
 Pages: [versions and activity](features/versions-and-activity.md), [connections and OAuth](features/connections-and-oauth.md), [emails](features/emails.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-29] feature | Product analytics and session replay in PostHog
+
+The owner's scope for PostHog on every install, on only with `PUBLIC_POSTHOG_KEY` (and `PUBLIC_POSTHOG_HOST`, the EU cloud when unset), read at run time: page views, autocapture and session replay in the browser, and one server event for sign-ups refused while sign-ups are closed. The browser runs the slim `posthog-js` build without external loading, with only autocapture and the recorder, keeps its state in memory (`cookieless_mode` would turn replay off), masks every text, input and attribute but layout and styling in recordings, drops element text and attributes from autocapture, and turns every URL into a route id before sending. It sends through `/eventos`, which forwards only the SDK's paths, so the policy keeps `connect-src 'self'` and PostHog never sees a visitor's address. Signed-in browsers are known by an HMAC of the account id. The checks ran against a fake PostHog whose project settings turn everything on: no note title, body, folder name, search, typed text or email in anything sent, every URL a route id, a real recording with masked text, no storage but the SDK's localStorage probe, which it removes at once, and without a key no PostHog script or request at all. The privacy policy names PostHog as a fourth processor; the owner approves its text before the push.
+
+Decision: [0097](decisions/0097-product-analytics-and-session-replay-in-posthog.md).
+
+Tests: `src/lib/posthog/options.spec.ts`, `src/lib/server/posthog-proxy.spec.ts`, `src/lib/server/posthog.spec.ts` (new), `src/env.spec.ts`, `src/lib/server/shutdown.spec.ts`, `scripts/check-build.spec.ts`, `tests/e2e/analytics-on.e2e.ts` and `tests/e2e/analytics-off.e2e.ts` (new, with `tests/e2e/helpers/fake-posthog.ts`).
+
+Pages: [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [sign-in](features/sign-in.md), [public site](features/public-site.md), [hosted service](operations/hosted-service.md), [index](index.md).

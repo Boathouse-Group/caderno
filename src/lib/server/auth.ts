@@ -32,6 +32,9 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
 import { captureSignInLink } from '#lib/server/instance/sign-in-link.ts';
 import { accountRefusal, maySendSignInLink } from '#lib/server/instance/signups.ts';
+import { recordRefusedSignUp, requestPath } from '#lib/server/posthog.ts';
+import { isTeamOwnerEmail } from '#lib/server/teams/state.ts';
+import { routePattern } from '#lib/sentry/scrub.ts';
 import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
 import { EMAIL_UNVERIFIED, SIGNUP_CLOSED } from '#lib/server/sign-in/errors.ts';
@@ -105,6 +108,15 @@ export const auth = betterAuth({
 				before: async (candidate) => {
 					const refusal = await accountRefusal(candidate);
 					if (refusal === 'signup_closed') {
+						// A provider's callback (a refused email address never gets a code or a link).
+						// The provider's sign-in starts only from the sign-in page.
+						if (requestPath()?.includes('/callback/')) {
+							recordRefusedSignUp({
+								source: 'provider',
+								page: appPaths.login,
+								locale: getLocale()
+							});
+						}
 						throw new APIError('FORBIDDEN', {
 							message: 'Sign-ups on this instance are by invitation',
 							code: SIGNUP_CLOSED
@@ -202,6 +214,10 @@ export const auth = betterAuth({
 				// No email for an address that may not sign up; the page looks the same either way.
 				if (!(await maySendSignInLink(email))) {
 					logger.info('sign-in email not sent: sign-ups are by invitation');
+					const path = requestPath();
+					if (path && !isTeamOwnerEmail(email)) {
+						recordRefusedSignUp({ source: 'email', page: routePattern(path), locale: getLocale() });
+					}
 					return;
 				}
 				// Sent in the background: the answer takes as long, and says as much, for every

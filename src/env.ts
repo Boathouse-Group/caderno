@@ -128,6 +128,43 @@ export function parseSentryDsn(value: string | undefined): string | undefined {
 	return url.href;
 }
 
+/**
+ * PUBLIC_POSTHOG_KEY: unset or empty (no product analytics), or a PostHog project key,
+ * `phc_<letters and digits>`. Anything else stops the start.
+ */
+export function parsePostHogKey(value: string | undefined): string | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	if (!/^phc_[A-Za-z0-9_-]{1,200}$/.test(value.trim())) {
+		throw new Error('PUBLIC_POSTHOG_KEY must be a PostHog project key, phc_…');
+	}
+	return value.trim();
+}
+
+/** Where PostHog receives events when PUBLIC_POSTHOG_HOST is unset: its EU cloud. */
+export const POSTHOG_EU_HOST = 'https://eu.i.posthog.com';
+
+/**
+ * PUBLIC_POSTHOG_HOST: the origin of the PostHog instance, `https://…` with no path, or
+ * `http://localhost:<port>` for a local one. Unset or empty: the EU cloud.
+ */
+export function parsePostHogHost(value: string | undefined): string {
+	if (value === undefined || value.trim() === '') return POSTHOG_EU_HOST;
+	const message = 'PUBLIC_POSTHOG_HOST must be an origin, e.g. https://eu.i.posthog.com';
+	let url: URL;
+	try {
+		url = new URL(value.trim());
+	} catch {
+		throw new Error(message);
+	}
+	const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+	const plainHttp = url.protocol === 'http:' && local;
+	if ((url.protocol !== 'https:' && !plainHttp) || url.username || url.password) {
+		throw new Error(message);
+	}
+	if (url.pathname !== '/' || url.search || url.hash) throw new Error(message);
+	return url.origin;
+}
+
 /** SUPPORT_EMAIL: an email address, or empty for none. */
 export const supportEmail = z.preprocess(
 	(value: string | undefined) => value || undefined,
@@ -334,5 +371,17 @@ export const variables = defineEnvVars({
 			'Sentry DSN for error reports and server logs, e.g. `https://<key>@o1.ingest.de.sentry.io/2`. Unset or empty: off, and the app loads no Sentry code and sends nothing. Public: the browser reports through the app (`/erros`), which forwards only to this DSN.',
 		public: true,
 		schema: parseSentryDsn
+	},
+	PUBLIC_POSTHOG_KEY: {
+		description:
+			'PostHog project key for product analytics and session replay with every text and input masked, e.g. `phc_…`. Unset or empty: off, and the app loads no PostHog code and sends nothing. Public: the browser sends through the app (`/eventos`), which forwards to PUBLIC_POSTHOG_HOST.',
+		public: true,
+		schema: parsePostHogKey
+	},
+	PUBLIC_POSTHOG_HOST: {
+		description:
+			'Origin of the PostHog instance that receives the events, e.g. `https://eu.i.posthog.com`. Unset: the EU cloud. Used only with PUBLIC_POSTHOG_KEY.',
+		public: true,
+		schema: parsePostHogHost
 	}
 });

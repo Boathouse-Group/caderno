@@ -1,3 +1,5 @@
 engineStrict: true
 allowBuilds:
   esbuild: true
+  # posthog-js depends on it; its install script only prints a banner.
+  core-js: false

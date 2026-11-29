@@ -1,0 +1,40 @@
+---
+date: 2026-11-29
+origin: product (owner decision 2026-11-28)
+status: accepted
+---
+
+# 0097 Product analytics and session replay in PostHog, off without a key
+
+## Context
+
+The owner wants to see how people use the hosted service (page views, clicks, recordings of sessions) and how many people try to sign up while sign-ups are closed. Notes are private: no note content, title, path or folder name, no search and nothing typed may leave the server, and the person's IP address and email must not reach the processor. The service sets no cookies beyond its own, and keeps nothing for analytics in the browser. One public image serves caderno.io and every self-hosted install, so a self-hosted install must stay silent unless its admin configures their own PostHog.
+
+## Decision
+
+1. **Off without a key.** `PUBLIC_POSTHOG_KEY` (validated by `parsePostHogKey` in `src/env.ts`, `phc_…`) turns it on; `PUBLIC_POSTHOG_HOST` (an origin, `https://eu.i.posthog.com` when unset) says where the events go. Both are public variables read at run time on every install, never inlined at build time (no `static: true`, kept by a unit test), so the image holds no key, and `scripts/check-build.ts` fails a build output that holds a PostHog project key. Without the key the browser never loads the PostHog chunk (`src/lib/posthog/index.ts` imports `browser.ts` only with a key), the server never imports `posthog-node`, and `/eventos` answers 404. Nothing checks the install mode. `tests/e2e/analytics-off.e2e.ts` proves it on the test app without a key: no PostHog script, no request for it.
+2. **SDKs.** `posthog-js` 1 and `posthog-node` 6, set up by hand. The browser uses the slim build without external loading (`posthog-js/dist/module.slim.no-external`) with only autocapture and the session recorder (`__extensionClasses`, and `posthog-js/dist/posthog-recorder` in the same chunk): no toolbar, surveys, feature flags, error tracking, logs or web experiments are in the page, and nothing is loaded from PostHog's servers (`disable_external_dependency_loading`). `defaults: '2026-08-30'`. The options live in `src/lib/posthog/options.ts`, which sets every switch that could send content or keep state, so the project's settings in PostHog cannot turn one on: the end-to-end test's fake PostHog answers with a project configuration that turns on console logs, network bodies and headers, canvas, heatmaps, dead clicks and exceptions, with masking off, and none of it happens.
+3. **Nothing kept in the browser.** `persistence: 'memory'`: the ids and the session live in page memory, so a full page load starts a new anonymous id. `cookieless_mode: 'always'` would turn session replay off, so it is not used. `reuseAnonymousId` keeps identify from merging each page load's anonymous id into the person. The SDK still checks once per page that localStorage works, writing the fixed key `__mplssupport__` and removing it in the same call; nothing about the person is written and nothing stays. `tests/e2e/analytics-on.e2e.ts` records every write to cookies, localStorage, sessionStorage and IndexedDB and checks that this probe is the only one.
+4. **Session replay everywhere, all masked.** Every text (`maskTextSelector: '*'`) and every input (`maskAllInputs`) is masked; every attribute is masked except layout and styling ones (`maskAttribute`: `class`, `style`, roles and states, SVG geometry, and `href` or `src` of the built files under `/_app/`), so `href`, `title`, `alt`, `aria-label`, `placeholder`, `value`, `id` and `data-*` never leave. Scripts (the page's data travels in one), comments and the head's meta tags are dropped (`slimDOMOptions: 'all'`), JSON-LD is not captured, and there is no canvas, font, console or network capture. The recorder's page URLs go through `maskNetworkRequest`, which makes them route ids and drops headers and bodies.
+5. **Autocapture and page views without content.** Autocapture keeps the element's tag and position only (`mask_all_text`, `mask_all_element_attributes`), and `before_send` drops element text, links and attributes again. Page views come from the root layout after each navigation (`afterNavigate`), once the identity matches the page, so the page signing out lands on is no longer the person's. `before_send` (`scrubEvent`) turns every URL, path and referrer, in the properties, `$set` and `$set_once`, into the route id of `ROUTE_IDS` in `src/lib/sentry/scrub.ts` (`/notes/[...path]`), without query or fragment; another site's referrer keeps its origin only; every property whose name holds `title` is dropped. No exceptions, heatmaps, dead clicks, web vitals or network timing (`capture_performance: false`).
+6. **The browser sends through the app.** `api_host` is `<origin>/eventos`: `src/routes/eventos/[...path]/+server.ts` counts `analytics_ip` (600 a minute per client address) and `forwardToPostHog` (`src/lib/server/posthog-proxy.ts`) forwards only the SDK's paths (`/e/`, `/i/v0/e/`, `/s/`, `/batch/`, `/flags/`, and the configuration `/array/<key>/config` from PostHog's assets host), with the body, the query and the content type only, in bodies of at most 4 MB and with 10 seconds for PostHog to answer, passing back the status, the content type and `retry-after`. The Content-Security-Policy keeps `connect-src 'self'`, ad blockers leave the requests alone and PostHog never sees the person's IP address. A suspended account's requests to it pass.
+7. **Identity.** A signed-in browser is identified by `analyticsId` (`src/lib/server/posthog.ts`), an HMAC-SHA256 of the account id keyed by a key derived from `BETTER_AUTH_SECRET`, sent with the root layout's data. Not the email or the name, and not the account id itself, which appears in admin links and log lines: nothing in PostHog matches an id seen elsewhere without the server, which can still compute it for one account. Signing out, or another account signing in, resets the SDK.
+8. **One server event.** A sign-up refused because sign-ups are closed sends `signup_refused_closed` through `posthog-node`, with `source` (`email` or `provider`), `page` (the route id, `/login`) and `locale`, a new random distinct id each time and `$process_person_profile: false`; no email, no address, GeoIP off. The email case fires where the sign-in email is not sent (not for a team space's owner address); the provider case fires in `user.create.before` on a provider's callback.
+9. **Shutting down.** `shutDown` closes Sentry and PostHog side by side after the pool, each in at most 2 s, so the steps still fit the 4.5 s after `sveltekit:shutdown` ([decision 0087](0087-error-reports-and-server-logs-in-sentry.md), point 9).
+10. **The privacy policy** names PostHog as a fourth processor, what it receives and that note content does not leave.
+
+## Consequences
+
+- Recordings show the page's layout with every word as asterisks; they tell where people click and get stuck, never what they wrote.
+- A full page load (a sign-in link, a reload) starts a new anonymous session in PostHog; signed-in pages are tied together by the opaque id.
+- A new route has to be added to `ROUTE_IDS`, as for Sentry; the unit test fails otherwise.
+- PostHog's geography is the server's, since it only sees the server's address.
+- A self-hosted admin can send their install's analytics to their own PostHog with the two variables; the same masking applies.
+
+## Alternatives considered
+
+- **`cookieless_mode: 'always'`.** No storage at all, but it turns session replay off. Rejected for `persistence: 'memory'`.
+- **Sending browser requests straight to `eu.i.posthog.com`.** Needs a wider `connect-src`, loses events to ad blockers and gives PostHog every visitor's IP address. Rejected for the proxy.
+- **The full build or the default build.** They carry the toolbar, which probes and reads localStorage on every page, and load scripts from PostHog's asset host. Rejected for the slim build.
+- **The account id as the distinct id.** Simpler, but it links PostHog to ids that appear in admin links and logs. Rejected for the HMAC.
+- **Replay only on the public pages.** Not needed: masking holds on every page the end-to-end test visits.

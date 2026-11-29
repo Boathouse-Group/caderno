@@ -47,6 +47,18 @@ describe('the build output check', () => {
 		expect(checkBuild(build)).toHaveLength(2);
 	});
 
+	it('finds a PostHog project key in a client or a server file', () => {
+		const key = `phc_${'a1B2'.repeat(10)}`;
+		write('client/_app/immutable/chunks/a.js', `init("${key}")`);
+		write('server/chunks/env.js', `const k = '${key}';`);
+		// The key's validation pattern is code, not a key.
+		write('server/chunks/check.js', 'const re = /^phc_[A-Za-z0-9_-]{1,200}$/;');
+		expect(checkBuild(build).sort()).toEqual([
+			`client${path.sep}_app${path.sep}immutable${path.sep}chunks${path.sep}a.js: it holds a PostHog project key`,
+			`server${path.sep}chunks${path.sep}env.js: it holds a PostHog project key`
+		]);
+	});
+
 	it('finds debug IDs read in a chunk that is not the SDK', () => {
 		write('client/_app/immutable/chunks/a.js', 'var d=globalThis._sentryDebugIds;');
 		expect(checkBuild(build)).toEqual([

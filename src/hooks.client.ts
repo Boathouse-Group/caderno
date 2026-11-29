@@ -2,6 +2,7 @@ import type { HandleClientError } from '@sveltejs/kit/hooks';
 import { dev } from '$app/env';
 import { PUBLIC_SENTRY_DSN } from '$app/env/public';
 import { baseLocale, overwriteGetLocale, toLocale } from '#lib/paraglide/runtime.js';
+import { analytics } from '#lib/posthog/index.ts';
 
 /*
  * In the browser the language is the one the server rendered the page in (`<html lang>`): the
@@ -10,6 +11,9 @@ import { baseLocale, overwriteGetLocale, toLocale } from '#lib/paraglide/runtime
  * cookie: only the language switch stores one (src/routes/locale/+server.ts).
  */
 overwriteGetLocale(() => toLocale(document.documentElement.lang) ?? baseLocale);
+
+/** PostHog, only with a key (decision 0097): it starts with the first page, before any click. */
+void analytics();
 
 /**
  * Sentry, only with a DSN: without one the browser never loads its code (decision 0087). Errors

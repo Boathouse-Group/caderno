@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
 	parseDevTools,
 	parseOnOff,
+	parsePostHogHost,
+	parsePostHogKey,
+	POSTHOG_EU_HOST,
 	parseRateLimits,
 	parseTrustedProxies,
 	supportEmail,
@@ -14,6 +17,39 @@ describe('PUBLIC_SENTRY_DSN', () => {
 		expect(config.public).toBe(true);
 		// `static: true` would bake the value into the image, which holds none of our keys.
 		expect(config).not.toHaveProperty('static');
+	});
+});
+
+describe('PUBLIC_POSTHOG_KEY and PUBLIC_POSTHOG_HOST', () => {
+	it('are public variables read at run time, never inlined into the build', () => {
+		for (const config of [variables.PUBLIC_POSTHOG_KEY, variables.PUBLIC_POSTHOG_HOST]) {
+			expect(config.public).toBe(true);
+			// `static: true` would bake the key into the image, which holds none of our keys.
+			expect(config).not.toHaveProperty('static');
+		}
+	});
+
+	it('take a project key, off when unset or empty, and stop the start otherwise', () => {
+		expect(parsePostHogKey(undefined)).toBeUndefined();
+		expect(parsePostHogKey('  ')).toBeUndefined();
+		expect(parsePostHogKey(' phc_abc123XYZ ')).toBe('phc_abc123XYZ');
+		expect(() => parsePostHogKey('phx_abc')).toThrow('PUBLIC_POSTHOG_KEY');
+		expect(() => parsePostHogKey('phc_a b')).toThrow('PUBLIC_POSTHOG_KEY');
+	});
+
+	it('take an origin, the EU cloud when unset, plain http only for this machine', () => {
+		expect(parsePostHogHost(undefined)).toBe(POSTHOG_EU_HOST);
+		expect(parsePostHogHost('')).toBe('https://eu.i.posthog.com');
+		expect(parsePostHogHost('https://posthog.example.org/')).toBe('https://posthog.example.org');
+		expect(parsePostHogHost('http://127.0.0.1:5198')).toBe('http://127.0.0.1:5198');
+		for (const bad of [
+			'http://posthog.example.org',
+			'https://eu.i.posthog.com/ingest',
+			'https://user:pass@eu.i.posthog.com',
+			'eu.i.posthog.com'
+		]) {
+			expect(() => parsePostHogHost(bad), bad).toThrow('PUBLIC_POSTHOG_HOST');
+		}
 	});
 });
 

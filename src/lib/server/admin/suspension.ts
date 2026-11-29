@@ -39,6 +39,7 @@ function stillOpen(path: string): boolean {
 		path === '/locale' ||
 		path === '/healthz' ||
 		path === '/erros' ||
+		path.startsWith('/eventos/') ||
 		path === '/manifest.webmanifest' ||
 		path === '/privacidade' ||
 		path === '/termos' ||

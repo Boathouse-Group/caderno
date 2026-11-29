@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { loadEnv } from 'vite';
-import { testProvider } from './tests/e2e/helpers/test-provider';
+import { fakePostHog, testProvider } from './tests/e2e/helpers/test-provider';
 
 /** The environment the dev server reads (`.env` under the process environment). */
 const env = loadEnv('development', process.cwd(), '');
@@ -24,8 +24,15 @@ if (env.MAILPIT_URL) process.env.MAILPIT_URL ??= env.MAILPIT_URL;
  */
 const providersURL = process.env.E2E_PROVIDERS_URL ?? `http://localhost:${testProvider.appPort}`;
 
-/** The tests of the second app: sign-in with a provider, and the team plan with its checkout off. */
-const providerTests = ['**/sign-in-provider.e2e.ts', '**/team-checkout-off.e2e.ts'];
+/**
+ * The tests of the second app: sign-in with a provider, the team plan with its checkout off, and
+ * PostHog, which only the second app has, sending to a fake PostHog (fake-posthog.ts).
+ */
+const providerTests = [
+	'**/sign-in-provider.e2e.ts',
+	'**/team-checkout-off.e2e.ts',
+	'**/analytics-on.e2e.ts'
+];
 
 /**
  * Both apps share the database, so the rate limits too, and every test signs in from the same
@@ -78,6 +85,12 @@ export default defineConfig({
 			}
 		},
 		{
+			command: 'node tests/e2e/helpers/fake-posthog.ts',
+			url: `${fakePostHog.host}/__health`,
+			reuseExistingServer: !process.env.CI,
+			env: { FAKE_POSTHOG_PORT: String(fakePostHog.port) }
+		},
+		{
 			command: process.env.CI
 				? `PORT=${testProvider.appPort} node build`
 				: `pnpm exec vite dev --port ${testProvider.appPort}`,
@@ -98,6 +111,9 @@ export default defineConfig({
 				PLANS_CONFIG: 'config/plans.e2e-providers.json',
 				// The main app sends the timed emails.
 				EMAIL_SCHEDULER: 'off',
+				// PostHog on, to the fake one; the main app has no key, so it loads no PostHog code.
+				PUBLIC_POSTHOG_KEY: fakePostHog.key,
+				PUBLIC_POSTHOG_HOST: fakePostHog.host,
 				// Its own dependency cache, so it never rewrites the running dev server's.
 				VITE_CACHE_DIR: 'node_modules/.vite-providers'
 			}

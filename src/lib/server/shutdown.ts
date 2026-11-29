@@ -7,6 +7,8 @@ export interface ShutdownSteps {
 	closeDatabase: () => Promise<void>;
 	/** Sends what Sentry has queued, when it is configured. */
 	closeSentry?: () => Promise<void>;
+	/** Sends what PostHog has queued, when it is configured. */
+	closePostHog?: () => Promise<void>;
 }
 
 /**
@@ -14,7 +16,8 @@ export interface ShutdownSteps {
  * requests) before it exits by itself, whether a step is still running or something else keeps
  * it open (a socket nobody closed). The Kubernetes grace period is 45 s with a 10 s `preStop`
  * sleep, and `SHUTDOWN_TIMEOUT` (30 s) is the longest drain: 5 s are left, and the steps
- * (the pool 2 s, Sentry 2 s) fit in 4.5 s when the scheduler has stopped.
+ * (the pool 2 s, then Sentry and PostHog together 2 s) fit in 4.5 s when the scheduler has
+ * stopped.
  */
 export const EXIT_AFTER_MS = 4500;
 
@@ -28,8 +31,8 @@ async function attempt(name: string, step: (() => void | Promise<void>) | undefi
 }
 
 /**
- * Closes the database pool and then Sentry, after the scheduler has stopped, so that the
- * process can exit by itself. `schedulerStopped` is the scheduler's own stop when the signal
+ * Closes the database pool and then Sentry and PostHog side by side, after the scheduler has
+ * stopped, so that the process can exit by itself. `schedulerStopped` is the scheduler's own stop when the signal
  * started it earlier; without it the scheduler stops first.
  */
 export async function shutDown(
@@ -39,7 +42,7 @@ export async function shutDown(
 	logger.info('shutting down');
 	await schedulerStopped;
 	await attempt('database', steps.closeDatabase);
-	await attempt('sentry', steps.closeSentry);
+	await Promise.all([attempt('sentry', steps.closeSentry), attempt('posthog', steps.closePostHog)]);
 }
 
 export interface ShutdownOptions {
@@ -56,8 +59,8 @@ const registered = new WeakSet<NodeJS.EventEmitter>();
 /**
  * Stops the email scheduler as soon as one of `signals` arrives, so no tick starts or sends
  * while adapter-node drains the open requests (up to SHUTDOWN_TIMEOUT), and runs the rest once
- * adapter-node has closed the server and emitted `sveltekit:shutdown`: the database pool and
- * Sentry close. An unref'd timer, set at that moment, ends the process `EXIT_AFTER_MS` later
+ * adapter-node has closed the server and emitted `sveltekit:shutdown`: the database pool,
+ * Sentry and PostHog close. An unref'd timer, set at that moment, ends the process `EXIT_AFTER_MS` later
  * if a step is stuck or something else still holds it open (code 1 when a step had not
  * finished). Without it the scheduler's timer and the pool keep the process running until the
  * platform kills it. Pass the signals only where adapter-node runs, since a listener for a

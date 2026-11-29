@@ -17,6 +17,16 @@ file of both packages, which is the same in each.
 
 --------------------------------------------------------------------------
 
+posthog-js, version 1.455.4, loaded only when PUBLIC_POSTHOG_KEY is set
+https://github.com/PostHog/posthog-js
+Copyright 2020 Posthog / Hiberly, Inc.
+Copyright 2015 Mixpanel, Inc.
+Licensed under the Apache License, Version 2.0, the licence below.
+
+The package ships no NOTICE file. It is used unmodified.
+
+--------------------------------------------------------------------------
+
                                  Apache License
                            Version 2.0, January 2004
                         http://www.apache.org/licenses/

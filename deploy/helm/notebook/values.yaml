@@ -15,6 +15,8 @@ imagePullSecrets: []
 # icon-192.png, icon-512.png and apple-touch-icon.png), e.g. /data/icons on the persistent
 # volume. The app does not start when one of them is missing. PUBLIC_SENTRY_DSN also goes
 # here to send error reports and server logs to your own Sentry project; unset, nothing is sent.
+# PUBLIC_POSTHOG_KEY (and PUBLIC_POSTHOG_HOST, the EU cloud when unset) turn on page views,
+# clicks and masked session replays in your own PostHog project; unset, nothing is sent.
 # ADMIN_EMAIL makes that account an admin of the installation (the Admin tab), besides the
 # admin the wizard creates.
 settings: {}

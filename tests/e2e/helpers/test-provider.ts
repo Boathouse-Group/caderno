@@ -13,3 +13,10 @@ export const testProvider = {
 	/** With invite-only sign-ups, addresses at this domain may create an account. */
 	allowedDomain: 'allowed.test'
 };
+
+/** The fake PostHog (fake-posthog.ts) the second app sends to, with a test project key. */
+export const fakePostHog = {
+	port: 5198,
+	host: 'http://127.0.0.1:5198',
+	key: 'phc_e2e_test_project'
+};

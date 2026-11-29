@@ -135,6 +135,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0094 The status section and email send failures](decisions/0094-the-status-section-and-email-send-failures.md): `APP_VERSION`, the database, the last dump in `operation_run`, failures kept 30 days, totals.
 - [0095 Editing a connection in place](decisions/0095-editing-a-connection-in-place.md): access and folders of a connection or token changed in the settings, at the next request with the same token, a recent sign-in only to add access, each change in the activity view by folder id.
 - [0096 A connection's activity kept for 30 days](decisions/0096-connection-activity-kept-30-days.md): the tick's `retention` step deletes `connection_usage` and `connection_change` rows older than the activity view's period, one constant for both.
+- [0097 Product analytics and session replay in PostHog](decisions/0097-product-analytics-and-session-replay-in-posthog.md): on only with `PUBLIC_POSTHOG_KEY`, the slim SDK with no external loading, memory persistence and no cookies, every text, input and content attribute masked in recordings, route ids for every URL, the browser through `/eventos`, an HMAC of the account id, and a server event for sign-ups refused while sign-ups are closed.
 
 ## Operations
 
@@ -143,4 +144,4 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Directory listing](operations/directory-listing.md): readiness for the Claude and ChatGPT directories, listing texts and test cases, and what a Google Connected Console listing would need.
 - [Owner review](operations/owner-review.md): the state of v1 for the owner's review, the ui-sdk migration and redesign on `main`, the PM decisions to check and what is missing.
 - [Kubernetes](operations/kubernetes.md): the Helm chart, how to install it, pin settings and check it offline.
-- [Hosted service](operations/hosted-service.md): how caderno.io is run, the configuration it sets and why, the tick, backups and deleting an account on request.
+- [Hosted service](operations/hosted-service.md): how caderno.io is run, the configuration it sets and why, error reports, product analytics, the tick, backups and deleting an account on request.

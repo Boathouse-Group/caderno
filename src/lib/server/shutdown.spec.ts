@@ -33,6 +33,27 @@ describe('shutting down', () => {
 		expect(order).toEqual(['scheduler', 'database', 'sentry']);
 	});
 
+	it('closes Sentry and PostHog side by side after the pool, each failing on its own', async () => {
+		const order: string[] = [];
+		let releaseSentry: () => void = () => {};
+		const sentryHeld = new Promise<void>((resolve) => (releaseSentry = resolve));
+		const done = shutDown({
+			...steps(order),
+			closeSentry: () => {
+				order.push('sentry');
+				return sentryHeld;
+			},
+			closePostHog: () => {
+				order.push('posthog');
+				return Promise.reject(new Error('posthog failed'));
+			}
+		});
+		// PostHog starts while Sentry is still sending.
+		await vi.waitFor(() => expect(order).toEqual(['scheduler', 'database', 'sentry', 'posthog']));
+		releaseSentry();
+		await done;
+	});
+
 	it('runs every step when one fails, and without Sentry', async () => {
 		const order: string[] = [];
 		await shutDown(steps(order, 'database'));
