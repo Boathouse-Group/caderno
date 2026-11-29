@@ -1094,3 +1094,11 @@ Decisions: [0101](decisions/0101-consent-and-a-new-client-secret-need-a-recent-s
 Tests: `src/lib/server/sign-in/passkey-email.spec.ts`, `src/lib/server/sign-in/passkey-email-failure.spec.ts` (new), `src/lib/server/passkey-registration.spec.ts`, `src/lib/server/oauth-flow.spec.ts` (new), `src/lib/server/oauth-consent.spec.ts` (new), `src/routes/connect/recent-sign-in.spec.ts` and `tests/e2e/recent-sign-in-connect.e2e.ts`.
 
 Pages: [sign-in](features/sign-in.md), [connections and OAuth](features/connections-and-oauth.md), [emails](features/emails.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-29] decision | Improvements are tracked as GitHub issues
+
+The owner decided that every improvement we want to make is a GitHub issue in the repository, with the repository's rules, and that the wiki links to the issue while the work is not done. The first issue, [#1](https://github.com/Boathouse-Group/caderno/issues/1), is "End other sessions" in the Sign-in tab. `AGENTS.md` gains the rule under "Working in this repo".
+
+Decisions: [0102](decisions/0102-improvements-are-tracked-as-github-issues.md).
+
+Pages: [sign-in](features/sign-in.md), [index](index.md).
