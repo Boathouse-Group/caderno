@@ -1232,3 +1232,11 @@ Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playb
 Tests: `src/lib/server/skills/skills.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/onboarding/demo.spec.ts`.
 
 Pages: [skills](features/skills.md), [MCP connector](features/mcp-connector.md), [index](index.md).
+
+## [2026-11-29] fix | The end-to-end backup of the sign-ups never overwrites newer ones
+
+The run's copy of the sign-ups goes back only while they are still cleared, the state an interrupted run leaves. When sign-ups were saved since, they stay, and the copy is deleted and the skip logged.
+
+Tests: `tests/e2e/helpers/saved-signups.spec.ts`.
+
+Pages: [testing](operations/testing.md), [index](index.md).
