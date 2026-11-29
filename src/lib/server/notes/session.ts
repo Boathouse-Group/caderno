@@ -90,7 +90,7 @@ export function pickIndexNote(
 
 /**
  * A folder's playbook: the note named "Playbook" directly inside it (case and accents
- * ignored), never a note inside a Skills folder. Of several twins, the first in `notes`.
+ * ignored), never a note directly inside a Skills folder. Of several twins, the first in `notes`.
  */
 export function pickPlaybook<T extends { path: string }>(folder: string, notes: T[]): T | null {
 	return (

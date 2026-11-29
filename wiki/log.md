@@ -1330,3 +1330,9 @@ Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playb
 Tests: `src/lib/server/skills/skills.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts`.
 
 Pages: [skills](features/skills.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md).
+
+## [2026-11-29] fix | Playbook lock wording after review
+
+The skills page now says that only a note directly inside a `Skills` folder is never the playbook, which is what the code checks. The /shared accept form reloads its data with SvelteKit's `refreshAll` option instead of the deprecated `invalidateAll`.
+
+Pages: [skills](features/skills.md).

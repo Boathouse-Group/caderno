@@ -216,7 +216,7 @@ describe('start_session', () => {
 	it('never names a note inside a Skills folder as the playbook', async () => {
 		expect(pickPlaybook('P/Skills', [{ path: 'P/Skills/playbook.md' }])).toBeNull();
 		expect(pickPlaybook('Skills', [{ path: 'Skills/Playbook.md' }])).toBeNull();
-		expect(pickPlaybook('P', [{ path: 'P/Skills/playbook.md' }])).toBeNull();
+		expect(pickPlaybook('P/Skills', [{ path: 'P/Skills/Playbook.md' }])).toBeNull();
 
 		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
 		await notes.writeNote(site, 'Obra/Skills/playbook.md', 'Not a playbook.');

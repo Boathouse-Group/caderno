@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { enhance } from '$app/forms';
 	import type { SubmitFunction } from '$app/forms';
-	import { invalidateAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
@@ -32,10 +31,8 @@
 	/** After a refusal the page reads the set again, so the next accept carries its new fingerprint. */
 	const refreshOnRefusal: SubmitFunction =
 		() =>
-		async ({ result, update }) => {
-			if (result.type === 'failure') await invalidateAll();
-			await update();
-		};
+		({ update }) =>
+			update({ refreshAll: true });
 
 	const answered = $derived(form && 'answered' in form ? form.answered : undefined);
 </script>
