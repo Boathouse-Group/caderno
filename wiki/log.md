@@ -1058,3 +1058,13 @@ Decisions: [0098](decisions/0098-new-access-needs-a-recent-sign-in.md), [0099](d
 Tests: `src/lib/server/passkey-registration.spec.ts` (new), `src/routes/settings/connections/recent-sign-in.spec.ts` (new), `src/lib/server/admin/review-fixes.spec.ts` (new), `src/lib/server/admin/admin.spec.ts`, `src/lib/server/posthog-proxy.spec.ts`, `src/lib/posthog/options.spec.ts`, `src/lib/server/connections.spec.ts`, `src/env.spec.ts`, `scripts/check-build.spec.ts`, `tests/e2e/recent-sign-in-new-access.e2e.ts` (new), `tests/e2e/admin.e2e.ts` and `tests/e2e/analytics-on.e2e.ts`.
 
 Pages: [admin tab](features/admin.md), [sign-in](features/sign-in.md), [API tokens](features/api-tokens.md), [connections and OAuth](features/connections-and-oauth.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [testing](operations/testing.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-29] fix | Second round of review fixes
+
+`$elements_chain` is rebuilt from the raw string the SDK sends when the project sets `elementsChainAsString` (the rebuild from `$elements` left autocapture without tags and positions), keeping only each element's tag name and its `nth-child` and `nth-of-type` digits. The analytics proxy gives a body 10 seconds to arrive (408, or 400 when the stream breaks) and always frees its in-flight place. The security headers also reach the redirect thrown for a suspended account, which is now answered in the hook that adds them, in the form SvelteKit expects for pages, data and enhanced form posts. `ensureConfiguredAdmin` refuses a suspended account under the admins lock and warns with the account's id. A connection's first request activates only a pending row, never a revoked one. Decision 0098 records that consent at `/connect` and rotating a manual client's secret are not yet gated by the recent sign-in.
+
+Decisions: [0098](decisions/0098-new-access-needs-a-recent-sign-in.md), [0100](decisions/0100-limits-on-the-analytics-proxy-and-a-rebuilt-elements-chain.md).
+
+Tests: `src/lib/posthog/options.spec.ts`, `src/lib/server/posthog-proxy.spec.ts`, `src/lib/server/redirect-response.spec.ts` (new), `src/lib/server/admin/review-fixes.spec.ts`, `src/lib/server/connections.spec.ts`, `tests/e2e/admin.e2e.ts` and `tests/e2e/analytics-on.e2e.ts`.
+
+Pages: [admin tab](features/admin.md), [connections and OAuth](features/connections-and-oauth.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md).

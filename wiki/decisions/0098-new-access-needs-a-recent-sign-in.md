@@ -22,6 +22,7 @@ A connection edit that adds access already needs a sign-in from the last 10 minu
 
 - A person with an old session who signs in again with a passkey or a code can then add what they came to add.
 - `RECENT_SIGN_IN_PATHS` (`src/lib/server/instance/fresh-sign-in.ts`) lists the routes the hook guards; a new Better Auth route that adds a way in is added there.
+- Two other ways to add or open access are not gated by the recent sign-in yet: consent at `/connect` (`auth.api.oauth2Consent` in `src/routes/connect/+page.server.ts`) and the rotation of a manual client's secret (`rotateClient` in `src/routes/settings/connections/+page.server.ts`). A later batch gives them the same modal, with a test of the Claude connection flow.
 - Proved by `src/lib/server/passkey-registration.spec.ts`, `src/routes/settings/connections/recent-sign-in.spec.ts` and `tests/e2e/recent-sign-in-new-access.e2e.ts` (a virtual authenticator for the passkey path).
 
 ## Alternatives considered

@@ -56,7 +56,7 @@ Page views, clicks and session replays go to a PostHog project in PostHog's EU c
 - **Nothing in the browser.** No cookie and no storage: the SDK keeps its state in page memory, so each full page load starts a new anonymous session.
 - **Refused sign-ups.** While sign-ups are closed, the server counts each refused attempt as `signup_refused_closed`, with the way in (email or provider), the page and the language, a new random id and no person profile.
 - **Retention.** The privacy policy says events are kept 1 year and session recordings 30 days: set both in the PostHog project's data retention settings, and check them again if the project is replaced.
-- **Limits on the proxy.** Bodies of at most 1 MiB (413 above), at most 20 requests forwarded at once per replica (503 with `retry-after` above) ([decision 0100](../decisions/0100-limits-on-the-analytics-proxy-and-a-rebuilt-elements-chain.md)).
+- **Limits on the proxy.** Bodies of at most 1 MiB (413 above) that arrive within 10 seconds (408 after), at most 20 requests forwarded at once per replica (503 with `retry-after` above) ([decision 0100](../decisions/0100-limits-on-the-analytics-proxy-and-a-rebuilt-elements-chain.md)).
 - **Project settings.** Session replay has to be on in the PostHog project's settings: a recording starts only when the project and the app both allow it. The masking and every other switch come from the app's options, which win over the project's.
 
 ## Database

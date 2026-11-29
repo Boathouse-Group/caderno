@@ -11,13 +11,15 @@ import {
 	ConnectionGone,
 	connectionsOfSameApp,
 	createApiToken,
+	createPendingOAuthConnection,
 	editConnection,
 	InvalidScopeError,
 	listConnections,
 	RecentSignInRequired,
 	revokeConnection,
 	scopeForApiToken,
-	scopeForConnection
+	scopeForConnection,
+	scopeFromRow
 } from './connections';
 import { buildMcpServer } from './mcp/server';
 import { listActivity } from './notes/history';
@@ -155,6 +157,45 @@ describe('replacing a connection of the same app', () => {
 		expect((await connectionsOfSameApp(userId, real)).map((c) => c.id)).toEqual([existing.id]);
 		expect(await connectionsOfSameApp(userId, impostor)).toEqual([]);
 		expect(await connectionsOfSameApp(userId, cimd)).toEqual([]);
+	});
+});
+
+describe('a pending connection', () => {
+	const pending = async () => {
+		const clientId = `client-${randomUUID()}`;
+		await db.insert(oauthClient).values({
+			id: clientId,
+			clientId,
+			name: 'Claude',
+			redirectUris: ['https://claude.example/callback']
+		});
+		const row = await createPendingOAuthConnection({
+			userId,
+			name: 'Claude',
+			access: 'read',
+			folderIds: 'all',
+			clientId,
+			sessionId: randomUUID()
+		});
+		return { row, clientId };
+	};
+	const statusOf = async (id: string) =>
+		(await db.select({ s: connection.status }).from(connection).where(eq(connection.id, id)))[0].s;
+
+	it('becomes active when its first request resolves the scope', async () => {
+		const { row, clientId } = await pending();
+		expect(await scopeForConnection(row.id, clientId)).toMatchObject({
+			userId,
+			connectionId: row.id
+		});
+		expect(await statusOf(row.id)).toBe('active');
+	});
+
+	it('stays revoked when it was revoked after the request read it', async () => {
+		const { row } = await pending();
+		await revokeConnection(userId, row.id);
+		expect(await scopeFromRow(row)).toBeNull();
+		expect(await statusOf(row.id)).toBe('revoked');
 	});
 });
 

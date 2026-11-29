@@ -82,39 +82,33 @@ describe('event properties', () => {
 		expect(JSON.stringify(scrubbed)).not.toContain('segredo');
 	});
 
-	it('rebuilds $elements_chain from the kept elements, so no attribute value passes', () => {
+	it('rebuilds a raw $elements_chain to tags and positions, with no $elements sent', () => {
 		const chain =
-			'a.link.Segredo:attr__href="/notes/Segredo.md"attr_id="segredo"href="/notes/Segredo.md"nth-child="2"nth-of-type="1"text="Segredo";' +
-			'div:nth-child="1"nth-of-type="1"';
-		const scrubbed = scrubProperties(
-			{
-				$elements_chain: chain,
-				$elements: [
-					{
-						tag_name: 'a',
-						$el_text: 'Segredo',
-						attr__href: '/notes/Segredo.md',
-						nth_child: 2,
-						nth_of_type: 1
-					},
-					{ tag_name: 'div"x', nth_child: 1, nth_of_type: 1 }
-				]
-			},
-			ORIGIN
-		);
+			'a.link.Segredo.hover:bg-x:attr__href="/notes/Segredo.md"attr_id="segredo"href="/notes/Segredo.md"nth-child="2"nth-of-type="1"text="Segredo; \\"nth-child=\\"9\\""' +
+			';div.card:attr__data-x="a;b"nth-child="1"nth-of-type="3"';
+		const scrubbed = scrubProperties({ $elements_chain: chain }, ORIGIN);
 		expect(scrubbed.$elements_chain).toBe(
-			'a:nth-child="2"nth-of-type="1";:nth-child="1"nth-of-type="1"'
+			'a:nth-child="2"nth-of-type="1";div:nth-child="1"nth-of-type="3"'
 		);
-		expect(JSON.stringify(scrubbed)).not.toMatch(/Segredo|segredo|href|class|link/i);
+		expect(JSON.stringify(scrubbed)).not.toMatch(/Segredo|segredo|href|card|link|bg-x/i);
 	});
 
-	it('drops $elements_chain when there are no elements to rebuild it from', () => {
-		expect(scrubProperties({ $elements_chain: 'a:text="Segredo"' }, ORIGIN)).toEqual({});
-		expect(scrubProperties({ $elements_chain: 'a:text="Segredo"', $elements: [] }, ORIGIN)).toEqual(
-			{
-				$elements: []
-			}
-		);
+	it('drops an element of $elements_chain that does not parse, and the chain when none does', () => {
+		expect(
+			scrubProperties(
+				{
+					$elements_chain:
+						'a:nth-child="2"nth-of-type="1";div"x:nth-child="1"nth-of-type="1";span:nth-child="x1"nth-of-type="1";' +
+						'p:nth-child="1"nth-of-type="1"text="broken'
+				},
+				ORIGIN
+			).$elements_chain
+		).toBe('a:nth-child="2"nth-of-type="1"');
+		for (const chain of ['', 'Segredo', 'a:text="Segredo"extra', ':nth-child="1"', 'a;b;c']) {
+			const scrubbed = scrubProperties({ $elements_chain: chain }, ORIGIN);
+			expect('$elements_chain' in scrubbed, chain).toBe(false);
+		}
+		expect(scrubProperties({ $elements_chain: 7 }, ORIGIN)).toEqual({});
 	});
 
 	it('scrubs $set and $set_once too, and any value that is a URL of the app', () => {

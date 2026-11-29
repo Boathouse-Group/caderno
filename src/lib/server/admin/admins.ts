@@ -235,14 +235,16 @@ export async function ensureConfiguredAdmin(userId?: string): Promise<boolean> {
 		: await accountByEmail(db, configuredAdminEmail, true);
 	if (!account || isTeamOwnerId(account.id)) return false;
 	if (await isAdmin(account.id)) return false;
-	const added = await db.transaction(async (tx) => {
+	const outcome = await db.transaction(async (tx) => {
 		await lockAdmins(tx);
+		// Under the same lock as `addAdmin`: a suspended account is not made an admin.
+		if (await isSuspended(account.id, tx)) return 'suspended';
 		const inserted = await tx
 			.insert(admin)
 			.values({ userId: account.id, source: 'configuration' })
 			.onConflictDoNothing()
 			.returning({ id: admin.userId });
-		if (inserted.length === 0) return false;
+		if (inserted.length === 0) return 'present';
 		await recordAdminAction(tx, {
 			actorId: null,
 			by: 'configuration',
@@ -250,8 +252,15 @@ export async function ensureConfiguredAdmin(userId?: string): Promise<boolean> {
 			targetUserId: account.id,
 			details: { source: 'configuration' }
 		});
-		return true;
+		return 'added';
 	});
+	if (outcome === 'suspended') {
+		logger.warn(
+			{ userId: account.id },
+			'the account ADMIN_EMAIL names is suspended: not made an admin'
+		);
+	}
+	const added = outcome === 'added';
 	if (added) {
 		logger.info({ userId: account.id }, 'admin from the configuration added');
 		await notify({ change: 'added', email: account.email, actorEmail: null });

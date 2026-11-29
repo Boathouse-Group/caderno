@@ -41,7 +41,7 @@ Every authorization creates a new connection, even for a client the person conne
 
 ### The connection record
 
-Table `connection`: name, kind (`oauth` now, `api_token` later), access (`read` or `write`), all folders or the rows of `connection_folder`, status (`pending`, `active`, `revoked`), client id, last use. On every MCP request the server loads the connection and resolves the scope from it, so a revocation or an edit takes effect on the next call, even for an access token that has not expired. The access token carries only the connection id (`cid`) and the client (`azp`), never the access or the folders.
+Table `connection`: name, kind (`oauth` now, `api_token` later), access (`read` or `write`), all folders or the rows of `connection_folder`, status (`pending`, `active`, `revoked`), client id, last use. On every MCP request the server loads the connection and resolves the scope from it, so a revocation or an edit takes effect on the next call, even for an access token that has not expired. The access token carries only the connection id (`cid`) and the client (`azp`), never the access or the folders. Only a pending connection becomes active on its first request; one revoked meanwhile stays revoked.
 
 ### Enforcement
 

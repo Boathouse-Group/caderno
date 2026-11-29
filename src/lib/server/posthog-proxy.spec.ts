@@ -156,6 +156,42 @@ describe('forwarding', () => {
 		}
 	});
 
+	it('answers 408 to a body that never ends, and frees its place in flight', async () => {
+		const ok = (() => Promise.resolve(new Response('{}'))) as typeof fetch;
+		const endless = () =>
+			new Request('https://caderno.example/eventos/e/', {
+				method: 'POST',
+				body: new ReadableStream<Uint8Array>({
+					start(controller) {
+						controller.enqueue(new TextEncoder().encode('{"partial":'));
+					}
+				}),
+				duplex: 'half'
+			} as RequestInit);
+		const stalled = Array.from({ length: MAX_IN_FLIGHT + 3 }, () =>
+			forwardToPostHog(endless(), EU, '/e/', '', ok, 20)
+		);
+		const statuses = (await Promise.all(stalled)).map((answer) => answer.status);
+		expect(statuses.filter((status) => status === 408)).toHaveLength(MAX_IN_FLIGHT);
+		expect(statuses.filter((status) => status === 503)).toHaveLength(3);
+		expect((await forwardToPostHog(post('x'), EU, '/e/', '', ok)).status).toBe(200);
+	});
+
+	it('answers 400 to a body whose stream breaks', async () => {
+		const ok = (() => Promise.resolve(new Response('{}'))) as typeof fetch;
+		const broken = new Request('https://caderno.example/eventos/e/', {
+			method: 'POST',
+			body: new ReadableStream<Uint8Array>({
+				pull(controller) {
+					controller.error(new Error('connection reset'));
+				}
+			}),
+			duplex: 'half'
+		} as RequestInit);
+		expect((await forwardToPostHog(broken, EU, '/e/', '', ok)).status).toBe(400);
+		expect((await forwardToPostHog(post('x'), EU, '/e/', '', ok)).status).toBe(200);
+	});
+
 	it.each([204, 205, 304])('passes a %i answer on without a body', async (status) => {
 		const send = (() => Promise.resolve(new Response(null, { status }))) as typeof fetch;
 		const answer = await forwardToPostHog(post('x'), EU, '/e/', '', send);

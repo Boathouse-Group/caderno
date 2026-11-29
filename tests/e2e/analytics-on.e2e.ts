@@ -146,6 +146,10 @@ async function watchStorage(context: BrowserContext): Promise<StorageWrite[]> {
  */
 const isAppKey = (key: string) => key === 'notes-sidebar' || key.startsWith('sveltekit:');
 
+/** An elements chain with a tag and a position per element and nothing else. */
+const CHAIN =
+	/^[a-z][a-z0-9-]*:nth-child="\d+"nth-of-type="\d+"(;[a-z][a-z0-9-]*:nth-child="\d+"nth-of-type="\d+")*$/i;
+
 let context: BrowserContext;
 let page: Page;
 let writes: StorageWrite[];
@@ -283,17 +287,25 @@ test('nothing a person writes or types reaches PostHog, and the browser keeps no
 					Object.keys(props).filter((key) => /title/i.test(key)),
 					event.event
 				).toEqual([]);
-				// The elements chain holds tags and positions only: no class, id, text or link.
-				if ('$elements_chain' in props) {
-					expect(props.$elements_chain, event.event).toMatch(
-						/^[a-z0-9-]*:nth-child="\d+"nth-of-type="\d+"(;[a-z0-9-]*:nth-child="\d+"nth-of-type="\d+")*$/i
-					);
-				}
+				// The elements chain, when there is one, holds tags and positions only.
+				if ('$elements_chain' in props) expect(props.$elements_chain, event.event).toMatch(CHAIN);
 				for (const [key, value] of Object.entries(props)) {
 					if (!/url|pathname|referrer/i.test(key) || typeof value !== 'string') continue;
 					// Paths of the app are route ids; no query, no fragment.
 					if (value.startsWith(origin)) expect(value, key).not.toMatch(/[?#]/);
 				}
+			}
+		}
+		// Autocapture arrives with its tags and positions (the project sends the chain as a string),
+		// and none of the page's content is in them.
+		const chains = events
+			.filter((e) => e.event === '$autocapture')
+			.map((e) => e.properties.$elements_chain);
+		expect(chains.length).toBeGreaterThan(0);
+		expect(chains.some((chain) => typeof chain === 'string' && CHAIN.test(chain))).toBe(true);
+		for (const chain of chains) {
+			for (const content of [folder, note, body, typed, search, email]) {
+				expect(String(chain)).not.toContain(content);
 			}
 		}
 		// No console logs, no network requests and no exception events, whatever the project says.

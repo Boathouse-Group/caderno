@@ -151,6 +151,17 @@ test('an admin suspends an account, sees only counts, and every path respects it
 				expect(res.headers().location, path).toBe('/suspended');
 			}
 		}
+		// The redirect carries the security headers too, as a page request and as a data request.
+		const page = await person.request.get('/notes', { maxRedirects: 0 });
+		expect(page.status()).toBe(303);
+		expect(page.headers().location).toBe('/suspended');
+		const data = await person.request.get('/notes/__data.json', { maxRedirects: 0 });
+		expect(await data.json()).toEqual({ type: 'redirect', status: 303, location: '/suspended' });
+		for (const res of [page, data]) {
+			expect(res.headers()['x-frame-options']).toBe('DENY');
+			expect(res.headers()['x-content-type-options']).toBe('nosniff');
+			expect(res.headers()['referrer-policy']).toBe('strict-origin-when-cross-origin');
+		}
 		// Better Auth's routes and the connector are refused outright.
 		const registration = await person.request.get('/api/auth/passkey/generate-register-options');
 		expect(registration.status()).toBe(403);

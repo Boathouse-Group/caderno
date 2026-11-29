@@ -35,7 +35,8 @@ import {
 	suspendedAnswer,
 	suspendedForbidden
 } from '#lib/server/admin/suspension.ts';
-import { redirect } from '@sveltejs/kit';
+import { isRedirect, redirect } from '@sveltejs/kit';
+import { redirectResponse } from '#lib/server/redirect-response.ts';
 import { normalizeStoredMountNames } from '#lib/server/sharing/sharing.ts';
 import {
 	CLIENT_IP_HEADER,
@@ -273,9 +274,19 @@ const httpsOrigin = new URL(ORIGIN).protocol === 'https:';
  */
 const ADDRESS_CHECK_PAGES = new Set(['/setup', '/settings/admin']);
 
-/** Headers on every response; the Content-Security-Policy of pages comes from `kit.csp`. */
+/**
+ * Headers on every response, a redirect thrown by a later hook included (SvelteKit answers
+ * those after the hooks, so it is answered here); the Content-Security-Policy of pages comes
+ * from `kit.csp`.
+ */
 const handleSecurityHeaders: Handle = async ({ event, resolve }) => {
-	let response = await resolve(event);
+	let response: Response;
+	try {
+		response = await resolve(event);
+	} catch (thrown) {
+		if (!isRedirect(thrown)) throw thrown;
+		response = redirectResponse(event, thrown);
+	}
 	const extra: Record<string, string> = {
 		'x-frame-options': 'DENY',
 		'referrer-policy': 'strict-origin-when-cross-origin',

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { logger } from '#lib/server/logger.ts';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { admin, adminAction, instance, user, userSuspension } from '#lib/server/db/schema.ts';
@@ -92,6 +93,33 @@ describe('suspension and admins', () => {
 			]);
 			expect((await isAdmin(person)) && (await isSuspended(person))).toBe(false);
 			await db.delete(userSuspension).where(eq(userSuspension.userId, person));
+			await db.delete(admin).where(eq(admin.userId, person));
+		}
+	});
+});
+
+describe('the configured admin, suspended', () => {
+	it('is not made an admin, at start or on sign-in, and the warning names the id only', async () => {
+		const person = await createUser('Suspended configured');
+		const email = await emailOf(person);
+		await onlyAdmins(await createUser('Existing'));
+		await db.insert(userSuspension).values({ userId: person });
+		setConfiguredAdminEmailForTests(email);
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		try {
+			expect(await ensureConfiguredAdmin()).toBe(false);
+			expect(await ensureConfiguredAdmin(person)).toBe(false);
+			expect(await isAdmin(person)).toBe(false);
+			expect(warn).toHaveBeenCalledTimes(2);
+			expect(warn.mock.calls[0][0]).toEqual({ userId: person });
+			expect(JSON.stringify(warn.mock.calls)).not.toContain(email);
+
+			await db.delete(userSuspension).where(eq(userSuspension.userId, person));
+			expect(await ensureConfiguredAdmin()).toBe(true);
+			expect(await isAdmin(person)).toBe(true);
+		} finally {
+			warn.mockRestore();
+			await db.delete(adminAction).where(eq(adminAction.targetUserId, person));
 			await db.delete(admin).where(eq(admin.userId, person));
 		}
 	});

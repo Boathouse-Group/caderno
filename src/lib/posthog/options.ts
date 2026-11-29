@@ -132,22 +132,63 @@ function scrubElements(elements: unknown): unknown {
 
 const TAG_NAME = /^[a-z][a-z0-9-]{0,40}$/i;
 
+/** Where an element's attributes begin: a class never holds a quote, so this is never a class. */
+const ATTRIBUTES_START = /:[^"=:;]+="/;
+/** One `key="value"` pair; a quote inside a value is escaped as `\"`. */
+const ATTRIBUTE = /([^"=]+)="((?:[^"\\]|\\.)*)"/y;
+const DIGITS = /^\d{1,6}$/;
+
+/** The chain's elements: split on `;` outside quotes. */
+function splitChain(chain: string): string[] {
+	const parts: string[] = [];
+	let start = 0;
+	let quoted = false;
+	for (let i = 0; i < chain.length; i++) {
+		const char = chain[i];
+		if (char === '\\') i++;
+		else if (char === '"') quoted = !quoted;
+		else if (char === ';' && !quoted) {
+			parts.push(chain.slice(start, i));
+			start = i + 1;
+		}
+	}
+	parts.push(chain.slice(start));
+	return parts;
+}
+
+/** One element as the SDK writes it, reduced to its tag and position; null when it does not parse. */
+function keepElement(element: string): string | null {
+	const tag = /^[A-Za-z][A-Za-z0-9-]{0,40}(?=[.:])/.exec(element)?.[0];
+	const start = ATTRIBUTES_START.exec(element);
+	if (!tag || !TAG_NAME.test(tag) || !start) return null;
+	const counts: Record<string, string> = {};
+	let at = start.index + 1;
+	while (at < element.length) {
+		ATTRIBUTE.lastIndex = at;
+		const pair = ATTRIBUTE.exec(element);
+		if (!pair) return null;
+		if (pair[1] === 'nth-child' || pair[1] === 'nth-of-type') {
+			if (!DIGITS.test(pair[2])) return null;
+			counts[pair[1]] = pair[2];
+		}
+		at = ATTRIBUTE.lastIndex;
+	}
+	return `${tag}:nth-child="${Number(counts['nth-child'] ?? 0)}"nth-of-type="${Number(counts['nth-of-type'] ?? 0)}"`;
+}
+
 /**
- * `$elements_chain`, the same elements as one string. It is rebuilt from the scrubbed
- * `$elements`, in the SDK's own format (`tag:nth-child="2"nth-of-type="1"`, elements joined by
- * `;`), so no class, id, text, link or attribute value can pass. Without `$elements` to rebuild
- * it from, it goes.
+ * `$elements_chain`, the SDK's string of the clicked element and its ancestors
+ * (`tag.class:key="value"key="value"`, elements joined by `;`). It is rebuilt in the same
+ * format from each element's tag name and its `nth-child` and `nth-of-type` counts only, so no
+ * class, id, text, link or other attribute value can pass. An element that does not parse is
+ * dropped, and a chain left empty goes.
  */
-function elementsChain(elements: unknown): string | undefined {
-	if (!Array.isArray(elements) || elements.length === 0) return undefined;
-	return elements
-		.map((element: unknown) => {
-			const { tag_name, nth_child, nth_of_type } = (element ?? {}) as Record<string, unknown>;
-			const tag = typeof tag_name === 'string' && TAG_NAME.test(tag_name) ? tag_name : '';
-			const count = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) ? n : 0);
-			return `${tag}:nth-child="${count(nth_child)}"nth-of-type="${count(nth_of_type)}"`;
-		})
-		.join(';');
+function elementsChain(chain: unknown): string | undefined {
+	if (typeof chain !== 'string') return undefined;
+	const kept = splitChain(chain)
+		.map(keepElement)
+		.filter((element) => element !== null);
+	return kept.length > 0 ? kept.join(';') : undefined;
 }
 
 /** A value that names a place: an absolute URL or a path. */
@@ -170,7 +211,7 @@ function scrubValue(key: string, value: unknown, origin: string, depth: number):
 
 /**
  * Properties as PostHog may see them: no title, no text of an element, `$elements_chain`
- * rebuilt from the kept elements only, and every URL, path and
+ * rebuilt to tags and positions only, and every URL, path and
  * referrer as `analyticsUrl` makes it; the same inside `$set`, `$set_once` and the like.
  * `$initial_person_info` keeps its URL as `u` and its referrer as `r`.
  */
@@ -179,7 +220,7 @@ export function scrubProperties(properties: Properties, origin: string, depth = 
 	for (const [key, value] of Object.entries(properties) as [string, unknown][]) {
 		if (TITLE_KEY.test(key) || ELEMENT_TEXT_KEYS.has(key)) continue;
 		if (key === '$elements_chain') {
-			const chain = elementsChain(properties.$elements);
+			const chain = elementsChain(value);
 			if (chain !== undefined) scrubbed[key] = chain;
 		} else if (key === RECORDING_DATA || key === API_HOST) {
 			scrubbed[key] = value;

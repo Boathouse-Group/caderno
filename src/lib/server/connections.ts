@@ -171,7 +171,7 @@ export async function connectionsOfSameApp(
  * one statement, one snapshot, so an edit in place (editConnection) is seen whole or not at
  * all. Null when the connection was revoked meanwhile.
  */
-async function scopeFromRow(row: Connection): Promise<Scope | null> {
+export async function scopeFromRow(row: Connection): Promise<Scope | null> {
 	const now = Date.now();
 	const touch: Partial<Connection> = {};
 	if (!row.lastUsedAt || now - row.lastUsedAt.getTime() > LAST_USED_RESOLUTION_MS) {
@@ -179,7 +179,16 @@ async function scopeFromRow(row: Connection): Promise<Scope | null> {
 	}
 	if (row.status === 'pending') Object.assign(touch, { status: 'active', pendingSessionId: null });
 	if (Object.keys(touch).length) {
-		await db.update(connection).set(touch).where(eq(connection.id, row.id));
+		// Only a pending row becomes active: one revoked meanwhile stays revoked.
+		await db
+			.update(connection)
+			.set(touch)
+			.where(
+				and(
+					eq(connection.id, row.id),
+					row.status === 'pending' ? eq(connection.status, 'pending') : undefined
+				)
+			);
 	}
 
 	const rows = await db

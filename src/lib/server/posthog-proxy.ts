@@ -21,6 +21,9 @@ let inFlight = 0;
 /** Statuses whose answer has no body: a `Response` with a body and one of them is an error. */
 const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
+/** How long the browser has to send its whole body. */
+export const BODY_TIMEOUT_MS = 10_000;
+
 /** How long PostHog has to answer. */
 export const UPSTREAM_TIMEOUT_MS = 10_000;
 
@@ -60,7 +63,8 @@ const PASSED_BACK = ['content-type', 'retry-after'];
 
 /**
  * Forwards one request of the browser SDK: 404 for a path it does not use, 503 while
- * `MAX_IN_FLIGHT` requests are being forwarded, 413 when the body is too large, PostHog's own
+ * `MAX_IN_FLIGHT` requests are being forwarded, 413 when the body is too large, 408 when it is not
+ * all in within `BODY_TIMEOUT_MS` (400 when the stream breaks), PostHog's own
  * answer otherwise (502 when it cannot be reached or does not answer
  * within `UPSTREAM_TIMEOUT_MS`). No cookie, address or browser header goes on.
  */
@@ -69,7 +73,8 @@ export async function forwardToPostHog(
 	target: ProxyTarget,
 	path: string,
 	search: string,
-	send: typeof fetch = fetch
+	send: typeof fetch = fetch,
+	bodyTimeoutMs = BODY_TIMEOUT_MS
 ): Promise<Response> {
 	const url = upstreamUrl(target, path, search);
 	if (!url) return new Response(null, { status: 404 });
@@ -78,15 +83,28 @@ export async function forwardToPostHog(
 	}
 	inFlight++;
 	try {
-		return await forward(request, url, send);
+		return await forward(request, url, send, bodyTimeoutMs);
 	} finally {
 		inFlight--;
 	}
 }
 
-async function forward(request: Request, url: string, send: typeof fetch): Promise<Response> {
+async function forward(
+	request: Request,
+	url: string,
+	send: typeof fetch,
+	bodyTimeoutMs: number
+): Promise<Response> {
 	const reading = request.method === 'GET' || request.method === 'HEAD';
-	const body = reading ? undefined : await readBody(request, MAX_BODY_BYTES);
+	let body: Uint8Array | null | undefined;
+	if (!reading) {
+		const deadline = AbortSignal.timeout(bodyTimeoutMs);
+		try {
+			body = await readBody(request, MAX_BODY_BYTES, deadline);
+		} catch {
+			return new Response(null, { status: deadline.aborted ? 408 : 400 });
+		}
+	}
 	if (body === null) return new Response(null, { status: 413 });
 	const headers = new Headers();
 	const type = request.headers.get('content-type');
