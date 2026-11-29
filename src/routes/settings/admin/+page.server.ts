@@ -23,6 +23,7 @@ import {
 	suspendAccount
 } from '#lib/server/admin/accounts.ts';
 import { adminLog, recordAdminAction } from '#lib/server/admin/log.ts';
+import { adminPlans } from '#lib/server/admin/plans.ts';
 import { ACTIVE_DAYS, instanceStatus } from '#lib/server/admin/status.ts';
 import { EMAIL_FAILURE_RETENTION_DAYS } from '#lib/server/emails/failures.ts';
 import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
@@ -175,17 +176,7 @@ export const load: PageServerLoad = async (event) => {
 			/** NO_LIMITS: shown, never changed here. */
 			noLimits,
 			defaultPlan: config?.defaultPlan ?? null,
-			plans: config
-				? Object.entries(config.plans).map(([id, p]) => ({
-						id,
-						notes: p.notes,
-						assistants: p.assistants,
-						historyDays: p.historyDays,
-						sharedFolders: p.sharedFolders,
-						storageBytes: p.storageBytes ?? null,
-						price: prices[id] ? { month: prices[id].month, year: prices[id].year } : null
-					}))
-				: []
+			...adminPlans(config, prices)
 		},
 		status: { ...status, activeDays: ACTIVE_DAYS, failureDays: EMAIL_FAILURE_RETENTION_DAYS },
 		log,

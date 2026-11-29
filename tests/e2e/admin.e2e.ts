@@ -304,6 +304,25 @@ test('a person suspended while signed in lands on the notice from a link or a fo
 	});
 });
 
+test('the plans list shows the Team and Enterprise plans next to the configured ones', async ({
+	page
+}) => {
+	await admin(page, `e2e-admin-plans-${Date.now()}@example.test`);
+	await page.goto('/settings/admin');
+	const plans = page.getByTestId('admin-plans');
+	await expect(plans.getByRole('listitem')).toHaveCount(4);
+	// The e2e plans file's `teams` block, read-only.
+	const team = plans.getByTestId('admin-plan-team');
+	await expect(team).toContainText('Team');
+	await expect(team).toContainText("Members' plan Personal");
+	await expect(team).toContainText('Seats 3 to 20');
+	await expect(team).toContainText('Free trial 21 days, 4 people');
+	await expect(team).toContainText('Can be bought Yes');
+	await expect(plans.getByTestId('admin-plan-enterprise')).toContainText(
+		'Handled by contact, with no price or limits in the configuration.'
+	);
+});
+
 test('the Admin tab answers 404 to everyone who is not an admin', async ({ page }) => {
 	await signUp(page, `e2e-not-admin-${Date.now()}@example.test`);
 	const res = await page.goto('/settings/admin');

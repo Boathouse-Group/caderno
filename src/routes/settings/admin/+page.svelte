@@ -361,6 +361,53 @@
 						</dl>
 					</Card>
 				{/each}
+				{#if data.limits.team}
+					{@const team = data.limits.team}
+					<Card
+						as="li"
+						shadow="none"
+						padding="sm"
+						class="flex flex-col gap-3"
+						data-testid="admin-plan-team"
+					>
+						<span class="text-lg font-semibold">{planLabel('team')}</span>
+						{#if team.price}
+							<p class="text-ink-soft">
+								{m.admin_plan_price_per_person({ month: team.price.month, year: team.price.year })}
+							</p>
+						{/if}
+						<dl class="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1">
+							<dt class="text-ink-soft">{m.admin_team_member_plan()}</dt>
+							<dd>{planLabel(team.memberPlan)}</dd>
+							<dt class="text-ink-soft">{m.admin_team_seats()}</dt>
+							<dd>
+								{team.maxSeats === null
+									? m.admin_team_seats_from({ min: team.minSeats })
+									: m.admin_team_seats_range({ min: team.minSeats, max: team.maxSeats })}
+							</dd>
+							<dt class="text-ink-soft">{m.admin_team_trial()}</dt>
+							<dd>
+								{team.trial
+									? m.admin_team_trial_terms({ days: team.trial.days, seats: team.trial.seats })
+									: m.admin_team_trial_none()}
+							</dd>
+							<dt class="text-ink-soft">{m.admin_team_checkout()}</dt>
+							<dd>{team.checkout ? m.admin_yes() : m.admin_no()}</dd>
+						</dl>
+					</Card>
+				{/if}
+				{#if data.limits.enterprise}
+					<Card
+						as="li"
+						shadow="none"
+						padding="sm"
+						class="flex flex-col gap-3"
+						data-testid="admin-plan-enterprise"
+					>
+						<span class="text-lg font-semibold">{m.pricing_enterprise_name()}</span>
+						<p class="text-ink-soft">{m.admin_plan_enterprise()}</p>
+					</Card>
+				{/if}
 			</ul>
 		{/if}
 	</Card>

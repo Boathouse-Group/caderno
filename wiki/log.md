@@ -1110,3 +1110,11 @@ Following decision 0102, every place in the wiki that names work not done yet li
 Decisions: [0031](decisions/0031-simulated-billing-state.md).
 
 Pages: [plans and limits](features/plans-and-limits.md), [sign-in](features/sign-in.md), [public site](features/public-site.md), [emails](features/emails.md), [onboarding](features/onboarding.md), [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [teams](features/teams.md), [notes and folders](features/notes-and-folders.md), [visuals](features/visuals.md), [versions and activity](features/versions-and-activity.md), [self-hosting](features/self-hosting.md), [home and favourites](features/home-and-favourites.md), [admin tab](features/admin.md), [skills](features/skills.md), [design system](features/design-system.md), [owner review](operations/owner-review.md), [directory listing](operations/directory-listing.md), [hosted service](operations/hosted-service.md), [index](index.md).
+
+## [2026-11-29] feature | The Admin tab's plans list shows Team and Enterprise
+
+The plans list of the Admin tab's Limits section now shows the four plans of the pricing page. After the limit sets of `plans` come the Team plan, only with a `teams` section (the members' plan, the seats, the trial a team can start, whether it can be bought and one seat's prices), and Enterprise, handled by contact. Everything is read from the configuration, and the plan menu of an account is unchanged. Closes [#11](https://github.com/Boathouse-Group/caderno/issues/11).
+
+Tests: `src/lib/server/admin/plans.spec.ts` (new) and `tests/e2e/admin.e2e.ts`.
+
+Pages: [admin tab](features/admin.md).
