@@ -20,6 +20,7 @@ export function adminErrorText(code: string): string {
 		plan: m.admin_error_plan,
 		invalid: m.admin_error_invalid,
 		allow: m.instance_allow_invalid,
+		signups_changed: m.admin_error_signups_changed,
 		no_account: m.admin_error_no_account,
 		already_admin: m.admin_error_already_admin,
 		not_admin: m.admin_error_not_admin,

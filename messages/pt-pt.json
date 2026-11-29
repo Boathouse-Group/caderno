@@ -1892,6 +1892,7 @@
 	"admin_error_not_admin": "Essa conta não é de um administrador.",
 	"admin_error_last_admin": "O último administrador não pode sair.",
 	"admin_error_configured": "Esse administrador vem da configuração do servidor e não pode sair aqui.",
+	"admin_error_signups_changed": "As regras de contas novas mudaram depois de abrires esta página. Recarrega a página e guarda de novo. Nada foi guardado.",
 	"admin_refusal_team_space": "Esta é a conta própria do espaço de uma equipa. Só sai com a equipa.",
 	"admin_refusal_instance_admin": "Esta conta é de um administrador. Tira-a primeiro dos administradores.",
 	"admin_refusal_last_admin": "A conta é o único administrador de uma equipa, e uma equipa fica sempre com um administrador.",

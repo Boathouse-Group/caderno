@@ -1892,6 +1892,7 @@
 	"admin_error_not_admin": "That account is not an admin.",
 	"admin_error_last_admin": "The last admin cannot be removed.",
 	"admin_error_configured": "That admin comes from the server's configuration and cannot be removed here.",
+	"admin_error_signups_changed": "The sign-up rules changed after you opened this page. Reload the page and save again. Nothing was saved.",
 	"admin_refusal_team_space": "This is a team space's own account. It goes only with its team.",
 	"admin_refusal_instance_admin": "This account is an admin. Remove it from the admins first.",
 	"admin_refusal_last_admin": "The account is the only admin of a team, and a team always keeps one admin.",

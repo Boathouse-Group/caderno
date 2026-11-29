@@ -366,6 +366,37 @@ test.describe('the allow list', () => {
 		await expect(rows.getByRole('listitem').filter({ hasText: adminEmail })).toHaveCount(3);
 		await expect(newest).toContainText('Nothing changed');
 	});
+
+	test('a form loaded before the list changed does not write a removed address back', async ({
+		page
+	}) => {
+		const stamp = Date.now();
+		await admin(page, `e2e-admin-stale-${stamp}@example.test`);
+		const guest = `guest-${stamp}@example.test`;
+		const domain = `@allowed-${stamp}.example`;
+		await sql("update instance set signups = 'invite-only', signup_allow = $1 where id = 1", [
+			`${guest}, ${domain}`
+		]);
+		await page.goto('/settings/admin', { waitUntil: 'networkidle' });
+		const signups = page.getByTestId('admin-signups');
+		await expect(signups.locator('textarea[name="allow"]')).toHaveValue(`${guest}, ${domain}`);
+
+		// The guest's account is deleted meanwhile, which takes its address out of the list.
+		await sql('update instance set signup_allow = $1 where id = 1', [domain]);
+		await signups.getByTestId('admin-signups-save').click();
+		await expect(signups.getByTestId('admin-error')).toContainText(
+			'Reload the page and save again'
+		);
+		const [row] = await sql<{ signup_allow: string }>(
+			'select signup_allow from instance where id = 1'
+		);
+		expect(row.signup_allow).toBe(domain);
+
+		await page.reload({ waitUntil: 'networkidle' });
+		await expect(signups.locator('textarea[name="allow"]')).toHaveValue(domain);
+		await signups.getByTestId('admin-signups-save').click();
+		await expect(signups.getByTestId('admin-done')).toHaveText('Sign-ups saved.');
+	});
 });
 
 test('the Admin tab answers 404 to everyone who is not an admin', async ({ page }) => {

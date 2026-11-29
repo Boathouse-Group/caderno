@@ -3,7 +3,7 @@ import { desc, eq } from 'drizzle-orm';
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { admin, adminAction, folder, instance, share } from '#lib/server/db/schema.ts';
+import { admin, adminAction, folder, instance, share, user } from '#lib/server/db/schema.ts';
 import { isAdmin } from '#lib/server/admin/admins.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
 import {
@@ -31,8 +31,11 @@ import {
 	saveSignupSettings,
 	signupNotice,
 	signupNoticeFor,
-	signupSettings
+	signupSettings,
+	SignupsChangedError,
+	signupsVersion
 } from './signups.ts';
+import { deleteAccountByAdmin } from '#lib/server/admin/accounts.ts';
 
 describe('the sign-in page notice for people without an account', () => {
 	it('says the hosted service opens soon, and a self-hosted install that accounts are by invitation', () => {
@@ -120,6 +123,48 @@ describe('sign-ups held in the database', () => {
 		await saveSignupSettings(actor, { mode: 'open', allowText: '' });
 		expect(await mayCreateAccount(`${randomUUID()}@elsewhere.example`)).toBe(true);
 		expect(await signupNotice()).toBeNull();
+	});
+
+	it('refuse a form loaded before the list changed, so a deleted account is not written back', async () => {
+		const actor = await createUser('Admin');
+		const guest = await createUser('Guest');
+		const [{ email }] = await db.select({ email: user.email }).from(user).where(eq(user.id, guest));
+		await saveSignupSettings(actor, {
+			mode: 'invite-only',
+			allowText: `${email}, @allowed.example`
+		});
+		// The page loads the form with the list and its version.
+		const loaded = await signupSettings();
+		expect(loaded.allow).toContain(email);
+
+		// An admin deletes the account, which takes its address out of the list.
+		await deleteAccountByAdmin(actor, guest, email);
+		expect((await signupSettings()).allow).toEqual(['@allowed.example']);
+
+		// The form posts the whole list it loaded.
+		await expect(
+			saveSignupSettings(actor, {
+				mode: 'invite-only',
+				allowText: loaded.allowText,
+				version: loaded.version
+			})
+		).rejects.toBeInstanceOf(SignupsChangedError);
+		expect((await signupSettings()).allow).toEqual(['@allowed.example']);
+		expect(await mayCreateAccount(email)).toBe(false);
+
+		// A form loaded after the deletion saves, and the version ignores order, case and spacing.
+		const fresh = await signupSettings();
+		await saveSignupSettings(actor, {
+			mode: 'invite-only',
+			allowText: ' @ALLOWED.example ',
+			version: fresh.version
+		});
+		expect(signupsVersion('open', ['b@x.test', 'a@x.test'])).toBe(
+			signupsVersion('open', ['a@x.test', 'b@x.test', 'a@x.test'])
+		);
+		expect(signupsVersion('open', ['a@x.test'])).not.toBe(
+			signupsVersion('invite-only', ['a@x.test'])
+		);
 	});
 });
 

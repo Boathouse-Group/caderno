@@ -217,6 +217,7 @@
 			use:enhance={guarded(recent)}
 			class="flex flex-col gap-6"
 		>
+			<input type="hidden" name="version" value={data.signups.version} />
 			<Checkbox
 				name="open"
 				value="on"

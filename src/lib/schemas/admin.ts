@@ -28,6 +28,8 @@ export const accountDeletionSchema = z.object({ userId, email: z.string().trim()
 
 export const signupsSchema = z.object({
 	open: checkbox,
+	/** The version of the sign-ups the form loaded; empty when the form did not send one. */
+	version: z.string().max(100).default(''),
 	allow: z
 		.string()
 		.max(4000)

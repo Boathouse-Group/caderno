@@ -1274,3 +1274,11 @@ The issue link added to the accepted decision 0031 is removed; the link stays on
 Decisions: [0031](decisions/0031-simulated-billing-state.md).
 
 Pages: [index](index.md).
+
+## [2026-11-29] fix | A stale sign-ups form cannot write a deleted address back
+
+The Admin tab's sign-ups form posts the whole allow list it loaded, so a form opened before an account deletion would write the deleted address back. The form now carries a version (a hash of the mode and the list in force), and the save refuses, with nothing saved, when the values changed since the page loaded.
+
+Tests: `src/lib/server/instance/instance.spec.ts`, `tests/e2e/admin.e2e.ts`.
+
+Pages: [admin](features/admin.md), [index](index.md).

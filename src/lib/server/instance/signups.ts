@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { and, eq, isNull } from 'drizzle-orm';
 import { SIGNUP_ALLOW, SIGNUPS } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
@@ -31,6 +32,23 @@ export interface SignupSettings {
 	allow: string[];
 	/** An admin saved them in the Admin tab: the configuration no longer counts. */
 	saved: boolean;
+	/** Identifies the values in force: the form sends it back, and a save refuses a stale one. */
+	version: string;
+}
+
+/** The version of a mode and an allow list, which ignores the order, case and spacing of the list. */
+export function signupsVersion(mode: SignupMode, allow: string[]): string {
+	return createHash('sha256')
+		.update(JSON.stringify([mode, [...new Set(allow)].sort()]))
+		.digest('hex')
+		.slice(0, 32);
+}
+
+/** The sign-ups changed after the form that is saving them was loaded. */
+export class SignupsChangedError extends Error {
+	constructor() {
+		super('the sign-ups changed since the form was loaded');
+	}
 }
 
 /** Who may sign up now: what an admin saved in the Admin tab, else the configuration. */
@@ -39,7 +57,8 @@ export async function signupSettings(): Promise<SignupSettings> {
 	const saved = state.signups !== null;
 	const mode = (state.signups as SignupMode | null) ?? configuredSignupMode();
 	const allowText = saved ? (state.signupAllow ?? '') : configuredSignupAllow;
-	return { mode, allowText, allow: parseAllowList(allowText), saved };
+	const allow = parseAllowList(allowText);
+	return { mode, allowText, allow, saved, version: signupsVersion(mode, allow) };
 }
 
 /**
@@ -63,11 +82,13 @@ export function signupChanges(
 
 /**
  * Saves who may sign up, with its row in the admin log, in one transaction. Every save writes
- * a row, one that changes nothing included.
+ * a row, one that changes nothing included. With `version` (what the form loaded), a save
+ * refuses with `SignupsChangedError` when the values in force changed since: the form holds the
+ * whole list, so an old one would write back an address an account deletion took out.
  */
 export async function saveSignupSettings(
 	actorId: string,
-	input: { mode: SignupMode; allowText: string }
+	input: { mode: SignupMode; allowText: string; version?: string }
 ): Promise<void> {
 	await instanceState();
 	const allow = [...new Set(parseAllowList(input.allowText))];
@@ -82,6 +103,12 @@ export async function saveSignupSettings(
 			mode: saved ? (row.signups as SignupMode) : configuredSignupMode(),
 			allow: parseAllowList(saved ? (row.signupAllow ?? '') : configuredSignupAllow)
 		};
+		if (
+			input.version !== undefined &&
+			input.version !== signupsVersion(before.mode, before.allow)
+		) {
+			throw new SignupsChangedError();
+		}
 		await tx
 			.update(instance)
 			.set({ signups: input.mode, signupAllow: allow.join(', '), updatedAt: new Date() })

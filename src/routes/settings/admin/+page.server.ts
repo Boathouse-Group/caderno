@@ -37,7 +37,11 @@ import {
 	settingsFormData,
 	testEmailAction
 } from '#lib/server/instance/settings-form.ts';
-import { saveSignupSettings, signupSettings } from '#lib/server/instance/signups.ts';
+import {
+	saveSignupSettings,
+	SignupsChangedError,
+	signupSettings
+} from '#lib/server/instance/signups.ts';
 import { plansConfig } from '#lib/server/plans/config.ts';
 import { noLimitsForEveryone, plansEnabled, setPlanByAdmin } from '#lib/server/plans/plans.ts';
 import { pricesIn, pricingConfig } from '#lib/server/site/pricing.ts';
@@ -171,7 +175,12 @@ export const load: PageServerLoad = async (event) => {
 		account: card,
 		planIds: config ? Object.keys(config.plans) : [],
 		admins: admins.map((a) => ({ ...a, you: a.userId === me })),
-		signups: { open: signups.mode === 'open', allow: signups.allowText, saved: signups.saved },
+		signups: {
+			open: signups.mode === 'open',
+			allow: signups.allowText,
+			saved: signups.saved,
+			version: signups.version
+		},
 		limits: {
 			/** NO_LIMITS: shown, never changed here. */
 			noLimits,
@@ -241,7 +250,11 @@ export const actions: Actions = {
 		const input = await posted(request, signupsSchema).catch(() => refuse('allow'));
 		await saveSignupSettings(actorId, {
 			mode: input.open ? 'open' : 'invite-only',
-			allowText: input.allow
+			allowText: input.allow,
+			version: input.version
+		}).catch((err: unknown) => {
+			if (err instanceof SignupsChangedError) refuse('signups_changed', 409);
+			throw err;
 		});
 		return { kind: 'signups' };
 	}),
