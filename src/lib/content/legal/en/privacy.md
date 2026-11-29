@@ -58,7 +58,8 @@ Connections are encrypted (TLS) between you and Cloudflare and between Cloudflar
 - We never delete notes for lack of payment or for inactivity.
 - The IP address and browser of a session are kept while the session is open, and deleted within 7 days after it ends. Request counts per IP address are deleted after one hour.
 - The activity of connections (the daily counts and the changes to access) is deleted after 30 days.
-- To delete your account, write to privacy@caderno.io from the account's email address. We delete the account and everything in it within 30 days of the request. What stays are the changes you made to other people's notes, without your name, and the team's activity log, which keeps your name and email for its admins. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that.
+- The data at PostHog: events for 1 year and session recordings for 30 days. If you delete your account, this data stays at PostHog under the pseudonymous identifier until that period ends.
+- To delete your account, write to privacy@caderno.io from the account's email address. We delete the account and everything in it within 30 days of the request. What stays are the changes you made to other people's notes, without your name; the team's activity log, which keeps your name and email for its admins; and the data at PostHog, until the periods above end. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that.
 
 ## Your rights
 

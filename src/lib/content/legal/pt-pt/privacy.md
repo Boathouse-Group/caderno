@@ -58,7 +58,8 @@ As ligações são cifradas (TLS) entre ti e a Cloudflare e entre a Cloudflare e
 - Nunca apagamos notas por falta de pagamento ou por inatividade.
 - O endereço IP e o browser de uma sessão ficam guardados enquanto a sessão estiver aberta, e são apagados até 7 dias depois de ela terminar. As contagens de pedidos por endereço IP são apagadas ao fim de uma hora.
 - A atividade das ligações (as contagens diárias e as mudanças ao acesso) é apagada ao fim de 30 dias.
-- Para apagar a conta, escreve para privacy@caderno.io a partir do email da conta. Apagamos a conta e tudo o que ela contém até 30 dias depois do pedido. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome, e o registo de atividade da equipa, que guarda o teu nome e email para os administradores. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois.
+- Os dados na PostHog: os eventos durante 1 ano e as gravações das sessões durante 30 dias. Se apagares a conta, estes dados ficam na PostHog sob o identificador pseudónimo até esse prazo acabar.
+- Para apagar a conta, escreve para privacy@caderno.io a partir do email da conta. Apagamos a conta e tudo o que ela contém até 30 dias depois do pedido. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome; o registo de atividade da equipa, que guarda o teu nome e email para os administradores; e os dados na PostHog, até ao fim dos prazos acima. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois.
 
 ## Os teus direitos
 
