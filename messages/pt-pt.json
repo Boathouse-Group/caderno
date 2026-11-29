@@ -872,7 +872,7 @@
 	"delete_stays_versions": "As alterações que fizeste em notas de outras pessoas, sem o teu nome.",
 	"delete_stays_team": "O registo de atividade da equipa, que guarda o teu nome e email para os administradores.",
 	"delete_stays_analytics": "Os dados de utilização na PostHog, sob um identificador pseudónimo, até ao fim do prazo de conservação.",
-	"delete_stays_email_logs": "O nosso fornecedor de email guarda durante 30 dias os registos de envio e as pré-visualizações dos emails que te enviámos.",
+	"delete_stays_email_logs": "O nosso fornecedor de email guarda só os registos de envio dos emails que te enviámos, durante 1 mês.",
 	"delete_stays_backups": "As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois.",
 	"delete_stays_deleted_id": "Durante 30 dias guardamos um identificador irreversível da conta apagada, só para a voltar a apagar se tivermos de repor uma cópia de segurança.",
 	"delete_form_title": "Confirmar o apagamento",

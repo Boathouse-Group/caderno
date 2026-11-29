@@ -30,7 +30,7 @@ The privacy policy promised deletion on request by email within 30 days, and onl
 
 ## Consequences
 
-- The privacy policy's deletion bullet names the settings (at once) and keeps the email address (within 30 days), and its "What stays" adds the email provider's sending logs and previews (30 days) and the one-way identifier kept 30 days for restores. The delete page lists both on the hosted service.
+- The privacy policy's deletion bullet names the settings (at once) and keeps the email address (within 30 days), and its "What stays" adds the email provider's sending logs (1 month, and no previews are stored) and the one-way identifier kept 30 days for restores. The delete page lists both on the hosted service.
 - A restore of a backup is a procedure now: export `deleted_account`, restore, load it back, re-delete, before people use the service again.
 - A new place that holds an address or an account id without a foreign key needs a step in `scripts/account-deletion.ts` and a row in its test, as [decision 0081](0081-account-deletion-by-an-operator-script.md) says for tables.
 - A suspended person sees only the suspension notice and cannot reach the page ([decision 0090](0090-a-suspended-account-signs-in-and-only-exports.md)); they ask by email.

@@ -1178,3 +1178,9 @@ Decisions: [0104](decisions/0104-a-person-deletes-their-own-account-in-the-setti
 Tests: `src/routes/settings/data/delete/delete-account.spec.ts` (new), `tests/e2e/delete-account.e2e.ts` (new), `scripts/account-deletion.spec.ts`, `src/lib/server/retention.spec.ts`, `src/lib/server/admin/admin.spec.ts`, `src/routes/settings/admin/log.spec.ts`.
 
 Pages: [export and import](features/export-import.md), [admin tab](features/admin.md), [emails](features/emails.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-29] fix | The email provider keeps only sending logs, for 1 month
+
+The email provider's retention rule is now active: sending logs are deleted after 1 month, and no email previews are stored. The privacy policy and the delete page say so instead of 30 days for logs and previews.
+
+Pages: [export and import](features/export-import.md), [hosted service](operations/hosted-service.md), [decision 0104](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md).

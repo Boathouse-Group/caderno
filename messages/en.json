@@ -872,7 +872,7 @@
 	"delete_stays_versions": "The changes you made to other people's notes, without your name.",
 	"delete_stays_team": "The team's activity log, which keeps your name and email for its admins.",
 	"delete_stays_analytics": "The usage data at PostHog, under a pseudonymous identifier, until its retention period ends.",
-	"delete_stays_email_logs": "Our email provider keeps the sending logs and previews of the emails we sent you for 30 days.",
+	"delete_stays_email_logs": "Our email provider keeps only the sending logs of the emails we sent you, for 1 month.",
 	"delete_stays_backups": "Backups are replaced by newer ones, and what you deleted is gone from them within 30 days.",
 	"delete_stays_deleted_id": "For 30 days we keep a one-way identifier of the deleted account, only to delete it again if we restore a backup.",
 	"delete_form_title": "Confirm the deletion",
