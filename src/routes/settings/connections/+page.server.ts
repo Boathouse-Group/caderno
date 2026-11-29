@@ -46,7 +46,7 @@ export type TokenMessage =
 
 /**
  * What the manual-client actions answer: the values to copy (once), or why nothing happened;
- * `reauth` when creating one needs a recent sign-in and there is none.
+ * `reauth` when creating one, or a new secret, needs a recent sign-in and there is none.
  */
 export type ClientMessage =
 	| { kind: 'sheet'; name: string; rotated: boolean; sheet: ClientSheet }
@@ -233,6 +233,10 @@ export const actions: Actions = {
 
 	rotateClient: async ({ request, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
+		// A new secret lets whoever holds it sign in through the client: it needs a recent sign-in.
+		if (!isFreshSignIn(locals.session)) {
+			return fail(403, { clientAction: { kind: 'reauth' } satisfies ClientMessage, reauth: true });
+		}
 		const client = await ownClient(request);
 		if (!client) return clientGone();
 		try {

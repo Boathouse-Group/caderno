@@ -60,6 +60,8 @@ export const EMAIL_IDS = [
 	// Flow H: issues written by people. H1 news, H2 releases and security notices.
 	'H1',
 	'H2',
+	// A passkey was added to the account.
+	'P1',
 	// Decision 0049: a folder shared with the person waits for their answer.
 	'S1'
 ] as const;
@@ -140,6 +142,7 @@ const DEFAULT_CATEGORIES: Record<EmailId, EmailCategory> = {
 	F37: 'transactional',
 	H1: 'marketing',
 	H2: 'releases',
+	P1: 'transactional',
 	S1: 'transactional'
 };
 

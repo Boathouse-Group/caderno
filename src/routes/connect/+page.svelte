@@ -1,6 +1,12 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
+	import ShieldCheck from '@lucide/svelte/icons/shield-check';
+	import RecentSignInDialog from '#lib/components/recent-sign-in/RecentSignInDialog.svelte';
+	import RecentSignInSteps from '#lib/components/recent-sign-in/RecentSignInSteps.svelte';
+	import { RecentSignIn } from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
+	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
+	import { actionOn } from '#lib/action-url.ts';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import { enhance as kitEnhance } from '$app/forms';
 	import { page } from '$app/state';
@@ -17,22 +23,51 @@
 	import ScopeFields from '#lib/components/ScopeFields.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import type { PageProps } from './$types';
+	import type { ConnectMessage } from './+page.server';
 
-	let { data }: PageProps = $props();
+	let { data, form: actionForm }: PageProps = $props();
 
+	// "Allow" waits for this window when the sign-in is not recent.
+	const recent = new RecentSignIn(
+		untrack(() => data.signIn.freshUntil),
+		untrack(() => data.signIn.freshMinutes)
+	);
+	const recentAnswer = $derived(
+		actionForm && 'recent' in actionForm ? (actionForm.recent as RecentAnswer) : null
+	);
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
+	let allowForm = $state<HTMLFormElement>();
+
+	/**
+	 * The window opens before the post when the page knows the sign-in is old, and after it when
+	 * the server finds it old; the same form then posts again with what was chosen.
+	 */
 	const { form, errors, enhance, submitting, message } = superForm<
 		typeof data.form.data,
-		{ kind: 'limit'; limit: string; max: number }
+		ConnectMessage
 	>(
 		untrack(() => data.form),
-		{ validators: zod4Client(connectSchema), resetForm: false }
+		{
+			validators: zod4Client(connectSchema),
+			resetForm: false,
+			onSubmit: async ({ cancel }) => {
+				if (!(await recent.ensure())) cancel();
+			},
+			onUpdated: async ({ form: answered }) => {
+				if (answered.message?.kind !== 'reauth') return;
+				recent.expire();
+				if (await recent.confirm()) allowForm?.requestSubmit();
+			}
+		}
 	);
 
 	const client = $derived(data.client);
 	const folders = $derived(data.folders);
-	// Named actions go in the query string. Keep the signed OAuth request that is already there.
-	const allowAction = $derived(`${page.url.search}&/allow`);
-	const denyAction = $derived(`${page.url.search}&/deny`);
+	// Named actions go in the query string. Keep the signed OAuth request that is already there
+	// (without the name of an action posted before, such as the recent sign-in's steps).
+	const allowAction = $derived(actionOn(page.url, 'allow'));
+	const denyAction = $derived(actionOn(page.url, 'deny'));
 	// An active connection of the same app with the name typed now: offer to replace it.
 	const previous = $derived(
 		data.sameApp.find((c) => c.name.trim().toLowerCase() === $form.name.trim().toLowerCase())
@@ -56,6 +91,25 @@
 			</p>
 		</header>
 
+		{#if !hydrated && ($message?.kind === 'reauth' || recentAnswer)}
+			<!-- Without scripts there is no window: the steps of the recent sign-in show here. -->
+			<Card padding="lg" class="flex flex-col gap-5" data-testid="recent-sign-in-card">
+				<h2 class="flex items-center gap-3 text-2xl">
+					<ShieldCheck aria-hidden="true" class="size-6 text-navy" />
+					{m.instance_reauth_title()}
+				</h2>
+				<p class="text-lg text-ink-soft">
+					{m.connect_reauth_body({ minutes: data.signIn.freshMinutes })}
+				</p>
+				<RecentSignInSteps
+					email={data.signIn.email}
+					hasPasskey={false}
+					answer={recentAnswer}
+					confirmedText={m.connect_reauth_confirmed()}
+				/>
+			</Card>
+		{/if}
+
 		<!--
 			The allow form uses `display: contents`, so its fields and the separate
 			cancel form share one flex layout and the two buttons sit side by side.
@@ -64,7 +118,14 @@
 			padding="lg"
 			class="flex flex-wrap items-center gap-x-4 gap-y-10 [&>form.contents>*]:w-full"
 		>
-			<form method="POST" action={allowAction} use:enhance class="contents" novalidate>
+			<form
+				method="POST"
+				action={allowAction}
+				use:enhance
+				bind:this={allowForm}
+				class="contents"
+				novalidate
+			>
 				<Field invalid={!!$errors.name}>
 					<FieldLabel>{m.connect_name_label()}</FieldLabel>
 					<FieldDescription>{m.connect_name_hint()}</FieldDescription>
@@ -120,3 +181,10 @@
 		</div>
 	</div>
 </div>
+
+<RecentSignInDialog
+	{recent}
+	email={data.signIn.email}
+	hasPasskey={data.signIn.hasPasskey}
+	description={m.connect_reauth_body({ minutes: data.signIn.freshMinutes })}
+/>

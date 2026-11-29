@@ -6,6 +6,8 @@ status: accepted
 
 # 0098 New access needs a recent sign-in
 
+Partly superseded on 2026-11-29 by [decision 0101](0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md): "Allow" at `/connect` and a new secret for a manual client now need a recent sign-in too, and a new passkey sends the account an email. The rule for passkeys, API tokens and new manual clients stands as decided here.
+
 ## Context
 
 A connection edit that adds access already needs a sign-in from the last 10 minutes ([decision 0095](0095-editing-a-connection-in-place.md), [decision 0093](0093-a-recent-sign-in-in-a-window-with-an-email-code.md)). Three other ways to add access did not. Better Auth's passkey registration routes check only its own `freshAge`, which is a day by default, so a stolen session could register its own passkey, sign in with it and hold a "recent" session. A new API token and a new manual OAuth client ([decision 0056](0056-manual-oauth-clients-per-person.md)) are access for another program, and a stolen session could make either.

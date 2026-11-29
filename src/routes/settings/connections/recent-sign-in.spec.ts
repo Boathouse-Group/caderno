@@ -23,7 +23,7 @@ beforeEach(async () => {
 
 /** Creating a token or a client posts the form as the page does, with the session's age set. */
 async function post(
-	action: 'createToken' | 'createClient',
+	action: 'createToken' | 'createClient' | 'rotateClient',
 	fields: URLSearchParams,
 	ageMinutes: number
 ) {
@@ -94,5 +94,36 @@ describe('new access needs a recent sign-in', () => {
 		const answer = await post('createClient', clientFields(), 2);
 		expect(answer.form?.message?.kind).toBe('sheet');
 		expect(await clients()).toBe(1);
+	});
+
+	it('refuses a new secret after an old sign-in and keeps the old one; gives one after a recent sign-in', async () => {
+		await post('createClient', clientFields(), 2);
+		const [client] = await db
+			.select({ id: oauthClient.clientId, secret: oauthClient.clientSecret })
+			.from(oauthClient)
+			.where(eq(oauthClient.userId, userId));
+		const fields = () => new URLSearchParams({ clientId: client.id });
+
+		const refused = (await post('rotateClient', fields(), 60)) as {
+			status?: number;
+			data?: { clientAction?: { kind: string }; reauth?: boolean };
+		};
+		expect(refused.status).toBe(403);
+		expect(refused.data).toMatchObject({ clientAction: { kind: 'reauth' }, reauth: true });
+		const [kept] = await db
+			.select({ secret: oauthClient.clientSecret })
+			.from(oauthClient)
+			.where(eq(oauthClient.clientId, client.id));
+		expect(kept.secret).toBe(client.secret);
+
+		const rotated = (await post('rotateClient', fields(), 2)) as {
+			clientAction?: { kind: string; rotated?: boolean };
+		};
+		expect(rotated.clientAction).toMatchObject({ kind: 'sheet', rotated: true });
+		const [changed] = await db
+			.select({ secret: oauthClient.clientSecret })
+			.from(oauthClient)
+			.where(eq(oauthClient.clientId, client.id));
+		expect(changed.secret === client.secret).toBe(false);
 	});
 });

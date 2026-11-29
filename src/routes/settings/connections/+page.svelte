@@ -49,7 +49,7 @@
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
 	import RecentSignInDialog from '#lib/components/recent-sign-in/RecentSignInDialog.svelte';
-	import { RecentSignIn } from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
+	import { guarded, RecentSignIn } from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
 	import ConnectionEdit from './ConnectionEdit.svelte';
 	import type { PageProps } from './$types';
 	import type { ClientMessage, EditOutcome, TokenMessage } from './+page.server';
@@ -149,6 +149,19 @@
 			// An older create message must not show again once the action result goes.
 			$clientMessage = undefined;
 			return ({ update }) => update();
+		};
+	}
+
+	/**
+	 * A new secret is new access: a recent sign-in first (the window), then the question, and
+	 * the window again when the server finds the sign-in old.
+	 */
+	function rotateAction(question: Question): SubmitFunction {
+		const submit = guarded(recent, ask, question);
+		return async (input) => {
+			const after = await submit(input);
+			if (after) $clientMessage = undefined;
+			return after;
 		};
 	}
 
@@ -295,7 +308,7 @@
 
 <div class="flex flex-col gap-14">
 	<!-- A new token or client without a recent sign-in, and no edit open: the steps show once, here. -->
-	{#if !hydrated && !editing && ($message?.kind === 'reauth' || $clientMessage?.kind === 'reauth' || recentAnswer)}
+	{#if !hydrated && !editing && ($message?.kind === 'reauth' || clientResult?.kind === 'reauth' || recentAnswer)}
 		{@render recentWithoutScripts()}
 	{/if}
 	{#if assistants.length > 0}
@@ -501,7 +514,7 @@
 								<form
 									method="POST"
 									action="?/rotateClient"
-									use:enhance={clientAction({
+									use:enhance={rotateAction({
 										title: m.settings_client_rotate_confirm_title(),
 										description: m.settings_client_rotate_confirm_body({ name: c.name }),
 										action: m.settings_client_rotate()

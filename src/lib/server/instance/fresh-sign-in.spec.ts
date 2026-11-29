@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FRESH_SIGN_IN_MINUTES, isFreshSignIn } from './fresh-sign-in';
+import { FRESH_SIGN_IN_MINUTES, isFreshSignIn, needsRecentSignIn } from './fresh-sign-in';
 
 describe('a recent sign-in for the instance settings', () => {
 	const now = new Date('2026-11-26T12:00:00Z');
@@ -15,5 +15,21 @@ describe('a recent sign-in for the instance settings', () => {
 	it('is never a missing session or one from the future', () => {
 		expect(isFreshSignIn(undefined, now)).toBe(false);
 		expect(isFreshSignIn(ago(-5), now)).toBe(false);
+	});
+});
+
+describe('the Better Auth routes that need a recent sign-in', () => {
+	it('are the passkey registration routes and a yes at the consent route', () => {
+		expect(needsRecentSignIn('/passkey/generate-register-options', undefined)).toBe(true);
+		expect(needsRecentSignIn('/passkey/verify-registration', {})).toBe(true);
+		expect(needsRecentSignIn('/oauth2/consent', { accept: true })).toBe(true);
+	});
+
+	it('never a no at the consent route, nor the other routes', () => {
+		expect(needsRecentSignIn('/oauth2/consent', { accept: false })).toBe(false);
+		expect(needsRecentSignIn('/oauth2/consent', { accept: 'true' })).toBe(false);
+		expect(needsRecentSignIn('/oauth2/consent', undefined)).toBe(false);
+		expect(needsRecentSignIn('/oauth2/continue', { postLogin: true })).toBe(false);
+		expect(needsRecentSignIn('/passkey/delete-passkey', {})).toBe(false);
 	});
 });

@@ -10,7 +10,8 @@ import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { getRequestEvent } from '$app/server';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
-import { isFreshSignIn, RECENT_SIGN_IN_PATHS } from '#lib/server/instance/fresh-sign-in.ts';
+import { isFreshSignIn, needsRecentSignIn } from '#lib/server/instance/fresh-sign-in.ts';
+import { notifyPasskeyAdded } from '#lib/server/sign-in/passkey-email.ts';
 import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
 import { isReviewAccount, reviewAccountEnabled } from '#lib/server/review-account.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -93,8 +94,9 @@ export const auth = betterAuth({
 			if (ctx.path === '/sign-in/email' && !isReviewAccount(body?.email)) {
 				throw new APIError('UNAUTHORIZED', { message: 'Invalid email or password' });
 			}
-			// A new passkey is new access: only a sign-in from the last few minutes may add one.
-			if (RECENT_SIGN_IN_PATHS.includes(ctx.path)) {
+			// A new passkey, or a yes to an assistant, is new access: only a sign-in from the last
+			// few minutes may give it.
+			if (needsRecentSignIn(ctx.path, ctx.body)) {
 				const current = await getSessionFromCtx(ctx);
 				if (current?.session && !isFreshSignIn(current.session)) {
 					throw new APIError('FORBIDDEN', {
@@ -109,6 +111,13 @@ export const auth = betterAuth({
 				const filled = withDefaultResource(body, mcpResource);
 				if (body && filled) body.resource = filled.resource;
 			}
+		}),
+		after: createAuthMiddleware((ctx) => {
+			// The account's email hears of every new passkey, after it is stored.
+			if (ctx.path === '/passkey/verify-registration') {
+				void notifyPasskeyAdded(ctx.context.returned);
+			}
+			return Promise.resolve();
 		})
 	},
 	databaseHooks: {

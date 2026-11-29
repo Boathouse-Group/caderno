@@ -14,7 +14,16 @@ import { siteScope } from '#lib/server/notes/scope.ts';
 import { listFolders, recentNotes, scopeChoices } from '#lib/server/notes/workspace.ts';
 import { connectSchema } from '#lib/schemas/auth.ts';
 import { appPaths } from '#lib/paths.ts';
+import {
+	confirmCodeAction,
+	recentSignInState,
+	sendCodeAction
+} from '#lib/server/admin/recent-sign-in.ts';
+import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import type { Actions, PageServerLoad } from './$types';
+
+/** What "Allow" answers when it made nothing: the plan's limit, or no recent sign-in. */
+export type ConnectMessage = { kind: 'limit'; limit: string; max: number } | { kind: 'reauth' };
 
 /**
  * Where an assistant's authorization is turned into a connection: the user names it
@@ -43,8 +52,12 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	);
 	// Shown on the page: a dynamically registered client can pick any name, the address it returns to is harder to fake.
 	const returnHost = new URL(query.get('redirect_uri')!).host;
-	const sameApp = await connectionsOfSameApp(locals.user.id, client.clientId);
-	return { form, client, folders, returnHost, sameApp };
+	const [sameApp, signIn] = await Promise.all([
+		connectionsOfSameApp(locals.user.id, client.clientId),
+		// Allowing needs a recent sign-in: the window on the page asks for it.
+		recentSignInState(locals)
+	]);
+	return { form, client, folders, returnHost, sameApp, signIn };
 };
 
 function resultUrl(result: unknown): string | null {
@@ -59,6 +72,11 @@ export const actions: Actions = {
 		if (!query) error(400, 'invalid_oauth_request');
 		const form = await superValidate(request, zod4(connectSchema));
 		if (!form.valid) return fail(400, { form });
+		// An assistant's access is new access: it needs a recent sign-in, and nothing is made
+		// without one. The same form posts again after the window, with what was chosen.
+		if (!isFreshSignIn(locals.session)) {
+			return message<ConnectMessage>(form, { kind: 'reauth' }, { status: 403 });
+		}
 
 		const sameName = (await connectionsOfSameApp(locals.user.id, query.get('client_id')!)).filter(
 			(c) => c.name.trim().toLowerCase() === form.data.name.trim().toLowerCase()
@@ -76,7 +94,11 @@ export const actions: Actions = {
 		} catch (err) {
 			if (err instanceof InvalidScopeError) return setError(form, 'folderIds._errors', err.message);
 			if (err instanceof LimitError) {
-				return message(form, { kind: 'limit', limit: err.limit, max: err.max }, { status: 403 });
+				return message<ConnectMessage>(
+					form,
+					{ kind: 'limit', limit: err.limit, max: err.max },
+					{ status: 403 }
+				);
 			}
 			throw err;
 		}
@@ -105,6 +127,7 @@ export const actions: Actions = {
 		redirect(303, next, { external: true });
 	},
 
+	/** "Cancel" gives nothing, so it never needs a recent sign-in. */
 	deny: async ({ request, url, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
 		const query = await signedOAuthQuery(url);
@@ -114,5 +137,9 @@ export const actions: Actions = {
 			headers: request.headers
 		});
 		redirect(303, resultUrl(denied) ?? appPaths.notes, { external: true });
-	}
+	},
+
+	/** The recent sign-in's two steps, for "Allow". The page's signed query stays in the address. */
+	sendCode: (event) => sendCodeAction(event, 'connect'),
+	confirmCode: (event) => confirmCodeAction(event)
 };

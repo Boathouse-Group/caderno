@@ -117,6 +117,18 @@ export function formatDate(date: Date, locale: Locale): string {
 	}).format(date);
 }
 
+/** A date and its time as the person reads them, in Lisbon time. */
+export function formatDateTime(date: Date, locale: Locale): string {
+	return new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'pt-PT', {
+		day: 'numeric',
+		month: 'long',
+		year: 'numeric',
+		hour: '2-digit',
+		minute: '2-digit',
+		timeZone: 'Europe/Lisbon'
+	}).format(date);
+}
+
 /** The name of a plan in the person's language (the plan id when it has no name). */
 export function planName(id: string, locale: Locale): string {
 	try {
@@ -174,6 +186,7 @@ function actionPath(id: EmailId, params: Params): string {
 		E3: '/notes',
 		E4: '/settings/connections',
 		F7: '/empresas#contact',
+		P1: '/settings/sign-in',
 		S1: '/shared'
 	};
 	return paths[id] ?? (id.startsWith('F') ? '/settings/team' : '/notes');

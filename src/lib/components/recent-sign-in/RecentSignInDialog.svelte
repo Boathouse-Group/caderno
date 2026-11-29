@@ -17,9 +17,11 @@
 		recent: RecentSignIn;
 		email: string;
 		hasPasskey: boolean;
+		/** What the window says the action is; a change of settings by default. */
+		description?: string;
 	}
 
-	let { recent, email, hasPasskey }: Props = $props();
+	let { recent, email, hasPasskey, description }: Props = $props();
 </script>
 
 <Dialog
@@ -31,7 +33,7 @@
 	<DialogBackdrop />
 	<DialogContent data-testid="recent-sign-in-dialog">
 		<DialogTitle>{m.instance_reauth_title()}</DialogTitle>
-		<DialogDescription>{m.admin_reauth_dialog_body()}</DialogDescription>
+		<DialogDescription>{description ?? m.admin_reauth_dialog_body()}</DialogDescription>
 		<RecentSignInSteps {email} {hasPasskey} onconfirmed={() => recent.finish(true)} />
 		<DialogClose data-variant="icon" aria-label={m.common_close()}>
 			<X aria-hidden="true" />

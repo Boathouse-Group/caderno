@@ -1,50 +1,13 @@
-import { expect, test, type Locator, type Page } from './helpers/test';
-import { sql } from './helpers/database';
+import { expect, test } from './helpers/test';
 import { signUp } from './helpers/flows';
 import { existingEmailIds, signInCode, waitForEmail } from './helpers/mailpit';
+import { addVirtualAuthenticator, ageSessions, confirmWithCode } from './helpers/recent-sign-in';
 
 /**
  * New access needs a recent sign-in: a new passkey, a new API token and a new manual OAuth
  * client. With an older sign-in the window opens, the person confirms it is them, and what
  * they typed goes on.
  */
-
-/** Makes every session of the account an hour old: open, but not a recent sign-in. */
-async function ageSessions(email: string): Promise<void> {
-	await sql(
-		`update session set created_at = now() - interval '1 hour'
-		where user_id = (select id from "user" where email = $1)`,
-		[email]
-	);
-}
-
-/** A platform authenticator that holds discoverable credentials and always verifies the user. */
-async function addVirtualAuthenticator(page: Page): Promise<void> {
-	const cdp = await page.context().newCDPSession(page);
-	await cdp.send('WebAuthn.enable');
-	await cdp.send('WebAuthn.addVirtualAuthenticator', {
-		options: {
-			protocol: 'ctap2',
-			transport: 'internal',
-			hasResidentKey: true,
-			hasUserVerification: true,
-			isUserVerified: true,
-			automaticPresenceSimulation: true
-		}
-	});
-}
-
-/** Confirms the sign-in with a code by email in the window. */
-async function confirmWithCode(dialog: Locator, email: string): Promise<void> {
-	await expect(dialog).toBeVisible();
-	const sentBefore = await existingEmailIds(email);
-	await dialog.getByTestId('recent-sign-in-send').click();
-	await expect(dialog.getByTestId('recent-sign-in-sent')).toContainText(email);
-	const mail = await waitForEmail(email, 30_000, sentBefore);
-	await dialog.locator('input[name="code"]').fill(signInCode(mail.text));
-	await dialog.getByTestId('recent-sign-in-confirm').click();
-	await expect(dialog).toBeHidden();
-}
 
 test('a new passkey, token and client each wait for a recent sign-in', async ({ page }) => {
 	const email = `e2e-new-access-${Date.now()}@example.test`;

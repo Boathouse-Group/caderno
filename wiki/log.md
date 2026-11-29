@@ -1074,3 +1074,13 @@ Pages: [admin tab](features/admin.md), [connections and OAuth](features/connecti
 In CI the tests run in parallel, and a provider sign-in test refused a sign-up while the PostHog test counted the refused sign-ups, so it saw three events instead of two. The PostHog tests are now their own Playwright project, `analytics`, which depends on `providers`.
 
 Pages: [testing](operations/testing.md).
+
+## [2026-11-29] decision | Consent and a new client secret need a recent sign-in, and the passkey email
+
+The owner's criteria for the two ways in that decision 0098 left open. "Allow" at `/connect` needs a sign-in from the last 10 minutes: the `allow` action refuses an older session before it makes anything, and Better Auth's `hooks.before` refuses a yes at `/oauth2/consent` (`needsRecentSignIn`); "Cancel" never needs it. The connect page opens the recent sign-in's window before or after the post, its two steps are actions of the same page that keep the signed query, and the same form posts again with what was chosen; without JavaScript the steps show above the form. A sign-in made during the authorization is recent, so it sees no window. A manual client's new secret needs the same (window, then the question). A new passkey sends the service email P1 from Better Auth's `hooks.after`, in the background, with its name and the time; a failed send is logged and recorded and the passkey stays. Decision 0098 gets a "partly superseded" line.
+
+Decisions: [0101](decisions/0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md), [0098](decisions/0098-new-access-needs-a-recent-sign-in.md).
+
+Tests: `src/lib/server/instance/fresh-sign-in.spec.ts`, `src/routes/connect/recent-sign-in.spec.ts` (new), `src/routes/settings/connections/recent-sign-in.spec.ts`, `src/lib/server/sign-in/passkey-email.spec.ts` (new), `tests/e2e/recent-sign-in-connect.e2e.ts` (new, with `tests/e2e/helpers/recent-sign-in.ts`) and `tests/e2e/recent-sign-in-new-access.e2e.ts`.
+
+Pages: [sign-in](features/sign-in.md), [connections and OAuth](features/connections-and-oauth.md), [emails](features/emails.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).

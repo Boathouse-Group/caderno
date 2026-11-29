@@ -24,9 +24,11 @@
 		answer?: RecentAnswer | null;
 		/** A new sign-in happened: the action goes on. */
 		onconfirmed?: () => void;
+		/** What to do next once confirmed without scripts; make the change again by default. */
+		confirmedText?: string;
 	}
 
-	let { email, hasPasskey, answer: posted = null, onconfirmed }: Props = $props();
+	let { email, hasPasskey, answer: posted = null, onconfirmed, confirmedText }: Props = $props();
 
 	let answer = $derived<RecentAnswer | null>(posted);
 	let step = $derived<'start' | 'code'>(
@@ -100,7 +102,7 @@
 <div class="flex flex-col gap-5" data-testid="recent-sign-in">
 	{#if answer === 'confirmed'}
 		<Alert kind="success" data-testid="recent-sign-in-confirmed">
-			{m.admin_reauth_confirmed()}
+			{confirmedText ?? m.admin_reauth_confirmed()}
 		</Alert>
 	{:else if step === 'start'}
 		{#if failure}<Alert kind="error">{failure}</Alert>{/if}

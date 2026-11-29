@@ -24,3 +24,12 @@ export const RECENT_SIGN_IN_PATHS: readonly string[] = [
 	'/passkey/generate-register-options',
 	'/passkey/verify-registration'
 ];
+
+/** Better Auth's consent route: a yes gives an assistant access, a no gives nothing. */
+export const CONSENT_PATH = '/oauth2/consent';
+
+/** Whether a call to this Better Auth route needs a recent sign-in (the auth hook in auth.ts). */
+export function needsRecentSignIn(path: string, body: unknown): boolean {
+	if (RECENT_SIGN_IN_PATHS.includes(path)) return true;
+	return path === CONSENT_PATH && (body as { accept?: unknown } | undefined)?.accept === true;
+}

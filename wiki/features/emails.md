@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Emails
@@ -16,7 +16,7 @@ Built 2026-11-26: the engine and flows A, B, C, D, E, F and H, with the sign-up 
 
 - `src/lib/server/emails/flows.ts` lists every email with its category and delay; `EMAIL_FLOWS_CONFIG` (optional JSON) overrides categories, delays, turns emails off and sets the tick. The categories of H1 and H2 cannot be overridden: a config that tries is refused when it is loaded, because they decide who gets an issue. Texts are `email_<id>_subject|title|body|action` in `messages/*.json` (ids in lower case), signed `email_signature` ("Equipa {app}").
 - `sendFlowEmail` (`send.ts`) sends one email at most once per key (`email_log`), in the person's language (`email_preference.locale`, set at sign-up), only with consent when it is marketing and the person is not in the marketing pause after E3, and only with the list's opt-in when it is `releases`. Marketing and list emails carry an unsubscribe link and the RFC 8058 one-click headers. A failed send frees its key for the next try. An email can add plain links under its text (notes to pick up again) and keeps one button.
-- Event emails: A1 at sign-up, A5 at the assistant's first note, C1–C3 after a note creation that passes a threshold or the limit, C5 on upgrade, D7 on cancellation, E4 when the person revokes an active connection (a security notice).
+- Event emails: A1 at sign-up, A5 at the assistant's first note, C1–C3 after a note creation that passes a threshold or the limit, C5 on upgrade, D7 on cancellation, E4 when the person revokes an active connection (a security notice), P1 when a passkey is added to the account (a security notice).
 - Timed emails: a scheduler in each app process ticks every minute (default) under a PostgreSQL transaction-level advisory lock, so one instance sends (`runEmailTick` in `engine.ts`). Each tick runs flow A, C4, closes ended team trials, flow F (`team-trial.ts`), the billing clock and flow D (`src/lib/server/billing/subscription.ts`), flow E (`inactivity.ts`), flow B (`weekly.ts`), the queued issues of flow H (`issues.ts`) and the `retention` step, which deletes expired sessions, verification rows and request counters (`src/lib/server/retention.ts`, [decision 0076](../decisions/0076-expired-personal-data-deleted-by-the-tick.md)), and a connection's activity rows older than 30 days ([decision 0096](../decisions/0096-connection-activity-kept-30-days.md)); the issues and `retention` never run in the development tool's tick for one person. Each step runs on its own: a step that throws is logged (`email tick step failed`) and the others still run. `EMAIL_SCHEDULER=off` stops the scheduler in a process.
 - Timed emails of D, E and F go at most 48 hours after they are due, so a scheduler that was down never sends a burst of stale emails; the state changes (day 14 of a failed payment, the end of a period) always happen ([decision 0030](../decisions/0030-categories-of-the-remaining-emails.md)).
 - Consent: a separate box on the sign-in page (off by default), `/settings/data` to change it and to join the list of versions and security notices (the first card of the page, each box with one sentence on what it sends; a person who signed up with a provider, who was never asked, reads that they can give it there), `/email/unsubscribe/<token>` to leave marketing without signing in, and `/email/unsubscribe/<token>?list=releases` to leave that list.
@@ -48,7 +48,7 @@ One transactional email per request ([sign-in](sign-in.md), [decision 0085](../d
 
 ### Categories
 
-Transactional: A1–A4 ([decision 0022](../decisions/0022-first-steps-emails-are-service.md)), C1–C5, D1–D7, D10, D1T–D6T, D8T, E4, F0, F1, F23, F28, F30, F37, S1. Marketing: A5–A9, B1, D8, D9, E1–E3, F3, F7, F14, H1. Their own opt-in list: H2. The choices the brief did not settle are [decision 0030](../decisions/0030-categories-of-the-remaining-emails.md); the PM's review of flow F is [decision 0033](../decisions/0033-email-review-and-team-billing.md).
+Transactional: A1–A4 ([decision 0022](../decisions/0022-first-steps-emails-are-service.md)), C1–C5, D1–D7, D10, D1T–D6T, D8T, E4, F0, F1, F23, F28, F30, F37, P1, S1. Marketing: A5–A9, B1, D8, D9, E1–E3, F3, F7, F14, H1. Their own opt-in list: H2. The choices the brief did not settle are [decision 0030](../decisions/0030-categories-of-the-remaining-emails.md); the PM's review of flow F is [decision 0033](../decisions/0033-email-review-and-team-billing.md).
 
 ### The marketing pause after E3 (decided 2026-11-26, PM)
 
@@ -127,7 +127,7 @@ F0, F1, F23, F28, F30 and F37 are service emails; F3, F7 and F14 are marketing. 
 
 Transactional, in `src/lib/server/admin/emails.ts` ([admin tab](admin.md)):
 
-- **The code to confirm it is you**, when an action of the tab needs a recent sign-in ([decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md)): subject "Your code to confirm it is you on {app}", title "Confirm it is you", "Type this code in the Admin tab to confirm it is you:", the code shown large, "The code works once and expires in 10 minutes." and "If you did not ask for this, you can ignore this email." No link and no button. In the language of the page that asked.
+- **The code to confirm it is you**, when an action of the tab needs a recent sign-in ([decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md)): subject "Your code to confirm it is you on {app}", title "Confirm it is you", "Type this code in the Admin tab to confirm it is you:", the code shown large, "The code works once and expires in 10 minutes." and "If you did not ask for this, you can ignore this email." No link and no button. In the language of the page that asked. The same email serves every recent sign-in, and its intro names where the code is typed: the Admin tab, the Assistants and tokens tab, the Sign-in tab, or "on the page where you are connecting the assistant" for "Allow" at `/connect` ([decision 0101](../decisions/0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md)).
 - **An admin added or removed**, to every admin, the removed one too, each in their own language ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md)): subject "{app}: {email} is now an admin" or "{app}: {email} is no longer an admin"; who did it ("{actor} made {email} an admin of {app}. …", "{actor} removed {email} from the admins of {app}.", or "as the server's configuration says" for `ADMIN_EMAIL`), "Every admin gets this email. If you did not expect this change, look at the admin log in the Admin tab." and the button "Open the Admin tab". The setup wizard's first admin sends none.
 
 ### Send failures (decided 2026-11-28, owner)
@@ -137,6 +137,10 @@ Every `sendMail` names its kind (`sign-in`, a flow id, `team-invitation`, `share
 ### Folder shares (S1)
 
 S1, a service email, when someone shares a folder with a person who has an account ([decision 0049](../decisions/0049-share-acceptance-and-fifth-milestone-answers.md), [decision 0050](../decisions/0050-share-acceptance-as-built.md)): "{owner} wants to share the folder … with you", what the access allows, that the folder stays out of the notebook and away from the assistant until accepted, and that a decline keeps this folder quiet for 30 days. One button, "Accept or decline", to `/shared`. Once per share (key `S1:<share>:<moment it was made>`). Not sent when the person declined the same folder in the last 30 days. An address without an account gets the share invitation email instead, which asks them to accept the folder after signing in.
+
+### A new passkey (P1)
+
+P1, a service email, when a passkey is added to the account ([decision 0101](../decisions/0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md), [sign-in](sign-in.md)): subject "A passkey was added to your {app} account", title "A new passkey on your account", "The passkey "{name}" was added to your account on {when} (Lisbon time).", "If it was you, there is nothing to do." and "If it was not you, remove it now in the Sign-in tab of the settings: it signs in to your account without an email. Also check that nobody else has access to your email." One button, "Open the Sign-in tab", to `/settings/sign-in`; no link or code that signs anyone in. A passkey without a name reads "Passkey without a name". Signed with the shared `email_signature`, as every email. Sent from the `hooks.after` of Better Auth's `/passkey/verify-registration`, after the passkey is stored, in the background (`src/lib/server/sign-in/passkey-email.ts`), once per passkey (key `P1:<passkey id>`), in the person's language. It goes without the marketing consent. A failed send is logged and recorded as a send failure (kind `P1`), and the passkey stays.
 
 ### Flow G: companies
 

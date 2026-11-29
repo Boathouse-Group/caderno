@@ -137,9 +137,10 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0096 A connection's activity kept for 30 days](decisions/0096-connection-activity-kept-30-days.md): the tick's `retention` step deletes `connection_usage` and `connection_change` rows older than the activity view's period, one constant for both.
 - [0097 Product analytics and session replay in PostHog](decisions/0097-product-analytics-and-session-replay-in-posthog.md): on only with `PUBLIC_POSTHOG_KEY`, the slim SDK with no external loading, memory persistence and no cookies, every text, input and content attribute masked in recordings, route ids for every URL, the browser through `/eventos`, an HMAC of the account id, and a server event for sign-ups refused while sign-ups are closed.
 
-- [0098 New access needs a recent sign-in](decisions/0098-new-access-needs-a-recent-sign-in.md): both passkey registration routes refused to a session older than 10 minutes in Better Auth's hook, the same rule for a new API token and a new manual client, the recent sign-in's window on the pages.
+- [0098 New access needs a recent sign-in](decisions/0098-new-access-needs-a-recent-sign-in.md): both passkey registration routes refused to a session older than 10 minutes in Better Auth's hook, the same rule for a new API token and a new manual client, the recent sign-in's window on the pages (consent and rotation added by 0101).
 - [0099 Only the configured admin and the first-setup admin change the installation settings](decisions/0099-only-the-configured-and-first-setup-admins-change-the-installation-settings.md): the email server and provider section is hidden from other admins, and the log row names the groups changed.
 - [0100 Limits on the analytics proxy, and a rebuilt elements chain](decisions/0100-limits-on-the-analytics-proxy-and-a-rebuilt-elements-chain.md): 1 MiB bodies, 20 requests in flight, null-body statuses, `$elements_chain` rebuilt from the kept elements.
+- [0101 Consent and a new client secret need a recent sign-in, and a new passkey sends an email](decisions/0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md): "Allow" at `/connect` and a manual client's new secret behind the recent sign-in's window (Better Auth's consent route too, "Cancel" never), and the service email P1 after a passkey is stored; supersedes 0098 in part.
 
 ## Operations
 
