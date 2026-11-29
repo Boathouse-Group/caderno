@@ -6,6 +6,8 @@ status: accepted
 
 # 0086 Real icon URLs, and brand icons from configuration
 
+Partly superseded on 2026-11-29 by [decision 0103](0103-a-sitemap-and-robots-txt-served-by-routes.md): `robots.txt` is served by a route, so `static/` keeps only the email logo. The icon routes stand as decided here.
+
 ## Context
 
 Claude shows a generic icon for the Caderno connector. It does not use the `icons` of the MCP server info; it very probably asks Google's favicon service for the domain, and that service had no icon for it. On the hosted domain `/favicon.ico` answered 404, and the first `<link rel="icon">` was a `data:` SVG (the build inlined the small file), which favicon crawlers cannot use. Google also wants the icon at a real URL, in a size that is a multiple of 48 px.

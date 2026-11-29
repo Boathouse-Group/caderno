@@ -1158,3 +1158,13 @@ The FAQ's answers grow and fade in over the page transition's 300 ms and close i
 Tests: `tests/e2e/site.e2e.ts`.
 
 Pages: [public site](features/public-site.md), [design system](features/design-system.md).
+
+## [2026-11-29] decision | A sitemap, and robots.txt served by a route
+
+`/sitemap.xml` lists the public pages of the install at absolute addresses on `ORIGIN`, from `PUBLIC_ROUTES` with the guides and templates expanded, the legal pages only on the hosted service and never an invitation; `/robots.txt` is a route with the old file's rules, everything allowed, plus the sitemap's address, and `static/robots.txt` is gone. Closes [#13](https://github.com/Boathouse-Group/caderno/issues/13).
+
+Decisions: [0103](decisions/0103-a-sitemap-and-robots-txt-served-by-routes.md) (new), [0086](decisions/0086-real-icon-urls-and-brand-icons-from-configuration.md) (superseded in part).
+
+Tests: `src/lib/server/site/sitemap.spec.ts` (new) and `tests/e2e/sitemap.e2e.ts` (new).
+
+Pages: [public site](features/public-site.md), [architecture overview](architecture/overview.md), [index](index.md).
