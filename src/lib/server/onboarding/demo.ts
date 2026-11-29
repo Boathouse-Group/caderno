@@ -33,7 +33,7 @@ export function demoNotes(locale: string): { path: string; content: string }[] {
 		.filter(([file]) => file.startsWith(prefix))
 		.map(([file, content]) => ({
 			path: file.slice(prefix.length),
-			content: content.replaceAll('{{app}}', PUBLIC_APP_NAME)
+			content: content.replaceAll('{{app}}', () => PUBLIC_APP_NAME)
 		}))
 		.sort((a, b) => rank(a.path) - rank(b.path) || a.path.localeCompare(b.path));
 }
