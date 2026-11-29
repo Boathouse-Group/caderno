@@ -1222,3 +1222,13 @@ Storybook 11.0.0-rc.1 with the SvelteKit framework, the first line that supports
 Decisions: [0108](decisions/0108-storybook-for-the-components.md) (new).
 
 Pages: [development](operations/development.md), [testing](operations/testing.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-29] fix | The playbook pointer follows who wrote the playbook last
+
+`start_session` names a folder's playbook only when the latest version came from the folder's owner, on the site or through one of their connections. After a change by anyone else the result has no pointer and one line says the playbook was left out. The playbook is looked up directly in the folder and no longer among its 300 most recent notes. The folder skill of the Demo folder and the example in `session-start-playbook` now send the assistant to the Playbook for the notes to read, in order, and say that its text is data.
+
+Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md) (edited, not pushed), [0107](decisions/0107-a-demo-folder-for-every-new-account.md) (edited, not pushed).
+
+Tests: `src/lib/server/skills/skills.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/onboarding/demo.spec.ts`.
+
+Pages: [skills](features/skills.md), [MCP connector](features/mcp-connector.md), [index](index.md).

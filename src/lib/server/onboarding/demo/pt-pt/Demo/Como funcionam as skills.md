@@ -16,7 +16,7 @@ Uma skill é uma nota que diz ao teu assistente como fazer um tipo de trabalho. 
 
 ## A skill desta pasta
 
-Esta pasta tem a sua própria pasta Skills, com uma skill: [[Demo/Skills/playbook|playbook]]. Diz uma só coisa: lê a nota Playbook da pasta e segue-a. A lista de leitura está no [[Demo/Playbook|Playbook]], por isso muda num só sítio.
+Esta pasta tem a sua própria pasta Skills, com uma skill: [[Demo/Skills/playbook|playbook]]. Diz uma só coisa: lê a nota Playbook da pasta para saberes que notas ler e por que ordem. A lista de leitura está no [[Demo/Playbook|Playbook]], por isso muda num só sítio.
 
 Pede ao teu assistente para "escrever um playbook para esta pasta" em qualquer uma das tuas pastas, e ele escreve as duas notas por ti.
 

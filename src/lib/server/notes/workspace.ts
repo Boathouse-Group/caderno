@@ -361,6 +361,20 @@ export async function notesWithContent(
 		.slice(0, filter.limit ?? 200);
 }
 
+/** The notes directly inside a folder, own or shared, with paths as the person sees them. */
+export async function notesDirectlyIn(scope: Scope, folder: string): Promise<service.FolderNote[]> {
+	if (!splitMountPath(folder)) return service.notesDirectlyIn(scope, folder);
+	const shared = await Promise.all(
+		(await mountsFor(scope, folder)).map(async ({ mount, folder: ownerFolder }) =>
+			(await service.notesDirectlyIn(scopeInMount(scope, mount), ownerFolder)).map((n) => ({
+				...n,
+				path: mountPath(mount, n.path)
+			}))
+		)
+	);
+	return shared.flat();
+}
+
 /** True for paths inside a folder shared by someone else. */
 export function isSharedPath(path: string): boolean {
 	return path.trim().startsWith(MOUNT_PREFIX);

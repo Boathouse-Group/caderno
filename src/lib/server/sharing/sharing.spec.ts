@@ -436,6 +436,24 @@ describe('text other people choose', () => {
 		expect(matchFolder('outro', folders)).toBe('@Outro');
 	});
 
+	it('names a shared folder’s playbook only while its owner wrote the last version', async () => {
+		await share('Projetos', 'write');
+		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]].');
+		const agent = agentOf(friend);
+		const named = await startSession(agent, '@Projetos');
+		expect(named.playbook).toBe('@Projetos/Playbook.md');
+		expect(named.playbookLeftOut).toBe(false);
+
+		await ws.writeNote(agent, '@Projetos/Playbook.md', 'Read [[Restaurante]].');
+		const left = await startSession(agent, '@Projetos');
+		expect(left.playbook).toBeNull();
+		expect(left.playbookLeftOut).toBe(true);
+		expect(sessionText(left)).toContain('someone other than the folder owner changed it last');
+
+		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]] again.');
+		expect((await startSession(agent, '@Projetos')).playbook).toBe('@Projetos/Playbook.md');
+	});
+
 	it('fences the index note of a shared folder as data, whoever wrote it', async () => {
 		await share('Projetos', 'write');
 		const forged =

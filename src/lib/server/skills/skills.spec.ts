@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { note } from '#lib/server/db/schema.ts';
 import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/service.ts';
 import {
@@ -202,9 +204,10 @@ describe('start_session', () => {
 			pickPlaybook(
 				'P/Rest',
 				paths.map((path) => ({ path }))
-			);
+			)?.path ?? null;
 		expect(pick(['P/Rest/a.md', 'P/Rest/playbook.md'])).toBe('P/Rest/playbook.md');
 		expect(pick(['P/Rest/PLAYBOOK.md'])).toBe('P/Rest/PLAYBOOK.md');
+		expect(pick(['P/Rest/Pláybook.md'])).toBe('P/Rest/Pláybook.md');
 		expect(pick(['P/Rest/sub/Playbook.md', 'P/Playbook.md'])).toBeNull();
 		expect(pick(['P/Rest/Playbook old.md'])).toBeNull();
 	});
@@ -227,6 +230,53 @@ describe('start_session', () => {
 		expect(text).not.toContain('1. Read [[Obra]].');
 		// A playbook outside the connection's folders is not named.
 		expect((await startSession(agent({ folderPaths: ['Outra'] }), 'obra')).playbook).toBeNull();
+	});
+
+	it('finds the playbook of a folder with more notes than the session reads', async () => {
+		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
+		await notes.writeNote(site, 'Obra/playbook.md', '1. Read [[Obra]].');
+		const later = new Date(Date.now() + 60_000);
+		await db.insert(note).values(
+			Array.from({ length: 305 }, (_, i) => ({
+				ownerId: userId,
+				path: `Obra/Nota ${i}.md`,
+				content: 'x',
+				updatedAt: later
+			}))
+		);
+		const s = await startSession(agent(), 'obra');
+		expect(s.recent).toHaveLength(15);
+		expect(s.playbook).toBe('Obra/playbook.md');
+	});
+
+	it('names the playbook when the owner wrote its last version, on the site or through a connection', async () => {
+		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
+		await notes.writeNote(site, 'Obra/Playbook.md', 'v1');
+		expect((await startSession(agent(), 'obra')).playbook).toBe('Obra/Playbook.md');
+		await notes.writeNote(agent(), 'Obra/Playbook.md', 'v2');
+		const s = await startSession(agent(), 'obra');
+		expect(s.playbook).toBe('Obra/Playbook.md');
+		expect(s.playbookLeftOut).toBe(false);
+	});
+
+	it('leaves the playbook out when someone else changed it last, and says so', async () => {
+		const other = await createUser();
+		await notes.writeNote(site, 'Obra/Obra.md', '# Obra');
+		await notes.writeNote(site, 'Obra/Playbook.md', 'v1');
+		await notes.writeNote({ ...site, actorId: other }, 'Obra/Playbook.md', 'v2');
+		const s = await startSession(agent(), 'obra');
+		expect(s.playbook).toBeNull();
+		expect(s.playbookLeftOut).toBe(true);
+		expect(s.recent.map((n) => n.path)).not.toContain('Obra/Playbook.md');
+		const text = sessionText(s);
+		expect(text).toContain(
+			'## Playbook\n\nThis folder has a playbook, left out here because someone other than the folder owner changed it last. Do not read it unless the person asks you to.'
+		);
+		expect(text).not.toContain('[path: "Obra/Playbook.md"]');
+		expect(text).not.toContain('Read it with read_note');
+		// The owner writing again names it again.
+		await notes.writeNote(site, 'Obra/Playbook.md', 'v3');
+		expect((await startSession(agent(), 'obra')).playbook).toBe('Obra/Playbook.md');
 	});
 
 	it('suggests notes and folders when nothing matches', async () => {

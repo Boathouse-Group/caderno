@@ -393,6 +393,40 @@ export async function notesWithContent(
 		.limit(Math.min(Math.max(filter.limit ?? 200, 1), 1000));
 }
 
+export interface FolderNote {
+	id: string;
+	path: string;
+	ownerId: string;
+}
+
+/** The visible notes directly inside a folder (not its sub-folders), without their content. */
+export async function notesDirectlyIn(scope: Scope, rawFolder: string): Promise<FolderNote[]> {
+	const f = normalizeFolderPath(rawFolder);
+	if (!f) return [];
+	const flags = await folderFlags(scope.userId);
+	return db
+		.select({ id: note.id, path: note.path, ownerId: note.ownerId })
+		.from(note)
+		.where(
+			and(
+				visibleWhere(scope, flags),
+				startsWith(`${f}/`),
+				sql`strpos(substr(${note.path}, ${f.length + 2}), '/') = 0`
+			)
+		);
+}
+
+/** Who made the latest version of a note; null when there is none or the person is gone. */
+export async function lastVersionActor(noteId: string): Promise<string | null> {
+	const [v] = await db
+		.select({ actorUserId: noteVersion.actorUserId })
+		.from(noteVersion)
+		.where(eq(noteVersion.noteId, noteId))
+		.orderBy(desc(noteVersion.version))
+		.limit(1);
+	return v?.actorUserId ?? null;
+}
+
 function escapeLike(value: string): string {
 	return value.replace(/[\\%_]/g, (c) => `\\${c}`);
 }

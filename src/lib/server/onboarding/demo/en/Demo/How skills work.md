@@ -16,7 +16,7 @@ A skill is a note that tells your assistant how to do a kind of work. It lives d
 
 ## This folder's skill
 
-This folder has its own Skills folder, with one skill: [[Demo/Skills/playbook|playbook]]. It says only one thing: read the folder's Playbook note and follow it. The reading list itself is in the [[Demo/Playbook|Playbook]], so it changes in one place.
+This folder has its own Skills folder, with one skill: [[Demo/Skills/playbook|playbook]]. It says only one thing: read the folder's Playbook note for the notes to read, in order. The reading list itself is in the [[Demo/Playbook|Playbook]], so it changes in one place.
 
 Ask your assistant to "write a playbook for this folder" in any of your folders, and it writes both notes for you.
 
