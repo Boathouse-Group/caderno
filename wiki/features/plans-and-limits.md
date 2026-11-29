@@ -72,7 +72,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 - Only the creation of new notes is blocked, with a clear message.
 - The recycle bin does not count toward the limit ([versions and activity](versions-and-activity.md)); deleting a note frees its place.
 - Notes in folders shared with someone count for the folder's owner, not for the recipient.
-- Notes from a starter vault and the product's base skills do not count.
+- Notes from a starter vault and the product's base skills do not count. A person's copy of a base skill is a note and counts ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md)).
 - Each accepted invitation raises the limit, up to a ceiling.
 - The connector warns the assistant in one factual line when the person reaches two configured thresholds before the limit.
 - The plans defined so far: a free plan (limits on notes, assistants, history window and shared folders), a personal plan (unlimited, longer history) and the team plan ([teams](teams.md)). Their sizes live in the hosted configuration (decided 2026-11-26, PM).

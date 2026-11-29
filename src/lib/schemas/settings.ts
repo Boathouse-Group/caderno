@@ -17,6 +17,9 @@ export const newSkillSchema = z.object({
 	folder: z.string().default('')
 });
 
+/** A built-in skill, by name: to edit it as the person's own copy, or to go back to it. */
+export const baseSkillSchema = z.object({ name: z.string().trim().min(1).max(64) });
+
 export const versionSchema = z.object({ version: z.coerce.number().int().min(1) });
 
 export const trashItemSchema = z.object({ id: z.uuid() });

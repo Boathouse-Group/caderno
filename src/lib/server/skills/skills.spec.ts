@@ -12,7 +12,17 @@ import {
 import { connectorInstructions } from '#lib/server/mcp/instructions.ts';
 import { fence, quoted } from '#lib/server/mcp/fence.ts';
 import { skillDirs } from '#lib/server/mcp/skills-extension.ts';
-import { baseSkills, getSkill, listSkills, skillOrigin, skillSlug, type Skill } from './skills';
+import {
+	baseCopyContent,
+	baseCopyPath,
+	baseSkills,
+	getSkill,
+	listSkills,
+	newerDefault,
+	skillOrigin,
+	skillSlug,
+	type Skill
+} from './skills';
 
 let userId: string;
 let site: Scope;
@@ -77,6 +87,56 @@ describe('skills', () => {
 		expect(scoped).not.toContain('note-conventions'.concat('-x'));
 		const all = (await listSkills(agent())).map((s) => s.name);
 		expect(all).not.toContain('secret');
+	});
+
+	it("serves one skill per built-in name: the person's copy when there is one", async () => {
+		const base = baseSkills.find((s) => s.name === 'note-conventions')!;
+		const content = baseCopyContent('note-conventions')!;
+		expect(content).toMatch(
+			/^---\nname: note-conventions\n[\s\S]*\ndefault-version: "[0-9a-f]{12}"\n---\n/
+		);
+		expect(baseCopyContent('nope')).toBeNull();
+		await notes.writeNote(site, baseCopyPath('note-conventions'), content, { expectedVersion: 0 });
+
+		const skills = await listSkills(agent());
+		const named = skills.filter((s) => s.name === 'note-conventions');
+		expect(named).toHaveLength(1);
+		const copy = named[0];
+		expect([copy.kind, copy.path, copy.replacesBase]).toEqual([
+			'user',
+			'Skills/note-conventions.md',
+			true
+		]);
+		expect(copy.body).toBe(base.body);
+		expect(newerDefault(copy, base)).toBe(false);
+		expect(skillOrigin(copy)).toBe('yours, replaces the built-in one; Skills/note-conventions.md');
+		expect(skillDirs(skills).filter((d) => d.endsWith('/note-conventions'))).toEqual([
+			'user/note-conventions'
+		]);
+		const text = connectorInstructions(agent(), skills);
+		expect(text.match(/^- note-conventions /gm)).toHaveLength(1);
+		expect(text).toContain('- note-conventions [yours, replaces the built-in one;');
+		expect((await getSkill(agent(), 'note-conventions')).path).toBe('Skills/note-conventions.md');
+
+		// A copy made from an older default says so; one written by hand never does.
+		expect(newerDefault({ ...copy, defaultVersion: '000000000000' }, base)).toBe(true);
+		expect(newerDefault({ ...copy, defaultVersion: null }, base)).toBe(false);
+		// An unquoted all-digit version, as a person may leave it, still counts.
+		await notes.writeNote(
+			site,
+			'Skills/note-conventions.md',
+			content.replace(/default-version: .*/, 'default-version: 000000000000')
+		);
+		const digits = (await listSkills(agent())).find((s) => s.name === 'note-conventions')!;
+		expect(newerDefault(digits, base)).toBe(true);
+
+		// A connection that cannot see Skills/ gets the built-in text.
+		const scoped = await listSkills(agent({ folderPaths: ['Work'] }));
+		expect(scoped.find((s) => s.name === 'note-conventions')?.source).toBe('base');
+
+		// Back to the default: the copy goes to the recycle bin and the built-in skill returns.
+		await notes.deleteNote(site, 'Skills/note-conventions.md');
+		expect((await getSkill(agent(), 'note-conventions')).source).toBe('base');
 	});
 
 	it('indexes skills in the connector instructions', async () => {
@@ -189,6 +249,8 @@ describe('where skills come from', () => {
 		updatedAt: null,
 		source: 'share',
 		sourceName: 'Ana',
+		defaultVersion: null,
+		replacesBase: false,
 		...over
 	});
 

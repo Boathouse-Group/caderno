@@ -18,7 +18,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [API tokens](features/api-tokens.md): scoped tokens for agents without OAuth.
 - [Private folders and protected notes](features/private-folders-and-protected-notes.md): content that agents cannot see or cannot change.
 - [Folder sharing](features/folder-sharing.md): sharing a folder with another user, who accepts or declines it, without re-sharing in v1.
-- [Skills](features/skills.md): skills as notes, their kinds and three delivery layers.
+- [Skills](features/skills.md): skills as notes, their kinds and three delivery layers, the built-in skills for note practice, and editing a built-in skill as one's own copy.
 - [Teams](features/teams.md): the team plan, its space, administration, audit log and trial.
 - [Versions and activity](features/versions-and-activity.md): a version per write, the recycle bin, restore and per-connection activity.
 - [Export and import](features/export-import.md): zip, single note and PDF export, zip import, and deleting one's own account from the same tab.
@@ -145,6 +145,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0103 A sitemap, and robots.txt served by a route](decisions/0103-a-sitemap-and-robots-txt-served-by-routes.md): `/sitemap.xml` from `PUBLIC_ROUTES` on `ORIGIN`, one address per page, the legal pages only on the hosted service; `/robots.txt` still allows everything and names the sitemap; supersedes 0086 in part.
 - [0104 A person deletes their own account in the settings](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md): "Your data" leads to a page that offers the export, says what goes and stays, and deletes with the script's code after a recent sign-in, the typed email and a second question; refusals as advice, the goodbye page and a service email; every deletion also clears the sign-in code, the saved allow list's entry, the setup address and the account's id in the admin log, and keeps a labelled SHA-256 of the id for 30 days to delete it again after a backup restore (`--redelete-from-hashes`); supersedes 0081 and 0089 in part.
 - [0105 Built-in skills for note practice, and the playbook pointer](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md): `note-conventions` with one primary note per topic, MOCs and sub-notes past about 15,000 characters and reading the MOC first; the new `session-start-playbook`; `save-session-decisions` integrating, propagating and keeping "Where the work is"; a playbook is the note named `Playbook` directly in the folder, and `start_session` names it by path as data.
+- [0106 A built-in skill edited as the person's own copy](decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md): "Edit" makes `Skills/<name>.md` from the shipped file with its `default-version`, the copy replaces the built-in skill everywhere under one label, it counts like any note, "Back to the default" moves it to the recycle bin, and a changed shipped file shows "a newer default exists" without merging.
 
 ## Operations
 

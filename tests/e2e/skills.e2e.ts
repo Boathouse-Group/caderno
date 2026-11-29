@@ -106,3 +106,99 @@ test('skills reach the assistant by tools, instructions and the skills extension
 		await client.close();
 	});
 });
+
+test('a person edits a built-in skill as their own copy and goes back to the default', async ({
+	page,
+	baseURL
+}) => {
+	const serverUrl = new URL('/mcp', baseURL);
+	await signUp(page, `e2e-skill-copy-${Date.now()}@example.test`);
+	const provider = new BrowserOAuthProvider(callbacks.url, 'E2E skill copy client');
+	const url = await startAuthorization(serverUrl, provider);
+	const cb = await authorizeInBrowser(page, callbacks, url, {
+		name: 'Skill copy test',
+		access: 'write',
+		folders: 'all'
+	});
+	await finishAuthorization(serverUrl, provider, cb);
+	const card = page.getByTestId('base-skill').filter({ hasText: 'note-conventions' });
+	const label = '- note-conventions [yours, replaces the built-in one; Skills/note-conventions.md]';
+
+	await test.step('"Edit" makes the copy and opens it', async () => {
+		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
+		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+		await card.getByRole('button', { name: 'Edit' }).click();
+		await expect(page).toHaveURL(/\/notes\/Skills\/note-conventions\.md$/);
+		await expect(page.getByTestId('note-content')).toContainText('One primary note per topic');
+
+		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
+		await expect(card.getByTestId('base-skill-state')).toHaveText('Your copy');
+		await expect(card.getByRole('link', { name: 'Open your copy' })).toBeVisible();
+		// The copy is listed with the built-in skills only.
+		await expect(page.getByTestId('skill-card')).toHaveCount(0);
+		await expect(card.getByTestId('base-skill-newer')).toHaveCount(0);
+	});
+
+	await test.step('the assistant gets one skill under the name: the copy, labelled as yours', async () => {
+		const client = await connect(serverUrl, provider);
+		expect(client.getInstructions()).toContain(label);
+		expect(client.getInstructions()).not.toContain('- note-conventions [built in]');
+		const listed = textOf(await client.callTool({ name: 'list_skills', arguments: {} }));
+		expect(listed.match(/^- note-conventions /gm)).toHaveLength(1);
+		await client.callTool({
+			name: 'edit_note',
+			arguments: { path: 'Skills/note-conventions.md', content: '\nWrite dates as 29/11/2026.\n' }
+		});
+		const skill = textOf(
+			await client.callTool({ name: 'get_skill', arguments: { name: 'note-conventions' } })
+		);
+		expect(skill).toContain('source: yours, replaces the built-in one');
+		expect(skill).toContain('Write dates as 29/11/2026.');
+		const { skills: entries } = await new SkillsClient(client).list();
+		expect(entries.filter((s) => s.frontmatter.name === 'note-conventions')).toHaveLength(1);
+
+		// A copy made from an older default: the page says a newer default exists.
+		const note = textOf(
+			await client.callTool({
+				name: 'read_note',
+				arguments: { path: 'Skills/note-conventions.md' }
+			})
+		);
+		const content = note.split('\n').slice(2, -1).join('\n');
+		await client.callTool({
+			name: 'write_note',
+			arguments: {
+				path: 'Skills/note-conventions.md',
+				content: content.replace(/default-version: .*/, 'default-version: "000000000000"')
+			}
+		});
+		await client.close();
+		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
+		await expect(card.getByTestId('base-skill-newer')).toBeVisible();
+	});
+
+	await test.step('"Back to the default" asks first, then moves the copy to the recycle bin', async () => {
+		await card.getByRole('button', { name: 'Back to the default' }).click();
+		const dialog = page.getByRole('alertdialog');
+		await expect(dialog).toHaveAccessibleName('Go back to the built-in note-conventions?');
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(card.getByTestId('base-skill-state')).toHaveText('Your copy');
+
+		await card.getByRole('button', { name: 'Back to the default' }).click();
+		await dialog.getByRole('button', { name: 'Back to the default' }).click();
+		await expect(
+			page.getByText('note-conventions is back to the default. Your copy is in the recycle bin.')
+		).toBeVisible();
+		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+
+		const client = await connect(serverUrl, provider);
+		expect(client.getInstructions()).toContain('- note-conventions [built in]');
+		expect(client.getInstructions()).not.toContain(label);
+		await client.close();
+
+		await page.goto('/trash', { waitUntil: 'networkidle' });
+		await expect(
+			page.getByTestId('trash-item').filter({ hasText: 'note-conventions.md' })
+		).toBeVisible();
+	});
+});

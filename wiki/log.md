@@ -1194,3 +1194,13 @@ Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playb
 Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`.
 
 Pages: [skills](features/skills.md), [MCP connector](features/mcp-connector.md), [glossary](product/glossary.md), [index](index.md).
+
+## [2026-11-29] feature | Built-in skills can be edited as the person's own copy
+
+On `/settings/skills` each built-in skill says "Default" or "Your copy". "Edit" creates `Skills/<name>.md` from the shipped file with `default-version` in its front matter and opens it; "Back to the default" asks first and moves the copy to the recycle bin. `listSkills` drops a built-in skill that a general skill of the person's replaces, so the instructions, `list_skills`, `get_skill`, `start_session` and the Skills over MCP catalogue carry one skill, labelled `yours, replaces the built-in one`. The copy counts like any note. A copy made from an older shipped file shows that a newer default exists. Closes [#4](https://github.com/Boathouse-Group/caderno/issues/4).
+
+Decisions: [0106](decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md) (new).
+
+Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`.
+
+Pages: [skills](features/skills.md), [plans and limits](features/plans-and-limits.md), [index](index.md).

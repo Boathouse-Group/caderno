@@ -20,7 +20,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - `Skills/<name>.md` at the top of the notebook is a **user skill**: it applies everywhere.
 - `<folder>/Skills/<name>.md` is a **per-folder skill**: the rules of that folder and of its sub-folders.
 - Front matter `name` (turned into lowercase with hyphens) and `description` (one sentence on when to use it) follow the Agent Skills format. Without them, the name comes from the file name and the description from the first paragraph.
-- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions`, `session-start-playbook` and `welcome-interview` ([onboarding](onboarding.md)). They are in English, the same text for every account. A user skill with the same name replaces a base skill.
+- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions`, `session-start-playbook` and `welcome-interview` ([onboarding](onboarding.md)). They are in English, the same text for every account. A user skill with the same name replaces a base skill: the assistant gets only the person's one, labelled `yours, replaces the built-in one` ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md)).
 
 ### Good note practice ([decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md))
 
@@ -40,13 +40,24 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 
 ### Sources and labels ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md))
 
-- Every skill carries its source: `built in`, `yours` (the person's own notebook), `folder shared by "<name>"` (accepted by the person) or `team "<name>"`. The instructions, `list_skills`, `get_skill` and `start_session` show the label; names are quoted.
+- Every skill carries its source: `built in`, `yours` (the person's own notebook; `yours, replaces the built-in one` for a copy of a built-in skill), `folder shared by "<name>"` (accepted by the person) or `team "<name>"`. The instructions, `list_skills`, `get_skill` and `start_session` show the label; names are quoted.
 - Skills are the only text presented as instructions. An index note or any other note, in the person's notebook or in a mount, reaches the assistant as fenced data.
 - A shared skill is accepted as the exact text the assistant will receive: `/shared` shows the raw `SKILL.md` (front matter and body), not a rendered view that would hide HTML comments, raw HTML or link definitions.
 
 ### On the site
 
-`/settings/skills` lists the person's skills, creates a new one (name, when to use it, everywhere or for one folder) as a note from a template and opens it, and shows the built-in skills. Editing a built-in skill, with a personal copy and a way back to the default, is tracked in [#4](https://github.com/Boathouse-Group/caderno/issues/4).
+`/settings/skills` lists the person's skills, creates a new one (name, when to use it, everywhere or for one folder) as a note from a template and opens it, and shows the built-in skills.
+
+### Editing a built-in skill ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md))
+
+- Each built-in skill shows "Default" or "Your copy", with the default text behind its name.
+- "Edit" creates the person's copy, `Skills/<name>.md`, from the shipped file with `default-version: "<hash>"` added to its front matter, and opens it; an existing copy just opens. The shipped file never changes.
+- The copy is a normal note: versions, scope and private folders apply, and it counts toward the note limit and the storage cap. A connection that cannot see `Skills/` gets the built-in text.
+- "Back to the default" asks first, then moves the copy to the recycle bin, where it can be restored; the built-in skill is served again at once.
+- When the shipped file changed after the copy was made, the card says that a newer default exists. Nothing merges.
+- A copy is listed with the built-in skills only, so "Your skills" shows the person's other skills.
+
+Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`.
 
 ## Open questions
 

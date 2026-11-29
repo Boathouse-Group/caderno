@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { splitFrontmatter, noteNameFromPath } from '#lib/markdown/extract.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
@@ -39,7 +40,17 @@ export interface Skill {
 	source: 'base' | 'own' | 'share' | 'team';
 	/** The sharer's name, or the team's name. */
 	sourceName: string | null;
+	/**
+	 * A built-in skill: a short hash of its shipped file. A person's copy: the hash of the
+	 * built-in text it was copied from (front matter `default-version`), when it says so.
+	 */
+	defaultVersion: string | null;
+	/** A general skill of the person's that has a built-in skill's name, and replaces it. */
+	replacesBase: boolean;
 }
+
+/** Front matter key that records which built-in text a person's copy started from. */
+export const DEFAULT_VERSION_KEY = 'default-version';
 
 /** "Arranque do Projeto!" -> "arranque-do-projeto". */
 export function skillSlug(text: string): string {
@@ -65,7 +76,7 @@ function firstParagraph(body: string): string {
 function fromContent(
 	content: string,
 	fallbackName: string
-): Pick<Skill, 'name' | 'description' | 'body'> {
+): Pick<Skill, 'name' | 'description' | 'body' | 'defaultVersion'> {
 	const { frontmatter, body } = splitFrontmatter(content);
 	const name =
 		typeof frontmatter.name === 'string' && frontmatter.name.trim()
@@ -75,20 +86,60 @@ function fromContent(
 		typeof frontmatter.description === 'string' && frontmatter.description.trim()
 			? frontmatter.description.trim()
 			: firstParagraph(body);
-	return { name, description, body: body.trim() };
+	// YAML reads an unquoted all-digit hash as a number.
+	const version = frontmatter[DEFAULT_VERSION_KEY];
+	const defaultVersion =
+		typeof version === 'string' || typeof version === 'number' ? String(version).trim() : '';
+	return { name, description, body: body.trim(), defaultVersion: defaultVersion || null };
 }
 
-export const baseSkills: Skill[] = Object.entries(baseFiles)
-	.map(([file, content]) => ({
-		...fromContent(content, noteNameFromPath(file)),
-		kind: 'base' as const,
-		folder: null,
-		path: null,
-		updatedAt: null,
-		source: 'base' as const,
-		sourceName: null
-	}))
-	.sort((a, b) => a.name.localeCompare(b.name));
+/** A short hash of a built-in skill's shipped file: it changes whenever the file does. */
+function versionOf(content: string): string {
+	return createHash('sha256').update(content).digest('hex').slice(0, 12);
+}
+
+const baseEntries = Object.entries(baseFiles)
+	.map(([file, content]) => {
+		const skill: Skill = {
+			...fromContent(content, noteNameFromPath(file)),
+			kind: 'base',
+			folder: null,
+			path: null,
+			updatedAt: null,
+			source: 'base',
+			sourceName: null,
+			defaultVersion: versionOf(content),
+			replacesBase: false
+		};
+		return { skill, content };
+	})
+	.sort((a, b) => a.skill.name.localeCompare(b.skill.name));
+
+export const baseSkills: Skill[] = baseEntries.map((e) => e.skill);
+
+/** The path of a person's copy of a built-in skill. */
+export function baseCopyPath(name: string): string {
+	return `${SKILLS_FOLDER}/${name}.md`;
+}
+
+/**
+ * The note a person's copy of a built-in skill starts from: the shipped file as it is, with
+ * the version of the default it was copied from added to its front matter.
+ */
+export function baseCopyContent(name: string): string | null {
+	const entry = baseEntries.find((e) => e.skill.name === name);
+	if (!entry) return null;
+	const line = `${DEFAULT_VERSION_KEY}: "${entry.skill.defaultVersion}"`;
+	const { content } = entry;
+	return /^---\n[\s\S]*?\n---\n/.test(content)
+		? content.replace(/^---\n([\s\S]*?)\n---\n/, (_, fm: string) => `---\n${fm}\n${line}\n---\n`)
+		: `---\n${line}\n---\n\n${content}`;
+}
+
+/** Whether the built-in default changed since a person's copy was made from it. */
+export function newerDefault(copy: Skill, base: Skill): boolean {
+	return copy.defaultVersion !== null && copy.defaultVersion !== base.defaultVersion;
+}
 
 /** The folder a skill note applies to: '' for `Skills/x.md`, 'Work' for `Work/Skills/x.md`. */
 export function skillFolderOf(path: string): string | null {
@@ -112,7 +163,8 @@ async function notebookSkills(scope: Scope): Promise<Skill[]> {
 			path: n.path,
 			updatedAt: n.updatedAt,
 			source: 'own',
-			sourceName: null
+			sourceName: null,
+			replacesBase: false
 		});
 	}
 	own.sort(
@@ -153,11 +205,20 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 	return result;
 }
 
-/** Every active skill the scope can see: base, own, and accepted ones from shared folders. */
+/**
+ * Every active skill the scope can see: base, own, and accepted ones from shared folders. A
+ * general skill of the person's with a built-in skill's name replaces it, so the assistant
+ * gets one skill under that name.
+ */
 export async function listSkills(scope: Scope): Promise<Skill[]> {
-	const own = await notebookSkills(scope);
+	const own = (await notebookSkills(scope)).map((s) =>
+		s.kind === 'user' && baseSkills.some((b) => b.name === s.name)
+			? { ...s, replacesBase: true }
+			: s
+	);
 	const shared = (await sharedSkills(scope)).filter((s) => s.accepted).flatMap((s) => s.skills);
-	return [...baseSkills, ...own, ...shared];
+	const base = baseSkills.filter((b) => !own.some((s) => s.replacesBase && s.name === b.name));
+	return [...base, ...own, ...shared];
 }
 
 /** Finds a skill by name or by note path. A name shared by several skills needs the path. */
@@ -208,6 +269,7 @@ export function skillOrigin(skill: Skill): string {
 	);
 	if (skill.source === 'share') return `folder shared by ${name}, accepted by the user; ${where}`;
 	if (skill.source === 'team') return `team ${name}; ${where}`;
+	if (skill.replacesBase) return `yours, replaces the built-in one; ${where}`;
 	return `yours; ${where}`;
 }
 
