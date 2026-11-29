@@ -1266,3 +1266,11 @@ Pages: [testing](operations/testing.md), [index](index.md).
 Decisions: [0108](decisions/0108-storybook-for-the-components.md) (edited, not pushed).
 
 Pages: [development](operations/development.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-29] fix | Decision 0031 no longer links to an issue
+
+The issue link added to the accepted decision 0031 is removed; the link stays on [plans and limits](features/plans-and-limits.md).
+
+Decisions: [0031](decisions/0031-simulated-billing-state.md).
+
+Pages: [index](index.md).
