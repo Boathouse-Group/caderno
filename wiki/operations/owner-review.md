@@ -38,14 +38,14 @@ Each page says "PM, to be reviewed by the owner" in its origin.
 
 ## What is missing, and why
 
-- **Payments.** Checkout, renewals and failures are simulated; no payment provider or key exists. Stripe needs the owner's account and keys, and the prices, which stay outside the repository. Until then the hosted service turns every checkout off by configuration ([plans and limits](../features/plans-and-limits.md), [decision 0077](../decisions/0077-team-checkout-by-configuration.md)).
+- **Payments.** Checkout, renewals and failures are simulated; no payment provider or key exists. Stripe needs the owner's account and keys, and the prices, which stay outside the repository. Until then the hosted service turns every checkout off by configuration ([plans and limits](../features/plans-and-limits.md), [decision 0077](../decisions/0077-team-checkout-by-configuration.md)). Tracked in [#14](https://github.com/Boathouse-Group/caderno/issues/14).
 - **Legal texts.** The privacy policy and the terms are final for the hosted service and published without a legal review, by the owner's decision ([public site](../features/public-site.md)). A lawyer may still read them; both texts say that an important change is announced by email before it applies.
 - **Public deploy.** Nothing is deployed. It needs the hosting choice, the domain, an SMTP provider, the production secrets and the plan configuration; CI already publishes a private image.
 - **The name.** The name is Caderno ([decision 0054](../decisions/0054-product-name-caderno.md)), with the domain caderno.io. The brand still comes from configuration ([decision 0011](../decisions/0011-brand-from-configuration.md)); what remains is pointing the domain at the public deploy and using the name in the directory listings.
-- **Directory submissions.** Ready but not submitted; they need the public deploy, the legal texts and the owner's accounts ([directory listing](directory-listing.md)).
+- **Directory submissions.** Ready but not submitted; they need the public deploy, the legal texts and the owner's accounts ([directory listing](directory-listing.md)). Tracked in [#15](https://github.com/Boathouse-Group/caderno/issues/15).
 - **Repository.** It moved to `Boathouse-Group/caderno` ([decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)) and stays private until the owner makes it public. The contribution, security and conduct files are at its root ([README](../../README.md)).
 - **A valid certificate for the review address.** The development server uses a self-signed certificate, so passkeys and MCP clients that do not trust it do not work there; a review address with a real certificate is the owner's decision.
-- **Later phases.** Excalidraw, real Google credentials, moving folders on the site, and several providers at once are not in v1.
+- **Later phases.** Excalidraw ([#29](https://github.com/Boathouse-Group/caderno/issues/29)), real Google credentials ([#17](https://github.com/Boathouse-Group/caderno/issues/17)), moving folders on the site ([#27](https://github.com/Boathouse-Group/caderno/issues/27)), and several providers at once ([#31](https://github.com/Boathouse-Group/caderno/issues/31)) are not in v1.
 
 ## Related
 

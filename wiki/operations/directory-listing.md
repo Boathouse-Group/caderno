@@ -1,6 +1,6 @@
 # Directory listing (Claude and ChatGPT)
 
-Readiness for the Claude connectors directory and the ChatGPT apps directory, and what a Google Connected Console listing would need (below). Nothing is submitted: submission needs the hosted service live on its final domain and the owner's accounts. Requirements were read from the official pages on 2026-11-26 (Anthropic: claude.com/docs/connectors and the Anthropic Software Directory Policy; OpenAI: developers.openai.com/apps-sdk); they change, so check again before submitting.
+Readiness for the Claude connectors directory and the ChatGPT apps directory, and what a Google Connected Console listing would need (below). Nothing is submitted: submission needs the hosted service live on its final domain and the owner's accounts. Tracked in [#15](https://github.com/Boathouse-Group/caderno/issues/15). Requirements were read from the official pages on 2026-11-26 (Anthropic: claude.com/docs/connectors and the Anthropic Software Directory Policy; OpenAI: developers.openai.com/apps-sdk); they change, so check again before submitting.
 
 ## Technical requirements
 
@@ -66,7 +66,7 @@ Negative:
 
 ## Google Connected Console (owner decision, not in v1)
 
-Gemini, Antigravity and Gemini Enterprise connect today without a listing, through the [guides](../features/onboarding.md) and [manual OAuth clients](../features/connections-and-oauth.md). A listing in Google's Connected Console, next to the Claude and ChatGPT directories, is the owner's decision and is not part of v1. What it needs, as surveyed on 2026-11-26:
+Gemini, Antigravity and Gemini Enterprise connect today without a listing, through the [guides](../features/onboarding.md) and [manual OAuth clients](../features/connections-and-oauth.md). A listing in Google's Connected Console, next to the Claude and ChatGPT directories, is the owner's decision and is not part of v1. Tracked in [#16](https://github.com/Boathouse-Group/caderno/issues/16). What it needs, as surveyed on 2026-11-26:
 
 | Requirement                         | Status                                                                                                    |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------- |

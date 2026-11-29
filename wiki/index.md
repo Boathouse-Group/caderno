@@ -26,7 +26,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [i18n](features/i18n.md): Portuguese (pt-PT) and English from day one, the browser's language by default, the language switch in the footer.
 - [Plans and limits](features/plans-and-limits.md): the behaviour of limits, the team trial and payments, with no numbers.
 - [Emails](features/emails.md): SMTP emails and the lifecycle flows A to H, their categories and how to send an issue.
-- [Visuals](features/visuals.md): Mermaid in v1, Excalidraw in phase 2, no attachments.
+- [Visuals](features/visuals.md): Mermaid in v1, Excalidraw in phase 2 ([#29](https://github.com/Boathouse-Group/caderno/issues/29)), no attachments.
 - [Self-hosting](features/self-hosting.md): one-command install and a first-run setup wizard.
 - [Admin tab](features/admin.md): accounts (counts only), suspension, sign-ups, admins, limits, status and the admin log, every change behind a recent sign-in.
 - [Design system](features/design-system.md): the "Celeste, Marinho e Sol, form C" tokens, typography, the Passagem logo, the theme file and the ui-sdk components of the visual identity.

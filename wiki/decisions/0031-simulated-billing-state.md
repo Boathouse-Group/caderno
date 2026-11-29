@@ -20,7 +20,7 @@ Flow D reacts to renewals, failed payments, cancellations and the end of a paid 
 
 ## Consequences
 
-- The real provider (Stripe) can later write the same states from its webhooks, and flow D stays as it is.
+- The real provider ([Stripe](https://github.com/Boathouse-Group/caderno/issues/14)) can later write the same states from its webhooks, and flow D stays as it is.
 - End-to-end tests move time by changing dates in the database, then run the scheduler through the development endpoint.
 
 ## Alternatives considered

@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Versions and activity
@@ -33,7 +33,7 @@ Built 2026-11-26 and proved by `tests/e2e/history.e2e.ts` and `src/lib/server/no
 - How long the recycle bin keeps items before purging them.
 - Whether versions of very frequent small edits are merged.
 - What the activity view shows for writes made by the person in the web app (today: only in each note's history).
-- A visual diff between versions (phase 2).
+- A visual diff between versions (phase 2): [#30](https://github.com/Boathouse-Group/caderno/issues/30).
 
 ## Related
 

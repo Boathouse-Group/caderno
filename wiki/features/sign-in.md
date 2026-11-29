@@ -10,7 +10,7 @@ updated: 2026-11-29
 
 People sign in without a password: with the code or the link of a sign-in email, with Google or another OpenID Connect provider when the instance configures one, or with a passkey they added in the settings.
 
-Progress (2026-11-26): all three methods work end to end, including the return to an assistant authorization. Google is ready by configuration and proved against a test provider; no Google credentials are configured yet. Since 2026-11-28 the sign-in email carries a code first and the link second ([decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md)).
+Progress (2026-11-26): all three methods work end to end, including the return to an assistant authorization. Google is ready by configuration and proved against a test provider; no Google credentials are configured yet, tracked in [#17](https://github.com/Boathouse-Group/caderno/issues/17). Since 2026-11-28 the sign-in email carries a code first and the link second ([decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md)).
 
 ## Behaviour
 
@@ -45,8 +45,8 @@ Progress (2026-11-26): all three methods work end to end, including the return t
 
 ## Open questions
 
-- Whether to offer passkeys in the email field's autofill (conditional UI).
-- Whether one instance needs more than one sign-in provider.
+- Whether to offer passkeys in the email field's autofill (conditional UI): [#34](https://github.com/Boathouse-Group/caderno/issues/34).
+- Whether one instance needs more than one sign-in provider: [#31](https://github.com/Boathouse-Group/caderno/issues/31).
 - "End other sessions" in the Sign-in tab, so that a person who removes a passkey they did not add also ends the session that added it: [issue #1](https://github.com/Boathouse-Group/caderno/issues/1).
 
 ## Related

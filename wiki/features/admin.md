@@ -38,7 +38,7 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 
 ### Sign-ups
 
-- One switch, "Anyone can sign up", and the allow list (emails and `@domain`). The database holds them once an admin saves; until then `SIGNUPS` and `SIGNUP_ALLOW` give the first value and the section says so ([decision 0091](../decisions/0091-sign-ups-held-in-the-database.md)). Every sign-up rule and the sign-in page's notices read the value in force ([sign-in](sign-in.md)).
+- One switch, "Anyone can sign up", and the allow list (emails and `@domain`). The database holds them once an admin saves; until then `SIGNUPS` and `SIGNUP_ALLOW` give the first value and the section says so ([decision 0091](../decisions/0091-sign-ups-held-in-the-database.md)). Every sign-up rule and the sign-in page's notices read the value in force ([sign-in](sign-in.md)). A change to the allow list alone does not show in the log, tracked in [#12](https://github.com/Boathouse-Group/caderno/issues/12).
 
 ### Admins
 
@@ -47,7 +47,7 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 
 ### Limits
 
-- With plans: when `NO_LIMITS=on` the section shows "No limits for everyone" as a checked switch that cannot be changed, with "Set in the server's configuration: no plan limit applies to anyone."; with it off the option is not shown. Then every plan of `PLANS_CONFIG`, read-only: its limits ("No limit" for none, the storage cap included) and its prices from `PRICING_CONFIG` when there are any.
+- With plans: when `NO_LIMITS=on` the section shows "No limits for everyone" as a checked switch that cannot be changed, with "Set in the server's configuration: no plan limit applies to anyone."; with it off the option is not shown. Then every plan of `PLANS_CONFIG`, read-only: its limits ("No limit" for none, the storage cap included) and its prices from `PRICING_CONFIG` when there are any. The Team and Enterprise plans are missing from that list, tracked in [#11](https://github.com/Boathouse-Group/caderno/issues/11).
 - On a self-hosted install: "This installation has no plans and no limits."
 
 ### Status
@@ -65,7 +65,7 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 
 ## Open questions
 
-- Not in v1: team views, extending a trial, previewing email templates, a site banner.
+- Not in v1: team views, extending a trial, previewing email templates, a site banner: [#37](https://github.com/Boathouse-Group/caderno/issues/37).
 - Whether a suspended owner's shared folders should stop accepting their recipients' writes too.
 
 ## Related

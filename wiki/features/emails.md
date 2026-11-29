@@ -159,7 +159,8 @@ The audience comes from the issue's list: news goes to people with the marketing
 ## Open questions
 
 - Which flows a self-hosted instance runs by default.
-- The video guides for A2 (the space is prepared, the videos come later).
+- The video guides for A2 (the space is prepared, the videos come later): [#22](https://github.com/Boathouse-Group/caderno/issues/22).
+- A review of the language and design of every email: [#20](https://github.com/Boathouse-Group/caderno/issues/20).
 
 ## Related
 

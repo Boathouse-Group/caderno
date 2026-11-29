@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Teams
@@ -65,7 +65,7 @@ From the third-milestone brief (2026-11-26) and the open points ([decision 0026]
 
 The ten choices made while building were reviewed by the PM ([decision 0029](../decisions/0029-team-plan-choices.md)), and the default of `TEAM_CREATION` (the instance admin only) was approved as built ([decision 0033](../decisions/0033-email-review-and-team-billing.md)). Still open:
 
-- Account deletion on request ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)): what happens to a team whose only admin asks to be deleted, which the script refuses for now, and whether the audit log keeps the name and email of a member whose account was deleted, and records that they left ([hosted service](../operations/hosted-service.md)).
+- Account deletion on request ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)): what happens to a team whose only admin asks to be deleted, which the script refuses for now, and whether the audit log keeps the name and email of a member whose account was deleted, and records that they left ([hosted service](../operations/hosted-service.md)). Tracked in [#26](https://github.com/Boathouse-Group/caderno/issues/26).
 
 ## Related
 

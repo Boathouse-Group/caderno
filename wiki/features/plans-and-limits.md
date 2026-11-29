@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Plans and limits
@@ -89,7 +89,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 
 - For now payments are simulated and no payment keys exist in the project.
 - **Checkout off (the hosted service before payments).** Every simulated charge is off by configuration alone, and the pricing page still shows the amounts of `PRICING_CONFIG` ([decision 0077](../decisions/0077-team-checkout-by-configuration.md)): `checkout` absent or `false` on every plan (the plan page then offers no "Move to Personal" and the pricing page's button opens the notebook) and under `teams` (no team can be started, not even a trial; the pricing page's team card and `/equipas` lead to the business contact, [decision 0080](../decisions/0080-no-team-trial-without-the-team-checkout.md)), and `DEV_TOOLS` unset or `off`. Renewals, "Try the payment again" and "Resume now" need a subscription, which only a checkout starts, and a failed payment comes only from the development tools. With all of them off, nothing in the app collects billing data.
-- A payment provider (Stripe) comes later.
+- A payment provider (Stripe) comes later. Tracked in [#14](https://github.com/Boathouse-Group/caderno/issues/14).
 - Checkout collects the name, the country and an optional VAT number, and monthly or yearly billing.
 
 ### Paid plans and their simulated billing (engineering, 2026-11-26)
@@ -117,7 +117,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 
 Answered in the behaviour above: notes in a shared folder count for its owner, versions older than the window are kept but cannot be restored, and the connector and flow C warn before the limit. Still open:
 
-- The payment provider (Stripe, after v1).
+- The payment provider (Stripe, after v1), tracked in [#14](https://github.com/Boathouse-Group/caderno/issues/14).
 
 ## Related
 

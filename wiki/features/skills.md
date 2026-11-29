@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-26
+updated: 2026-11-29
 ---
 
 # Skills
@@ -20,7 +20,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - `Skills/<name>.md` at the top of the notebook is a **user skill**: it applies everywhere.
 - `<folder>/Skills/<name>.md` is a **per-folder skill**: the rules of that folder and of its sub-folders.
 - Front matter `name` (turned into lowercase with hyphens) and `description` (one sentence on when to use it) follow the Agent Skills format. Without them, the name comes from the file name and the description from the first paragraph.
-- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions` and `welcome-interview` ([onboarding](onboarding.md)). A user skill with the same name replaces a base skill.
+- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions` and `welcome-interview` ([onboarding](onboarding.md)). A user skill with the same name replaces a base skill. Built-in skills for good note practice (small notes, MOCs, session-start playbooks) are tracked in [#3](https://github.com/Boathouse-Group/caderno/issues/3).
 - A skill obeys the scope of the connection like any note: a skill in a private folder or outside the connection's folders is not listed.
 - **Team skills** live in the `Skills/` folders of a team space (`@<team>/Skills/<name>.md`). They are active for every member without acceptance, and only team admins write them ([teams](teams.md)).
 
@@ -38,7 +38,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 
 ### On the site
 
-`/settings/skills` lists the person's skills, creates a new one (name, when to use it, everywhere or for one folder) as a note from a template and opens it, and shows the built-in skills.
+`/settings/skills` lists the person's skills, creates a new one (name, when to use it, everywhere or for one folder) as a note from a template and opens it, and shows the built-in skills. Editing a built-in skill, with a personal copy and a way back to the default, is tracked in [#4](https://github.com/Boathouse-Group/caderno/issues/4).
 
 ## Open questions
 

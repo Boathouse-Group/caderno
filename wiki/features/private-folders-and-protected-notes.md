@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # Private folders and protected notes
@@ -44,7 +44,7 @@ Private folders are invisible to agents of every user, so a share never exposes 
 ## Open questions
 
 - Whether private is a folder property that children inherit, or a flag that can be set per child.
-- How wikilinks from a visible note to a private note appear to an agent.
+- How wikilinks from a visible note to a private note appear to an agent: [#25](https://github.com/Boathouse-Group/caderno/issues/25).
 - Whether protection can apply to a whole folder.
 
 ## Related

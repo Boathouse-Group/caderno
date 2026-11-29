@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # Notes and folders
@@ -40,12 +40,16 @@ The rules are [decision 0035](../decisions/0035-notes-and-folders-on-the-site.md
 - **In a share or team space:** only with write access, never on protected notes or folders, never in skills folders the person may not change, and never on the root of the mount. Deleted notes go to the owner's recycle bin (the team's, for a team space). Read-only places show no buttons to change anything.
 - Buttons appear only where the person may act ("Edit" included); the service refuses anyway.
 
+### Links broken by a limited agent's move (planned)
+
+A move rewrites links only in the notes the caller may change ([decision 0020](../decisions/0020-move-rewrites-only-writable-notes.md)). When an agent limited to some folders moves a note, links to it from notes outside its scope, or from private or protected notes, keep the old target and show as "missing" in the reader. The site will suggest repairing them to the person, without telling the agent anything about notes it cannot see. Who gets the suggestion and whether the repair is one action are still open. Tracked in [#36](https://github.com/Boathouse-Group/caderno/issues/36).
+
 ## Open questions
 
 - How a wikilink resolves when two folders hold notes with the same name.
 - Whether inline `#tags` in the body count as tags, or only the front matter list.
 - Limits on folder depth. Decided: note size, 256 KB ([decision 0042](../decisions/0042-a-byte-cap-per-note.md)).
-- Moving a folder to another parent: the service supports it, the site only renames in place.
+- Moving a folder to another parent: the service supports it, the site only renames in place. Tracked in [#27](https://github.com/Boathouse-Group/caderno/issues/27).
 
 ## Related
 

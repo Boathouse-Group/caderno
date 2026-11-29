@@ -1102,3 +1102,11 @@ The owner decided that every improvement we want to make is a GitHub issue in th
 Decisions: [0102](decisions/0102-improvements-are-tracked-as-github-issues.md).
 
 Pages: [sign-in](features/sign-in.md), [index](index.md).
+
+## [2026-11-29] setup | Link the wiki's planned work to its GitHub issues
+
+Following decision 0102, every place in the wiki that names work not done yet links to its issue, from [#2](https://github.com/Boathouse-Group/caderno/issues/2) to [#38](https://github.com/Boathouse-Group/caderno/issues/38) except #13 and #35. The notes and folders page gains a short planned section on suggesting repairs for links broken by a limited agent's move ([#36](https://github.com/Boathouse-Group/caderno/issues/36)), which decision 0020 says lives there. Decision 0031 gets a link on its sentence about the real payment provider; no decision's text changed.
+
+Decisions: [0031](decisions/0031-simulated-billing-state.md).
+
+Pages: [plans and limits](features/plans-and-limits.md), [sign-in](features/sign-in.md), [public site](features/public-site.md), [emails](features/emails.md), [onboarding](features/onboarding.md), [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [teams](features/teams.md), [notes and folders](features/notes-and-folders.md), [visuals](features/visuals.md), [versions and activity](features/versions-and-activity.md), [self-hosting](features/self-hosting.md), [home and favourites](features/home-and-favourites.md), [admin tab](features/admin.md), [skills](features/skills.md), [design system](features/design-system.md), [owner review](operations/owner-review.md), [directory listing](operations/directory-listing.md), [hosted service](operations/hosted-service.md), [index](index.md).

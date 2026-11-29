@@ -58,8 +58,8 @@ Progress (2026-11-26): the one-command install, the setup wizard and the admin's
 ## Open questions
 
 - Backup guidance (the two volumes).
-- Compose builds the image on the machine; once the repository and its package are public, it can pull the published image instead.
-- An install without the wizard at all: `ADMIN_EMAIL` names an admin ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md)), but the wizard still runs until its own first account exists.
+- Compose builds the image on the machine; once the repository and its package are public, it can pull the published image instead: [#38](https://github.com/Boathouse-Group/caderno/issues/38).
+- An install without the wizard at all: `ADMIN_EMAIL` names an admin ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md)), but the wizard still runs until its own first account exists: [#32](https://github.com/Boathouse-Group/caderno/issues/32).
 
 ## Related
 

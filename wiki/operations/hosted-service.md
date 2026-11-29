@@ -88,7 +88,7 @@ Two layers, both on encrypted volumes on the company's own servers in Portugal, 
 
 ## Deleting an account on request
 
-The privacy policy tells people to write to the privacy address from the account's email address and promises to delete the account and everything in it within 30 days. The app has no self-service deletion. An admin deletes the account from the Admin tab (type the account's email, then confirm), which runs the same code as the script and shows the same refusals ([decision 0089](../decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md)), or an operator runs `scripts/delete-account.ts` inside the running image ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)):
+The privacy policy tells people to write to the privacy address from the account's email address and promises to delete the account and everything in it within 30 days. The app has no self-service deletion, tracked in [#10](https://github.com/Boathouse-Group/caderno/issues/10). An admin deletes the account from the Admin tab (type the account's email, then confirm), which runs the same code as the script and shows the same refusals ([decision 0089](../decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md)), or an operator runs `scripts/delete-account.ts` inside the running image ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)):
 
 1. Check that the request comes from the account's address: reply to that address and wait for the answer, since a sender line can be forged.
 2. Dry run, which changes nothing: `kubectl exec deploy/<app> -- node scripts/delete-account.ts --email <address>`. It prints the account, a count of everything that goes with it, what stays, and the cases that need a decision first.
@@ -108,9 +108,12 @@ The same command works in a Compose install (`docker compose exec app node scrip
 - The only admin of a team, whatever its size: a team always keeps one admin.
 - An account that owns folders other people accepted, since their shares and the notes they wrote there would go with it. Pending and declined shares do not stop it.
 
+The decisions these refusals wait for are tracked in [#26](https://github.com/Boathouse-Group/caderno/issues/26).
+
 ## Open questions
 
-- Account deletion, product decisions not taken yet: what happens to a team whose only admin asks to be deleted (another member becomes admin, or the team and its space go), and to folders other people accepted (they go, or move to someone); whether the team audit log keeps the name and email of a person who deleted their account, given the privacy policy's "everything in it", and whether the log records that the member left; whether people get self-service deletion in the settings.
+- Account deletion, product decisions not taken yet: what happens to a team whose only admin asks to be deleted (another member becomes admin, or the team and its space go), and to folders other people accepted (they go, or move to someone); whether the team audit log keeps the name and email of a person who deleted their account, given the privacy policy's "everything in it", and whether the log records that the member left ([#26](https://github.com/Boathouse-Group/caderno/issues/26)); whether people get self-service deletion in the settings ([#10](https://github.com/Boathouse-Group/caderno/issues/10)).
+- A link to the Portuguese complaints book (Livro de Reclamações) on the hosted service only: [#19](https://github.com/Boathouse-Group/caderno/issues/19).
 
 ## Related
 

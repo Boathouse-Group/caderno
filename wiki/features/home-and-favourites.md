@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-27
+updated: 2026-11-29
 ---
 
 # Home and favourites
@@ -36,7 +36,7 @@ Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model an
 
 ## Open questions
 
-- Whether assistants should read or mark favourites (not in v1).
+- Whether assistants should read or mark favourites (not in v1): [#33](https://github.com/Boathouse-Group/caderno/issues/33).
 - A different order for favourites (by when they were marked, or by hand).
 - Whether the start page's title should become "Home"; it keeps "Your notes" for now.
 

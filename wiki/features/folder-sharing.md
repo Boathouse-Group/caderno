@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Folder sharing
@@ -49,10 +49,11 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
 
 ## Open questions
 
-- Re-sharing: whether it ever arrives and under which rules.
-- Wikilinks from a shared note to a note the recipient cannot see: how they render and what an agent receives.
+- Re-sharing: whether it ever arrives and under which rules: [#24](https://github.com/Boathouse-Group/caderno/issues/24).
+- Wikilinks from a shared note to a note the recipient cannot see: how they render and what an agent receives: [#25](https://github.com/Boathouse-Group/caderno/issues/25).
+- Sharing a single note instead of a folder: whether it is a one-note folder or a new kind of share, and its rules: [#28](https://github.com/Boathouse-Group/caderno/issues/28).
 - Decided: shares disappear with the folder or the owner's account (database cascade); the recipient keeps nothing.
-- Account deletion on request: what happens to folders other people accepted when their owner asks to be deleted. The deletion script refuses such an account for now ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md), [hosted service](../operations/hosted-service.md)).
+- Account deletion on request: what happens to folders other people accepted when their owner asks to be deleted. The deletion script refuses such an account for now ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md), [hosted service](../operations/hosted-service.md)). Tracked in [#26](https://github.com/Boathouse-Group/caderno/issues/26).
 - Decided by the PM (2026-11-26): notes of a shared folder count for the owner.
 
 ## Related
