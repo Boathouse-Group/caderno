@@ -148,6 +148,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0106 A built-in skill edited as the person's own copy](decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md): "Edit" makes `Skills/<name>.md` from the shipped file with its `default-version`, the copy replaces the built-in skill everywhere under one label, it counts like any note, "Back to the default" moves it to the recycle bin, and a changed shipped file shows "a newer default exists" without merging.
 - [0107 A Demo folder for every new account](decisions/0107-a-demo-folder-for-every-new-account.md): written at sign-up in the account's language and once, with the configured brand; `is_template` so it never counts toward the note limit, `is_demo` so the three steps and templates still show; not for existing accounts, and the first assistant session not steered.
 - [0108 Storybook for the components](decisions/0108-storybook-for-the-components.md): Storybook 11.0.0-rc.1 (the first line with SvelteKit 3), Svelte CSF stories beside every component in both languages, the app's theme and Vite config, SvelteKit's modules mocked and `$app/env/public` from a file, `pnpm test:storybook` with axe apart from `pnpm test`, nothing in the image; `/design` stays the visual identity's page.
+- [0109 Assistants do not manage favourites](decisions/0109-assistants-do-not-manage-favourites.md): the connector gets no favourite tools and shows no favourites; #33 is closed as not planned.
 
 ## Operations
 

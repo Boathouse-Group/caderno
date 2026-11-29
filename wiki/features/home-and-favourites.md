@@ -31,12 +31,11 @@ Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model an
 - **Access.** A person only ever sees, marks or unmarks favourites of notes they can read now: their own notes, and the notes of the shared folders they accepted and of their team space, without the owner's private sub-folders. A note they cannot read answers as if it did not exist, so no title leaks. A revoked or removed share, leaving the team or being removed from it also deletes their favourites in that folder, so sharing it again starts with none. A folder made private hides them until it is not private again.
 - **The note's life.** A favourite follows the note through renames and moves, of the note or of its folder. A note in the recycle bin leaves the favourites; restored, it comes back, also at `<name> (restored).md`. Deleted for good, its favourites go. A new note at the path of a deleted one is not a favourite. A note the owner moves out of a shared folder leaves the recipients' favourites, and comes back if it returns.
 - **Accounts.** Favourites are deleted with the person's account, and every person's favourites of a note go when its owner's account goes.
-- **Assistants.** The connector has no favourite tools and its tools do not show favourites.
+- **Assistants.** Assistants do not read or mark favourites ([decision 0109](../decisions/0109-assistants-do-not-manage-favourites.md)). The connector has no favourite tools and its tools do not show favourites.
 - **Export and import.** The markdown export does not include favourites, and an import does not create any ([export and import](export-import.md)).
 
 ## Open questions
 
-- Whether assistants should read or mark favourites (not in v1): [#33](https://github.com/Boathouse-Group/caderno/issues/33).
 - A different order for favourites (by when they were marked, or by hand).
 - Whether the start page's title should become "Home"; it keeps "Your notes" for now.
 

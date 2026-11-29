@@ -1336,3 +1336,11 @@ Pages: [skills](features/skills.md), [folder sharing](features/folder-sharing.md
 The skills page now says that only a note directly inside a `Skills` folder is never the playbook, which is what the code checks. The /shared accept form reloads its data with SvelteKit's `refreshAll` option instead of the deprecated `invalidateAll`.
 
 Pages: [skills](features/skills.md).
+
+## [2026-11-29] decision | Assistants do not manage favourites
+
+The owner decided that assistants do not read or mark favourites. #33 is closed as not planned, and the open question leaves the favourites page.
+
+Decisions: [0109](decisions/0109-assistants-do-not-manage-favourites.md).
+
+Pages: [home and favourites](features/home-and-favourites.md).
