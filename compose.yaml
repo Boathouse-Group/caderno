@@ -53,6 +53,12 @@ services:
       SUPPORT_EMAIL: ${SUPPORT_EMAIL:-}
       # Optional: an account that is always an admin (the Admin tab), besides the wizard's.
       ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      # Optional, each off while empty: error reports (Sentry), product analytics (PostHog, with
+      # its host) and no plan limits for everyone; wiki/features/self-hosting.md says what each does.
+      PUBLIC_SENTRY_DSN: ${PUBLIC_SENTRY_DSN:-}
+      PUBLIC_POSTHOG_KEY: ${PUBLIC_POSTHOG_KEY:-}
+      PUBLIC_POSTHOG_HOST: ${PUBLIC_POSTHOG_HOST:-}
+      NO_LIMITS: ${NO_LIMITS:-}
       # Your own brand icons: a directory with the files of wiki/features/self-hosting.md, e.g.
       # /data/icons inside the app-data volume.
       APP_ICON_DIR: ${APP_ICON_DIR:-}

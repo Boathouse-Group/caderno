@@ -161,24 +161,52 @@ function runningEnvironment(): Record<EditableSetting, string> {
 
 export class SettingsNotSavable extends Error {}
 
+/** The group of settings each saved value belongs to, as the admin log names what changed. */
+export type SettingsGroup = 'address' | 'name' | 'signups' | 'teams' | 'smtp' | 'provider';
+
+const SETTINGS_GROUP: Record<EditableSetting, SettingsGroup> = {
+	ORIGIN: 'address',
+	PUBLIC_APP_NAME: 'name',
+	SIGNUPS: 'signups',
+	SIGNUP_ALLOW: 'signups',
+	TEAM_CREATION: 'teams',
+	SMTP_HOST: 'smtp',
+	SMTP_PORT: 'smtp',
+	SMTP_SECURE: 'smtp',
+	SMTP_USER: 'smtp',
+	SMTP_PASS: 'smtp',
+	MAIL_FROM: 'smtp',
+	OIDC_ISSUER: 'provider',
+	OIDC_NAME: 'provider',
+	OIDC_CLIENT_ID: 'provider',
+	OIDC_CLIENT_SECRET: 'provider'
+};
+
 /**
  * Writes the settings file, leaving pinned settings and other keys alone. Returns whether
- * the running process differs from what was saved, so a restart is needed.
+ * the running process differs from what was saved, so a restart is needed, and the groups of
+ * settings whose value this save changed (names only, never values).
  */
-export function saveSettings(input: InstanceSettingsInput): { changed: boolean } {
+export function saveSettings(input: InstanceSettingsInput): {
+	changed: boolean;
+	groups: SettingsGroup[];
+} {
 	if (!SETTINGS_FILE) throw new SettingsNotSavable('SETTINGS_FILE is not set');
 	const next = asEnvironment(input);
 	const saved = readSettingsFile(SETTINGS_FILE);
+	const running = runningEnvironment();
+	const groups = new Set<SettingsGroup>();
 	for (const key of EDITABLE_SETTINGS) {
-		if (!pinnedSettings.includes(key)) saved[key] = next[key];
+		if (pinnedSettings.includes(key)) continue;
+		if (next[key] !== (saved[key] ?? running[key])) groups.add(SETTINGS_GROUP[key]);
+		saved[key] = next[key];
 	}
 	writeSettingsFile(SETTINGS_FILE, saved);
-	const running = runningEnvironment();
 	const changed = EDITABLE_SETTINGS.some(
 		(key) => !pinnedSettings.includes(key) && saved[key] !== running[key]
 	);
 	logger.info({ changed }, 'instance settings saved');
-	return { changed };
+	return { changed, groups: [...groups] };
 }
 
 /** Exits shortly, after the response is sent, so scripts/start.ts starts the app again. */

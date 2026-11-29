@@ -40,11 +40,17 @@ import { guideContext } from '#lib/server/onboarding/guides.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export type TokenMessage =
-	{ kind: 'created'; token: string; name: string } | { kind: 'limit'; limit: string; max: number };
+	| { kind: 'created'; token: string; name: string }
+	| { kind: 'limit'; limit: string; max: number }
+	| { kind: 'reauth' };
 
-/** What the manual-client actions answer: the values to copy (once), or why nothing happened. */
+/**
+ * What the manual-client actions answer: the values to copy (once), or why nothing happened;
+ * `reauth` when creating one needs a recent sign-in and there is none.
+ */
 export type ClientMessage =
 	| { kind: 'sheet'; name: string; rotated: boolean; sheet: ClientSheet }
+	| { kind: 'reauth' }
 	| { kind: 'deleted'; name: string }
 	| { kind: 'limit' }
 	| { kind: 'not_found' }
@@ -168,6 +174,10 @@ export const actions: Actions = {
 		if (!locals.user) error(401, 'not_signed_in');
 		const form = await superValidate(request, zod4(apiTokenSchema));
 		if (!form.valid) return fail(400, { form });
+		// A new token is new access: it needs a recent sign-in.
+		if (!isFreshSignIn(locals.session)) {
+			return message<TokenMessage>(form, { kind: 'reauth' }, { status: 403 });
+		}
 		try {
 			const { token } = await createApiToken({
 				userId: locals.user.id,
@@ -190,6 +200,10 @@ export const actions: Actions = {
 		const headers = new Headers(request.headers);
 		const form = await superValidate(request, zod4(manualClientSchema));
 		if (!form.valid) return fail(400, { form });
+		// A new client is new access: it needs a recent sign-in.
+		if (!isFreshSignIn(locals.session)) {
+			return message<ClientMessage>(form, { kind: 'reauth' }, { status: 403 });
+		}
 		try {
 			const sheet = await createManualClient(headers, {
 				userId: locals.user.id,

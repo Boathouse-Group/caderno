@@ -2,14 +2,15 @@ import { asc, eq, sql } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { ADMIN_EMAIL } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
-import { admin, user } from '#lib/server/db/schema.ts';
+import { admin, instance, user } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { isTeamOwnerId } from '#lib/server/teams/state.ts';
 import { sendAdminChangeEmails, type AdminChange } from './emails.ts';
 import { recordAdminAction } from './log.ts';
+import { isSuspended } from './suspension.ts';
 
 type Q = Pick<typeof db, 'select'>;
-type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 /** The email of the admin the configuration names (ADMIN_EMAIL), lower case; null when unset. */
 let configuredAdminEmail = ADMIN_EMAIL?.trim().toLowerCase() || null;
@@ -67,12 +68,45 @@ export async function listAdmins(q: Q = db): Promise<AdminView[]> {
 	}));
 }
 
+/** Printable ASCII only: Unicode lower-casing maps other letters onto ASCII ones (the Kelvin sign onto k). */
+const ASCII_ADDRESS = /^[!-~]+$/;
+
+/**
+ * Whether the account's email is the one ADMIN_EMAIL names: the stored address must itself be
+ * ASCII, and equal to the configured one in lower case. No Unicode look-alike matches.
+ */
 export function isConfiguredAdmin(email: string): boolean {
-	return configuredAdminEmail !== null && email.trim().toLowerCase() === configuredAdminEmail;
+	const address = email.trim();
+	return (
+		configuredAdminEmail !== null &&
+		ASCII_ADDRESS.test(address) &&
+		address.toLowerCase() === configuredAdminEmail
+	);
+}
+
+/**
+ * Whether the admin may change the installation's email server and sign-in provider: the
+ * account ADMIN_EMAIL names, or the account the setup wizard made the first admin. Those
+ * settings decide who can sign in as anyone, so other admins do not get them (decision 0098).
+ */
+export async function mayChangeInstanceSettings(userId: string, q: Q = db): Promise<boolean> {
+	const [account] = await q
+		.select({ email: user.email })
+		.from(user)
+		.where(eq(user.id, userId))
+		.limit(1);
+	if (!account) return false;
+	if (isConfiguredAdmin(account.email)) return true;
+	const [setup] = await q
+		.select({ id: instance.adminUserId })
+		.from(instance)
+		.where(eq(instance.id, 1))
+		.limit(1);
+	return setup?.id === userId;
 }
 
 export type AdminErrorCode =
-	'no_account' | 'already_admin' | 'not_admin' | 'last_admin' | 'configured';
+	'no_account' | 'already_admin' | 'not_admin' | 'last_admin' | 'configured' | 'suspended';
 
 export class AdminError extends Error {
 	constructor(readonly code: AdminErrorCode) {
@@ -80,15 +114,20 @@ export class AdminError extends Error {
 	}
 }
 
-async function lockAdmins(tx: Tx): Promise<void> {
+/** Takes the admins lock for the rest of the transaction. */
+export async function lockAdmins(tx: Tx): Promise<void> {
 	await tx.execute(sql`select pg_advisory_xact_lock(${ADMINS_LOCK_ID})`);
 }
 
-async function accountByEmail(q: Q, email: string) {
+async function accountByEmail(q: Q, email: string, asciiOnly = false) {
 	const [row] = await q
 		.select({ id: user.id, email: user.email })
 		.from(user)
-		.where(sql`lower(${user.email}) = ${email.trim().toLowerCase()}`)
+		.where(
+			asciiOnly
+				? sql`lower(${user.email}) = ${email.trim().toLowerCase()} and ${user.email} ~ '^[!-~]+$'`
+				: sql`lower(${user.email}) = ${email.trim().toLowerCase()}`
+		)
 		.limit(1);
 	// The account of a team space is nobody's.
 	return row && !isTeamOwnerId(row.id) ? row : null;
@@ -115,6 +154,9 @@ export async function addAdmin(actorId: string, email: string): Promise<string> 
 		await lockAdmins(tx);
 		const account = await accountByEmail(tx, email);
 		if (!account) throw new AdminError('no_account');
+		// A suspended account is not made an admin: the suspension check runs under the lock
+		// that also guards the suspension of an admin (accounts.ts).
+		if (await isSuspended(account.id, tx)) throw new AdminError('suspended');
 		const inserted = await tx
 			.insert(admin)
 			.values({ userId: account.id, source: 'admin', addedBy: actorId })
@@ -190,7 +232,7 @@ export async function ensureConfiguredAdmin(userId?: string): Promise<boolean> {
 				.from(user)
 				.where(eq(user.id, userId))
 				.then(([row]) => (row && isConfiguredAdmin(row.email) ? row : null))
-		: await accountByEmail(db, configuredAdminEmail);
+		: await accountByEmail(db, configuredAdminEmail, true);
 	if (!account || isTeamOwnerId(account.id)) return false;
 	if (await isAdmin(account.id)) return false;
 	const added = await db.transaction(async (tx) => {
@@ -203,6 +245,7 @@ export async function ensureConfiguredAdmin(userId?: string): Promise<boolean> {
 		if (inserted.length === 0) return false;
 		await recordAdminAction(tx, {
 			actorId: null,
+			by: 'configuration',
 			action: 'admin_added',
 			targetUserId: account.id,
 			details: { source: 'configuration' }

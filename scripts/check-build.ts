@@ -24,8 +24,12 @@ const SDK_CHUNK = 'sentry.javascript.';
 /** The snippet Sentry's plugin and CLI inject at the top of a chunk, and nothing else holds. */
 const SNIPPET = 'sentry-dbid-';
 
-/** A PostHog project key: keys come from the environment at start, never from the image. */
-const POSTHOG_KEY = /phc_[A-Za-z0-9]{20,}/;
+/**
+ * A PostHog project key: keys come from the environment at start, never from the image. The
+ * pattern accepts what `parsePostHogKey` (src/env.ts) accepts: `phc_`, then 1 to 200 letters,
+ * digits, `_` or `-`.
+ */
+const POSTHOG_KEY = /phc_[A-Za-z0-9_-]{1,200}/;
 
 /** The problems in the build output of `build`; none when it is as it should be. */
 export function checkBuild(build: string): string[] {

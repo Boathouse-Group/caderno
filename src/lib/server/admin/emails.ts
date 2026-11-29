@@ -15,7 +15,7 @@ export interface AdminChange {
 }
 
 /** The tab the recent sign-in's code is typed in, named by its email. */
-export type CodePlace = 'admin' | 'connections';
+export type CodePlace = 'admin' | 'connections' | 'sign-in';
 
 export interface Recipient {
 	id: string;
@@ -61,7 +61,9 @@ export function adminCodeEmail(code: string, locale: Locale, place: CodePlace = 
 	const intro =
 		place === 'connections'
 			? m.email_connections_code_intro({}, options)
-			: m.email_admin_code_intro({}, options);
+			: place === 'sign-in'
+				? m.email_sign_in_code_intro({}, options)
+				: m.email_admin_code_intro({}, options);
 	const expiry = m.email_admin_code_expiry({ minutes: SIGN_IN_MINUTES }, options);
 	const ignore = m.email_magic_link_ignore({}, options);
 	return {

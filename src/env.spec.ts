@@ -71,6 +71,9 @@ describe('ADMIN_EMAIL', () => {
 		expect(schema.parse('  ')).toBeUndefined();
 		expect(schema.parse(' admin@example.test ')).toBe('admin@example.test');
 		expect(() => schema.parse('not an email')).toThrow();
+		// The Kelvin sign lower-cases to an ASCII k, so a non-ASCII address is refused at start.
+		expect(() => schema.parse('adminK@example.test')).toThrow();
+		expect(() => schema.parse('admín@example.test')).toThrow();
 	});
 });
 

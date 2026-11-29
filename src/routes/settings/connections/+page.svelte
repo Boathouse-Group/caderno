@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
+	import RecentSignInSteps from '#lib/components/recent-sign-in/RecentSignInSteps.svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import { enhance, type SubmitFunction } from '$app/forms';
@@ -72,6 +73,29 @@
 	const editHref = (id: string) =>
 		`${resolve('/settings/connections')}?edit=${id}#connection-${id}`;
 
+	let hydrated = $state(false);
+	onMount(() => (hydrated = true));
+	let tokenFormElement = $state<HTMLFormElement>();
+	let clientFormElement = $state<HTMLFormElement>();
+
+	/**
+	 * Creating a token or a client adds access, so it needs a recent sign-in: the window opens
+	 * before the post when the page knows the sign-in is old, and after it when the server
+	 * finds it old (the same form posts again once the person confirms).
+	 */
+	function recentFirst(element: () => HTMLFormElement | undefined) {
+		return {
+			onSubmit: async ({ cancel }: { cancel: () => void }) => {
+				if (!(await recent.ensure())) cancel();
+			},
+			onUpdated: async ({ form: answered }: { form: { message?: { kind?: string } } }) => {
+				if (answered.message?.kind !== 'reauth') return;
+				recent.expire();
+				if (await recent.confirm()) element()?.requestSubmit();
+			}
+		};
+	}
+
 	const {
 		form,
 		errors,
@@ -80,7 +104,11 @@
 		message
 	} = superForm<typeof data.tokenForm.data, TokenMessage>(
 		untrack(() => data.tokenForm),
-		{ validators: zod4Client(apiTokenSchema), resetForm: true }
+		{
+			validators: zod4Client(apiTokenSchema),
+			resetForm: true,
+			...recentFirst(() => tokenFormElement)
+		}
 	);
 
 	const {
@@ -91,7 +119,11 @@
 		message: clientMessage
 	} = superForm<typeof data.clientForm.data, ClientMessage>(
 		untrack(() => data.clientForm),
-		{ validators: zod4Client(manualClientSchema), resetForm: true }
+		{
+			validators: zod4Client(manualClientSchema),
+			resetForm: true,
+			...recentFirst(() => clientFormElement)
+		}
 	);
 
 	/**
@@ -236,6 +268,18 @@
 	</Card>
 {/snippet}
 
+{#snippet recentWithoutScripts()}
+	<!-- Without scripts there is no window: the steps of the recent sign-in show here. -->
+	<Card padding="lg" class="flex flex-col gap-5" data-testid="recent-sign-in-card">
+		<h4 class="flex items-center gap-3 text-xl">
+			<ShieldCheck aria-hidden="true" class="size-6 text-navy" />
+			{m.instance_reauth_title()}
+		</h4>
+		<p class="text-lg text-ink-soft">{m.admin_reauth_dialog_body()}</p>
+		<RecentSignInSteps email={data.signIn.email} hasPasskey={false} answer={recentAnswer} />
+	</Card>
+{/snippet}
+
 {#snippet revokedList()}
 	<details class="flex flex-col gap-4" data-testid="revoked-connections">
 		<summary class="cursor-pointer py-2 text-xl font-semibold">
@@ -250,6 +294,10 @@
 {/snippet}
 
 <div class="flex flex-col gap-14">
+	<!-- A new token or client without a recent sign-in, and no edit open: the steps show once, here. -->
+	{#if !hydrated && !editing && ($message?.kind === 'reauth' || $clientMessage?.kind === 'reauth' || recentAnswer)}
+		{@render recentWithoutScripts()}
+	{/if}
 	{#if assistants.length > 0}
 		<section class="flex flex-col gap-6" aria-labelledby="assistants-title">
 			<div class="flex flex-col gap-2">
@@ -346,7 +394,14 @@
 				<KeyRound aria-hidden="true" class="size-6 text-navy" />
 				{m.settings_token_new()}
 			</h3>
-			<form method="POST" action="?/createToken" use:tokenEnhance class="flex flex-col gap-8">
+			<p class="text-ink-soft">{m.settings_create_recent({ minutes: data.signIn.freshMinutes })}</p>
+			<form
+				method="POST"
+				action="?/createToken"
+				use:tokenEnhance
+				bind:this={tokenFormElement}
+				class="flex flex-col gap-8"
+			>
 				<Field invalid={!!$errors.name}>
 					<FieldLabel>{m.settings_token_name()}</FieldLabel>
 					<FieldDescription>{m.settings_token_name_hint()}</FieldDescription>
@@ -495,7 +550,14 @@
 				<ShieldCheck aria-hidden="true" class="size-6 text-navy" />
 				{m.settings_client_new()}
 			</h3>
-			<form method="POST" action="?/createClient" use:clientEnhance class="flex flex-col gap-8">
+			<p class="text-ink-soft">{m.settings_create_recent({ minutes: data.signIn.freshMinutes })}</p>
+			<form
+				method="POST"
+				action="?/createClient"
+				use:clientEnhance
+				bind:this={clientFormElement}
+				class="flex flex-col gap-8"
+			>
 				<Field invalid={!!$clientErrors.name}>
 					<FieldLabel>{m.settings_client_name()}</FieldLabel>
 					<FieldDescription>{m.settings_client_name_hint()}</FieldDescription>

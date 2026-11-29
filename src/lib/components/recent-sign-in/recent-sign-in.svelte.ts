@@ -33,6 +33,11 @@ export class RecentSignIn {
 		return this.fresh() ? Promise.resolve(true) : this.confirm();
 	}
 
+	/** The server found the sign-in old (the page was open past the minutes): ask again. */
+	expire(): void {
+		this.#freshUntil = 0;
+	}
+
 	/** The window's answer: a new sign-in, or closed without one. */
 	finish(ok: boolean): void {
 		if (ok) this.#freshUntil = Date.now() + this.#minutes * 60_000;

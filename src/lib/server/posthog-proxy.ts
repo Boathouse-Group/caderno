@@ -7,8 +7,19 @@
  */
 import { readBody } from './read-body.ts';
 
-/** The largest request taken: a batch of events or a chunk of a recording, compressed. */
-export const MAX_BODY_BYTES = 4 * 1024 * 1024;
+/**
+ * The largest request taken: a batch of events or a chunk of a recording, compressed. The SDK
+ * (posthog-js 1.455) flushes a recording buffer at 0.9 MB before compression
+ * (`RECORDING_MAX_EVENT_SIZE`) and gzips every request, so a normal request stays well under 1 MB.
+ */
+export const MAX_BODY_BYTES = 1024 * 1024;
+
+/** How many requests are forwarded at once; the next one is answered 503 until one ends. */
+export const MAX_IN_FLIGHT = 20;
+let inFlight = 0;
+
+/** Statuses whose answer has no body: a `Response` with a body and one of them is an error. */
+const NULL_BODY_STATUSES = new Set([204, 205, 304]);
 
 /** How long PostHog has to answer. */
 export const UPSTREAM_TIMEOUT_MS = 10_000;
@@ -48,8 +59,9 @@ export function upstreamUrl(target: ProxyTarget, path: string, search: string): 
 const PASSED_BACK = ['content-type', 'retry-after'];
 
 /**
- * Forwards one request of the browser SDK: 404 for a path it does not use, 413 when the body is
- * too large, PostHog's own answer otherwise (502 when it cannot be reached or does not answer
+ * Forwards one request of the browser SDK: 404 for a path it does not use, 503 while
+ * `MAX_IN_FLIGHT` requests are being forwarded, 413 when the body is too large, PostHog's own
+ * answer otherwise (502 when it cannot be reached or does not answer
  * within `UPSTREAM_TIMEOUT_MS`). No cookie, address or browser header goes on.
  */
 export async function forwardToPostHog(
@@ -61,6 +73,18 @@ export async function forwardToPostHog(
 ): Promise<Response> {
 	const url = upstreamUrl(target, path, search);
 	if (!url) return new Response(null, { status: 404 });
+	if (inFlight >= MAX_IN_FLIGHT) {
+		return new Response(null, { status: 503, headers: { 'retry-after': '5' } });
+	}
+	inFlight++;
+	try {
+		return await forward(request, url, send);
+	} finally {
+		inFlight--;
+	}
+}
+
+async function forward(request: Request, url: string, send: typeof fetch): Promise<Response> {
 	const reading = request.method === 'GET' || request.method === 'HEAD';
 	const body = reading ? undefined : await readBody(request, MAX_BODY_BYTES);
 	if (body === null) return new Response(null, { status: 413 });
@@ -90,7 +114,7 @@ export async function forwardToPostHog(
 		const value = upstream.headers.get(name);
 		if (value) passed.set(name, value);
 	}
-	return new Response(upstream.status === 204 ? null : answer, {
+	return new Response(NULL_BODY_STATUSES.has(upstream.status) ? null : answer, {
 		status: upstream.status,
 		headers: passed
 	});

@@ -9,7 +9,7 @@ import {
 	deleteAccount,
 	type RefusalCode
 } from '../../../../scripts/account-deletion.ts';
-import { isAdmin } from './admins.ts';
+import { isAdmin, lockAdmins } from './admins.ts';
 import { recordAdminAction } from './log.ts';
 
 /** How many accounts a search lists at most. */
@@ -133,8 +133,11 @@ async function existing(userId: string): Promise<{ id: string; email: string }> 
  */
 export async function suspendAccount(actorId: string, userId: string): Promise<void> {
 	await existing(userId);
-	if (await isAdmin(userId)) throw new AccountActionRefused('admin_account');
 	await db.transaction(async (tx) => {
+		// Under the admins lock, so an account being made an admin at the same time is either
+		// refused here or refused as an admin there (admins.ts).
+		await lockAdmins(tx);
+		if (await isAdmin(userId, tx)) throw new AccountActionRefused('admin_account');
 		const added = await tx
 			.insert(userSuspension)
 			.values({ userId, suspendedBy: actorId })

@@ -9,6 +9,9 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { passkeyNameSchema } from '#lib/schemas/settings.ts';
+	import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
+	import RecentSignInDialog from '#lib/components/recent-sign-in/RecentSignInDialog.svelte';
+	import { RecentSignIn } from '#lib/components/recent-sign-in/recent-sign-in.svelte.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
@@ -20,6 +23,10 @@
 
 	let { data }: PageProps = $props();
 
+	const recent = new RecentSignIn(
+		untrack(() => data.signIn.freshUntil),
+		untrack(() => data.signIn.freshMinutes)
+	);
 	let addFailed = $state(false);
 	let added = $state(false);
 
@@ -37,15 +44,30 @@
 			onUpdate: async ({ form: submitted }) => {
 				if (!submitted.valid) return;
 				const { authClient } = await import('#lib/auth-client.ts');
-				const result = await authClient.passkey
-					.addPasskey({ name: submitted.data.name })
-					.catch(() => null);
-				if (!result || result.error) {
-					addFailed = true;
+				// A new passkey needs a recent sign-in: the window first when the page knows it is
+				// old, and again when the server finds it old after all.
+				for (let attempt = 0; attempt < 2; attempt++) {
+					if (!(await recent.ensure())) return;
+					const result = await authClient.passkey
+						.addPasskey({ name: submitted.data.name })
+						.catch(() => null);
+					if (
+						result?.error &&
+						'code' in result.error &&
+						result.error.code === RECENT_SIGN_IN_REQUIRED
+					) {
+						recent.expire();
+						continue;
+					}
+					if (!result || result.error) {
+						addFailed = true;
+						return;
+					}
+					added = true;
+					await invalidateAll();
 					return;
 				}
-				added = true;
-				await invalidateAll();
+				addFailed = true;
 			}
 		}
 	);
@@ -67,7 +89,10 @@
 		<form method="POST" use:enhance class="flex flex-col gap-5" novalidate>
 			<Field invalid={!!$errors.name}>
 				<FieldLabel>{m.settings_passkey_name_label()}</FieldLabel>
-				<FieldDescription>{m.settings_passkey_name_hint()}</FieldDescription>
+				<FieldDescription>
+					{m.settings_passkey_name_hint()}
+					{m.settings_passkey_add_recent({ minutes: data.signIn.freshMinutes })}
+				</FieldDescription>
 				<Input name="name" maxlength={60} required class="max-w-field" bind:value={$form.name} />
 				{#if $errors.name}
 					<FieldError match>{m.settings_passkey_name_invalid()}</FieldError>
@@ -135,3 +160,5 @@
 		</Card>
 	{/if}
 </div>
+
+<RecentSignInDialog {recent} email={data.signIn.email} hasPasskey={data.signIn.hasPasskey} />

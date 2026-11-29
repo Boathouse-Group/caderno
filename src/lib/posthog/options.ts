@@ -130,6 +130,26 @@ function scrubElements(elements: unknown): unknown {
 	);
 }
 
+const TAG_NAME = /^[a-z][a-z0-9-]{0,40}$/i;
+
+/**
+ * `$elements_chain`, the same elements as one string. It is rebuilt from the scrubbed
+ * `$elements`, in the SDK's own format (`tag:nth-child="2"nth-of-type="1"`, elements joined by
+ * `;`), so no class, id, text, link or attribute value can pass. Without `$elements` to rebuild
+ * it from, it goes.
+ */
+function elementsChain(elements: unknown): string | undefined {
+	if (!Array.isArray(elements) || elements.length === 0) return undefined;
+	return elements
+		.map((element: unknown) => {
+			const { tag_name, nth_child, nth_of_type } = (element ?? {}) as Record<string, unknown>;
+			const tag = typeof tag_name === 'string' && TAG_NAME.test(tag_name) ? tag_name : '';
+			const count = (n: unknown) => (typeof n === 'number' && Number.isInteger(n) ? n : 0);
+			return `${tag}:nth-child="${count(nth_child)}"nth-of-type="${count(nth_of_type)}"`;
+		})
+		.join(';');
+}
+
 /** A value that names a place: an absolute URL or a path. */
 const URL_LIKE = /^(?:[a-z][a-z\d+.-]*:\/\/|\/)/i;
 
@@ -149,7 +169,8 @@ function scrubValue(key: string, value: unknown, origin: string, depth: number):
 }
 
 /**
- * Properties as PostHog may see them: no title, no text of an element, and every URL, path and
+ * Properties as PostHog may see them: no title, no text of an element, `$elements_chain`
+ * rebuilt from the kept elements only, and every URL, path and
  * referrer as `analyticsUrl` makes it; the same inside `$set`, `$set_once` and the like.
  * `$initial_person_info` keeps its URL as `u` and its referrer as `r`.
  */
@@ -157,7 +178,10 @@ export function scrubProperties(properties: Properties, origin: string, depth = 
 	const scrubbed: Properties = {};
 	for (const [key, value] of Object.entries(properties) as [string, unknown][]) {
 		if (TITLE_KEY.test(key) || ELEMENT_TEXT_KEYS.has(key)) continue;
-		if (key === RECORDING_DATA || key === API_HOST) {
+		if (key === '$elements_chain') {
+			const chain = elementsChain(properties.$elements);
+			if (chain !== undefined) scrubbed[key] = chain;
+		} else if (key === RECORDING_DATA || key === API_HOST) {
 			scrubbed[key] = value;
 		} else if (key === '$initial_person_info' && value && typeof value === 'object') {
 			const info = value as { r?: unknown; u?: unknown };

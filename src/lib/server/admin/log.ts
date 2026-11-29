@@ -23,8 +23,10 @@ export type AdminActionKind = (typeof ADMIN_ACTIONS)[number];
 export type SafeDetails = Record<string, string | number | boolean | null>;
 
 export interface AdminActionEntry {
-	/** Null when the configuration did it (ADMIN_EMAIL). */
+	/** Null when the configuration did it (ADMIN_EMAIL), or when the actor's account is gone. */
 	actorId: string | null;
+	/** Set when the server's configuration acted: its own field, kept in `details.by`. */
+	by?: 'configuration';
 	action: AdminActionKind;
 	targetUserId?: string | null;
 	details?: SafeDetails;
@@ -39,7 +41,7 @@ export async function recordAdminAction(
 		actorId: entry.actorId,
 		action: entry.action,
 		targetUserId: entry.targetUserId ?? null,
-		details: entry.details ?? {}
+		details: { ...entry.details, ...(entry.by ? { by: entry.by } : {}) }
 	});
 }
 
@@ -49,7 +51,7 @@ export interface AdminLogRow {
 	id: string;
 	at: Date;
 	action: string;
-	/** Null for the configuration, or an actor whose account is gone. */
+	/** Null for the configuration (`byConfiguration`), or an actor whose account is gone. */
 	actorEmail: string | null;
 	byConfiguration: boolean;
 	targetUserId: string | null;
@@ -136,7 +138,7 @@ async function logRows(where: SQL | undefined, order: 'asc' | 'desc'): Promise<A
 		at: r.at,
 		action: r.action,
 		actorEmail: r.actorEmail,
-		byConfiguration: r.actorId === null && r.details.source === 'configuration',
+		byConfiguration: r.details.by === 'configuration',
 		targetUserId: r.targetUserId,
 		targetEmail: r.targetEmail,
 		details: r.details

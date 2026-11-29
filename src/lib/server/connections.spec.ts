@@ -84,6 +84,18 @@ describe('API tokens', () => {
 		expect((await scopeForApiToken(token))?.folderPaths).toEqual(['Work']);
 	});
 
+	it('reads access and folders together, and a scope with no folder left sees none', async () => {
+		const { token } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'write',
+			folderIds: [await folderId('Home')]
+		});
+		expect(await scopeForApiToken(token)).toMatchObject({ canWrite: true, folderPaths: ['Home'] });
+		await notes.setFolderFlags(userId, 'Home', { isPrivate: true });
+		expect(await scopeForApiToken(token)).toMatchObject({ canWrite: true, folderPaths: [] });
+	});
+
 	it('refuses private, unknown and foreign folders', async () => {
 		await notes.setFolderFlags(userId, 'Home', { isPrivate: true });
 		const other = await createUser();

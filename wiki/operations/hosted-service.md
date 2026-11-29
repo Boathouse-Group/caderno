@@ -6,6 +6,7 @@ Boathouse Group runs the hosted service at https://caderno.io from the published
 
 - `ghcr.io/boathouse-group/caderno:sha-<commit>`, a commit of `main` whose checks passed, never the moving `main` tag ([Kubernetes](kubernetes.md), [decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)). The cluster pulls it with a pull secret while the package is private.
 - An upgrade is a new tag and a restart: the app applies the migrations in `drizzle/` when it starts. The image's command is `node scripts/start.ts`.
+- **A rollback to an image older than migration `0016` needs a manual check.** The migration stays applied, but the older image does not read its tables: suspended accounts (`user_suspension`) can use the service again, and the admins and the sign-ups saved in the Admin tab (`admin`, the saved sign-up settings) are ignored. Before such a rollback, list the suspensions (`select user_id, suspended_at from user_suspension`); after it, check them again, and roll forward as soon as the cause is fixed.
 
 ## Configuration
 
@@ -54,6 +55,8 @@ Page views, clicks and session replays go to a PostHog project in PostHog's EU c
 - **What PostHog receives.** Route ids instead of paths, no query strings and no page titles; recordings with every text and input masked and only layout and styling attributes; clicks by element and position, without text or attributes; no console logs, network requests, exceptions or heatmaps, whatever the project's settings say. A signed-in browser is known by an HMAC of the account id.
 - **Nothing in the browser.** No cookie and no storage: the SDK keeps its state in page memory, so each full page load starts a new anonymous session.
 - **Refused sign-ups.** While sign-ups are closed, the server counts each refused attempt as `signup_refused_closed`, with the way in (email or provider), the page and the language, a new random id and no person profile.
+- **Retention.** The privacy policy says events are kept 1 year and session recordings 30 days: set both in the PostHog project's data retention settings, and check them again if the project is replaced.
+- **Limits on the proxy.** Bodies of at most 1 MiB (413 above), at most 20 requests forwarded at once per replica (503 with `retry-after` above) ([decision 0100](../decisions/0100-limits-on-the-analytics-proxy-and-a-rebuilt-elements-chain.md)).
 - **Project settings.** Session replay has to be on in the PostHog project's settings: a recording starts only when the project and the app both allow it. The masking and every other switch come from the app's options, which win over the project's.
 
 ## Database
@@ -96,7 +99,7 @@ The same command works in a Compose install (`docker compose exec app node scrip
 
 **What goes.** The account and every row that references it: notes (the recycle bin included) with their versions, folders, the shares the person made and received, favourites, connections and API tokens with their activity, manual OAuth clients, OAuth tokens and consents, sessions, passkeys, sign-in methods, the email log and preferences, milestones, the plan, the simulated subscription and billing profile, invitation records, the team membership and the team trial record. Rows that hold the email without referencing the account go too: shares and team invitations addressed to it, remembered declines, pending sign-in links and request counters whose key holds the email, the account's id or the id of one of its connections, in any case. Other people's connections made through the person's manual OAuth clients are revoked, as deleting such a client does ([decision 0056](../decisions/0056-manual-oauth-clients-per-person.md)).
 
-**What stays.** Versions the person wrote in other people's notes (a shared folder or a team space) stay with those notes, without the author. The team audit log keeps its rows, which copy the person's name and email ([decision 0028](../decisions/0028-team-audit-log-and-revocation.md)); the dry run counts them. The admin log keeps its rows about the account, with its id and no email. The privacy policy says both ("What stays", in the account deletion bullet). The server's logs and the backups are outside the script; the backups lose the account within the 30 days (see "Backups").
+**What stays.** Versions the person wrote in other people's notes (a shared folder or a team space) stay with those notes, without the author. The team audit log keeps its rows, which copy the person's name and email ([decision 0028](../decisions/0028-team-audit-log-and-revocation.md)); the dry run counts them. The admin log keeps its rows about the account, with its id, the counts the action recorded and no email; the policy does not name the admin log. The privacy policy says the first two and the data kept at PostHog ("What stays", in the account deletion bullet), the last of which stays under its pseudonymous identifier until its retention ends. The server's logs and the backups are outside the script; the backups lose the account within the 30 days (see "Backups").
 
 **What it refuses**, with a message and exit code 1:
 

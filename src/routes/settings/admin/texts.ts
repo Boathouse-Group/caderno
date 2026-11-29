@@ -25,6 +25,7 @@ export function adminErrorText(code: string): string {
 		not_admin: m.admin_error_not_admin,
 		last_admin: m.admin_error_last_admin,
 		configured: m.admin_error_configured,
+		suspended: m.admin_error_suspended,
 		team_space: m.admin_refusal_team_space,
 		instance_admin: m.admin_refusal_instance_admin,
 		shared_folders: m.admin_refusal_shared_folders,
@@ -55,6 +56,16 @@ export function adminActionText(action: string): string {
 	return ACTIONS[action]?.() ?? action;
 }
 
+/** The groups of settings a save of the installation's settings can change. */
+const GROUPS: Record<string, () => string> = {
+	address: m.admin_log_group_address,
+	name: m.admin_log_group_name,
+	signups: m.admin_log_group_signups,
+	teams: m.admin_log_group_teams,
+	smtp: m.admin_log_group_smtp,
+	provider: m.admin_log_group_provider
+};
+
 type Details = Record<string, string | number | boolean | null>;
 
 /** The safe details of a log row, in words; null when there is nothing to add. */
@@ -77,6 +88,13 @@ export function adminDetailsText(action: string, details: Details): string | nul
 			if (details.source === 'configuration') return m.admin_admin_source_configuration();
 			if (details.source === 'setup') return m.admin_admin_source_setup();
 			return null;
+		case 'instance_settings_saved': {
+			const names = String(details.groups ?? '')
+				.split(',')
+				.map((group) => GROUPS[group]?.())
+				.filter(Boolean);
+			return names.length > 0 ? names.join(', ') : null;
+		}
 		default:
 			return null;
 	}

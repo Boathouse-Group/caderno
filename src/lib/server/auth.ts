@@ -9,7 +9,9 @@ import { mcp } from '@better-auth/mcp';
 import { cimd } from '@better-auth/cimd';
 import { fetchClientMetadataResource } from '@better-auth/cimd/node';
 import { getRequestEvent } from '$app/server';
-import { APIError, createAuthMiddleware } from 'better-auth/api';
+import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
+import { isFreshSignIn, RECENT_SIGN_IN_PATHS } from '#lib/server/instance/fresh-sign-in.ts';
+import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
 import { isReviewAccount, reviewAccountEnabled } from '#lib/server/review-account.ts';
 import { db } from '#lib/server/db/index.ts';
 import * as schema from '#lib/server/db/schema.ts';
@@ -86,10 +88,20 @@ export const auth = betterAuth({
 	// A provider identity joins an account with the same email only on verified emails.
 	account: { accountLinking },
 	hooks: {
-		before: createAuthMiddleware((ctx) => {
+		before: createAuthMiddleware(async (ctx) => {
 			const body = ctx.body as { email?: unknown } | undefined;
 			if (ctx.path === '/sign-in/email' && !isReviewAccount(body?.email)) {
 				throw new APIError('UNAUTHORIZED', { message: 'Invalid email or password' });
+			}
+			// A new passkey is new access: only a sign-in from the last few minutes may add one.
+			if (RECENT_SIGN_IN_PATHS.includes(ctx.path)) {
+				const current = await getSessionFromCtx(ctx);
+				if (current?.session && !isFreshSignIn(current.session)) {
+					throw new APIError('FORBIDDEN', {
+						message: 'A recent sign-in is needed',
+						code: RECENT_SIGN_IN_REQUIRED
+					});
+				}
 			}
 			// A token request without `resource` is for the one resource we protect.
 			if (ctx.path === '/oauth2/token') {
@@ -97,7 +109,6 @@ export const auth = betterAuth({
 				const filled = withDefaultResource(body, mcpResource);
 				if (body && filled) body.resource = filled.resource;
 			}
-			return Promise.resolve();
 		})
 	},
 	databaseHooks: {

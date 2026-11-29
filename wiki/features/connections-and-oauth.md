@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Connections and OAuth
@@ -74,6 +74,7 @@ Below the connections, the section "Connect an assistant" lets the person choose
 For assistants that need a client ID and secret instead of registering themselves: Gemini Enterprise, and Gemini or Antigravity when asked for one ([decision 0056](../decisions/0056-manual-oauth-clients-per-person.md)).
 
 - `/settings/connections`, section "OAuth clients": a name, redirect addresses one per line (buttons add Gemini Enterprise's `https://vertexaisearch.cloud.google.com/oauth-redirect` and Antigravity's `https://antigravity.google/oauth-callback`), and under "Advanced" the client authentication method: HTTP Basic (default) or POST. A client accepts only its own method. Loopback or private-scheme addresses make it a native client, the rest a web client, with Better Auth's redirect rules for each.
+- **Creating a client needs a sign-in from the last 10 minutes**, with the same window and the same server check as a new API token ([decision 0098](../decisions/0098-new-access-needs-a-recent-sign-in.md)); rotating a secret and deleting a client need nothing.
 - Redirect addresses may use `https://`, an app's own scheme (such as `myapp://`), or `http://` on `localhost`, `127.0.0.1` or `[::1]`. A refusal from Better Auth other than a redirect problem shows a generic "could not do that" notice.
 - After creation the page shows once: client ID, client secret, authorization URL, token URL, scopes (`openid profile email offline_access`) and the `resource` value, with a reminder to turn PKCE on. The secret is stored hashed and has no expiry. The values come from the server's answer, so they also show after a plain form post without JavaScript; with JavaScript each new result is announced to screen readers.
 - The list shows name, method, client ID, redirect addresses and creation date, with "New secret" (shown once; the old one stops at once) and "Delete" (revokes every connection made through the client, whoever made it, deletes it and revokes again, so a code exchanged in between leaves nothing active). Each button's accessible name includes the client's name. Only clients with a secret (HTTP Basic or POST) are listed; a public client registered by an assistant before manual clients existed is not.

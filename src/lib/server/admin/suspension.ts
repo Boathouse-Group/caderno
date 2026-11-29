@@ -7,8 +7,11 @@ import { isIconPath } from '#lib/icons.ts';
 export const SUSPENDED_PAGE = '/suspended';
 
 /** The one check every path asks: the site's request hook and the MCP endpoint. */
-export async function isSuspended(userId: string): Promise<boolean> {
-	const [row] = await db
+export async function isSuspended(
+	userId: string,
+	q: Pick<typeof db, 'select'> = db
+): Promise<boolean> {
+	const [row] = await q
 		.select({ id: userSuspension.userId })
 		.from(userSuspension)
 		.where(eq(userSuspension.userId, userId))
@@ -40,6 +43,7 @@ function stillOpen(path: string): boolean {
 		path === '/healthz' ||
 		path === '/erros' ||
 		path.startsWith('/eventos/') ||
+		path.startsWith('/email/unsubscribe/') ||
 		path === '/manifest.webmanifest' ||
 		path === '/privacidade' ||
 		path === '/termos' ||
@@ -51,22 +55,18 @@ function stillOpen(path: string): boolean {
 export type SuspendedAnswer = 'pass' | 'notice' | 'forbidden';
 
 /**
- * What a request of a suspended person gets: the paths above pass; any other page leads to
- * the notice; every other request, a write above all, is refused with 403.
+ * What a request of a suspended person gets: the paths above pass; Better Auth's routes and
+ * the MCP endpoint are refused with 403; every other request, a page, its data or a form
+ * post (enhanced or not), leads to the notice, which the hook throws as a redirect so
+ * SvelteKit answers in the form the request expects.
  */
 export function suspendedAnswer(request: { path: string; method: string }): SuspendedAnswer {
 	if (stillOpen(request.path)) return 'pass';
-	const reading = request.method === 'GET' || request.method === 'HEAD';
-	if (reading && !request.path.startsWith('/api/') && request.path !== '/mcp') return 'notice';
-	return 'forbidden';
+	if (request.path.startsWith('/api/') || request.path === '/mcp') return 'forbidden';
+	return 'notice';
 }
 
-/** The response for a suspended person's request, or null when it goes on. */
-export function suspendedResponse(request: { path: string; method: string }): Response | null {
-	const answer = suspendedAnswer(request);
-	if (answer === 'pass') return null;
-	if (answer === 'notice') {
-		return new Response(null, { status: 303, headers: { location: SUSPENDED_PAGE } });
-	}
+/** The 403 answer for a suspended person's request to Better Auth or the MCP endpoint. */
+export function suspendedForbidden(): Response {
 	return Response.json({ error: 'account_suspended' }, { status: 403 });
 }

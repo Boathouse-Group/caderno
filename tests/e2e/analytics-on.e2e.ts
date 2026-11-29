@@ -22,6 +22,8 @@ const note = `Quokka${stamp}`;
 const body = `Narwhal body ${stamp}`;
 const typed = `Pangolin typed ${stamp}`;
 const search = `Axolotl${stamp}`;
+/** Written to the browser's console during the recording; the project's settings ask for console capture. */
+const consoleLine = `Platypus console ${stamp}`;
 
 async function captured(): Promise<Captured[]> {
 	return (await fetch(`${fakePostHog.host}/__captured`)).json() as Promise<Captured[]>;
@@ -214,6 +216,17 @@ test('nothing a person writes or types reaches PostHog, and the browser keeps no
 		await page.goto('/notes', { waitUntil: 'networkidle' });
 	});
 
+	await test.step('the page writes to its console while it is recorded', async () => {
+		await page.evaluate((line) => {
+			console.log(line);
+			console.warn(line);
+			console.error(line);
+		}, consoleLine);
+		// A click and a moment, so the recording flushes after the console lines.
+		await page.getByTestId('notes-search-wide').getByRole('searchbox').click();
+		await page.waitForTimeout(3000);
+	});
+
 	await test.step('the recording, the page views and autocapture arrived', async () => {
 		await waitFor(
 			(events) =>
@@ -254,6 +267,8 @@ test('nothing a person writes or types reaches PostHog, and the browser keeps no
 			typed,
 			'Pangolin',
 			search,
+			consoleLine,
+			'Platypus',
 			email,
 			`e2e-posthog-${stamp}`,
 			encodeURIComponent(email),
@@ -268,6 +283,12 @@ test('nothing a person writes or types reaches PostHog, and the browser keeps no
 					Object.keys(props).filter((key) => /title/i.test(key)),
 					event.event
 				).toEqual([]);
+				// The elements chain holds tags and positions only: no class, id, text or link.
+				if ('$elements_chain' in props) {
+					expect(props.$elements_chain, event.event).toMatch(
+						/^[a-z0-9-]*:nth-child="\d+"nth-of-type="\d+"(;[a-z0-9-]*:nth-child="\d+"nth-of-type="\d+")*$/i
+					);
+				}
 				for (const [key, value] of Object.entries(props)) {
 					if (!/url|pathname|referrer/i.test(key) || typeof value !== 'string') continue;
 					// Paths of the app are route ids; no query, no fragment.

@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-28
+updated: 2026-11-29
 ---
 
 # Admin tab
@@ -10,14 +10,14 @@ updated: 2026-11-28
 
 The admins of an installation, on the hosted service and on a self-hosted install alike, run it from one tab, `/settings/admin` ("Admin", "Administração"): accounts, sign-ups, admins, limits, status and a log of every change. It replaces the self-hosted Instance tab, whose email server and sign-in provider settings are one more section here. An admin never sees what people write: an account shows only counts.
 
-Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md), [decision 0089](../decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md), [decision 0090](../decisions/0090-a-suspended-account-signs-in-and-only-exports.md), [decision 0091](../decisions/0091-sign-ups-held-in-the-database.md), [decision 0092](../decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md), [decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md), [decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)). Code in `src/lib/server/admin/` and `src/routes/settings/admin/`; proved by `src/lib/server/admin/admin.spec.ts`, `src/lib/server/admin/recent-sign-in.spec.ts`, `src/lib/server/instance/instance.spec.ts` and `tests/e2e/admin.e2e.ts`.
+Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md), [decision 0089](../decisions/0089-the-admin-tab-shows-counts-and-logs-every-action.md), [decision 0090](../decisions/0090-a-suspended-account-signs-in-and-only-exports.md), [decision 0091](../decisions/0091-sign-ups-held-in-the-database.md), [decision 0092](../decisions/0092-admins-without-limits-no-limits-and-plans-by-hand.md), [decision 0093](../decisions/0093-a-recent-sign-in-in-a-window-with-an-email-code.md), [decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)); reviewed 2026-11-29 ([decision 0098](../decisions/0098-new-access-needs-a-recent-sign-in.md), [decision 0099](../decisions/0099-only-the-configured-and-first-setup-admins-change-the-installation-settings.md)). Code in `src/lib/server/admin/` and `src/routes/settings/admin/`; proved by `src/lib/server/admin/admin.spec.ts`, `src/lib/server/admin/review-fixes.spec.ts`, `src/lib/server/admin/recent-sign-in.spec.ts`, `src/lib/server/instance/instance.spec.ts` and `tests/e2e/admin.e2e.ts`.
 
 ## Behaviour
 
 ### Who sees it
 
 - **Admins only.** Admins live in the `admin` table (who, how, added by, when). Everyone else gets 404 at `/settings/admin`, and the tab is not in the settings. `/settings/instance` has no page any more: the request hook answers it with a 308 to `/settings/admin` (`MOVED` in `src/hooks.server.ts`).
-- **The first admin.** `ADMIN_EMAIL` names an account that is always an admin: it becomes one when the app starts and whenever it signs in (for an account created after the start), and the tab cannot remove it while the variable names it. Removing it from the variable does not remove the admin; the tab can then. On a self-hosted install the setup wizard's account is an admin too (migration `0016` copied `instance.admin_user_id` into the table).
+- **The first admin.** `ADMIN_EMAIL` names an account that is always an admin: it becomes one when the app starts and whenever it signs in (for an account created after the start), and the tab cannot remove it while the variable names it. It matches only an account whose stored email is ASCII and, in lower case, equals the configured address in lower case (a look-alike with the Kelvin sign does not match); a non-ASCII value stops the start. Removing it from the variable does not remove the admin; the tab can then. On a self-hosted install the setup wizard's account is an admin too (migration `0016` copied `instance.admin_user_id` into the table).
 - **Admins have no limits** on the hosted service ([plans and limits](plans-and-limits.md)).
 
 ### Every change needs a recent sign-in
@@ -32,7 +32,7 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 - **Search by email**, part of it in any case, up to 20 results; team spaces' own accounts are never listed. Choosing one opens its card (`?account=<id>`).
 - **The card** shows the email, the join date, active or "Suspended since …", whether it is an admin, the counts of live notes, storage (bytes of every note it owns), connections and API tokens not revoked, and live sessions, and the plan with its end date ("Personal until 30 December 2026", "…, from a team", and a line when no limit applies). Never a note's text or title, a path, a folder name or a tree.
 - **Change the plan** (with plans): any configured plan, with an optional end date (00:00 UTC of that day). From that day the account is on the default plan again; `getPlan` reads the date, no job runs. A person cannot cancel a plan an admin set; any checkout or other plan change ends the hand-set one.
-- **Suspend and reactivate.** A suspended person still signs in, but sees only the suspension notice with the export of the whole notebook and "Sign out" ([decision 0090](../decisions/0090-a-suspended-account-signs-in-and-only-exports.md)). Nothing is deleted; reactivating restores everything. An admin cannot be suspended.
+- **Suspend and reactivate.** A suspended person still signs in, but sees only the suspension notice with the export of the whole notebook and "Sign out" ([decision 0090](../decisions/0090-a-suspended-account-signs-in-and-only-exports.md)). Nothing is deleted; reactivating restores everything. An admin cannot be suspended, and a suspended account cannot be made an admin; both checks run under the admins lock, so the two changes at once never leave an account both. Every other page, its data and every form post (enhanced or not) of a suspended person lead to the notice (the hook throws a 303, which SvelteKit turns into the form each request expects); Better Auth's routes and the connector answer 403. Unsubscribe links from emails (`/email/unsubscribe/`) still work.
 - **End all sessions** deletes every session of the account (signed out on the next request). **Revoke all connections** revokes every connection and API token, as the person can one by one. Both ask first.
 - **Delete the account on request**, with two confirmations: the account's email typed, then "Delete … for good?". It runs the operator script's deletion (`scripts/account-deletion.ts`, [decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md)) in one transaction with the log row, and shows its refusals as an error: a team space's own account, an admin of the installation (remove it from the admins first), the only admin of a team, folders other people accepted.
 
@@ -56,11 +56,12 @@ Built 2026-11-28 ([decision 0088](../decisions/0088-admins-in-a-table-and-the-co
 
 ### Log
 
-- Every action of the tab, newest first, 10 a page. "Newer entries" and "Older entries" are plain links (`?newer=<row id>`, `?older=<row id>`, read by the page's load), so paging works without scripts; the page is found by keyset on the row's time and id, and neither link shows past its end. Each row says what, about which account (its email, or "a deleted account"), counts or the plan where they apply, when and who ("the server's configuration" for `ADMIN_EMAIL`). Written in the action's transaction (`admin_action`), with an id and safe details only: no content, titles, folder names or allow-list addresses. Saving the self-hosted settings writes its row right after the file is saved.
+- Every action of the tab, newest first, 10 a page. "Newer entries" and "Older entries" are plain links (`?newer=<row id>`, `?older=<row id>`, read by the page's load), so paging works without scripts; the page is found by keyset on the row's time and id, and neither link shows past its end. Each row says what, about which account (its email, or "a deleted account"), counts or the plan where they apply, when and who: the actor's email, "a deleted account" when theirs is gone, or "the server's configuration" only when the configuration acted (`details.by` is `configuration`; `details.source` is only how an admin became one). Written in the action's transaction (`admin_action`), with an id and safe details only: no content, titles, folder names or allow-list addresses. A row about a deleted account keeps that account's id and the counts, no email. Saving the self-hosted settings writes its row right after the file is saved and before the restart, with the groups the save changed (address, name, sign-ups, teams, email server, sign-in provider; names only); a failed insert is logged as an error and does not undo the save.
 
 ### The installation's settings (self-hosted)
 
 - The name, public address, teams, email server and sign-in provider of the Instance tab, with the same behaviour (restart after a save, the address proof, the saved secrets), under the same recent sign-in. Who may sign up moved to the Sign-ups section ([self-hosting](self-hosting.md)).
+- **Only the account `ADMIN_EMAIL` names and the setup wizard's first admin** see this section and may save it or send its test email; any other admin gets no section, and the actions answer 403 ([decision 0099](../decisions/0099-only-the-configured-and-first-setup-admins-change-the-installation-settings.md)).
 
 ## Open questions
 

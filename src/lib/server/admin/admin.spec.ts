@@ -378,18 +378,23 @@ describe('a suspended account', () => {
 		expect(site('/')).toBe('notice');
 	});
 
-	it('cannot post a site action or form', () => {
-		expect(site('/notes/Plan.md', 'POST')).toBe('forbidden');
-		expect(site('/settings/connections', 'POST')).toBe('forbidden');
+	it('still unsubscribes from emails with the link in them', () => {
+		expect(site('/email/unsubscribe/some-token', 'POST')).toBe('pass');
+		expect(site('/email/unsubscribe/some-token')).toBe('pass');
+	});
+
+	it('is sent to the notice, never an error, by a site action or form post', () => {
+		expect(site('/notes/Plan.md', 'POST')).toBe('notice');
+		expect(site('/settings/connections', 'POST')).toBe('notice');
 	});
 
 	it('cannot import', () => {
-		expect(site('/settings/data', 'POST')).toBe('forbidden');
+		expect(site('/settings/data', 'POST')).toBe('notice');
 	});
 
 	it('cannot share', () => {
-		expect(site('/folder/Projects', 'POST')).toBe('forbidden');
-		expect(site('/settings/sharing', 'POST')).toBe('forbidden');
+		expect(site('/folder/Projects', 'POST')).toBe('notice');
+		expect(site('/settings/sharing', 'POST')).toBe('notice');
 	});
 
 	it('cannot use the connector or Better Auth routes that change things', () => {

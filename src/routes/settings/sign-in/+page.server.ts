@@ -2,6 +2,11 @@ import { error, fail } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { auth } from '#lib/server/auth.ts';
+import {
+	confirmCodeAction,
+	recentSignInState,
+	sendCodeAction
+} from '#lib/server/admin/recent-sign-in.ts';
 import { logger } from '#lib/server/logger.ts';
 import { passkeyIdSchema, passkeyNameSchema } from '#lib/schemas/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -14,7 +19,9 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 		addForm: await superValidate(zod4(passkeyNameSchema)),
 		passkeys: passkeys
 			.map((p) => ({ id: p.id, name: p.name ?? '', createdAt: p.createdAt }))
-			.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0))
+			.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0)),
+		// Adding a passkey needs a recent sign-in: the window on the page asks for it.
+		signIn: await recentSignInState(locals)
 	};
 };
 
@@ -31,5 +38,9 @@ export const actions: Actions = {
 			return fail(404, { form, removeFailed: true });
 		}
 		return { form };
-	}
+	},
+
+	/** The recent sign-in's two steps, for adding a passkey. */
+	sendCode: (event) => sendCodeAction(event, 'sign-in'),
+	confirmCode: (event) => confirmCodeAction(event)
 };

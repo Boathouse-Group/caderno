@@ -20,7 +20,8 @@ import {
 	saveSettings,
 	sendTestEmail,
 	settingsCapabilities,
-	smtpPasswordFor
+	smtpPasswordFor,
+	type SettingsGroup
 } from './settings.ts';
 
 type Field = keyof InstanceSettingsInput;
@@ -77,7 +78,12 @@ export async function saveSettingsAction(
 	request: Request,
 	nextUrl: (origin: string) => string,
 	/** False when the admin's sign-in is not recent enough (fresh-sign-in.ts): nothing is saved. */
-	freshSignIn = true
+	freshSignIn = true,
+	/**
+	 * Called right after the file is saved and before the restart is scheduled, with the groups
+	 * of settings this save changed (the Admin tab's log row). It never fails the save.
+	 */
+	record?: (groups: SettingsGroup[]) => Promise<void>
 ) {
 	const form = await postedForm(request);
 	if (!freshSignIn) {
@@ -112,7 +118,12 @@ export async function saveSettingsAction(
 		const unverified: SettingsMessage = { kind: 'address-unverified' };
 		return { saved: false, response: message(form, unverified, { status: 400 }) } as const;
 	}
-	const { changed } = saveSettings(form.data);
+	const { changed, groups } = saveSettings(form.data);
+	// The settings live in a file, not the database, so the log row follows the save; a failed
+	// insert is logged as an error and does not undo the save.
+	await record?.(groups).catch((err: unknown) =>
+		logger.error({ err }, 'admin log row for the saved settings not written')
+	);
 	form.data.smtpPass = '';
 	form.data.oidcClientSecret = '';
 	form.data.originProof = '';

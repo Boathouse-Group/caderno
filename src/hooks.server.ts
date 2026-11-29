@@ -29,7 +29,13 @@ import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
 import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
-import { isSuspended, suspendedResponse } from '#lib/server/admin/suspension.ts';
+import {
+	isSuspended,
+	SUSPENDED_PAGE,
+	suspendedAnswer,
+	suspendedForbidden
+} from '#lib/server/admin/suspension.ts';
+import { redirect } from '@sveltejs/kit';
 import { normalizeStoredMountNames } from '#lib/server/sharing/sharing.ts';
 import {
 	CLIENT_IP_HEADER,
@@ -139,8 +145,9 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	// before any route or Better Auth's own handler runs.
 	if (session && (await isSuspended(session.user.id))) {
 		event.locals.suspended = true;
-		const refused = suspendedResponse({ path: event.url.pathname, method: event.request.method });
-		if (refused) return refused;
+		const answer = suspendedAnswer({ path: event.url.pathname, method: event.request.method });
+		if (answer === 'forbidden') return suspendedForbidden();
+		if (answer === 'notice') redirect(303, SUSPENDED_PAGE);
 	}
 
 	return svelteKitHandler({ event, resolve, auth, building });
@@ -226,7 +233,9 @@ const MOVED: Record<string, string> = { '/settings/instance': '/settings/admin' 
 
 const handleMoved: Handle = ({ event, resolve }) => {
 	const to = MOVED[event.url.pathname.replace(/\/$/, '')];
-	if (to) return new Response(null, { status: 308, headers: { location: to } });
+	if (to) {
+		return new Response(null, { status: 308, headers: { location: `${to}${event.url.search}` } });
+	}
 	return resolve(event);
 };
 

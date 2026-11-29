@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	forwardToPostHog,
 	MAX_BODY_BYTES,
+	MAX_IN_FLIGHT,
 	proxyTarget,
 	upstreamUrl,
 	type ProxyTarget
@@ -109,6 +110,57 @@ describe('forwarding', () => {
 		const large = new Uint8Array(MAX_BODY_BYTES + 1);
 		expect((await forwardToPostHog(post(large), EU, '/s/', '', never)).status).toBe(413);
 		expect((await forwardToPostHog(post('x'), EU, '/e/', '', never)).status).toBe(502);
+	});
+
+	it('takes a body of 1 MiB and refuses one byte more', async () => {
+		expect(MAX_BODY_BYTES).toBe(1024 * 1024);
+		const ok = (() => Promise.resolve(new Response('{}'))) as typeof fetch;
+		const edge = new Uint8Array(MAX_BODY_BYTES);
+		expect((await forwardToPostHog(post(edge), EU, '/s/', '', ok)).status).toBe(200);
+		const over = new Uint8Array(MAX_BODY_BYTES + 1);
+		expect((await forwardToPostHog(post(over), EU, '/s/', '', ok)).status).toBe(413);
+	});
+
+	it('answers 503 above the number of requests in flight, and again 200 once they end', async () => {
+		const release: (() => void)[] = [];
+		const slow = (() =>
+			new Promise<Response>((resolve) => {
+				release.push(() => resolve(new Response('{}')));
+			})) as typeof fetch;
+		const running = Array.from({ length: MAX_IN_FLIGHT }, () =>
+			forwardToPostHog(post('x'), EU, '/e/', '', slow)
+		);
+		await vi.waitFor(() => expect(release).toHaveLength(MAX_IN_FLIGHT));
+
+		const refused = await forwardToPostHog(post('x'), EU, '/e/', '', slow);
+		expect(refused.status).toBe(503);
+		expect(refused.headers.get('retry-after')).toBe('5');
+		expect(release).toHaveLength(MAX_IN_FLIGHT);
+
+		release.forEach((done) => done());
+		expect((await Promise.all(running)).map((r) => r.status)).toEqual(
+			Array(MAX_IN_FLIGHT).fill(200)
+		);
+		const after = (() => Promise.resolve(new Response('{}'))) as typeof fetch;
+		expect((await forwardToPostHog(post('x'), EU, '/e/', '', after)).status).toBe(200);
+	});
+
+	it('counts a failed or refused request out of the ones in flight', async () => {
+		const fails = (() => Promise.reject(new Error('down'))) as typeof fetch;
+		for (let i = 0; i < MAX_IN_FLIGHT + 5; i++) {
+			expect((await forwardToPostHog(post('x'), EU, '/e/', '', fails)).status).toBe(502);
+		}
+		const large = new Uint8Array(MAX_BODY_BYTES + 1);
+		for (let i = 0; i < MAX_IN_FLIGHT + 5; i++) {
+			expect((await forwardToPostHog(post(large), EU, '/s/', '', fails)).status).toBe(413);
+		}
+	});
+
+	it.each([204, 205, 304])('passes a %i answer on without a body', async (status) => {
+		const send = (() => Promise.resolve(new Response(null, { status }))) as typeof fetch;
+		const answer = await forwardToPostHog(post('x'), EU, '/e/', '', send);
+		expect(answer.status).toBe(status);
+		expect(answer.body).toBeNull();
 	});
 
 	it("passes back PostHog's status and its retry-after", async () => {

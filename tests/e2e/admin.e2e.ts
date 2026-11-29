@@ -130,11 +130,30 @@ test('an admin suspends an account, sees only counts, and every path respects it
 
 	await test.step('every write path is refused while it lasts', async () => {
 		const origin = new URL(baseURL!).origin;
-		// A site action (a new note), the import and sharing: all form posts, all 403.
+		// A site action (a new note), the import and sharing: all form posts, all sent to the
+		// notice, none done.
 		for (const path of ['/notes?/create', '/settings/data?/import', '/settings/sharing']) {
-			const res = await person.request.post(path, { form: { path: 'x.md' }, headers: { origin } });
-			expect(res.status(), path).toBe(403);
+			const res = await person.request.post(path, {
+				form: { path: 'x.md' },
+				headers: { origin },
+				maxRedirects: 0
+			});
+			// The redirect in the form the request expects: a 303, or the JSON of an action's redirect.
+			const json = res.headers()['content-type']?.includes('application/json');
+			if (json) {
+				expect(await res.json(), path).toEqual({
+					type: 'redirect',
+					status: 303,
+					location: '/suspended'
+				});
+			} else {
+				expect(res.status(), path).toBe(303);
+				expect(res.headers().location, path).toBe('/suspended');
+			}
 		}
+		// Better Auth's routes and the connector are refused outright.
+		const registration = await person.request.get('/api/auth/passkey/generate-register-options');
+		expect(registration.status()).toBe(403);
 		expect(await mcpStatus(baseURL!, token)).toBe(403);
 		await expect(oauthClient.listTools()).rejects.toThrow();
 	});
@@ -235,6 +254,45 @@ test('an action with an old sign-in asks for a code in a window, then goes on', 
 	await expect(card.locator('input[name="endsOn"]')).toHaveValue(ends);
 });
 
+test('a person suspended while signed in lands on the notice from a link or a form, never an error page', async ({
+	page
+}) => {
+	const email = `e2e-suspended-live-${Date.now()}@example.test`;
+	await signUp(page, email);
+	const id = await userId(email);
+	const suspend = () =>
+		sql('insert into user_suspension (user_id) values ($1) on conflict do nothing', [id]);
+
+	await test.step('an in-app link', async () => {
+		await page.goto('/settings/connections', { waitUntil: 'networkidle' });
+		// Suspended in another context: this page does not know yet.
+		await suspend();
+		await page.getByRole('link', { name: 'Sign-in', exact: true }).click();
+		await expect(page).toHaveURL(/\/suspended$/);
+		await expect(page.getByTestId('suspended-notice')).toBeVisible();
+		await expect(page.getByText('Internal Error')).toHaveCount(0);
+	});
+
+	await test.step('an enhanced form post', async () => {
+		await sql('delete from user_suspension where user_id = $1', [id]);
+		await page.goto('/settings/connections', { waitUntil: 'networkidle' });
+		await suspend();
+		const form = page.locator('form[action="?/createToken"]');
+		await form.locator('input[name="name"]').fill('Too late');
+		await form.locator('input[name="access"][value="read"]').check({ force: true });
+		await form.locator('input[name="folders"][value="all"]').check({ force: true });
+		await form.locator('button[type="submit"]').click();
+		await expect(page).toHaveURL(/\/suspended$/);
+		await expect(page.getByTestId('suspended-notice')).toBeVisible();
+		await expect(page.getByText('Internal Error')).toHaveCount(0);
+		const [{ n }] = await sql<{ n: string }>(
+			`select count(*) as n from connection where user_id = $1`,
+			[id]
+		);
+		expect(Number(n)).toBe(0);
+	});
+});
+
 test('the Admin tab answers 404 to everyone who is not an admin', async ({ page }) => {
 	await signUp(page, `e2e-not-admin-${Date.now()}@example.test`);
 	const res = await page.goto('/settings/admin');
@@ -243,6 +301,11 @@ test('the Admin tab answers 404 to everyone who is not an admin', async ({ page 
 	const moved = await page.request.get('/settings/instance', { maxRedirects: 0 });
 	expect(moved.status()).toBe(308);
 	expect(moved.headers().location).toBe('/settings/admin');
+	// The query goes along: old links with a search or an account still land where they pointed.
+	const withQuery = await page.request.get('/settings/instance?q=ana&account=1', {
+		maxRedirects: 0
+	});
+	expect(withQuery.headers().location).toBe('/settings/admin?q=ana&account=1');
 	const old = await page.goto('/settings/instance');
 	expect(old?.status()).toBe(404);
 	await expect(page).toHaveURL(/\/settings\/admin$/);

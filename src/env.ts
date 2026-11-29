@@ -229,10 +229,13 @@ export const variables = defineEnvVars({
 	},
 	ADMIN_EMAIL: {
 		description:
-			'Optional. The email of an account that is always an admin of the installation (the Admin tab in the settings). It becomes an admin when the app starts and whenever it signs in, and cannot be removed in the tab while it is set here. Unset: admins come only from the setup wizard and the Admin tab.',
+			"Optional. The email of an account that is always an admin of the installation (the Admin tab in the settings). It becomes an admin when the app starts and whenever it signs in, and cannot be removed in the tab while it is set here. ASCII only (a look-alike address would match another account). On a self-hosted install it is also, with the setup wizard's admin, the only admin who may change the email server and the sign-in provider. Unset: admins come only from the setup wizard and the Admin tab.",
 		schema: z.preprocess(
 			(value: string | undefined) => value?.trim() || undefined,
-			z.email().optional()
+			z
+				.email()
+				.refine((value) => /^[!-~]+$/.test(value), 'ADMIN_EMAIL must be ASCII')
+				.optional()
 		)
 	},
 	NO_LIMITS: {

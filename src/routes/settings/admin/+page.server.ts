@@ -8,6 +8,7 @@ import {
 	addAdmin,
 	isAdmin,
 	listAdmins,
+	mayChangeInstanceSettings,
 	removeAdmin
 } from '#lib/server/admin/admins.ts';
 import {
@@ -77,6 +78,18 @@ export interface AdminOutcome {
 async function requireAdmin({ locals }: Pick<RequestEvent, 'locals'>): Promise<string> {
 	if (!locals.user || !(await isAdmin(locals.user.id))) error(404, 'not_found');
 	return locals.user.id;
+}
+
+/**
+ * The installation's settings (a self-hosted install's email server and sign-in provider, with
+ * the name, address and teams in the same form) are for the admin ADMIN_EMAIL names and the
+ * setup wizard's admin only (decision 0098): other admins get 403 and never see the section.
+ */
+async function requireInstanceOwner(event: Pick<RequestEvent, 'locals'>): Promise<string> {
+	const actorId = await requireAdmin(event);
+	if (plansEnabled()) error(404, 'not_found');
+	if (!(await mayChangeInstanceSettings(actorId))) error(403, 'instance_owner_only');
+	return actorId;
 }
 
 class Refusal extends Error {
@@ -177,7 +190,7 @@ export const load: PageServerLoad = async (event) => {
 		status: { ...status, activeDays: ACTIVE_DAYS, failureDays: EMAIL_FAILURE_RETENTION_DAYS },
 		log,
 		// The email server and the sign-in provider of a self-hosted install, as the Instance tab had them.
-		settings: hosted ? null : await settingsFormData()
+		settings: hosted || !(await mayChangeInstanceSettings(me)) ? null : await settingsFormData()
 	};
 };
 
@@ -258,23 +271,23 @@ export const actions: Actions = {
 	// The email server and the sign-in provider of a self-hosted install, with the settings
 	// form's own answers (and its own recent sign-in check).
 	settings: async (event) => {
-		const actorId = await requireAdmin(event);
-		if (plansEnabled()) error(404, 'not_found');
+		const actorId = await requireInstanceOwner(event);
 		const outcome = await saveSettingsAction(
 			event.request,
 			(origin) => `${origin}${PAGE}`,
-			isFreshSignIn(event.locals.session)
+			isFreshSignIn(event.locals.session),
+			(groups) =>
+				recordAdminAction(db, {
+					actorId,
+					action: 'instance_settings_saved',
+					details: { groups: groups.join(',') }
+				})
 		);
-		if (outcome.saved) {
-			// The settings live in a file, not the database: the log row follows the save.
-			await recordAdminAction(db, { actorId, action: 'instance_settings_saved' });
-			logger.warn({ admin: actorId }, 'instance settings saved');
-		}
+		if (outcome.saved) logger.warn({ admin: actorId }, 'instance settings saved');
 		return outcome.response;
 	},
 	testEmail: async (event) => {
-		await requireAdmin(event);
-		if (plansEnabled()) error(404, 'not_found');
+		await requireInstanceOwner(event);
 		return testEmailAction(event.request, isFreshSignIn(event.locals.session));
 	}
 };

@@ -2,6 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { parsePostHogKey } from '../src/env';
 import { checkBuild } from './check-build';
 
 const SNIPPET =
@@ -45,6 +46,14 @@ describe('the build output check', () => {
 		write('client/_app/immutable/chunks/a.js', `${SNIPPET}console.log(2);`);
 		write('client/_app/immutable/chunks/sdk.js', SNIPPET + SDK);
 		expect(checkBuild(build)).toHaveLength(2);
+	});
+
+	it('finds every key parsePostHogKey accepts, `_` and `-` included', () => {
+		for (const key of ['phc_a-b_c', 'phc_x', `phc_${'-_'.repeat(100)}`]) {
+			expect(() => parsePostHogKey(key)).not.toThrow();
+			write('client/_app/immutable/chunks/key.js', `init("${key}")`);
+			expect(checkBuild(build), key).toHaveLength(1);
+		}
 	});
 
 	it('finds a PostHog project key in a client or a server file', () => {
