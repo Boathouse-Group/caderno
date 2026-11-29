@@ -32,6 +32,7 @@ import { pendingConnectionForSession } from '#lib/server/connections.ts';
 import { appPaths } from '#lib/paths.ts';
 import { attachPendingShares } from '#lib/server/sharing/sharing.ts';
 import { markFirstSignIn } from '#lib/server/onboarding/milestones.ts';
+import { createDemoFolder } from '#lib/server/onboarding/demo.ts';
 import { emailPreferences, sendFlowEmail } from '#lib/server/emails/engine.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
@@ -55,6 +56,13 @@ import {
 
 /** Set by the sign-in page when the person ticks the marketing consent. */
 export const MARKETING_COOKIE = 'marketing_consent';
+
+/** A new account's Demo folder; a failure never stops the sign-up. */
+async function addDemoFolder(userId: string, locale: string): Promise<void> {
+	await createDemoFolder(userId, locale).catch((err: unknown) =>
+		logger.error({ err }, 'Demo folder not created')
+	);
+}
 
 /** Error codes of the hook's refusals in `hooks.before`. */
 export const INVALID_PASSKEY_NAME = 'INVALID_PASSKEY_NAME';
@@ -185,14 +193,18 @@ export const auth = betterAuth({
 				// Folders shared with this email before the account existed appear at once.
 				after: async (created) => {
 					await markFirstSignIn(created.id);
-					// The review account is created at start, outside any request.
-					if (isReviewAccount(created.email)) return;
+					// The review account is created at start, outside any request: its Demo is in English.
+					if (isReviewAccount(created.email)) {
+						await addDemoFolder(created.id, 'en');
+						return;
+					}
 					const event = getRequestEvent();
 					// Language of the sign-up, and the separate marketing consent ticked on the sign-in page.
 					await emailPreferences(created.id, {
 						locale: getLocale(),
 						marketing: event.cookies.get(MARKETING_COOKIE) === '1'
 					});
+					await addDemoFolder(created.id, getLocale());
 					event.cookies.delete(MARKETING_COOKIE, { path: '/' });
 					const owners = await attachPendingShares(created.id, created.email);
 					// An accepted invitation earns the inviter more room: a shared folder, or an invite link.

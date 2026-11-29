@@ -152,8 +152,9 @@ test('folder choice: search, the five recent folders, chosen ones stay, and no J
 		await form.getByText('Only some folders').click();
 		await expect(bare.getByTestId('folder-choices')).toBeVisible();
 		await expect(form.getByRole('searchbox')).toHaveCount(0);
+		// Every folder, with the Demo folder the account started with.
 		expect((await shownFolders(bare.getByTestId('folder-choices'))).sort()).toEqual(
-			[...FOLDERS].sort()
+			[...FOLDERS, 'Demo', 'Demo/Skills'].sort()
 		);
 		await context.close();
 	});

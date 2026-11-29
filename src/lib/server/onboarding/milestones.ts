@@ -43,6 +43,11 @@ export function markTemplateUsed(userId: string, template: string): Promise<bool
 	return markOnce(userId, 'templateUsed', { templateUsed: template });
 }
 
+/** True only for the first call: the Demo folder is made once per account. */
+export function markDemoCreated(userId: string): Promise<boolean> {
+	return markOnce(userId, 'demoCreatedAt', { demoCreatedAt: new Date() });
+}
+
 /** The person opened a note their assistant wrote: the notebook is shared for real. */
 export async function markActivatedIfAgentNote(userId: string, path: string): Promise<boolean> {
 	const m = await getMilestones(userId);

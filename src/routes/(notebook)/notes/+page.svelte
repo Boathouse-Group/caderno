@@ -43,10 +43,11 @@
 	});
 
 	// The three steps are for an empty notebook, until the assistant's first note is opened. A
-	// note other than that one (written here, imported, from a template or a share) hides them.
+	// note other than that one (written here, imported, from a template or a share) hides them;
+	// the Demo folder's notes do not.
 	const showSteps = $derived(
 		!data.onboarding.activated &&
-			data.recent.every((note) => note.path === data.onboarding.firstNote)
+			data.onboarding.notes.every((path) => path === data.onboarding.firstNote)
 	);
 
 	const binText = (bin: string) =>
@@ -114,7 +115,7 @@
 		<Alert kind="error" data-testid="storage-full-alert">{m.storage_full()}</Alert>
 	{/if}
 
-	{#if !data.onboarding.templateUsed && data.recent.length === 0}
+	{#if !data.onboarding.templateUsed && data.onboarding.notes.length === 0}
 		<section class="flex flex-col gap-5" aria-labelledby="templates-title">
 			<div class="flex flex-col gap-2">
 				<h2 id="templates-title" class="text-2xl">{m.templates_title()}</h2>

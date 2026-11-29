@@ -89,7 +89,21 @@ test('skills reach the assistant by tools, instructions and the skills extension
 
 	await test.step('the person creates a folder skill on the site and the assistant sees it', async () => {
 		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
-		await expect(page.getByTestId('skill-card')).toHaveCount(2);
+		// The assistant's two skills, and the playbook skill of the Demo folder.
+		await expect(page.getByTestId('skill-card')).toHaveCount(3);
+		await expect(page.getByTestId('skill-card').filter({ hasText: 'Rules for Demo' })).toHaveText(
+			/playbook/
+		);
+		for (const width of [390, 1440]) {
+			await page.setViewportSize({ width, height: 900 });
+			// A skill's name is a 44 px target on a phone too.
+			const name = page.getByTestId('skill-card').first().getByRole('link');
+			expect((await name.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+			await page.screenshot({
+				path: test.info().outputPath(`skills-${width}.png`),
+				fullPage: true
+			});
+		}
 		await page.locator('input[name="title"]').fill('Orçamentos');
 		await page.locator('input[name="description"]').fill('Como apresentar orçamentos.');
 		await page.locator('select[name="folder"]').selectOption('Projetos/Restaurante');
@@ -135,7 +149,9 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 		await expect(card.getByTestId('base-skill-state')).toHaveText('Your copy');
 		await expect(card.getByRole('link', { name: 'Open your copy' })).toBeVisible();
 		// The copy is listed with the built-in skills only.
-		await expect(page.getByTestId('skill-card')).toHaveCount(0);
+		await expect(
+			page.getByTestId('skill-card').filter({ hasText: 'note-conventions' })
+		).toHaveCount(0);
 		await expect(card.getByTestId('base-skill-newer')).toHaveCount(0);
 	});
 

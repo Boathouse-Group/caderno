@@ -32,7 +32,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 
 ### Enforcement (decided 2026-11-26, engineering)
 
-- **Notes:** creating a note (by an assistant, the site, an import, or restoring from the recycle bin) fails with a `limit` error once the owner has as many live notes as the limit. Editing, moving, reading and exporting never stop. Notes from a starter vault (`is_template`) and the recycle bin do not count; deleting frees a place; notes written by a recipient in a shared folder count for the owner.
+- **Notes:** creating a note (by an assistant, the site, an import, or restoring from the recycle bin) fails with a `limit` error once the owner has as many live notes as the limit. Editing, moving, reading and exporting never stop. Notes from a starter vault or a new account's Demo folder (`is_template`, [decision 0107](../decisions/0107-a-demo-folder-for-every-new-account.md)) and the recycle bin do not count; deleting frees a place; notes written by a recipient in a shared folder count for the owner.
 - **On the site:** "New note" at the limit shows the limit message in its dialog (for a share or team space, that the notebook the folder belongs to is full). New folders, renames, moves and deletes, of notes and of folders, never stop ([decision 0035](../decisions/0035-notes-and-folders-on-the-site.md)).
 - **Connector warning:** from the first threshold on, `write_note` results carry one factual line: "Notebook usage: N of M notes."
 - **Assistants:** active connections and API tokens; a new one beyond the limit is refused on the connect page and the token form (replacing one does not count). Manual OAuth clients do not count; each connection made through one counts for the person who connects ([decision 0056](../decisions/0056-manual-oauth-clients-per-person.md)).
@@ -48,7 +48,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 [Decision 0068](../decisions/0068-a-reasonable-use-storage-cap-per-account.md). A guard against abuse that a normal account never meets. It is not a plan limit: the product never shows it, and the terms only say that every plan is for reasonable use.
 
 - **Configuration.** `storageBytes` on a plan, in bytes. Absent or `null` (the default) it is off; self-hosted installs have no `PLANS_CONFIG`, so it never applies there. The value is only in the hosted configuration.
-- **What counts.** The UTF-8 bytes of every note the account owns: live notes, the recycle bin and starter-vault notes, never versions. A share's notes count for its owner; the team space for its own account. The total is a sum over `note.size_bytes`, read from an index.
+- **What counts.** The UTF-8 bytes of every note the account owns: live notes, the recycle bin, starter-vault notes and the Demo folder's notes, never versions. A share's notes count for its owner; the team space for its own account. The total is a sum over `note.size_bytes`, read from an index.
 - **What is refused.** A write that adds bytes and would take the total above the cap, and any new note once the total has reached it: new notes from the connector, the site, a share, the team space, a skill or a starter vault, edits that make a note longer, restoring a longer version, imports (they stop at the first file that does not fit and keep what came in) and moves whose link rewrites make a note longer.
 - **What keeps working.** Reading, search, export, edits that keep or reduce a note's size, deleting, moving, restoring from the recycle bin, and deleting for good from the recycle bin, the only action that frees space.
 - **Messages.** The connector answers `storage_full` with what still works and to ask the person to delete notes and remove them from the recycle bin for good. The site says the notebook is full and how to free space, or in a share or the team space that the notebook the folder belongs to is full. No message names the cap.
@@ -72,7 +72,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 - Only the creation of new notes is blocked, with a clear message.
 - The recycle bin does not count toward the limit ([versions and activity](versions-and-activity.md)); deleting a note frees its place.
 - Notes in folders shared with someone count for the folder's owner, not for the recipient.
-- Notes from a starter vault and the product's base skills do not count. A person's copy of a base skill is a note and counts ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md)).
+- Notes from a starter vault, the notes of the Demo folder a new account starts with, and the product's base skills do not count. A person's copy of a base skill is a note and counts ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md)).
 - Each accepted invitation raises the limit, up to a ceiling.
 - The connector warns the assistant in one factual line when the person reaches two configured thresholds before the limit.
 - The plans defined so far: a free plan (limits on notes, assistants, history window and shared folders), a personal plan (unlimited, longer history) and the team plan ([teams](teams.md)). Their sizes live in the hosted configuration (decided 2026-11-26, PM).

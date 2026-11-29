@@ -8,7 +8,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import { listFavourites, setFavourite } from '#lib/server/notes/favourites.ts';
 import { absolute, childPath, invalidName, siteFailure } from '#lib/server/notes/site.ts';
-import { createFolder, recentNotes, writeNote } from '#lib/server/notes/workspace.ts';
+import { createFolder, listNotes, recentNotes, writeNote } from '#lib/server/notes/workspace.ts';
 import { createItemSchema, favouriteSchema } from '#lib/schemas/notes.ts';
 import { listPendingShares } from '#lib/server/sharing/sharing.ts';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
@@ -18,8 +18,11 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	depends('app:onboarding');
-	const [recent, favourites, milestones, pending] = await Promise.all([
-		recentNotes(siteScope(locals.user.id), 10),
+	const scope = siteScope(locals.user.id);
+	const [recent, own, favourites, milestones, pending] = await Promise.all([
+		recentNotes(scope, 10),
+		// Two at most: enough to tell the assistant's first note from any other.
+		listNotes(scope, { sortBy: 'modified', limit: 2, withoutDemo: true }),
 		listFavourites(locals.user.id),
 		getMilestones(locals.user.id),
 		listPendingShares(locals.user.id)
@@ -41,7 +44,9 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 			connected: Boolean(milestones?.firstCallAt),
 			firstNote: milestones?.firstAgentNotePath ?? null,
 			activated: Boolean(milestones?.activatedAt),
-			templateUsed: milestones?.templateUsed ?? null
+			templateUsed: milestones?.templateUsed ?? null,
+			/** The notes the person sees besides the Demo folder's, up to two: the onboarding's "has notes". */
+			notes: own.map((n) => n.path)
 		}
 	};
 };

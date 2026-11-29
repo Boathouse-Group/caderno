@@ -30,7 +30,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Self-hosting](features/self-hosting.md): one-command install and a first-run setup wizard.
 - [Admin tab](features/admin.md): accounts (counts only), suspension, sign-ups, admins, limits, status and the admin log, every change behind a recent sign-in.
 - [Design system](features/design-system.md): the "Celeste, Marinho e Sol, form C" tokens, typography, the Passagem logo, the theme file and the ui-sdk components of the visual identity.
-- [Onboarding](features/onboarding.md): milestones, the three live steps, guides per assistant, starter templates, the welcome skill.
+- [Onboarding](features/onboarding.md): milestones, the three live steps, guides per assistant, starter templates, the Demo folder of every new account, the welcome skill.
 - [Public site](features/public-site.md): homepage, landing pages and how the company is presented.
 
 ## Architecture
@@ -146,6 +146,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0104 A person deletes their own account in the settings](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md): "Your data" leads to a page that offers the export, says what goes and stays, and deletes with the script's code after a recent sign-in, the typed email and a second question; refusals as advice, the goodbye page and a service email; every deletion also clears the sign-in code, the saved allow list's entry, the setup address and the account's id in the admin log, and keeps a labelled SHA-256 of the id for 30 days to delete it again after a backup restore (`--redelete-from-hashes`); supersedes 0081 and 0089 in part.
 - [0105 Built-in skills for note practice, and the playbook pointer](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md): `note-conventions` with one primary note per topic, MOCs and sub-notes past about 15,000 characters and reading the MOC first; the new `session-start-playbook`; `save-session-decisions` integrating, propagating and keeping "Where the work is"; a playbook is the note named `Playbook` directly in the folder, and `start_session` names it by path as data.
 - [0106 A built-in skill edited as the person's own copy](decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md): "Edit" makes `Skills/<name>.md` from the shipped file with its `default-version`, the copy replaces the built-in skill everywhere under one label, it counts like any note, "Back to the default" moves it to the recycle bin, and a changed shipped file shows "a newer default exists" without merging.
+- [0107 A Demo folder for every new account](decisions/0107-a-demo-folder-for-every-new-account.md): written at sign-up in the account's language and once, with the configured brand; `is_template` so it never counts toward the note limit, `is_demo` so the three steps and templates still show; not for existing accounts, and the first assistant session not steered.
 
 ## Operations
 

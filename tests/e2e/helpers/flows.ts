@@ -15,6 +15,20 @@ export async function choose(scope: Locator, label: string, option: string): Pro
 	await expect(trigger).toHaveText(option);
 }
 
+/**
+ * Deletes the Demo folder a new account starts with, as a person does, for a test that needs a
+ * notebook with only its own notes. Its notes go to the recycle bin.
+ */
+export async function deleteDemoFolder(page: Page): Promise<void> {
+	await page.goto('/folder/Demo', { waitUntil: 'networkidle' });
+	await page.getByTestId('folder-delete').click();
+	await page
+		.getByRole('alertdialog')
+		.getByRole('button', { name: /^(Delete folder|Apagar pasta)$/ })
+		.click();
+	await expect(page).toHaveURL(/\/notes$/);
+}
+
 /** Signs up (or in) with a magic link read from MailPit. Ends on the notes page. */
 export async function signUp(
 	page: Page,

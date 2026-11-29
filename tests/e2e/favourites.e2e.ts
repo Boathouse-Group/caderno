@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { createTokenInUi, shareFolder, signUp } from './helpers/flows';
+import { createTokenInUi, deleteDemoFolder, shareFolder, signUp } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
@@ -233,6 +233,8 @@ test('Home is compact: eight notes fit about a screen on a phone, long names nev
 }) => {
 	test.setTimeout(180_000);
 	await signUp(page, `e2e-fav-compact-${Date.now()}@example.test`);
+	// Home holds exactly the eight notes below.
+	await deleteDemoFolder(page);
 	const long =
 		'Arquivo de projetos antigos/Clientes e fornecedores de dois mil e vinte e seis/Reuniões trimestrais';
 	const notes: Record<string, string> = {

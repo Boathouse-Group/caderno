@@ -1204,3 +1204,13 @@ Decisions: [0106](decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy
 Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`.
 
 Pages: [skills](features/skills.md), [plans and limits](features/plans-and-limits.md), [index](index.md).
+
+## [2026-11-29] feature | A Demo folder for every new account
+
+Every new account starts with a folder "Demo" in the language of the sign-up: its MOC with a "Where the work is" section, a welcome note (the product, the notebook and an assistant's own memory, three steps, sentences to try), three Mermaid diagrams, the built-in skills and how to add skills, how skills work, and an example playbook with its folder skill. The `user.create.after` hook writes it once (`demo_created_at`), with the configured brand; deleting the folder sends it to the recycle bin for good. Its notes carry `is_template` (never counted) and the new `is_demo` (migration `0019`), which keeps the three steps and the templates on the start page. Closes [#2](https://github.com/Boathouse-Group/caderno/issues/2).
+
+Decisions: [0107](decisions/0107-a-demo-folder-for-every-new-account.md) (new).
+
+Tests: `src/lib/server/onboarding/demo.spec.ts`, `tests/e2e/demo-folder.e2e.ts`, `tests/e2e/onboarding.e2e.ts`.
+
+Pages: [onboarding](features/onboarding.md), [skills](features/skills.md), [plans and limits](features/plans-and-limits.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [index](index.md).

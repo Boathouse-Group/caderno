@@ -73,7 +73,8 @@ test('a person deletes their account: sign in again, type the email, confirm, si
 			'page'
 		);
 		await expect(page.getByTestId('delete-export')).toBeVisible();
-		await expect(page.getByTestId('delete-counts')).toContainText(/Notes\s*1\s*Folders\s*1/);
+		// The assistant's note and its folder, and the Demo folder's seven notes and two folders.
+		await expect(page.getByTestId('delete-counts')).toContainText(/Notes\s*8\s*Folders\s*3/);
 		await expect(page.getByTestId('delete-stays')).toContainText(
 			"The changes you made to other people's notes, without your name."
 		);

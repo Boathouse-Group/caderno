@@ -129,7 +129,11 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 			.click();
 		await expect(ownerPage.getByTestId('share-card')).toHaveCount(0);
 		const friend = await connectWithToken(serverUrl, friendToken);
-		expect(textOf(await friend.callTool({ name: 'list_notes', arguments: {} }))).toBe('(no notes)');
+		// Only the friend's own notes are left: the Demo folder their account started with.
+		const left = textOf(await friend.callTool({ name: 'list_notes', arguments: {} }));
+		const paths = [...left.matchAll(/^- \S+ (.+\.md)$/gm)].map((m) => m[1]);
+		expect(paths).toContain('Demo/Welcome.md');
+		expect(paths.filter((p) => !p.startsWith('Demo/'))).toEqual([]);
 		await friend.close();
 	});
 	await owner.close();

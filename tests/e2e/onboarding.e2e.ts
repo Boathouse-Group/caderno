@@ -128,8 +128,11 @@ test('the three steps stay away from someone who already has notes', async ({ pa
 	await dialog.getByRole('button', { name: 'Create note' }).click();
 	await expect(page).toHaveURL(/\/notes\/Lista\.md/);
 
+	// The Demo folder's notes never hid the steps; the person's own note does.
 	await page.goto('/notes', { waitUntil: 'networkidle' });
-	await expect(page.getByTestId('note-link').first()).toBeVisible();
+	await expect(
+		page.getByTestId('recent').getByTestId('note-link').filter({ hasText: 'Lista' })
+	).toBeVisible();
 	await expect(page.getByTestId('onboarding')).toHaveCount(0);
 });
 

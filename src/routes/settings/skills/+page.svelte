@@ -68,7 +68,7 @@
 								href={resolve('/(notebook)/notes/[...path]', {
 									path: encodeNotePath(skill.path ?? '')
 								})}
-								class="text-2xl font-semibold underline-offset-4 hover:underline"
+								class="inline-flex min-h-11 items-center text-2xl font-semibold underline-offset-4 hover:underline"
 							>
 								{skill.name}
 							</a>

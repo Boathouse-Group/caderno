@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from './helpers/test';
 import { axeFindings, describeFindings } from './helpers/axe';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, deleteDemoFolder, signUp } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
@@ -56,6 +56,8 @@ test('the arrow and the open state of a folder are the same at every level', asy
 	baseURL
 }) => {
 	await signUp(page, `e2e-note-tree-${Date.now()}@example.test`);
+	// The tree holds only the folders below.
+	await deleteDemoFolder(page);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
 	for (const path of [
 		'Casa/Notas.md',

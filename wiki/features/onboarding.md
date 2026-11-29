@@ -8,7 +8,7 @@ updated: 2026-11-29
 
 ## Summary
 
-A new person should see their assistant write a note and open it in the browser within minutes. The empty notebook (and only an empty one) shows three live steps, guides for each assistant, optional starter templates, and a built-in skill lets the assistant interview the person.
+A new person should see their assistant write a note and open it in the browser within minutes. Every new account starts with a Demo folder that shows what a note can do. The empty notebook (and only an empty one, the Demo folder aside) shows three live steps, guides for each assistant, optional starter templates, and a built-in skill lets the assistant interview the person.
 
 Built 2026-11-26, proved by `tests/e2e/onboarding.e2e.ts` and `src/lib/server/onboarding/onboarding.spec.ts`.
 
@@ -20,7 +20,7 @@ Built 2026-11-26, proved by `tests/e2e/onboarding.e2e.ts` and `src/lib/server/on
 
 ### The three steps
 
-They are for an empty notebook: they never appear to someone who already has notes (written on the site, imported, from a template, or in a folder shared with them or a team space); the only note that keeps them is the assistant's first one, so "Open it here" can still open it. Until activation, `/notes` shows "Connect your assistant" (the connector link and links to the guides), "Ask it to save something" (a sentence to paste) and "Open it here" (a button to the assistant's first note once it exists). While the first two steps are pending the page checks every three seconds; the "Waiting for your assistant…" dot turns green at the first call. The guide buttons of "Connect your assistant" open the guide in the settings (`/settings/connections?assistant=<client>#connect-assistant`), whose steps link to the token and manual client forms; the public guides stay the landing pages for visitors who are not signed in. Once an assistant is connected (its first call), the first step is done: its number turns into a tick, a tick follows its title (kept on the line of the title's last word), the connection link and the guide buttons are hidden, and the status line "Your assistant is connected" says it once to assistive technology; the link and the guides stay in the settings' Connections tab. The sentence of "Ask it to save something" is in a read-only box that wraps and is as tall as its text, one line for a short text, up to 10 rem, past which it scrolls (the ui-sdk Textarea's `autoResize`, through `CopyField`'s `multiline` option), so the whole prompt can be read before copying; the box takes the keyboard's focus, "Copy" copies all of it, and on a phone the button sits below the box. The connection link keeps its one-line field.
+They are for an empty notebook: they never appear to someone who already has notes (written on the site, imported, from a template, or in a folder shared with them or a team space); the notes of the Demo folder do not count, and the only other note that keeps them is the assistant's first one, so "Open it here" can still open it. Until activation, `/notes` shows "Connect your assistant" (the connector link and links to the guides), "Ask it to save something" (a sentence to paste) and "Open it here" (a button to the assistant's first note once it exists). While the first two steps are pending the page checks every three seconds; the "Waiting for your assistant…" dot turns green at the first call. The guide buttons of "Connect your assistant" open the guide in the settings (`/settings/connections?assistant=<client>#connect-assistant`), whose steps link to the token and manual client forms; the public guides stay the landing pages for visitors who are not signed in. Once an assistant is connected (its first call), the first step is done: its number turns into a tick, a tick follows its title (kept on the line of the title's last word), the connection link and the guide buttons are hidden, and the status line "Your assistant is connected" says it once to assistive technology; the link and the guides stay in the settings' Connections tab. The sentence of "Ask it to save something" is in a read-only box that wraps and is as tall as its text, one line for a short text, up to 10 rem, past which it scrolls (the ui-sdk Textarea's `autoResize`, through `CopyField`'s `multiline` option), so the whole prompt can be read before copying; the box takes the keyboard's focus, "Copy" copies all of it, and on a phone the button sits below the box. The connection link keeps its one-line field.
 
 ### Guides per assistant
 
@@ -36,7 +36,19 @@ The guides have one source, used by the public pages and by the guide in the set
 
 ### Starter templates
 
-On an empty notebook the person can start from a template, in their language: **Personal project** (index, decisions, next steps, project rules as a folder skill) or **LLM Wiki** (index, log, sources, and skills to ingest, query and tidy, after Andrej Karpathy's pattern). Template notes are marked `is_template` and never count toward the plan; existing notes are never overwritten. Templates live in `src/lib/server/onboarding/templates/<name>/<locale>/`. A "Demo" folder for every new account is tracked in [#2](https://github.com/Boathouse-Group/caderno/issues/2).
+On an empty notebook the person can start from a template, in their language: **Personal project** (index, decisions, next steps, project rules as a folder skill) or **LLM Wiki** (index, log, sources, and skills to ingest, query and tidy, after Andrej Karpathy's pattern). Template notes are marked `is_template` and never count toward the plan; existing notes are never overwritten. Templates live in `src/lib/server/onboarding/templates/<name>/<locale>/`. The templates are offered while the person has no notes besides the Demo folder's.
+
+### The Demo folder
+
+[Decision 0107](../decisions/0107-a-demo-folder-for-every-new-account.md). Every new account starts with a folder "Demo" (the same name in both languages), written in the language of the sign-up, that the person deletes like any folder.
+
+- **Notes.** `Demo.md`, the folder's MOC, which says what a MOC is, how the person and the assistant use it, lists the notes and has an example "Where the work is" section ("Onde está o trabalho"); a long welcome note ("Welcome", "Boas-vindas") on what the product is, how it differs from an assistant's own memory (a table), why to keep the work there, the three steps, sentences to paste ("Start a session on the Demo folder", "Get to know me", a rule saved as a skill, a diagram) and what a note can hold; "Mermaid diagrams" ("Diagramas Mermaid") with three diagrams; "Built-in skills" ("Skills incluídas"): the five built-in skills, editing one as one's own copy, and adding a skill for everything; "How skills work" ("Como funcionam as skills"): where skills live, the folder's skill, how the assistant finds skills, writing one and safety; the example `Playbook.md` and its folder skill `Skills/playbook.md`, as [`session-start-playbook`](skills.md) writes them. The notes link each other with wikilinks and show tags (all share `demo`), front matter, tables and task lists. Files in `src/lib/server/onboarding/demo/<locale>/Demo/`, with `{{app}}` replaced by the configured brand; no link to the hosted service and no plan number.
+- **When.** At sign-up, in the `user.create.after` hook, by any sign-up method; the review account gets it in English. Never on an existing account. Once per account (the `demo_created_at` milestone): after the person deletes the folder, its notes are in the recycle bin and nothing writes them again. A failure is logged and the sign-up goes on.
+- **Limits.** The notes never count toward the note limit and are ignored by the lifecycle emails, like starter-vault notes (`is_template`); they count toward the reasonable-use storage cap like every note ([plans and limits](plans-and-limits.md)). Notes added to the folder count as usual.
+- **Onboarding.** They are marked `is_demo` and do not make the notebook "have notes": the three steps and the templates still show. They appear in Recent and in the sidebar.
+- **Self-hosted.** The same folder, with the install's brand.
+
+Proved by `src/lib/server/onboarding/demo.spec.ts` and `tests/e2e/demo-folder.e2e.ts`.
 
 ### Welcome skill
 
@@ -49,6 +61,8 @@ The built-in skill `welcome-interview` has the assistant ask up to six questions
 
 ## Related
 
+- [Decision 0107: a Demo folder for every new account](../decisions/0107-a-demo-folder-for-every-new-account.md)
+- [Visuals](visuals.md)
 - [Emails](emails.md)
 - [Skills](skills.md)
 - [Plans and limits](plans-and-limits.md)

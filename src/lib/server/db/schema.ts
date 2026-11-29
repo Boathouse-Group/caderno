@@ -72,6 +72,8 @@ export const note = pgTable(
 		isProtected: boolean('is_protected').notNull().default(false),
 		/** Came from a starter vault: never counts toward the note limit. */
 		isTemplate: boolean('is_template').notNull().default(false),
+		/** Came from the Demo folder of a new account (also `isTemplate`): not the person's own for onboarding. */
+		isDemo: boolean('is_demo').notNull().default(false),
 		version: integer('version').notNull().default(1),
 		search: tsvector('search').generatedAlwaysAs(
 			sql`to_tsvector('simple', coalesce(path, '') || ' ' || coalesce(content, ''))`
@@ -286,7 +288,9 @@ export const userMilestone = pgTable('user_milestone', {
 	firstAgentNotePath: text('first_agent_note_path'),
 	activatedAt: timestamp('activated_at', { withTimezone: true }),
 	habitAt: timestamp('habit_at', { withTimezone: true }),
-	templateUsed: text('template_used')
+	templateUsed: text('template_used'),
+	/** The Demo folder was made, once per account. */
+	demoCreatedAt: timestamp('demo_created_at', { withTimezone: true })
 });
 
 /**

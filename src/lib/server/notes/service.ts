@@ -318,6 +318,8 @@ export interface ListFilters {
 	modifiedAfter?: Date;
 	sortBy?: 'name' | 'modified';
 	limit?: number;
+	/** Leaves out the notes of the Demo folder (site only, for the onboarding). */
+	withoutDemo?: boolean;
 }
 
 export interface NoteSummary {
@@ -337,6 +339,7 @@ export async function listNotes(scope: Scope, filters: ListFilters = {}): Promis
 	if (filters.name) conds.push(sql`${shownPath(scope)} ilike ${`%${escapeLike(filters.name)}%`}`);
 	if (filters.tag) conds.push(sql`${filters.tag.replace(/^#/, '')} = any(${note.tags})`);
 	if (filters.modifiedAfter) conds.push(gt(note.updatedAt, filters.modifiedAfter));
+	if (filters.withoutDemo) conds.push(eq(note.isDemo, false));
 	const limit = Math.min(Math.max(filters.limit ?? 100, 1), 500);
 	return db
 		.select({
@@ -553,6 +556,8 @@ export async function writeNote(
 		expectedVersion?: number;
 		/** Site only: a starter-vault note, which never counts toward the note limit. */
 		template?: boolean;
+		/** Site only: a note of the Demo folder, counted like a starter-vault note. */
+		demo?: boolean;
 	} = {}
 ): Promise<WriteResult> {
 	const path = normalizeNotePath(rawPath);
@@ -575,7 +580,8 @@ export async function writeNote(
 				return { path, version: updated.version, created: false };
 			}
 			if (opts.expectedVersion !== undefined && opts.expectedVersion !== 0) throw notFound(path);
-			const template = Boolean(opts.template) && !scope.agent;
+			const demo = Boolean(opts.demo) && !scope.agent;
+			const template = (Boolean(opts.template) && !scope.agent) || demo;
 			if (!template) await assertCanCreateNote(scope.userId, tx);
 			// Starter-vault notes count toward the storage cap like any other note.
 			await assertCanStore(scope.userId, Buffer.byteLength(content, 'utf8'), tx, { create: true });
@@ -587,6 +593,7 @@ export async function writeNote(
 					path,
 					content,
 					isTemplate: template,
+					isDemo: demo,
 					...derived(content, path)
 				})
 				.returning();
