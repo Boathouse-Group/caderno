@@ -1282,3 +1282,13 @@ The Admin tab's sign-ups form posts the whole allow list it loaded, so a form op
 Tests: `src/lib/server/instance/instance.spec.ts`, `tests/e2e/admin.e2e.ts`.
 
 Pages: [admin](features/admin.md), [index](index.md).
+
+## [2026-11-29] fix | The left-out playbook line tells the assistant to skip the folder's playbook skill
+
+When `start_session` leaves a playbook out because someone other than the folder owner changed it last, its line now also says to skip the folder's playbook skill until the owner checks the playbook, so the skill does not send the assistant to the note anyway.
+
+Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md) (edited, not pushed).
+
+Tests: `src/lib/server/skills/skills.spec.ts`.
+
+Pages: [skills](features/skills.md), [index](index.md).
