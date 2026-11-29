@@ -1214,3 +1214,11 @@ Decisions: [0107](decisions/0107-a-demo-folder-for-every-new-account.md) (new).
 Tests: `src/lib/server/onboarding/demo.spec.ts`, `tests/e2e/demo-folder.e2e.ts`, `tests/e2e/onboarding.e2e.ts`.
 
 Pages: [onboarding](features/onboarding.md), [skills](features/skills.md), [plans and limits](features/plans-and-limits.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-29] setup | Storybook for the components
+
+Storybook 11.0.0-rc.1 with the SvelteKit framework, the first line that supports SvelteKit 3: a `*.stories.svelte` file beside each of the 32 components of `src/lib/components/` (179 stories), with the app's theme, fonts and Vite config, the messages in pt-PT and English from the toolbar, SvelteKit's modules mocked and `$app/env/public` from `.storybook/env-public.ts`. `pnpm storybook` serves it on port 6006, `pnpm build-storybook` writes `storybook-static/`, and `pnpm test:storybook` runs every story as a browser test with its interactions and axe, apart from `pnpm test` and as one step of CI's `checks` job. Nothing of it is in the app's build or the image. `/design` stays the visual identity's page. Closes [#6](https://github.com/Boathouse-Group/caderno/issues/6).
+
+Decisions: [0108](decisions/0108-storybook-for-the-components.md) (new).
+
+Pages: [development](operations/development.md), [testing](operations/testing.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [index](index.md).

@@ -37,8 +37,11 @@ pnpm wiki:lint                # links, index, front matter and the log
 pnpm lint                     # prettier and eslint
 pnpm check                    # svelte-check and TypeScript
 pnpm test:unit --run          # Vitest against the cais_test database, the wiki lint included
+pnpm test:storybook           # every Storybook story as a browser test, with axe
 pnpm test:e2e                 # Playwright against the dev server and MailPit
 ```
+
+A new component in `src/lib/components/` comes with its Storybook stories ([wiki/operations/development.md](wiki/operations/development.md#storybook)).
 
 CI runs the same checks on every pull request, with a production build for the end-to-end tests. [wiki/operations/testing.md](wiki/operations/testing.md) explains each layer of tests.
 

@@ -10,7 +10,8 @@
 	},
 	"imports": {
 		"#lib": "./src/lib/index.js",
-		"#lib/*": "./src/lib/*"
+		"#lib/*": "./src/lib/*",
+		"#storybook/*": "./.storybook/*"
 	},
 	"scripts": {
 		"dev": "vite dev",
@@ -26,6 +27,9 @@
 		"test": "pnpm test:unit --run && pnpm test:e2e",
 		"test:e2e": "playwright test",
 		"test:selfhost": "playwright test --config playwright.selfhost.config.ts",
+		"test:storybook": "vitest --run --config vitest.storybook.config.ts",
+		"storybook": "storybook dev --port 6006 --exact-port --host 127.0.0.1",
+		"build-storybook": "storybook build --output-dir storybook-static",
 		"wiki:lint": "node scripts/wiki-lint.ts",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
@@ -42,6 +46,9 @@
 		"@modelcontextprotocol/client": "^2.4.0",
 		"@modelcontextprotocol/sdk": "^1.32.2",
 		"@playwright/test": "^1.65.1",
+		"@storybook/addon-a11y": "11.0.0-rc.1",
+		"@storybook/addon-vitest": "11.0.0-rc.1",
+		"@storybook/sveltekit": "11.0.0-rc.1",
 		"@sveltejs/adapter-node": "^6.0.2",
 		"@sveltejs/kit": "^3.2.0",
 		"@sveltejs/vite-plugin-svelte": "^7.3.1",
@@ -52,6 +59,7 @@
 		"@types/mdast": "^4.0.4",
 		"@types/node": "^22",
 		"@types/nodemailer": "^8.0.2",
+		"@vitest/browser": "5.1.1",
 		"@vitest/browser-playwright": "^5.1.0",
 		"auth": "^1.7.25",
 		"devalue": "5.9.4",
@@ -65,6 +73,7 @@
 		"prettier": "^3.10.1",
 		"prettier-plugin-svelte": "^4.1.1",
 		"prettier-plugin-tailwindcss": "^0.8.1",
+		"storybook": "11.0.0-rc.1",
 		"svelte": "^5.57.3",
 		"svelte-check": "^4.7.8",
 		"tailwindcss": "^4.3.5",

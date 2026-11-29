@@ -69,6 +69,8 @@ jobs:
       - run: pnpm test:unit --run
         env:
           DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_test
+      # Every Storybook story renders, passes its interactions and axe (wiki/operations/testing.md).
+      - run: pnpm test:storybook
       # Both end-to-end apps (the main one and the one with the test sign-in provider) run this build.
       - run: pnpm build
       # No source map in the output, and no Sentry debug-ID snippet in the client's chunks.

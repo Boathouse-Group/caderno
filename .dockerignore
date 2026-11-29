@@ -11,3 +11,7 @@ wiki
 .env
 .env.*
 !.env.example
+.storybook
+storybook-static
+vitest.storybook.config.ts
+**/*.stories.svelte

@@ -70,6 +70,48 @@ Locally the end-to-end tests reach the dev server at its `ORIGIN` (read from `.e
 
 With `PLANS_CONFIG` set, as in the development `.env` and CI, the app behaves as the hosted service and never runs the self-hosted setup wizard. Without it, a fresh database starts in setup mode and only `/setup` answers ([self-hosting](../features/self-hosting.md)). To run the production build the way the image does, `pnpm build && node scripts/start.ts`; it keeps its settings file in `data/` (ignored by git).
 
+## Storybook
+
+Every component in `src/lib/components/` has its stories beside it, in a `*.stories.svelte` file, shown by Storybook with the app's theme and messages ([decision 0108](../decisions/0108-storybook-for-the-components.md)).
+
+- `pnpm storybook` serves it at `http://127.0.0.1:6006`. The toolbar's globe switches between Português and English; the a11y panel runs axe on the open story.
+- `pnpm build-storybook` writes a static copy to `storybook-static/` (ignored by git and never in the image).
+- `pnpm test:storybook` runs every story as a test in a headless browser, with axe ([testing](testing.md)). It is a browser test: stop `vite dev` and Storybook's dev server first.
+
+To add stories for a component, create `<Component>.stories.svelte` next to it:
+
+```svelte
+<script module lang="ts">
+	import { expect } from 'storybook/test';
+	import preview from '#storybook/preview.ts';
+	import { m } from '#lib/paraglide/messages.js';
+	import Thing from './Thing.svelte';
+
+	const { Story } = preview.meta({ component: Thing, args: { disabled: false } });
+</script>
+
+<Story name="Default">
+	{#snippet template(args)}<Thing {...args} label={m.some_label()} />{/snippet}
+</Story>
+<Story name="Disabled" args={{ disabled: true }}>
+	{#snippet template(args)}<Thing {...args} label={m.some_label()} />{/snippet}
+</Story>
+<Story
+	name="English"
+	globals={{ locale: 'en' }}
+	play={async ({ canvas }) => {
+		await expect(canvas.getByText(m.some_label())).toBeVisible();
+	}}
+>
+	{#snippet template(args)}<Thing {...args} label={m.some_label()} />{/snippet}
+</Story>
+```
+
+- Text comes from the messages, called inside a template (or through `text(m.key)` from `#storybook/snippets.ts` for a `children` snippet), so it follows the toolbar's language; a message called in `args` would stay in the language the file loaded in. A required prop still needs a value in the meta's `args`, even when every template replaces it.
+- A component that reads `$app/state` gets its page in `beforeEach` (`page.url = new URL('/notes', location.origin)`). A form that posts through `use:enhance` gets the server's answer from `formAction.mockResolvedValue(...)` (`@storybook/sveltekit/forms.mock`). `$app/env/public` comes from `.storybook/env-public.ts`.
+- A dialog is drawn outside the story's root: query it with `screen` and set `parameters: { a11y: { context: 'body' } }`.
+- Run `pnpm check`, the file-level lint and `pnpm test:storybook` before committing.
+
 ## Email in development
 
 All emails sent in development go to a dedicated MailPit and never leave it. The app sends over SMTP; the default dev setup uses no TLS and no authentication (with a username set, the app requires STARTTLS, [decision 0084](../decisions/0084-smtp-credentials-only-over-tls.md)). The MailPit API (`/api/v1/`) lets the end-to-end test and the demo script read the magic link. Both look for MailPit at `http://localhost:8025`, its default web port. When it is elsewhere, set `MAILPIT_URL`: the end-to-end tests read it from the environment, `.env` or `.env.local`, and the demo script from the environment or `.env` ([sign-in](../features/sign-in.md), [emails](../features/emails.md)).
@@ -93,7 +135,7 @@ Options: `--base <url>` (default `ORIGIN`, else `http://localhost:5190`; over th
 
 ## Quality gates
 
-Before every push, all at zero: `pnpm lint`, `pnpm check`, `pnpm test:unit --run` and `pnpm test:e2e` ([testing](testing.md)). CI runs the same steps on every push to `main` (`.github/workflows/ci.yml`), with PostgreSQL and MailPit as services.
+Before every push, all at zero: `pnpm lint`, `pnpm check`, `pnpm test:unit --run`, `pnpm test:storybook` and `pnpm test:e2e` ([testing](testing.md)). CI runs the same steps on every push to `main` (`.github/workflows/ci.yml`), with PostgreSQL and MailPit as services.
 
 ## Working with the wiki
 
