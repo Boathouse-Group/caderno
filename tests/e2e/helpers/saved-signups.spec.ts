@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { db } from '#lib/server/db/index.ts';
 import { instance } from '#lib/server/db/schema.ts';
 import { instanceState } from '#lib/server/instance/setup.ts';
@@ -56,17 +56,6 @@ describe('the sign-ups saved in the Admin tab during an end-to-end run', () => {
 		expect(JSON.parse(readFileSync(file, 'utf8'))).toMatchObject({ signup_allow: '@kept.example' });
 		await restoreSavedSignups(query, file);
 		expect(await current()).toEqual({ signups: 'invite-only', signupAllow: '@kept.example' });
-	});
-
-	it('keep what was saved since, and drop a copy that would overwrite it', async () => {
-		await setAsideSavedSignups(query, file);
-		await db.update(instance).set({ signups: 'open', signupAllow: '@newer.example' });
-		const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-		expect(await restoreSavedSignups(query, file)).toBe(false);
-		expect(warn).toHaveBeenCalledOnce();
-		warn.mockRestore();
-		expect(await current()).toEqual({ signups: 'open', signupAllow: '@newer.example' });
-		expect(existsSync(file)).toBe(false);
 	});
 
 	it('leave no copy when nothing is saved', async () => {

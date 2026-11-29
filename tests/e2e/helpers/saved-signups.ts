@@ -28,21 +28,9 @@ async function savedSignups(sql: Query): Promise<Saved | null> {
 	return row?.signups ? { signups: row.signups, signup_allow: row.signup_allow } : null;
 }
 
-/**
- * Puts back the sign-ups of the copy, if there is one, and deletes it. It puts them back only
- * while the sign-ups are still cleared, the state an interrupted run leaves; when someone saved
- * others since, those stay, and the copy is deleted and logged.
- */
+/** Puts back the sign-ups of the copy, if there is one, and deletes it. */
 export async function restoreSavedSignups(sql: Query, file = SAVED_SIGNUPS_FILE): Promise<boolean> {
 	if (!existsSync(file)) return false;
-	const [row] = await sql<{ signups: string | null }>('select signups from instance where id = 1');
-	if (row?.signups) {
-		rmSync(file);
-		console.warn(
-			'saved-signups: the sign-ups were saved again since the copy was made; kept them and deleted the copy'
-		);
-		return false;
-	}
 	const saved = JSON.parse(readFileSync(file, 'utf8')) as Saved;
 	await sql('update instance set signups = $1, signup_allow = $2 where id = 1', [
 		saved.signups,

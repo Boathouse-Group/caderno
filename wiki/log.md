@@ -1292,3 +1292,11 @@ Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playb
 Tests: `src/lib/server/skills/skills.spec.ts`.
 
 Pages: [skills](features/skills.md), [index](index.md).
+
+## [2026-11-29] fix | The end-to-end backup of the sign-ups always goes back
+
+The copy an interrupted run left goes back at the start of the next run again, whatever the sign-ups hold then, as before the change that kept newer sign-ups.
+
+Tests: `tests/e2e/helpers/saved-signups.spec.ts`.
+
+Pages: [testing](operations/testing.md), [index](index.md).
