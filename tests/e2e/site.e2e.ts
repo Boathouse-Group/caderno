@@ -177,6 +177,49 @@ test('the homepage questions open and close, with and without JavaScript', async
 	await context.close();
 });
 
+test('a homepage question opens and closes with a motion, and at once with reduced motion', async ({
+	browser,
+	baseURL
+}) => {
+	for (const reducedMotion of ['no-preference', 'reduce'] as const) {
+		const context = await browser.newContext({ baseURL, reducedMotion });
+		const page = await context.newPage();
+		await page.goto('/', { waitUntil: 'networkidle' });
+		const item = page.getByTestId('home-faq-item').filter({ hasText: 'my own server' });
+		const answer = item.getByText(/The code is open, under the AGPL-3.0 licence/);
+		const closed = (await item.boundingBox())!.height;
+		const height = () => item.evaluate((el) => el.getBoundingClientRect().height);
+		const chevronTurn = () =>
+			item.locator('summary svg').evaluate((el) => getComputedStyle(el).transitionDuration);
+		const contentTurn = () =>
+			item.evaluate((el) => getComputedStyle(el, '::details-content').transitionDuration);
+
+		await item.locator('summary').click();
+		if (reducedMotion === 'reduce') {
+			// Fully open on the next frame, and nothing moves.
+			const open = await height();
+			expect(open).toBeGreaterThan(closed + 40);
+			// The theme's reduced-motion rule leaves 0.01 ms on transitions.
+			expect(parseFloat(await chevronTurn())).toBeLessThan(0.001);
+			expect(parseFloat(await contentTurn())).toBeLessThan(0.001);
+		} else {
+			// Part of the way, then the whole answer.
+			const midway = await height();
+			expect(midway).toBeLessThan(closed + (await answer.evaluate((el) => el.scrollHeight)));
+			expect(await chevronTurn()).toBe('0.3s');
+			expect(await contentTurn()).toBe('0.3s');
+			await expect.poll(height).toBeGreaterThan(closed + 40);
+		}
+		await expect(answer).toBeVisible();
+
+		await item.locator('summary').click();
+		await expect.poll(height).toBe(closed);
+		// Closed, the answer is out of reach of assistive technology.
+		await expect(answer).toBeHidden();
+		await context.close();
+	}
+});
+
 for (const width of [390, 1440]) {
 	test(`the homepage passes axe at ${width} px, in pt-PT`, async ({ page, context, baseURL }) => {
 		await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'pt-pt', url: baseURL! }]);

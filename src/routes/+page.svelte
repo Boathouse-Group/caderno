@@ -766,14 +766,14 @@
 		<h2 id="faq-title" class="text-4xl sm:text-5xl">{m.home_faq_title()}</h2>
 		<div class="flex max-w-4xl flex-col border-b border-line">
 			{#each faq as item (item.id)}
-				<details class="group border-t border-line" data-testid="home-faq-item">
+				<details class="group border-t border-line" data-animated data-testid="home-faq-item">
 					<summary
 						class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-4 py-4 text-xl font-semibold [&::-webkit-details-marker]:hidden"
 					>
 						{item.q}
 						<ChevronDown
 							aria-hidden="true"
-							class="size-5 shrink-0 text-navy transition-transform group-open:rotate-180"
+							class="size-5 shrink-0 text-navy transition-transform duration-(--page-transition-duration) ease-(--page-transition-ease) group-open:rotate-180"
 						/>
 					</summary>
 					<div class="flex flex-col gap-2 pb-5">

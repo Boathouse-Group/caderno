@@ -1150,3 +1150,11 @@ The sentence of "Ask it to save something" was in a one-line field that cut a lo
 Tests: `tests/e2e/onboarding.e2e.ts`.
 
 Pages: [onboarding](features/onboarding.md).
+
+## [2026-11-29] feature | The homepage's questions open and close with a motion
+
+The FAQ's answers grow and fade in over the page transition's 300 ms and close in 120 ms, with the chevron turning in the same time, in CSS on the native `details` (`::details-content` and `interpolate-size`), with no script. Reduced motion, and browsers without `::details-content`, open them at once; without JavaScript they still open and close. Closes [#5](https://github.com/Boathouse-Group/caderno/issues/5).
+
+Tests: `tests/e2e/site.e2e.ts`.
+
+Pages: [public site](features/public-site.md), [design system](features/design-system.md).

@@ -316,4 +316,36 @@
 			transform: translateY(12px);
 		}
 	}
+
+	/*
+	 * A native disclosure that moves like the pages: the answer grows and fades in over the page
+	 * transition's time and goes in 40 % of it. A browser without `::details-content` opens it at
+	 * once, and so does reduced motion. Closed, the answer stays out of the accessibility tree.
+	 */
+	details[data-animated] {
+		interpolate-size: allow-keywords;
+
+		&::details-content {
+			block-size: 0;
+			opacity: 0;
+			overflow-y: clip;
+			transition:
+				block-size calc(var(--page-transition-duration) * 0.4) var(--page-transition-ease),
+				opacity calc(var(--page-transition-duration) * 0.4) var(--page-transition-ease),
+				content-visibility calc(var(--page-transition-duration) * 0.4) allow-discrete;
+		}
+
+		&[open]::details-content {
+			block-size: auto;
+			opacity: 1;
+			transition-duration: var(--page-transition-duration);
+		}
+
+		@media (prefers-reduced-motion: reduce) {
+			&::details-content,
+			&[open]::details-content {
+				transition: none;
+			}
+		}
+	}
 }

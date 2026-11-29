@@ -101,6 +101,7 @@ The owner's choice, option 2 of a demo, "Subir" ([decision 0069](../decisions/00
 - It never waits for data: it starts once the new page is ready. The first load, a change of the query or the hash only, and every other page swap at once.
 - **Reduced motion** starts none, and a browser without the View Transitions API swaps at once, as before.
 - **Implementation:** `onNavigate` in `src/routes/+layout.svelte` calls `document.startViewTransition` and marks `<html>` with `data-page-transition` (`section` or `inner`, from `src/lib/components/site/page-transition.ts`); `layout.css` names `#main` and `.nav-marker` for a section, `[data-page-transition-inner]` inside one, and holds the durations and the curve (`--page-transition-duration`, `--page-transition-ease`). `tests/e2e/page-transition.e2e.ts` checks it.
+- **Disclosures** move with the same duration and curve: a native `details` marked `data-animated` grows and fades in over 300 ms and closes in 120 ms, in CSS only (`::details-content`, `interpolate-size: allow-keywords`), and opens at once with reduced motion or where the browser lacks `::details-content`. The homepage's questions use it ([public site](public-site.md)).
 
 ### Accessibility
 
