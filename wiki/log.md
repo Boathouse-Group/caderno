@@ -1344,3 +1344,9 @@ The owner decided that assistants do not read or mark favourites. #33 is closed 
 Decisions: [0109](decisions/0109-assistants-do-not-manage-favourites.md).
 
 Pages: [home and favourites](features/home-and-favourites.md).
+
+## [2026-11-29] setup | Dev database as its own service
+
+In the shared development environment, the dev databases (`cais_dev`, `cais_test` and `cais_e2e`) move from a PostgreSQL inside the dev container to their own PostgreSQL 16 service with a persistent volume, so they survive a replaced dev container. A git-ignored `.env.test.local` points the Vitest suite at it. The service and the dev MailPit stay stopped when nobody develops.
+
+Pages: [development](operations/development.md).

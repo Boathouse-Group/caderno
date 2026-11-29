@@ -22,7 +22,7 @@ Sign-in with a provider is off unless `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` 
 
 Request limits are on in development too ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)). `RATE_LIMITS='{"signin_email":{"max":50,"window":60}}'` changes one, `RATE_LIMITS=off` turns them all off except the tries at a sign-in code per address (`signin_code_email`, 10 per 15 minutes), which stay on; `delete from rate_limit` in the dev database clears what was counted. `TRUSTED_PROXIES` stays unset locally (the dev server is reached directly). `BODY_SIZE_LIMIT` matters only for the built server (`vite dev` has no limit); the image and CI set `52M`.
 
-`.env.test` is committed on purpose: it points the Vitest suite at the disposable `cais_test` database and holds no secret.
+`.env.test` is committed on purpose: it points the Vitest suite at the disposable `cais_test` database and holds no secret. A git-ignored `.env.test.local` overrides it, for example to point the suite at a database with a password.
 
 ## Database
 
@@ -32,6 +32,8 @@ Create two databases, one for the dev server and one that the test suite wipes o
 createdb cais_dev
 createdb cais_test
 ```
+
+In the shared development environment, the databases run in their own PostgreSQL 16 service, `postgres.caderno-dev.svc.cluster.local:5432`, with the data on a persistent volume, so they survive a replaced dev container (its manifests live outside the repository). It holds `cais_dev`, `cais_test` and `cais_e2e`. `DATABASE_URL` in `.env` points at it. The service and the dev MailPit stay stopped when nobody develops: start both before `pnpm dev` or the tests.
 
 The app applies the SQL migrations in `drizzle/` when it starts. After changing `src/lib/server/db/schema.ts`, generate a migration with `pnpm db:generate` and commit it. After changing the Better Auth plugins, regenerate their tables with `pnpm auth:schema`, then `pnpm db:generate`.
 
