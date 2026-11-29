@@ -28,6 +28,27 @@ test('three live steps until the first note is opened', async ({ page, baseURL }
 	await expect(page.getByTestId('onboarding')).toHaveCount(0);
 });
 
+test('the guide buttons of the first step open the guides in the settings', async ({ page }) => {
+	await signUp(page, `e2e-onboard-guides-${Date.now()}@example.test`);
+	await page.goto('/notes', { waitUntil: 'networkidle' });
+	const step = page.getByTestId('onboarding');
+	const buttons = step.getByRole('link', { name: 'Cursor', exact: true });
+	await expect(buttons).toHaveAttribute(
+		'href',
+		'/settings/connections?assistant=cursor#connect-assistant'
+	);
+	// Every guide but Gemini Enterprise's.
+	await expect(step.getByRole('link', { name: 'Gemini Enterprise' })).toHaveCount(0);
+	for (const link of await step.locator('a[href^="/settings/connections"]').all()) {
+		expect((await link.boundingBox())?.height).toBeGreaterThanOrEqual(36);
+	}
+	await buttons.click();
+	await expect(page).toHaveURL(/\/settings\/connections\?assistant=cursor#connect-assistant$/);
+	await expect(
+		page.getByTestId('settings-guide').getByRole('link', { name: 'Cursor', exact: true })
+	).toHaveAttribute('aria-current', 'true');
+});
+
 test('the three steps stay away from someone who already has notes', async ({ page }) => {
 	await signUp(page, `e2e-onboard-notes-${Date.now()}@example.test`);
 	await page.goto('/notes', { waitUntil: 'networkidle' });

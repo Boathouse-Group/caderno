@@ -30,10 +30,12 @@
 		return () => clearInterval(timer);
 	});
 
-	// Every guide but Gemini Enterprise's, which is for administrators.
+	// Every guide but Gemini Enterprise's, which is for administrators. They open in the
+	// settings, whose guide also links to the forms for a token or a manual client.
 	const guides = GUIDE_CLIENTS.filter((client) => client !== 'gemini-enterprise').map((client) => ({
 		client,
-		label: GUIDE_NAMES[client]
+		label: GUIDE_NAMES[client],
+		href: `${resolve('/settings/connections')}?assistant=${client}#connect-assistant`
 	}));
 </script>
 
@@ -61,12 +63,14 @@
 				<p class="flex flex-wrap items-center gap-2 text-ink-soft">
 					{m.onboarding_guides()}
 					{#each guides as g (g.client)}
+						<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() above -->
 						<a
-							href={resolve('/ligar/[client]', { client: g.client })}
+							href={g.href}
 							class="inline-flex min-h-11 items-center rounded-control border border-line-strong px-3 text-button font-semibold text-ink hover:bg-wash sm:min-h-9"
 						>
 							{g.label}
 						</a>
+						<!-- eslint-enable svelte/no-navigation-without-resolve -->
 					{/each}
 				</p>
 				<p

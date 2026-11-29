@@ -1126,3 +1126,11 @@ An address added to the allow list did not show in the admin log. Reproduced end
 Tests: `src/lib/server/instance/instance.spec.ts`, `src/routes/settings/admin/log.spec.ts` (new), `tests/e2e/helpers/saved-signups.spec.ts` (new) and `tests/e2e/admin.e2e.ts`.
 
 Pages: [admin tab](features/admin.md), [testing](operations/testing.md).
+
+## [2026-11-29] feature | The first step's guide buttons open the guides in the settings
+
+On the notes page, the guide buttons of "Connect your assistant" open the guide in the settings' Connections tab for that assistant (`?assistant=<client>`), which links to the token and manual client forms, instead of the public guide. The same buttons, look and targets; the public guides stay for visitors. Closes [#7](https://github.com/Boathouse-Group/caderno/issues/7).
+
+Tests: `tests/e2e/onboarding.e2e.ts`.
+
+Pages: [onboarding](features/onboarding.md).
