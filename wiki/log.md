@@ -1300,3 +1300,23 @@ The copy an interrupted run left goes back at the start of the next run again, w
 Tests: `tests/e2e/helpers/saved-signups.spec.ts`.
 
 Pages: [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-29] decision | A playbook is locked and accepted like a skill
+
+A note named `Playbook` (case and accents ignored) now has the write lock of the notes in `Skills/`: in a shared folder only the owner, in a team space only admins, create, change, rename, move or delete it, with the skills' refusal; the owner's own connections write it as they write the owner's skills. A shared folder's playbooks are accepted with its skills on `/shared` and join the fingerprint. `start_session` names the playbook again with no check of who wrote it, in a shared folder only while the acceptance holds; the "owner wrote it last" check, its left-out line and `lastVersionActor` are removed. Decision 0105 is edited rather than superseded because it is not pushed yet, and the replaced check is kept under its alternatives.
+
+Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md) (edited, not pushed).
+
+Tests: `src/lib/server/skills/skills.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/notes/site-changes.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts`, `tests/e2e/teams.e2e.ts`.
+
+Pages: [skills](features/skills.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [MCP connector](features/mcp-connector.md), [architecture](architecture/overview.md), [glossary](product/glossary.md), [index](index.md).
+
+## [2026-11-29] fix | Playbook texts on /shared and in refusals, and playbooks in the team audit log
+
+The texts of a shared folder's playbook now say what it is (the list of notes the assistant reads first), the accept button counts the playbooks and names them ("Accept the skills and the playbook", or "Accept the playbook" for a folder with playbooks and no skills), and the refusals and the "changed while you were reading" alert name the playbook. In a team space a change to a playbook is now logged as a skill event, decided by `isLockedPath` like the write lock, and no longer as a note event.
+
+Decisions: [0105](decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md) (edited, not pushed).
+
+Tests: `src/lib/server/teams/teams.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `tests/e2e/sharing.e2e.ts`, `tests/e2e/teams.e2e.ts`.
+
+Pages: [folder sharing](features/folder-sharing.md), [teams](features/teams.md).

@@ -1,13 +1,14 @@
 /**
  * The team audit log. Membership, roles, invitations, revocations, exports and plan changes
- * are written by the teams module; changes to notes and skills of the team space are written
- * here, inside the transaction of each version (`recordVersion` in the notes service).
+ * are written by the teams module; changes to notes, skills and playbooks of the team space
+ * are written here (a playbook is logged as a skill), inside the transaction of each version
+ * (`recordVersion` in the notes service).
  */
 import { asc, desc, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { connection, folder, team, teamEvent, user } from '#lib/server/db/schema.ts';
 import type { Scope } from '#lib/server/notes/scope.ts';
-import { SKILLS_FOLDER } from '#lib/server/skills/constants.ts';
+import { isLockedPath } from '#lib/server/skills/constants.ts';
 import { isTeamOwnerId } from './state';
 
 type Q = Pick<typeof db, 'select' | 'insert'>;
@@ -99,7 +100,7 @@ export async function recordTeamNoteChange(
 		.where(eq(team.ownerUserId, scope.userId));
 	if (!t) return;
 	const inside = path.startsWith(`${t.base}/`) ? path.slice(t.base.length + 1) : path;
-	const isSkill = inside.split('/').slice(0, -1).includes(SKILLS_FOLDER);
+	const isSkill = isLockedPath(inside);
 	const [via] = scope.connectionId
 		? await q
 				.select({ name: connection.name })

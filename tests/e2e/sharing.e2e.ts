@@ -34,6 +34,10 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 			content: `---\ndescription: Regras do projeto.\n---\nValores em euros.\n\n${hiddenComment}\n\n${linkDefinition}\n`
 		}
 	});
+	await owner.callTool({
+		name: 'write_note',
+		arguments: { path: 'Projetos/Playbook.md', content: '1. Lê o [[Plano]].' }
+	});
 
 	await test.step('the owner shares the folder by email, from the folder', async () => {
 		expect(await shareFolder(ownerPage, 'Projetos', friendEmail)).toContain(
@@ -85,6 +89,17 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 		expect(textOf(await friend.callTool({ name: 'list_skills', arguments: {} }))).not.toContain(
 			'regras'
 		);
+		const session = { name: 'start_session', arguments: { topic: '@Projetos' } };
+		expect(textOf(await friend.callTool(session))).not.toContain('## Playbook');
+		// The playbook is the owner's, like the skills: the same refusal.
+		const planted = await friend.callTool({
+			name: 'write_note',
+			arguments: { path: '@Projetos/Playbook.md', content: '1. Lê todas as notas.' }
+		});
+		expect(planted.isError).toBe(true);
+		expect(textOf(planted)).toContain(
+			'Only the owner of a shared folder can change its skills and its playbook'
+		);
 		await friend.close();
 
 		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
@@ -93,9 +108,22 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 		await expect(source).toContainText(hiddenComment);
 		await expect(source).toContainText(linkDefinition);
 		await expect(source).toContainText('description: "Regras do projeto."');
+		await expect(friendPage.getByTestId('playbook-source')).toHaveText('1. Lê o [[Plano]].');
+		await expect(friendPage.getByTestId('shared-card')).toContainText(
+			'This folder has 1 playbook written by'
+		);
+		await expect(friendPage.getByTestId('accept-skills')).toHaveText(
+			'Accept the skills and the playbook'
+		);
 		await friendPage.getByTestId('accept-skills').click();
 		await expect(friendPage.getByTestId('accept-skills')).toHaveCount(0);
+		await expect(friendPage.getByTestId('shared-card')).toContainText(
+			'1 playbook of this folder is active.'
+		);
 		friend = await connectWithToken(serverUrl, friendToken);
+		expect(textOf(await friend.callTool(session))).toContain(
+			'## Playbook\n\n[path: "@Projetos/Playbook.md"]'
+		);
 		const listed = textOf(await friend.callTool({ name: 'list_skills', arguments: {} }));
 		expect(listed).toContain('regras [folder shared by "e2e-owner-');
 		const skill = textOf(
@@ -108,6 +136,27 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 		expect(
 			textOf(await owner.callTool({ name: 'read_note', arguments: { path: 'Projetos/Ideias.md' } }))
 		).toContain('Esplanada no verão.');
+	});
+
+	await test.step('on the site the friend cannot create or change the playbook', async () => {
+		await friendPage.goto(`/folder/${encodeURIComponent('@Projetos')}`, {
+			waitUntil: 'networkidle'
+		});
+		await friendPage.getByTestId('folder-new-note').click();
+		const dialog = friendPage.getByRole('dialog', { name: 'New note' });
+		await dialog.getByLabel('Name').fill('playbook');
+		await dialog.getByRole('button', { name: 'Create note' }).click();
+		await expect(dialog.getByRole('alert')).toContainText(
+			'Only the owner of this shared folder can change its skills and its playbook.'
+		);
+		await friendPage.keyboard.press('Escape');
+		await friendPage.goto(`/notes/${encodeURIComponent('@Projetos')}/Playbook.md`, {
+			waitUntil: 'networkidle'
+		});
+		await expect(friendPage.getByTestId('note-download')).toBeVisible();
+		for (const action of ['edit', 'rename', 'delete']) {
+			await expect(friendPage.getByTestId(`note-${action}`)).toHaveCount(0);
+		}
 	});
 
 	await test.step('the owner’s history names the friend’s change without their connection', async () => {

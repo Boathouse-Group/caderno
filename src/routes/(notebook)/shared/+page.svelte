@@ -174,14 +174,36 @@
 					{#if mt.skills}
 						<div class="flex flex-col gap-4 rounded-card border border-line bg-wash p-5">
 							{#if mt.skills.accepted}
-								<p class="font-semibold">
-									{m.shared_skills_active({ count: mt.skills.items.length })}
-								</p>
+								{#if mt.skills.items.length > 0}
+									<p class="font-semibold">
+										{m.shared_skills_active({ count: mt.skills.items.length })}
+									</p>
+								{/if}
+								{#if mt.skills.playbooks.length > 0}
+									<p class="font-semibold">
+										{m.shared_playbooks_active({ count: mt.skills.playbooks.length })}
+									</p>
+								{/if}
 							{:else}
-								<p class="font-semibold">
-									{m.shared_skills_pending({ count: mt.skills.items.length, owner: mt.ownerName })}
-								</p>
-								<p class="text-ink-soft">{m.shared_skills_why()}</p>
+								{#if mt.skills.items.length > 0}
+									<p class="font-semibold">
+										{m.shared_skills_pending({
+											count: mt.skills.items.length,
+											owner: mt.ownerName
+										})}
+									</p>
+								{/if}
+								{#if mt.skills.playbooks.length > 0}
+									<p class="font-semibold">
+										{m.shared_playbooks_pending({
+											count: mt.skills.playbooks.length,
+											owner: mt.ownerName
+										})}
+									</p>
+								{/if}
+								{#if mt.skills.items.length > 0}
+									<p class="text-ink-soft">{m.shared_skills_why()}</p>
+								{/if}
 							{/if}
 							<ul class="flex flex-col gap-3">
 								{#each mt.skills.items as skill (skill.path)}
@@ -198,13 +220,33 @@
 										</details>
 									</li>
 								{/each}
+								{#each mt.skills.playbooks as playbook (playbook.path)}
+									<li>
+										<details class="rounded-control border border-line bg-surface px-4 py-3">
+											<summary class="cursor-pointer">
+												<span class="font-semibold">{playbook.name}</span>
+												<span class="block wrap-anywhere text-ink-soft">{playbook.path}</span>
+											</summary>
+											<p class="mt-3 text-ink-soft">{m.shared_skills_source()}</p>
+											<pre
+												class="mt-2 font-mono text-base break-words whitespace-pre-wrap"
+												data-testid="playbook-source">{playbook.source}</pre>
+										</details>
+									</li>
+								{/each}
 							</ul>
 							{#if !mt.skills.accepted}
 								<form method="POST" action="?/accept" use:enhance>
 									<input type="hidden" name="id" value={mt.shareId} />
 									<input type="hidden" name="fingerprint" value={mt.skills.fingerprint} />
 									<Button data-variant="primary" type="submit" data-testid="accept-skills">
-										{m.shared_skills_accept()}
+										{#if mt.skills.playbooks.length === 0}
+											{m.shared_skills_accept()}
+										{:else if mt.skills.items.length === 0}
+											{m.shared_playbooks_accept({ count: mt.skills.playbooks.length })}
+										{:else}
+											{m.shared_skills_and_playbooks_accept({ count: mt.skills.playbooks.length })}
+										{/if}
 									</Button>
 								</form>
 							{/if}

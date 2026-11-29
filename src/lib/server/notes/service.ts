@@ -9,7 +9,7 @@ import {
 import { afterNoteCreated } from '#lib/server/emails/engine.ts';
 import { logger } from '#lib/server/logger.ts';
 import { folder, note, noteVersion, share } from '#lib/server/db/schema.ts';
-import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
+import { isLockedPath, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import {
 	excerptLine,
@@ -113,12 +113,16 @@ function canSeeFolder(scope: Scope, flags: FolderFlags, path: string): boolean {
 function assertWritable(scope: Scope, flags: FolderFlags, path: string, row?: NoteRow): void {
 	if (!scope.canWrite)
 		throw new NoteError('read_only', 'This connection can only read notes', 'access');
-	if (scope.skillsLocked && isInSkillsFolder(path)) {
+	if (scope.skillsLocked && isLockedPath(path)) {
 		throw scope.skillsLocked === 'team'
-			? new NoteError('read_only', 'Only team admins can change the team skills', 'skills_team')
+			? new NoteError(
+					'read_only',
+					'Only team admins can change the team skills and playbooks',
+					'skills_team'
+				)
 			: new NoteError(
 					'read_only',
-					'Only the owner of a shared folder can change its skills',
+					'Only the owner of a shared folder can change its skills and its playbook',
 					'skills_share'
 				);
 	}
@@ -362,13 +366,20 @@ export interface NoteWithContent {
 }
 
 /**
+ * Every name `isPlaybookPath` accepts has these letters in order once decomposed; the
+ * database narrows the notes with it and `isPlaybookPath` decides.
+ */
+const PLAYBOOK_NAME_CANDIDATE = '(^|/)[^/]*p[^/]*l[^/]*a[^/]*y[^/]*b[^/]*o[^/]*o[^/]*k[^/]*$';
+
+/**
  * Visible notes with their content, for features built on top of notes (skills,
  * session start). `folderNamed` keeps notes directly inside a folder with that name,
- * at any depth (e.g. every `Skills/<note>.md`).
+ * at any depth (e.g. every `Skills/<note>.md`); `playbooks` keeps the notes named
+ * like a playbook, in any folder.
  */
 export async function notesWithContent(
 	scope: Scope,
-	filter: { folder?: string; folderNamed?: string; limit?: number } = {}
+	filter: { folder?: string; folderNamed?: string; playbooks?: boolean; limit?: number } = {}
 ): Promise<NoteWithContent[]> {
 	const flags = await folderFlags(scope.userId);
 	const conds: SQL[] = [visibleWhere(scope, flags)];
@@ -380,7 +391,10 @@ export async function notesWithContent(
 		const name = filter.folderNamed.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 		conds.push(sql`${note.path} ~ ${`(^|/)${name}/[^/]+$`}`);
 	}
-	return db
+	if (filter.playbooks) {
+		conds.push(sql`lower(normalize(${note.path}, NFD)) ~ ${PLAYBOOK_NAME_CANDIDATE}`);
+	}
+	const rows = await db
 		.select({
 			path: note.path,
 			content: note.content,
@@ -391,21 +405,19 @@ export async function notesWithContent(
 		.where(and(...conds))
 		.orderBy(desc(note.updatedAt))
 		.limit(Math.min(Math.max(filter.limit ?? 200, 1), 1000));
+	return filter.playbooks ? rows.filter((r) => isPlaybookPath(r.path)) : rows;
 }
 
-export interface FolderNote {
-	id: string;
-	path: string;
-	ownerId: string;
-}
-
-/** The visible notes directly inside a folder (not its sub-folders), without their content. */
-export async function notesDirectlyIn(scope: Scope, rawFolder: string): Promise<FolderNote[]> {
+/** The paths of the visible notes directly inside a folder (not its sub-folders). */
+export async function notesDirectlyIn(
+	scope: Scope,
+	rawFolder: string
+): Promise<{ path: string }[]> {
 	const f = normalizeFolderPath(rawFolder);
 	if (!f) return [];
 	const flags = await folderFlags(scope.userId);
 	return db
-		.select({ id: note.id, path: note.path, ownerId: note.ownerId })
+		.select({ path: note.path })
 		.from(note)
 		.where(
 			and(
@@ -414,17 +426,6 @@ export async function notesDirectlyIn(scope: Scope, rawFolder: string): Promise<
 				sql`strpos(substr(${note.path}, ${f.length + 2}), '/') = 0`
 			)
 		);
-}
-
-/** Who made the latest version of a note; null when there is none or the person is gone. */
-export async function lastVersionActor(noteId: string): Promise<string | null> {
-	const [v] = await db
-		.select({ actorUserId: noteVersion.actorUserId })
-		.from(noteVersion)
-		.where(eq(noteVersion.noteId, noteId))
-		.orderBy(desc(noteVersion.version))
-		.limit(1);
-	return v?.actorUserId ?? null;
 }
 
 function escapeLike(value: string): string {

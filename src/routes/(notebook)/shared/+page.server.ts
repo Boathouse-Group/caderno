@@ -11,6 +11,7 @@ import {
 	listPendingShares,
 	ShareError
 } from '#lib/server/sharing/sharing.ts';
+import { noteNameFromPath } from '#lib/markdown/extract.ts';
 import { sharedSkills, skillMarkdown } from '#lib/server/skills/skills.ts';
 import { acceptSkillsSchema, shareIdSchema } from '#lib/schemas/settings.ts';
 import { appPaths } from '#lib/paths.ts';
@@ -53,6 +54,12 @@ export const load: PageServerLoad = async ({ locals }) => {
 									description: k.description,
 									path: k.path,
 									source: skillMarkdown(k)
+								})),
+								// A playbook is accepted with the skills, as the note's own text.
+								playbooks: s.playbooks.map((p) => ({
+									name: noteNameFromPath(p.path),
+									path: p.path,
+									source: p.content
 								}))
 							}
 						: null

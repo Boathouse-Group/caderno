@@ -573,7 +573,7 @@ export function scopeInMount(caller: Scope, m: Mount): Scope {
 		canWrite: caller.canWrite && m.access === 'write',
 		folderPaths: [m.folderPath],
 		pathBase: m.folderPath,
-		// Only the owner changes the skills of a shared folder, and only admins those of a team.
+		// Only the owner changes a shared folder's skills and playbooks, only admins a team's.
 		skillsLocked: m.kind === 'team' ? (m.teamRole === 'admin' ? undefined : 'team') : 'share',
 		agent: true
 	};
@@ -673,13 +673,20 @@ export async function leaveShare(granteeId: string, shareId: string): Promise<vo
 	await forgetFavouritesIn(rows[0].folderId, granteeId);
 }
 
-/** Fingerprint of a set of skills: path and content of each, in path order. */
+/**
+ * Fingerprint of a set of skills and playbooks: path and content of each, in path order.
+ * Without playbooks it is the fingerprint of the skills alone.
+ */
 export function skillsFingerprint(
-	skills: { path: string | null; name: string; description: string; body: string }[]
+	skills: { path: string | null; name: string; description: string; body: string }[],
+	playbooks: { path: string; content: string }[] = []
 ): string {
 	const h = createHash('sha256');
 	for (const s of [...skills].sort((a, b) => (a.path ?? '').localeCompare(b.path ?? ''))) {
 		h.update(`${s.path}\0${s.name}\0${s.description}\0${s.body}\0`);
+	}
+	for (const p of [...playbooks].sort((a, b) => a.path.localeCompare(b.path))) {
+		h.update(`playbook\0${p.path}\0${p.content}\0`);
 	}
 	return h.digest('hex');
 }

@@ -860,8 +860,48 @@
 		}
 	],
 	"shared_skills_accept": "Accept these skills",
+	"shared_playbooks_pending": [
+		{
+			"declarations": ["input count", "input owner", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This folder has {count} playbook written by {owner}: the list of notes your assistant reads first. It stays off until you accept it.",
+				"countPlural=*": "This folder has {count} playbooks written by {owner}: the lists of notes your assistant reads first. They stay off until you accept them."
+			}
+		}
+	],
+	"shared_playbooks_active": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} playbook of this folder is active.",
+				"countPlural=*": "{count} playbooks of this folder are active."
+			}
+		}
+	],
+	"shared_skills_and_playbooks_accept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Accept the skills and the playbook",
+				"countPlural=*": "Accept the skills and the playbooks"
+			}
+		}
+	],
+	"shared_playbooks_accept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Accept the playbook",
+				"countPlural=*": "Accept the playbooks"
+			}
+		}
+	],
 	"shared_skills_source": "This is exactly what your assistant receives, as it was written:",
-	"shared_skills_changed": "The skills changed while you were reading them. Read them again before accepting.",
+	"shared_skills_changed": "The skills or the playbook changed while you were reading them. Read them again before accepting.",
 	"folder_empty": "This folder is empty",
 	"folder_empty_body": "Write the first note here.",
 	"folder_empty_body_read": "When this folder has notes, they show up here.",
@@ -1712,8 +1752,8 @@
 	"notes_action_same": "The name and folder are the same as now.",
 	"notes_action_access": "You can only read here.",
 	"notes_action_protected": "The owner protected this. You can read it but not change it.",
-	"notes_action_skills_team": "Only team admins can change the team skills.",
-	"notes_action_skills_share": "Only the owner of this shared folder can change its skills.",
+	"notes_action_skills_team": "Only team admins can change the team skills and playbooks.",
+	"notes_action_skills_share": "Only the owner of this shared folder can change its skills and its playbook.",
 	"notes_action_marked": "This folder is private or protected, or has such a folder inside. Remove that in Settings, Private and protected, before you delete it.",
 	"notes_action_shared": "This folder is shared, or has a shared folder inside. Stop sharing it before you delete it.",
 	"notes_action_hidden": "You cannot change part of this folder, so it stays as it is.",

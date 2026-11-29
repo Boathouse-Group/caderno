@@ -31,10 +31,10 @@ export type {
 export { applyEdit } from './service';
 
 /*
- * Skills in a shared folder give instructions to the owner's assistants, so only the owner
- * changes them; team skills are active for every member without acceptance, so only team
+ * Skills and playbooks in a shared folder steer the owner's assistants, so only the owner
+ * changes them; team skills and playbooks reach every member without acceptance, so only team
  * admins change them. The notes service enforces this on the normalised path
- * (`Scope.skillsLocked`), for writes and for the links a move rewrites.
+ * (`Scope.skillsLocked`, `isLockedPath`), for writes and for the links a move rewrites.
  */
 
 async function inMount<T>(
@@ -362,7 +362,7 @@ export async function notesWithContent(
 }
 
 /** The notes directly inside a folder, own or shared, with paths as the person sees them. */
-export async function notesDirectlyIn(scope: Scope, folder: string): Promise<service.FolderNote[]> {
+export async function notesDirectlyIn(scope: Scope, folder: string): Promise<{ path: string }[]> {
 	if (!splitMountPath(folder)) return service.notesDirectlyIn(scope, folder);
 	const shared = await Promise.all(
 		(await mountsFor(scope, folder)).map(async ({ mount, folder: ownerFolder }) =>

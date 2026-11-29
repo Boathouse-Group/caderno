@@ -3,10 +3,12 @@ import { splitFrontmatter, noteNameFromPath } from '#lib/markdown/extract.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
 import {
+	mountKey,
 	mountPath,
 	mountsForScope,
 	scopeInMount,
 	skillsFingerprint,
+	splitMountPath,
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
 
@@ -173,23 +175,34 @@ async function notebookSkills(scope: Scope): Promise<Skill[]> {
 	return own;
 }
 
+/** The playbooks of a notebook seen through `scope`: notes named like one, skills left out. */
+async function notebookPlaybooks(scope: Scope): Promise<{ path: string; content: string }[]> {
+	const notes = await notesWithContent(scope, { playbooks: true, limit: 1000 });
+	return notes
+		.filter((n) => skillFolderOf(n.path) === null)
+		.map(({ path, content }) => ({ path, content }));
+}
+
 export interface SharedSkills {
 	mount: Mount;
 	skills: Skill[];
-	/** What the recipient must accept for these skills to become active. */
+	/** The playbooks of a shared folder, accepted with its skills. Paths as the person sees them. */
+	playbooks: { path: string; content: string }[];
+	/** What the recipient must accept for these skills and playbooks to become active. */
 	fingerprint: string;
 	accepted: boolean;
 }
 
 /**
- * Skills that live in folders shared with the person. They are text written by someone
- * else, so they only become active once the recipient accepts this exact set. Team skills
- * are active for every member at once: only team admins can write them.
+ * Skills and playbooks that live in folders shared with the person. They are text written by
+ * someone else, so they only become active once the recipient accepts this exact set. Team
+ * skills and playbooks are active for every member at once: only team admins can write them.
  */
 export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 	const result: SharedSkills[] = [];
 	for (const m of await mountsForScope(scope)) {
-		const skills = (await notebookSkills(scopeInMount(scope, m))).map((k) => ({
+		const inMount = scopeInMount(scope, m);
+		const skills = (await notebookSkills(inMount)).map((k) => ({
 			...k,
 			kind: 'folder' as const,
 			folder: mountPath(m, k.folder ?? m.folderPath),
@@ -197,12 +210,33 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 			source: m.kind,
 			sourceName: m.ownerName
 		}));
-		if (skills.length === 0) continue;
-		const fingerprint = skillsFingerprint(skills);
+		const playbooks =
+			m.kind === 'share'
+				? (await notebookPlaybooks(inMount)).map((p) => ({ ...p, path: mountPath(m, p.path) }))
+				: [];
+		if (skills.length === 0 && playbooks.length === 0) continue;
+		const fingerprint = skillsFingerprint(skills, playbooks);
 		const accepted = m.kind === 'team' || m.skillsAcceptedHash === fingerprint;
-		result.push({ mount: m, skills, fingerprint, accepted });
+		result.push({ mount: m, skills, playbooks, fingerprint, accepted });
 	}
 	return result;
+}
+
+/**
+ * Whether `start_session` may name this playbook: always in the person's own notebook and in
+ * their team space; in a shared folder only once the person accepted its skills and playbooks
+ * as they are now.
+ */
+export async function playbookAccepted(scope: Scope, path: string): Promise<boolean> {
+	const parts = splitMountPath(path);
+	if (!parts) return true;
+	const mount = (await mountsForScope(scope)).find(
+		(m) => mountKey(m.mount) === mountKey(parts.mount)
+	);
+	if (!mount) return false;
+	if (mount.kind === 'team') return true;
+	const set = (await sharedSkills(scope)).find((s) => s.mount.shareId === mount.shareId);
+	return Boolean(set?.accepted && set.playbooks.some((p) => p.path === path));
 }
 
 /**

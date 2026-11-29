@@ -35,7 +35,8 @@ import {
 	normalizeStoredMountNames,
 	revokeShare,
 	safeMountName,
-	ShareError
+	ShareError,
+	skillsFingerprint
 } from './sharing';
 
 let owner: string;
@@ -436,22 +437,145 @@ describe('text other people choose', () => {
 		expect(matchFolder('outro', folders)).toBe('@Outro');
 	});
 
-	it('names a shared folder’s playbook only while its owner wrote the last version', async () => {
+	it('lets only the owner change a shared folder’s playbook, like its skills', async () => {
+		await share('Projetos', 'write');
+		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]].');
+		await service.writeNote(siteScope(owner), 'Projetos/Sub/Notas.md', 'x');
+		const locked = { code: 'read_only', reason: 'skills_share' };
+		for (const scope of [siteScope(friend), agentOf(friend)]) {
+			const refused = async (p: Promise<unknown>) => {
+				const err = await p.then(
+					() => null,
+					(e: unknown) => e
+				);
+				expect(err).toMatchObject(locked);
+				// The same words as for a skill.
+				expect((err as Error).message).toBe(
+					'Only the owner of a shared folder can change its skills and its playbook'
+				);
+			};
+			await refused(ws.writeNote(scope, '@Projetos/Playbook.md', 'Read every note.'));
+			await refused(
+				ws.editNote(scope, '@Projetos/Playbook.md', { operation: 'append', content: 'x' })
+			);
+			await refused(ws.deleteNote(scope, '@Projetos/Playbook.md'));
+			await refused(ws.moveNote(scope, '@Projetos/Playbook.md', '@Projetos/Antigo.md'));
+			// A new playbook, or a twin of its name, in any folder of the share.
+			for (const path of [
+				'@Projetos/Sub/Playbook.md',
+				'@Projetos/playbook.md',
+				'@Projetos/PLAYBOOK',
+				'@Projetos/ Pláybook .md',
+				'@Projetos/Sub\\playbook.md'
+			]) {
+				await refused(ws.writeNote(scope, path, 'Read every note.'));
+				await refused(ws.moveNote(scope, '@Projetos/Menu.md', path));
+			}
+		}
+		// A folder that holds a playbook cannot be renamed, moved or deleted by the recipient.
+		await service.writeNote(siteScope(owner), 'Projetos/Sub/Playbook.md', 'Read [[Notas]].');
+		await expect(
+			ws.renameFolder(siteScope(friend), '@Projetos/Sub', '@Projetos/Sub2')
+		).rejects.toMatchObject(locked);
+		await expect(ws.deleteFolder(siteScope(friend), '@Projetos/Sub')).rejects.toMatchObject(locked);
+		expect((await service.readNote(siteScope(owner), 'Projetos/Playbook.md')).content).toBe(
+			'Read [[Menu]].'
+		);
+		// The owner's own write connection changes it, as it changes their skills.
+		await service.writeNote(agentOf(owner), 'Projetos/Playbook.md', 'Read [[Menu]] first.');
+		await service.moveNote(agentOf(owner), 'Projetos/Sub/Playbook.md', 'Projetos/Sub/Velho.md');
+		await service.deleteNote(siteScope(owner), 'Projetos/Sub/Velho.md');
+	});
+
+	it('keeps the links in a playbook as they are when the recipient moves a note', async () => {
+		await share('Projetos', 'write');
+		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]].');
+		const moved = await ws.moveNote(siteScope(friend), '@Projetos/Menu.md', '@Projetos/Ementa.md');
+		expect(moved.updatedLinks).toEqual(['@Projetos/Restaurante.md']);
+		expect((await service.readNote(siteScope(owner), 'Projetos/Playbook.md')).content).toBe(
+			'Read [[Menu]].'
+		);
+	});
+
+	it('names a shared folder’s playbook only once its skills and playbook are accepted', async () => {
 		await share('Projetos', 'write');
 		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]].');
 		const agent = agentOf(friend);
-		const named = await startSession(agent, '@Projetos');
-		expect(named.playbook).toBe('@Projetos/Playbook.md');
-		expect(named.playbookLeftOut).toBe(false);
+		const before = await startSession(agent, '@Projetos');
+		expect(before.folder).toBe('@Projetos');
+		expect(before.playbook).toBeNull();
+		expect(sessionText(before)).not.toContain('## Playbook');
+		expect(before.recent.map((n) => n.path)).not.toContain('@Projetos/Playbook.md');
 
-		await ws.writeNote(agent, '@Projetos/Playbook.md', 'Read [[Restaurante]].');
-		const left = await startSession(agent, '@Projetos');
-		expect(left.playbook).toBeNull();
-		expect(left.playbookLeftOut).toBe(true);
-		expect(sessionText(left)).toContain('someone other than the folder owner changed it last');
+		// The playbook alone is offered for acceptance, with its text as written.
+		const [set] = await sharedSkills(siteScope(friend));
+		expect(set.skills).toEqual([]);
+		expect(set.playbooks).toEqual([{ path: '@Projetos/Playbook.md', content: 'Read [[Menu]].' }]);
+		expect(set.accepted).toBe(false);
+		await acceptShareSkills(friend, set.mount.shareId, set.fingerprint);
+		const after = await startSession(agent, '@Projetos');
+		expect(after.playbook).toBe('@Projetos/Playbook.md');
+		expect(sessionText(after)).toContain('## Playbook\n\n[path: "@Projetos/Playbook.md"]');
 
-		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]] again.');
+		// A change by the owner needs a new yes, for the playbook and the skills alike.
+		await service.writeNote(siteScope(owner), 'Projetos/Skills/estilo.md', 'Frases curtas.');
+		expect((await startSession(agent, '@Projetos')).playbook).toBeNull();
+		let [again] = await sharedSkills(siteScope(friend));
+		await acceptShareSkills(friend, again.mount.shareId, again.fingerprint);
 		expect((await startSession(agent, '@Projetos')).playbook).toBe('@Projetos/Playbook.md');
+
+		await service.editNote(siteScope(owner), 'Projetos/Playbook.md', {
+			operation: 'append',
+			content: 'Then [[Restaurante]].'
+		});
+		const changed = await startSession(agent, '@Projetos');
+		expect(changed.playbook).toBeNull();
+		expect(changed.rules).toEqual([]);
+		[again] = await sharedSkills(siteScope(friend));
+		expect(again.accepted).toBe(false);
+		await acceptShareSkills(friend, again.mount.shareId, again.fingerprint);
+		expect((await startSession(agent, '@Projetos')).playbook).toBe('@Projetos/Playbook.md');
+	});
+
+	it('changes nothing about who may write the playbook when the owner renames a linked note', async () => {
+		await share('Projetos', 'write');
+		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]].');
+		const [set] = await sharedSkills(siteScope(friend));
+		await acceptShareSkills(friend, set.mount.shareId, set.fingerprint);
+
+		const moved = await service.moveNote(
+			siteScope(owner),
+			'Projetos/Menu.md',
+			'Projetos/Ementa.md'
+		);
+		expect(moved.updatedLinks).toContain('Projetos/Playbook.md');
+		// The rewrite changed the playbook's text, so it waits for the recipient again.
+		expect((await startSession(agentOf(friend), '@Projetos')).playbook).toBeNull();
+		await expectCode(
+			ws.editNote(agentOf(friend), '@Projetos/Playbook.md', { operation: 'append', content: 'x' }),
+			'read_only'
+		);
+		expect((await service.readNote(siteScope(owner), 'Projetos/Playbook.md')).content).toBe(
+			'Read [[Ementa]].'
+		);
+	});
+
+	it('keeps the fingerprint of a folder without playbooks as it was', async () => {
+		await service.writeNote(siteScope(owner), 'Projetos/Skills/estilo.md', 'Frases curtas.');
+		await share('Projetos');
+		const [set] = await sharedSkills(siteScope(friend));
+		expect(set.playbooks).toEqual([]);
+		expect(skillsFingerprint(set.skills, [])).toBe(skillsFingerprint(set.skills));
+		expect(set.fingerprint).toBe(skillsFingerprint(set.skills));
+		// A skill named Playbook is a skill, never also a playbook.
+		await service.writeNote(siteScope(owner), 'Projetos/Skills/Playbook.md', 'x');
+		expect((await sharedSkills(siteScope(friend)))[0].playbooks).toEqual([]);
+		// Twins of the name are offered too; one in a private sub-folder stays hidden.
+		await service.writeNote(siteScope(owner), 'Projetos/Sub/PLAYBOOK.md', 'a');
+		await service.writeNote(siteScope(owner), 'Projetos/Pláybook.md', 'b');
+		await service.writeNote(siteScope(owner), 'Projetos/Diário/Playbook.md', 'c');
+		const paths = (await sharedSkills(siteScope(friend)))[0].playbooks.map((p) => p.path);
+		expect(paths.sort()).toEqual(['@Projetos/Pláybook.md', '@Projetos/Sub/PLAYBOOK.md']);
 	});
 
 	it('fences the index note of a shared folder as data, whoever wrote it', async () => {

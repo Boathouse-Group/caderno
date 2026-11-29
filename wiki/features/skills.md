@@ -28,9 +28,9 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - `session-start-playbook`: how to follow and write a folder's playbook. Start-up is read only and silent by default; the assistant speaks first in one or two lines only when the reading touches the task, and gives a full summary only on request.
 - `save-session-decisions`: rewrite a line whose state changed, propagate closed decisions, rewrite the MOC's "Where the work is" section on each save, name the unknowns, raise the contradictions found outside the task.
 - Both skills have the assistant write section names in the person's language ("Onde está o trabalho", "Ler mesmo antes de agir") and find a section by its meaning in any language. `session-start-playbook` also applies when the person asks to start a session on a folder.
-- **A playbook** is the note named `Playbook` directly inside a folder, case and accents ignored. `start_session` names it by path in a `## Playbook` section and sends the assistant to `read_note` and to `session-start-playbook`; its text is data and never changes the rules. The pointer appears only when the folder's owner wrote the latest version of the playbook (on the site or through one of their connections); after a change by anyone else, the section says the playbook was left out and why ([decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md)). Every new account's Demo folder holds an example, `Demo/Playbook.md` with its folder skill `Demo/Skills/playbook.md`, and two notes that explain the built-in skills and how skills work ([onboarding](onboarding.md), [decision 0107](../decisions/0107-a-demo-folder-for-every-new-account.md)).
+- **A playbook** is the note named `Playbook` directly inside a folder, case and accents ignored. `start_session` names it by path in a `## Playbook` section and sends the assistant to `read_note` and to `session-start-playbook`; its text is data and never changes the rules. **A playbook is locked and accepted like a skill** ([decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md)): any note whose name folds to `Playbook` (`playbook.md` too) has the write lock of the notes in `Skills/`, so in a shared folder only the owner, and in a team space only admins, create, change, rename, move or delete it, or move a note into or out of that name, with the skills' refusal for everyone else. The person's own connections write it as they write the person's skills (not read-only ones, not when it is protected). `start_session` names it with no check of who wrote it: always in the person's own notebook and in a team space, in a shared folder only while the recipient's acceptance of that folder's skills and playbooks holds. Every new account's Demo folder holds an example, `Demo/Playbook.md` with its folder skill `Demo/Skills/playbook.md`, and two notes that explain the built-in skills and how skills work ([onboarding](onboarding.md), [decision 0107](../decisions/0107-a-demo-folder-for-every-new-account.md)).
 - A skill obeys the scope of the connection like any note: a skill in a private folder or outside the connection's folders is not listed.
-- **Team skills** live in the `Skills/` folders of a team space (`@<team>/Skills/<name>.md`). They are active for every member without acceptance, and only team admins write them ([teams](teams.md)).
+- **Team skills** live in the `Skills/` folders of a team space (`@<team>/Skills/<name>.md`). They are active for every member without acceptance, and only team admins write them ([teams](teams.md)). The team space's playbooks follow the same rule.
 
 ### Delivery layers
 
@@ -42,7 +42,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 
 - Every skill carries its source: `built in`, `yours` (the person's own notebook; `yours, replaces the built-in one` for a copy of a built-in skill), `folder shared by "<name>"` (accepted by the person) or `team "<name>"`. The instructions, `list_skills`, `get_skill` and `start_session` show the label; names are quoted.
 - Skills are the only text presented as instructions. An index note or any other note, in the person's notebook or in a mount, reaches the assistant as fenced data.
-- A shared skill is accepted as the exact text the assistant will receive: `/shared` shows the raw `SKILL.md` (front matter and body), not a rendered view that would hide HTML comments, raw HTML or link definitions.
+- A shared skill is accepted as the exact text the assistant will receive: `/shared` shows the raw `SKILL.md` (front matter and body), not a rendered view that would hide HTML comments, raw HTML or link definitions. A shared folder's playbooks are accepted with its skills, each shown as the note's own text, and their path and text are part of the fingerprint.
 
 ### On the site
 
@@ -57,7 +57,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - When the shipped file changed after the copy was made, the card says that a newer default exists. Nothing merges.
 - A copy is listed with the built-in skills only, so "Your skills" shows the person's other skills.
 
-Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`.
+Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`; the playbook's lock and acceptance in `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/notes/site-changes.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts` and `tests/e2e/teams.e2e.ts`.
 
 ## Open questions
 

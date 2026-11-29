@@ -860,8 +860,48 @@
 		}
 	],
 	"shared_skills_accept": "Aceitar estas skills",
+	"shared_playbooks_pending": [
+		{
+			"declarations": ["input count", "input owner", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Esta pasta tem {count} playbook escrito por {owner}: a lista das notas que o teu assistente lê primeiro. Fica desligado até o aceitares.",
+				"countPlural=*": "Esta pasta tem {count} playbooks escritos por {owner}: as listas das notas que o teu assistente lê primeiro. Ficam desligados até os aceitares."
+			}
+		}
+	],
+	"shared_playbooks_active": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} playbook desta pasta está ativo.",
+				"countPlural=*": "{count} playbooks desta pasta estão ativos."
+			}
+		}
+	],
+	"shared_skills_and_playbooks_accept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Aceitar as skills e o playbook",
+				"countPlural=*": "Aceitar as skills e os playbooks"
+			}
+		}
+	],
+	"shared_playbooks_accept": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Aceitar o playbook",
+				"countPlural=*": "Aceitar os playbooks"
+			}
+		}
+	],
 	"shared_skills_source": "É exatamente isto que o teu assistente recebe, tal como foi escrito:",
-	"shared_skills_changed": "As skills mudaram enquanto as lias. Lê-as outra vez antes de aceitar.",
+	"shared_skills_changed": "As skills ou o playbook mudaram enquanto os lias. Lê-os outra vez antes de aceitar.",
 	"folder_empty": "Esta pasta está vazia",
 	"folder_empty_body": "Escreve aqui a primeira nota.",
 	"folder_empty_body_read": "Quando houver notas nesta pasta, aparecem aqui.",
@@ -1712,8 +1752,8 @@
 	"notes_action_same": "O nome e a pasta são os mesmos que já tinha.",
 	"notes_action_access": "Aqui só podes ler.",
 	"notes_action_protected": "Quem é dono protegeu isto. Podes ler, mas não mudar.",
-	"notes_action_skills_team": "Só os administradores da equipa podem mudar as skills da equipa.",
-	"notes_action_skills_share": "Só quem é dono desta pasta partilhada pode mudar as skills dela.",
+	"notes_action_skills_team": "Só os administradores da equipa podem mudar as skills e os playbooks da equipa.",
+	"notes_action_skills_share": "Só quem é dono desta pasta partilhada pode mudar as skills e o playbook dela.",
 	"notes_action_marked": "Esta pasta é privada ou protegida, ou tem uma assim lá dentro. Tira essa marca em Definições, Privadas e protegidas, antes de a apagares.",
 	"notes_action_shared": "Esta pasta está partilhada, ou tem uma pasta partilhada lá dentro. Deixa de a partilhar antes de a apagares.",
 	"notes_action_hidden": "Há partes desta pasta que não podes mudar, por isso ela fica como está.",

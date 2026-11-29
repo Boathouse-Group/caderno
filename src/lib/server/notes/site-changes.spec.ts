@@ -400,6 +400,29 @@ describe('a folder shared with the person', () => {
 		expect(await refused(ws.deleteFolder(site, '@Projetos/Skills'))).toEqual(locked);
 		expect(creatableFolders(await ws.listFolders(site))).not.toContain('@Projetos/Skills');
 	});
+
+	it('keeps the playbook of the shared folder for its owner, with the skills’ refusal', async () => {
+		await shareProjetos('write');
+		const site = siteScope(friend);
+		const locked = { code: 'read_only', reason: 'skills_share' };
+		const created = ws.writeNote(site, '@Projetos/Playbook', '', { expectedVersion: 0 });
+		const err = await created.catch((e: unknown) => e);
+		expect(err).toMatchObject(locked);
+		expect(actionError(err, true)).toEqual({ code: 'skills_share' });
+		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Obra]].');
+		expect(await ws.canChangeNote(site, '@Projetos/Playbook.md')).toBe(false);
+		expect(await refused(ws.moveNote(site, '@Projetos/Playbook.md', '@Projetos/Lista.md'))).toEqual(
+			locked
+		);
+		expect(await refused(ws.deleteNote(site, '@Projetos/Playbook.md'))).toEqual(locked);
+		// Other notes and the folder itself stay open to the recipient.
+		expect(creatableFolders(await ws.listFolders(site))).toContain('@Projetos');
+		await ws.writeNote(site, '@Projetos/Lista', '', { expectedVersion: 0 });
+		expect(await ws.canChangeNote(site, '@Projetos/Lista.md')).toBe(true);
+		expect(await refused(ws.moveNote(site, '@Projetos/Lista.md', '@Projetos/playbook.md'))).toEqual(
+			locked
+		);
+	});
 });
 
 describe('a team space', () => {

@@ -22,8 +22,8 @@ export interface Scope {
 	/** For a recipient inside a shared folder: the owner's path of that folder, never shown to them. */
 	pathBase?: string;
 	/**
-	 * Inside a mounted folder whose skills the actor may not change: skills give instructions
-	 * to the assistants of the owner (`share`) or of every member (`team`).
+	 * Inside a mounted folder whose skills and playbooks the actor may not change: they steer
+	 * the assistants of the owner (`share`) or of every member (`team`).
 	 */
 	skillsLocked?: 'share' | 'team';
 	/** Agents never see private folders and never write protected notes. */
@@ -37,7 +37,7 @@ export function siteScope(userId: string): Scope {
 /**
  * Why a change was refused, for callers that explain it in their own words (the site):
  * `access` read-only access, `protected` a protected note or folder, `skills_team` and
- * `skills_share` a skills folder the caller may not change, `marked` a folder that is or
+ * `skills_share` a skill or playbook the caller may not change, `marked` a folder that is or
  * holds a private or protected folder, `shared` a folder that is or holds a shared folder,
  * `hidden` a folder that holds content the caller cannot see or change, `mount_root` the
  * root of a mounted folder, `across` a move between two notebooks.
