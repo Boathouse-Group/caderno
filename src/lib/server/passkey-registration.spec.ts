@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../tests/helpers/users';
 import { sessionHeaders } from '../../../tests/helpers/auth';
-import { auth } from './auth';
+import { auth, INVALID_PASSKEY_NAME } from './auth';
 import { db } from './db/index';
 import { session } from './db/schema';
 import { RECENT_SIGN_IN_REQUIRED } from '../recent-sign-in';
@@ -59,6 +59,37 @@ describe('adding a passkey needs a recent sign-in', () => {
 				})
 			)
 		).toEqual(expected);
+	});
+
+	it('refuses a name that is too long or has control characters, with 400', async () => {
+		const lineSeparator = String.fromCodePoint(0x2028);
+		const paragraphSeparator = String.fromCodePoint(0x2029);
+		for (const name of [
+			'x'.repeat(61),
+			'x'.repeat(5000),
+			'Laptop\n\nroutine check',
+			'Tab\there',
+			`Line${lineSeparator}separator`,
+			`Paragraph${paragraphSeparator}separator`
+		]) {
+			expect(
+				await refusal(
+					auth.api.verifyPasskeyRegistration({ headers, body: { response: {} as never, name } })
+				),
+				JSON.stringify(name.slice(0, 20))
+			).toEqual({ status: 400, code: INVALID_PASSKEY_NAME });
+		}
+	});
+
+	it('lets a name of 60 characters, or none, reach the route', async () => {
+		for (const name of ['x'.repeat(60), '  Work laptop  ', undefined]) {
+			const answer = await refusal(
+				auth.api.verifyPasskeyRegistration({ headers, body: { response: {} as never, name } })
+			);
+			// The route itself answers (here: no challenge), not the name check.
+			expect(answer).not.toBeNull();
+			expect((answer as { code?: string }).code).not.toBe(INVALID_PASSKEY_NAME);
+		}
 	});
 
 	it('leaves the other passkey routes alone for an old session', async () => {

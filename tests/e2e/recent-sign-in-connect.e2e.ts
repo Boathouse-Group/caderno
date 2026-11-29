@@ -41,6 +41,7 @@ async function twoFolders(page: Page, serverUrl: URL, email: string): Promise<vo
 		arguments: { path: 'Personal/Diary.md', content: 'Private thoughts' }
 	});
 	await writer.close();
+	// Needed only with a plan that allows a single assistant (the dev plans file); CI's e2e plans allow more.
 	await sql(
 		`update connection set status = 'revoked', revoked_at = now()
 		where name = 'Folder writer' and user_id = (select id from "user" where email = $1)`,
@@ -237,8 +238,13 @@ test('without JavaScript, "Allow" after an old sign-in shows the code on the pag
 			'Choose "Allow" again.'
 		);
 
-		// Without scripts the choices are made again, as on the other pages.
-		await chooseReadOnlyProjects(plain, 'Plain assistant');
+		// The choices came through the code steps: nothing is chosen again.
+		await expect(plain.locator('input[name="name"]')).toHaveValue('Plain assistant');
+		await expect(plain.locator('input[name="access"][value="read"]')).toBeChecked();
+		await expect(plain.locator('input[name="access"][value="write"]')).not.toBeChecked();
+		await expect(plain.locator('input[name="folders"][value="some"]')).toBeChecked();
+		await expect(plain.getByRole('checkbox', { name: 'Projects', exact: true })).toBeChecked();
+		await expect(plain.getByRole('checkbox', { name: 'Personal', exact: true })).not.toBeChecked();
 		const callback = callbacks.next();
 		await plain.locator('form[action*="/allow"] button[type="submit"]').click();
 		const url2 = await callback;

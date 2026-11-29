@@ -1,4 +1,4 @@
-import { error, fail, redirect } from '@sveltejs/kit';
+import { error, fail, redirect, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -9,7 +9,8 @@ import {
 	InvalidScopeError
 } from '#lib/server/connections.ts';
 import { logger } from '#lib/server/logger.ts';
-import { clientInfo, signedOAuthQuery } from '#lib/server/oauth-flow.ts';
+import { carriedChoices } from '#lib/server/connect-choices.ts';
+import { clientInfo, restartExpiredOAuthQuery, signedOAuthQuery } from '#lib/server/oauth-flow.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { listFolders, recentNotes, scopeChoices } from '#lib/server/notes/workspace.ts';
 import { connectSchema } from '#lib/schemas/auth.ts';
@@ -17,7 +18,8 @@ import { appPaths } from '#lib/paths.ts';
 import {
 	confirmCodeAction,
 	recentSignInState,
-	sendCodeAction
+	sendCodeAction,
+	type RecentAnswer
 } from '#lib/server/admin/recent-sign-in.ts';
 import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import type { Actions, PageServerLoad } from './$types';
@@ -32,7 +34,7 @@ export type ConnectMessage = { kind: 'limit'; limit: string; max: number } | { k
  */
 export const load: PageServerLoad = async ({ url, locals }) => {
 	const query = await signedOAuthQuery(url);
-	if (!query) error(400, 'invalid_oauth_request');
+	if (!query) return restartOrFail(url);
 	if (!locals.user) redirect(303, `${appPaths.login}?${query.toString()}`);
 
 	const client = await clientInfo(query.get('client_id')!);
@@ -60,6 +62,40 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return { form, client, folders, returnHost, sameApp, signIn };
 };
 
+/**
+ * The signed request is missing or wrong, or it expired (it lives 10 minutes, the code's
+ * round trip included): an expired one that we signed starts the authorization again from its
+ * own client, address, scope, state and challenge, and a person with a session comes straight
+ * back here with a new one.
+ */
+async function restartOrFail(url: URL): Promise<never> {
+	const restart = await restartExpiredOAuthQuery(url);
+	if (restart) redirect(303, restart);
+	error(400, 'invalid_oauth_request');
+}
+
+/**
+ * The connect form's choices come back with each code step, so without JavaScript the page
+ * shows what was chosen once the sign-in is confirmed.
+ */
+async function withChoices(
+	event: RequestEvent,
+	step: (event: RequestEvent) => Promise<StepAnswer>
+) {
+	// The step reads the posted body, so the choices are read from a copy.
+	const posted = event.request.clone();
+	const answered = await step(event);
+	const query = await signedOAuthQuery(event.url);
+	const client = query ? await clientInfo(query.get('client_id')!) : null;
+	const form = await carriedChoices(posted, client?.name ?? '');
+	return 'recent' in answered
+		? { ...answered, form }
+		: fail(answered.status, { ...answered.data, form });
+}
+
+/** What the recent sign-in's steps answer: a result, or a failure with its status. */
+type StepAnswer = { recent: RecentAnswer } | ActionFailure<{ recent: RecentAnswer }>;
+
 function resultUrl(result: unknown): string | null {
 	const r = result as { url?: unknown } | null;
 	return r && typeof r.url === 'string' ? r.url : null;
@@ -69,7 +105,7 @@ export const actions: Actions = {
 	allow: async ({ request, url, locals }) => {
 		if (!locals.user || !locals.session) error(401, 'not_signed_in');
 		const query = await signedOAuthQuery(url);
-		if (!query) error(400, 'invalid_oauth_request');
+		if (!query) return restartOrFail(url);
 		const form = await superValidate(request, zod4(connectSchema));
 		if (!form.valid) return fail(400, { form });
 		// An assistant's access is new access: it needs a recent sign-in, and nothing is made
@@ -127,7 +163,7 @@ export const actions: Actions = {
 		redirect(303, next, { external: true });
 	},
 
-	/** "Cancel" gives nothing, so it never needs a recent sign-in. */
+	/** "Cancel" gives nothing, so it never needs a recent sign-in; an expired request stays an error. */
 	deny: async ({ request, url, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
 		const query = await signedOAuthQuery(url);
@@ -140,6 +176,6 @@ export const actions: Actions = {
 	},
 
 	/** The recent sign-in's two steps, for "Allow". The page's signed query stays in the address. */
-	sendCode: (event) => sendCodeAction(event, 'connect'),
-	confirmCode: (event) => confirmCodeAction(event)
+	sendCode: (event) => withChoices(event, (e) => sendCodeAction(e, 'connect')),
+	confirmCode: (event) => withChoices(event, confirmCodeAction)
 };

@@ -87,7 +87,26 @@ export const teamRoleSchema = z.object({
 	role: z.enum(['admin', 'member'])
 });
 
+/** The longest name of a passkey. */
+export const PASSKEY_NAME_MAX = 60;
+
+/** Control characters and line or paragraph separators, which no name carries. */
+export const NAME_CONTROL_CHARACTERS = /[\p{Cc}\p{Zl}\p{Zp}]/u;
+
+/** Whether a passkey name breaks the length or character rule of `passkeyNameSchema`. */
+export function passkeyNameRefused(name: string): boolean {
+	const trimmed = name.trim();
+	return trimmed.length > PASSKEY_NAME_MAX || NAME_CONTROL_CHARACTERS.test(trimmed);
+}
+
 /** The name a person gives a passkey, to tell their devices apart. */
-export const passkeyNameSchema = z.object({ name: z.string().trim().min(1).max(60) });
+export const passkeyNameSchema = z.object({
+	name: z
+		.string()
+		.trim()
+		.min(1)
+		.max(PASSKEY_NAME_MAX)
+		.refine((name) => !NAME_CONTROL_CHARACTERS.test(name))
+});
 
 export const passkeyIdSchema = z.object({ id: z.string().min(1).max(200) });

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { enhance, type ActionResult, type SubmitFunction } from '$app/forms';
 	import KeyRound from '@lucide/svelte/icons/key-round';
 	import Mail from '@lucide/svelte/icons/mail';
@@ -26,9 +27,18 @@
 		onconfirmed?: () => void;
 		/** What to do next once confirmed without scripts; make the change again by default. */
 		confirmedText?: string;
+		/** Fields (hidden inputs) that every step posts along, for a page that must keep its form. */
+		carry?: Snippet;
 	}
 
-	let { email, hasPasskey, answer: posted = null, onconfirmed, confirmedText }: Props = $props();
+	let {
+		email,
+		hasPasskey,
+		answer: posted = null,
+		onconfirmed,
+		confirmedText,
+		carry
+	}: Props = $props();
 
 	let answer = $derived<RecentAnswer | null>(posted);
 	let step = $derived<'start' | 'code'>(
@@ -124,6 +134,7 @@
 				</Button>
 			{/if}
 			<form method="POST" action={actionOn(page.url, 'sendCode')} use:enhance={sendCode}>
+				{@render carry?.()}
 				<Button
 					type="submit"
 					data-variant={hasPasskey ? 'secondary' : 'primary'}
@@ -146,6 +157,7 @@
 			use:enhance={confirmCode}
 			class="flex flex-col gap-4"
 		>
+			{@render carry?.()}
 			<Field invalid={!!failure}>
 				<FieldLabel>{m.login_code_label()}</FieldLabel>
 				<FieldDescription>
@@ -175,6 +187,7 @@
 			</div>
 		</form>
 		<form method="POST" action={actionOn(page.url, 'sendCode')} use:enhance={sendCode}>
+			{@render carry?.()}
 			<Button type="submit" data-variant="ghost" disabled={busy}>{m.login_code_new()}</Button>
 		</form>
 	{/if}

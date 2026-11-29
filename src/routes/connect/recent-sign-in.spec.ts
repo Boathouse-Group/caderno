@@ -6,7 +6,8 @@ import { auth } from '#lib/server/auth.ts';
 import { db } from '#lib/server/db/index.ts';
 import { connection, session } from '#lib/server/db/schema.ts';
 import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
-import { actions } from './+page.server';
+import { signedConnectUrl } from '../../../tests/helpers/oauth';
+import { actions, load } from './+page.server';
 
 // Better Auth sets its cookies on the request event.
 vi.mock('$app/server', () => ({
@@ -16,13 +17,22 @@ vi.mock('$app/server', () => ({
 }));
 
 // The signed authorization request: its signature is Better Auth's and is not what this proves.
-vi.mock('#lib/server/oauth-flow.ts', async (importOriginal) => ({
-	...(await importOriginal<typeof import('#lib/server/oauth-flow.ts')>()),
-	signedOAuthQuery: () =>
-		Promise.resolve(
-			new URLSearchParams({ client_id: 'some-client', redirect_uri: 'https://example.test/cb' })
-		)
-}));
+// An address that carries a signature (the expiry tests) goes through the real check.
+vi.mock('#lib/server/oauth-flow.ts', async (importOriginal) => {
+	const original = await importOriginal<typeof import('#lib/server/oauth-flow.ts')>();
+	return {
+		...original,
+		signedOAuthQuery: (url: URL) =>
+			url.searchParams.has('sig')
+				? original.signedOAuthQuery(url)
+				: Promise.resolve(
+						new URLSearchParams({
+							client_id: 'some-client',
+							redirect_uri: 'https://example.test/cb'
+						})
+					)
+	};
+});
 
 let userId: string;
 let headers: Headers;
@@ -92,7 +102,9 @@ describe('allowing an assistant needs a recent sign-in', () => {
 			await refusal(auth.api.oauth2Consent({ headers, body: { ...body, accept: true } }))
 		).toEqual({ status: 403, code: RECENT_SIGN_IN_REQUIRED });
 		const no = await refusal(auth.api.oauth2Consent({ headers, body: { ...body, accept: false } }));
-		expect(no).not.toMatchObject({ code: RECENT_SIGN_IN_REQUIRED });
+		// The route itself answers (here: a bad signature), not the recent sign-in check.
+		expect(no).not.toBeNull();
+		expect(no?.code).not.toBe(RECENT_SIGN_IN_REQUIRED);
 	});
 
 	it('lets a yes reach the consent route for a recent session', async () => {
@@ -103,6 +115,163 @@ describe('allowing an assistant needs a recent sign-in', () => {
 			})
 		);
 		// The route itself answers (here: a bad signature), not the recent sign-in check.
-		expect(answer).not.toMatchObject({ code: RECENT_SIGN_IN_REQUIRED });
+		expect(answer).not.toBeNull();
+		expect(answer?.code).not.toBe(RECENT_SIGN_IN_REQUIRED);
+	});
+});
+
+/** What an action throws: a redirect (status, location) or an error (status). */
+async function thrown(call: unknown) {
+	try {
+		await call;
+		return null;
+	} catch (err) {
+		const { status, location } = err as { status?: number; location?: string };
+		return { status, location };
+	}
+}
+
+/** A post to one of the page's actions with the choices of the form and the signed request. */
+function post(url: URL, action: string, fields: [string, string][]) {
+	const request = new Request(url, {
+		method: 'POST',
+		headers: new Headers({
+			...Object.fromEntries(headers),
+			'content-type': 'application/x-www-form-urlencoded'
+		}),
+		body: new URLSearchParams(fields)
+	});
+	const locals = {
+		user: { id: userId, email: 'consent@example.test' },
+		session: { id: 'session-id', createdAt: new Date(Date.now() - 2 * 60_000) },
+		clientIp: '203.0.113.9'
+	};
+	return { request, locals, url: new URL(`${url.href}&/${action}`) } as never;
+}
+
+describe('an authorization request that expired while the person signed in again', () => {
+	it('restarts the authorization at "Allow" instead of failing, with only the original parameters', async () => {
+		const url = await signedConnectUrl(-60, { ba_pl: 'session', login_hint: 'x@example.test' });
+		const answer = await thrown(
+			actions.allow(
+				post(url, 'allow', [
+					['name', 'Claude'],
+					['access', 'write'],
+					['folders', 'all'],
+					['redirect_uri', 'https://evil.example.test/cb'],
+					['client_id', 'someone-else']
+				])
+			)
+		);
+		expect(answer?.status).toBe(303);
+		const target = new URL(answer!.location!, 'https://caderno.example.test');
+		expect(target.pathname).toBe('/api/auth/oauth2/authorize');
+		expect(target.searchParams.get('client_id')).toBe('assistant');
+		expect(target.searchParams.get('redirect_uri')).toBe('https://assistant.example.test/callback');
+		expect(target.searchParams.get('state')).toBe('abc123');
+		expect(target.searchParams.get('code_challenge')).toBe('challenge');
+		expect(target.searchParams.get('scope')).toBe('openid profile');
+		expect([...target.searchParams.keys()]).not.toContain('sig');
+		expect(target.href).not.toContain('evil');
+		expect(await db.select().from(connection).where(eq(connection.userId, userId))).toHaveLength(0);
+	});
+
+	it('restarts the page when it loads after the code steps', async () => {
+		const url = await signedConnectUrl(-60);
+		const answer = await thrown(
+			load({ url, locals: { user: { id: userId }, session: null } } as never) as Promise<unknown>
+		);
+		expect(answer?.status).toBe(303);
+		expect(answer?.location).toContain('/api/auth/oauth2/authorize?client_id=assistant');
+	});
+
+	it('still refuses a request that was never ours, and a "Cancel" after the expiry', async () => {
+		const forged = await signedConnectUrl(-60);
+		forged.searchParams.set('client_id', 'someone-else');
+		expect(await thrown(actions.allow(post(forged, 'allow', [['name', 'Claude']])))).toMatchObject({
+			status: 400
+		});
+		expect(
+			await thrown(load({ url: forged, locals: {} } as never) as Promise<unknown>)
+		).toMatchObject({
+			status: 400
+		});
+		const expired = await signedConnectUrl(-60);
+		expect(await thrown(actions.deny(post(expired, 'deny', [])))).toMatchObject({ status: 400 });
+	});
+});
+
+describe('the code steps without JavaScript keep what the person chose', () => {
+	const folderId = '6f1d0c9e-3b7a-4a55-9f0e-2d5b8c1a7e43';
+	const chosen: [string, string][] = [
+		['name', 'My assistant'],
+		['access', 'read'],
+		['folders', 'some'],
+		['folderIds', folderId]
+	];
+	type Carried = { form: { data: Record<string, unknown> }; recent?: string };
+
+	it('brings the choices back with the code sent and with a wrong code', async () => {
+		const url = await signedConnectUrl(300);
+		const sent = (await actions.sendCode(post(url, 'sendCode', chosen))) as Carried;
+		expect(sent.recent).toBe('sent');
+		expect(sent.form.data).toMatchObject({
+			name: 'My assistant',
+			access: 'read',
+			folders: 'some',
+			folderIds: [folderId]
+		});
+
+		const wrong = (await actions.confirmCode(
+			post(url, 'confirmCode', [...chosen, ['code', '000000']])
+		)) as { status: number; data: Carried };
+		expect(wrong.status).toBeGreaterThanOrEqual(400);
+		expect(wrong.data.recent).toBeTruthy();
+		expect(wrong.data.form.data).toMatchObject({
+			name: 'My assistant',
+			access: 'read',
+			folders: 'some',
+			folderIds: [folderId]
+		});
+	});
+
+	it('falls back to read only and no folder, never the page defaults, when they do not validate', async () => {
+		const url = await signedConnectUrl(300);
+		for (const bad of [
+			[
+				['name', 'x'.repeat(61)],
+				['access', 'write'],
+				['folders', 'all']
+			],
+			[
+				['name', 'Claude'],
+				['access', 'admin'],
+				['folders', 'all']
+			],
+			[
+				['name', 'Claude'],
+				['access', 'write'],
+				['folders', 'some']
+			],
+			[
+				['name', 'Claude'],
+				['access', 'write'],
+				['folders', 'some'],
+				['folderIds', 'not-an-id']
+			],
+			[]
+		] as [string, string][][]) {
+			// The code's own limit may refuse the later sends: the choices come back in that answer too.
+			const answer = (await actions.sendCode(post(url, 'sendCode', bad))) as
+				Carried | { data: Carried };
+			const { form } = 'data' in answer ? answer.data : answer;
+			expect(form.data, JSON.stringify(bad)).toMatchObject({
+				access: 'read',
+				folders: 'some',
+				folderIds: []
+			});
+			expect(typeof form.data.name).toBe('string');
+			expect((form.data.name as string).length).toBeLessThanOrEqual(60);
+		}
 	});
 });

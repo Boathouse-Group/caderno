@@ -1,3 +1,4 @@
+import { NAME_CONTROL_CHARACTERS, PASSKEY_NAME_MAX } from '#lib/schemas/settings.ts';
 import { sendFlowEmail } from '#lib/server/emails/engine.ts';
 import { formatDateTime, text } from '#lib/server/emails/send.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -10,6 +11,25 @@ interface AddedPasskey {
 	createdAt: Date;
 }
 
+/**
+ * A passkey name as one short line of the email: control characters and line or paragraph
+ * separators become spaces, runs of whitespace one space, and a long name is cut with an
+ * ellipsis. Null when nothing is left.
+ */
+export function passkeyNameForEmail(name: string): string | null {
+	const line = name
+		.replace(new RegExp(NAME_CONTROL_CHARACTERS, 'gu'), ' ')
+		.replace(/\s+/g, ' ')
+		.trim();
+	if (!line) return null;
+	const characters = [...line];
+	if (characters.length <= PASSKEY_NAME_MAX) return line;
+	return `${characters
+		.slice(0, PASSKEY_NAME_MAX - 1)
+		.join('')
+		.trimEnd()}…`;
+}
+
 /** The new passkey in the registration route's answer, or null for a refusal. */
 export function addedPasskey(returned: unknown): AddedPasskey | null {
 	const r = returned as Record<string, unknown> | null | undefined;
@@ -19,7 +39,7 @@ export function addedPasskey(returned: unknown): AddedPasskey | null {
 	return {
 		id: r.id,
 		userId: r.userId,
-		name: typeof r.name === 'string' && r.name.trim() ? r.name.trim() : null,
+		name: typeof r.name === 'string' ? passkeyNameForEmail(r.name) : null,
 		createdAt: Number.isNaN(created.getTime()) ? new Date() : created
 	};
 }

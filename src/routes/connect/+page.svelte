@@ -75,6 +75,17 @@
 	const hasErrors = $derived(Object.values($errors).some(Boolean));
 </script>
 
+{#snippet carry()}
+	<!-- Each code step posts the choices along, so the form shows them again once confirmed. -->
+	<input type="hidden" name="name" value={$form.name} />
+	<input type="hidden" name="access" value={$form.access} />
+	<input type="hidden" name="folders" value={$form.folders} />
+	{#each $form.folderIds as id (id)}
+		<input type="hidden" name="folderIds" value={id} />
+	{/each}
+	{#if $form.replace}<input type="hidden" name="replace" value="true" />{/if}
+{/snippet}
+
 <svelte:head>
 	<title>{m.connect_page_title()} · {PUBLIC_APP_NAME}</title>
 </svelte:head>
@@ -106,6 +117,7 @@
 					hasPasskey={false}
 					answer={recentAnswer}
 					confirmedText={m.connect_reauth_confirmed()}
+					{carry}
 				/>
 			</Card>
 		{/if}

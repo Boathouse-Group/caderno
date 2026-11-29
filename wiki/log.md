@@ -1084,3 +1084,13 @@ Decisions: [0101](decisions/0101-consent-and-a-new-client-secret-need-a-recent-s
 Tests: `src/lib/server/instance/fresh-sign-in.spec.ts`, `src/routes/connect/recent-sign-in.spec.ts` (new), `src/routes/settings/connections/recent-sign-in.spec.ts`, `src/lib/server/sign-in/passkey-email.spec.ts` (new), `tests/e2e/recent-sign-in-connect.e2e.ts` (new, with `tests/e2e/helpers/recent-sign-in.ts`) and `tests/e2e/recent-sign-in-new-access.e2e.ts`.
 
 Pages: [sign-in](features/sign-in.md), [connections and OAuth](features/connections-and-oauth.md), [emails](features/emails.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-29] fix | Review fixes for the consent gate and the passkey email
+
+The passkey's name is one short line in the P1 email (control characters and line or paragraph separators become spaces, at most 60 characters with an ellipsis), and the `hooks.before` of `/passkey/verify-registration` refuses a name over 60 characters or with control characters; `passkeyNameSchema` has the same rule. Without JavaScript the code steps at `/connect` carry the form's choices and return them, so the form shows what was chosen after "Confirmed", and values that do not validate come back as read only with no folder, never the page's defaults. A signed request that expired (at "Allow", or when the page loads after the code steps) restarts the authorization from its own client, address, scope, state and challenge instead of failing; "Cancel" keeps the error. `/oauth2/continue` and a yes at `/oauth2/consent` are refused when the session's newest pending connection is for another client, and `/oauth2/update-consent` is in `disabledPaths`. Decision 0101 records all of it. The tests add a failed P1 send (kind `P1` recorded, passkey kept), a summer time in both languages, and explicit assertions in the connect spec.
+
+Decisions: [0101](decisions/0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md).
+
+Tests: `src/lib/server/sign-in/passkey-email.spec.ts`, `src/lib/server/sign-in/passkey-email-failure.spec.ts` (new), `src/lib/server/passkey-registration.spec.ts`, `src/lib/server/oauth-flow.spec.ts` (new), `src/lib/server/oauth-consent.spec.ts` (new), `src/routes/connect/recent-sign-in.spec.ts` and `tests/e2e/recent-sign-in-connect.e2e.ts`.
+
+Pages: [sign-in](features/sign-in.md), [connections and OAuth](features/connections-and-oauth.md), [emails](features/emails.md), [architecture overview](architecture/overview.md).

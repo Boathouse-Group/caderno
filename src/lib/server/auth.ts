@@ -12,6 +12,8 @@ import { getRequestEvent } from '$app/server';
 import { APIError, createAuthMiddleware, getSessionFromCtx } from 'better-auth/api';
 import { isFreshSignIn, needsRecentSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import { notifyPasskeyAdded } from '#lib/server/sign-in/passkey-email.ts';
+import { passkeyNameRefused } from '#lib/schemas/settings.ts';
+import { consentCallClient } from '#lib/server/oauth-flow.ts';
 import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
 import { isReviewAccount, reviewAccountEnabled } from '#lib/server/review-account.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -54,6 +56,10 @@ import {
 /** Set by the sign-in page when the person ticks the marketing consent. */
 export const MARKETING_COOKIE = 'marketing_consent';
 
+/** Error codes of the hook's refusals in `hooks.before`. */
+export const INVALID_PASSKEY_NAME = 'INVALID_PASSKEY_NAME';
+export const PENDING_CONNECTION_OTHER_CLIENT = 'PENDING_CONNECTION_OTHER_CLIENT';
+
 /** The MCP endpoint is the protected resource every access token is bound to. */
 export const mcpResource = new URL(appPaths.mcp, ORIGIN).href;
 
@@ -67,6 +73,8 @@ export const auth = betterAuth({
 	// instance settings (sign-in/code.ts); the link's check stays open.
 	disabledPaths: [
 		'/token',
+		// Consent is given and refused only on the connect page, through the consent route.
+		'/oauth2/update-consent',
 		...CLIENT_MANAGEMENT_PATHS,
 		...EMAIL_OTP_HTTP_PATHS,
 		...MAGIC_LINK_HTTP_PATHS
@@ -102,6 +110,31 @@ export const auth = betterAuth({
 					throw new APIError('FORBIDDEN', {
 						message: 'A recent sign-in is needed',
 						code: RECENT_SIGN_IN_REQUIRED
+					});
+				}
+			}
+			// The name of a passkey ends up in an email: the settings page's own rule holds here too.
+			if (ctx.path === '/passkey/verify-registration') {
+				const name = (ctx.body as { name?: unknown } | undefined)?.name;
+				if (name !== undefined && (typeof name !== 'string' || passkeyNameRefused(name))) {
+					throw new APIError('BAD_REQUEST', {
+						message: 'The passkey name is too long or has control characters',
+						code: INVALID_PASSKEY_NAME
+					});
+				}
+			}
+			// The connection set up on the connect page is for the client it was set up for: a call
+			// that continues or accepts another client's request never picks it up.
+			const requestedClient = consentCallClient(ctx.path, ctx.body);
+			if (requestedClient !== undefined) {
+				const current = await getSessionFromCtx(ctx);
+				const pending = current?.session
+					? await pendingConnectionForSession(current.session.id)
+					: undefined;
+				if (pending && pending.clientId !== requestedClient) {
+					throw new APIError('BAD_REQUEST', {
+						message: 'The connection being set up is for another client',
+						code: PENDING_CONNECTION_OTHER_CLIENT
 					});
 				}
 			}
