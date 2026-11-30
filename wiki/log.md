@@ -1791,3 +1791,9 @@ Pages: [decision 0129](decisions/0129-payments-through-stripe-billing.md), [plan
 Issue #14. `playwright.config.ts` sets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` empty for both end-to-end apps, so a local `pnpm test` simulates payments even when `.env` holds the sandbox keys.
 
 Pages: [testing](operations/testing.md).
+
+## [2026-11-30] setup | Release 1.1.0
+
+The release 1.1.0 holds batch 4: `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.1.0` on this commit makes CI publish the image `1.1.0`. Its migrations `0021` and `0022` run when the app starts. Payments stay off until `STRIPE_SECRET_KEY` is set ([decision 0129](decisions/0129-payments-through-stripe-billing.md)).
+
+Pages: none.

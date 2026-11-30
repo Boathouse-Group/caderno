@@ -24,7 +24,7 @@ The idea is "you and your assistant, in the same notebook", for long sessions an
 
 ## Status
 
-The first release is 1.0.0.
+The current release is 1.1.0.
 
 ## License
 
