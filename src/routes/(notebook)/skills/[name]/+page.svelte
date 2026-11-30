@@ -16,8 +16,11 @@
 
 	let { data }: PageProps = $props();
 
-	// The size of the text while reading, as on a note; the cookie set the first HTML.
-	let size = $derived(data.noteSize);
+	// The size of the text while reading, as on a note; the cookie set the first HTML. It follows
+	// the server's value only when that value changes, so a refresh of the layout's data alone
+	// never undoes a size chosen in place.
+	const loadedSize = $derived(data.noteSize);
+	let size = $derived(loadedSize);
 
 	// The success line of "Back to the default" shows once: the address drops its signal.
 	const reset = $derived(data.reset);

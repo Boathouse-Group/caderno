@@ -203,7 +203,10 @@
 	}
 
 	// The size of the note's text while reading; the cookie set the first HTML, so nothing jumps.
-	let size = $derived(data.noteSize);
+	// It follows the size the server read only when that value changes: a refresh of the
+	// layout's data alone keeps this page's old value, which would undo a size chosen in place.
+	const loadedSize = $derived(data.noteSize);
+	let size = $derived(loadedSize);
 
 	function openRename() {
 		newName = noteName(note.path);

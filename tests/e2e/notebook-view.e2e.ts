@@ -561,7 +561,6 @@ test('the text of a note gets bigger and smaller while reading', async ({
 		name: 'write_note',
 		arguments: { path: SHORT, content: 'Obras.\n\n## Orçamento\n\nTexto.' }
 	});
-	await client.close();
 	await page.setViewportSize({ width: 1280, height: 900 });
 	await page.goto(NOTE, { waitUntil: 'networkidle' });
 
@@ -592,10 +591,26 @@ test('the text of a note gets bigger and smaller while reading', async ({
 		await expect(content).toHaveCSS('font-size', '19px');
 		await expect(heading).toHaveCSS('font-size', '28.5px');
 		await expect(bigger).toHaveAttribute('aria-disabled', 'true');
-		await bigger.click();
+		// Playwright waits for an aria-disabled button to turn enabled; a person can still press it.
+		await bigger.click({ force: true });
 		await expect(content).toHaveCSS('font-size', '19px');
 		await expect(bigger).toBeFocused();
 		expect(describeFindings(await axeFindings(page, 'note text at 19 px'))).toBe('');
+	});
+
+	await test.step('a refresh of the tree keeps the size chosen in place', async () => {
+		// Another note changes the tree only, so the layout's data reloads and the page's does not.
+		await client.callTool({
+			name: 'write_note',
+			arguments: { path: 'Casa/Janelas.md', content: 'Janelas.' }
+		});
+		await client.close();
+		await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+		await expect(
+			page.getByRole('navigation', { name: 'Notes and folders' }).getByText('Janelas')
+		).toBeVisible();
+		await expect(content).toHaveCSS('font-size', '19px');
+		await expect(status).toHaveText('Text at 127%');
 	});
 
 	await test.step('after a reload the first HTML already has the size, and the editor does not', async () => {
@@ -625,7 +640,8 @@ test('the text of a note gets bigger and smaller while reading', async ({
 	});
 
 	await test.step('smaller down to 13 px, and reset back to 15 px', async () => {
-		for (let i = 0; i < 4; i++) await smaller.click();
+		// The last two presses are at the end, where the button is aria-disabled.
+		for (let i = 0; i < 4; i++) await smaller.click({ force: true });
 		await expect(content).toHaveCSS('font-size', '13px');
 		await expect(status).toHaveText('Text at 87%');
 		await expect(smaller).toHaveAttribute('aria-disabled', 'true');
@@ -642,6 +658,11 @@ test('the text of a note gets bigger and smaller while reading', async ({
 		await bare.getByTestId('note-size-bigger').click();
 		await expect(bare).toHaveURL(new RegExp(`${NOTE}$`));
 		await expect(bareContent).toHaveCSS('font-size', '17px');
+		await bare.getByTestId('note-size-bigger').click();
+		await expect(bareContent).toHaveCSS('font-size', '19px');
+		await bare.getByTestId('note-size-bigger').click({ force: true });
+		await expect(bare).toHaveURL(new RegExp(`${NOTE}$`));
+		await expect(bareContent).toHaveCSS('font-size', '19px');
 		await bare.getByTestId('note-size-reset').click();
 		await expect(bareContent).toHaveCSS('font-size', '15px');
 		await context.close();
