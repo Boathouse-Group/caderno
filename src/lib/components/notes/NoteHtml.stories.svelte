@@ -46,6 +46,39 @@ flowchart LR
 \`\`\`
 `;
 
+	/** Obsidian's syntax as the reader shows it (decision 0131). */
+	const OBSIDIAN = `## Notas do Obsidian
+
+> [!tip] Uma dica com **negrito**
+> O corpo da dica, com [[Orçamento]].
+
+> [!warning]- Dobrável, fechada
+> Só aparece ao abrir.
+
+> [!question]+ Dobrável, aberta
+> > [!todo]
+> > Uma dentro da outra.
+
+> Uma citação simples.
+
+Texto ==realçado== e uma #etiqueta, com uma nota^[Uma nota em linha.].
+Uma linha nova sem linha em branco.
+
+- [-] Cancelada
+- [x] Feita
+
+A área é $x^2$ e a razão $$\\frac{a}{b}$$. Custa $5 a $10.
+
+\`\`\`ts
+const total: number = 3; // três
+\`\`\`
+
+<details>
+<summary>Mais</summary>
+Texto escondido, com <kbd>Ctrl</kbd> e <u>sublinhado</u>.
+</details>
+`;
+
 	const WIDE_TABLE = `| ${Array.from({ length: 14 }, (_, i) => `Coluna ${i + 1}`).join(' | ')} |
 | ${Array.from({ length: 14 }, () => '---').join(' | ')} |
 | ${Array.from({ length: 14 }, (_, i) => `valor ${i + 1}`).join(' | ')} |
@@ -84,5 +117,6 @@ flowchart LR
 		await expect(await canvas.findByText(m.notes_table_wide())).toBeVisible();
 	}}
 />
+<Story name="Obsidian syntax" args={{ html: html(OBSIDIAN) }} />
 <Story name="Page" args={{ kind: 'page', html: html(NOTE) }} />
 <Story name="Empty" args={{ html: '' }} />

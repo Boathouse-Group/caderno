@@ -2,17 +2,63 @@ import { unified, type Plugin } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
+import remarkBreaks from 'remark-breaks';
+import { remarkHighlightMark } from 'remark-highlight-mark';
 import remarkRehype from 'remark-rehype';
+import rehypeKatex from 'rehype-katex';
+import rehypeSlug from 'rehype-slug';
 import rehypeSanitize, { defaultSchema, type Options as SanitizeSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
+import { refractor } from 'refractor/all';
 import { SKIP, visit } from 'unist-util-visit';
 import { toString } from 'mdast-util-to-string';
 import type { PhrasingContent, Root } from 'mdast';
-import type { Element, Root as HastRoot } from 'hast';
+import type { Element, ElementContent, Root as HastRoot } from 'hast';
 import { m } from '#lib/paraglide/messages.js';
+import type { Locale } from '#lib/paraglide/runtime.js';
 import { WIKILINK } from './extract.ts';
+import {
+	CALLOUT_KINDS,
+	ID_PREFIX,
+	prefixFootnotes,
+	remarkObsidian,
+	remarkObsidianComments,
+	remarkObsidianSyntax,
+	type Embedded,
+	type ObsidianOptions
+} from './obsidian.ts';
+
+/** A note that an embed (`![[Note]]`) names, read beforehand by the page that renders. */
+export interface EmbeddedNote {
+	/** Its path as the reader sees it. */
+	path: string;
+	href: string;
+	/** Its text; absent when the page did not read it (too deep, too many): a link then. */
+	content?: string;
+	/** How the links and embeds written in it resolve, from its own place. */
+	resolveLink: (target: string) => string | null;
+	embed?: (target: string) => EmbeddedNote | null;
+}
+
+/** How deep embeds nest, and how many one page shows; past that an embed is a link. */
+export const MAX_EMBED_DEPTH = 3;
+export const MAX_EMBEDS = 30;
 
 export interface RenderOptions {
+	/**
+	 * `note` (the default): the notebook's content, with Obsidian's syntax (decision 0131) and
+	 * the allowed HTML (decision 0132). `document`: the site's own texts (legal and docs pages,
+	 * emails), rendered as they always were.
+	 */
+	flavour?: 'note' | 'document';
+	/** The note's own path, for markdown links relative to its folder. */
+	path?: string;
+	/** The note an embed names, or null when the reader can open none. Without it, embeds are missing links. */
+	embed?: (target: string) => EmbeddedNote | null;
+	/** The words over a query or Bases block; by default in the language of the request. */
+	queryLabel?: string;
+	/** The language of the footnotes' words; by default the language of the request. */
+	locale?: Locale;
 	/**
 	 * Returns the href of the note a wikilink target points to, or null when the reader can open
 	 * no such note (missing or hidden from them, never told apart).
@@ -64,6 +110,121 @@ const schema: SanitizeSchema = {
 	}
 };
 
+/** The MathML that KaTeX writes for math (`output: 'mathml'`): no fonts, no styles. */
+const MATHML_TAGS = [
+	'math',
+	'semantics',
+	'annotation',
+	'mrow',
+	'mi',
+	'mn',
+	'mo',
+	'ms',
+	'mtext',
+	'mspace',
+	'msup',
+	'msub',
+	'msubsup',
+	'mfrac',
+	'msqrt',
+	'mroot',
+	'mover',
+	'munder',
+	'munderover',
+	'mtable',
+	'mtr',
+	'mtd',
+	'mlabeledtr',
+	'mstyle',
+	'mpadded',
+	'mphantom',
+	'menclose',
+	'merror'
+];
+const MATHML_ATTRIBUTES = [
+	'xmlns',
+	'display',
+	'mathvariant',
+	'stretchy',
+	'fence',
+	'separator',
+	'lspace',
+	'rspace',
+	'minsize',
+	'maxsize',
+	'accent',
+	'accentunder',
+	'linethickness',
+	'columnalign',
+	'rowalign',
+	'rowspacing',
+	'columnspacing',
+	'columnlines',
+	'rowlines',
+	'voffset',
+	'depth',
+	'scriptlevel',
+	'displaystyle',
+	'encoding',
+	'notation',
+	'movablelimits',
+	'symmetric',
+	'largeop',
+	'mathcolor',
+	'mathbackground',
+	'form',
+	'side',
+	'frame',
+	'framespacing',
+	'equalrows',
+	'equalcolumns'
+];
+
+const CALLOUT_CLASSES = ['callout', ...CALLOUT_KINDS.map((kind) => `callout-${kind}`)];
+
+/**
+ * The note flavour's schema: the document schema, plus the elements the note syntax builds
+ * (callouts, embeds, the query box, tags, highlights, math) and the allowed HTML tags
+ * (decision 0132). Markdown cannot set any of these classes; the raw HTML a note may hold gets
+ * no attributes but `open` on `details` and `title` on `abbr`.
+ */
+const noteSchema: SanitizeSchema = {
+	...schema,
+	tagNames: [...(schema.tagNames ?? []), 'u', 'mark', 'small', 'abbr', ...MATHML_TAGS],
+	attributes: {
+		...schema.attributes,
+		span: [
+			...withClasses(
+				'span',
+				'wikilink-missing',
+				'image-placeholder',
+				'sr-only',
+				'tag',
+				'katex',
+				'katex-display',
+				'katex-error'
+			),
+			'title'
+		],
+		div: [
+			...(defaultSchema.attributes?.div ?? []),
+			[
+				'className',
+				...CALLOUT_CLASSES,
+				'callout-title',
+				'callout-content',
+				'note-embed',
+				'query-block'
+			]
+		],
+		details: [['className', ...CALLOUT_CLASSES], 'open'],
+		summary: [...(defaultSchema.attributes?.summary ?? []), ['className', 'callout-title']],
+		p: [['className', 'note-embed-title', 'query-block-label']],
+		code: withClasses('code', /^language-./, 'math-inline', 'math-display'),
+		...Object.fromEntries(MATHML_TAGS.map((tag) => [tag, MATHML_ATTRIBUTES]))
+	}
+};
+
 /**
  * A discreet link that opens a blocked image in a new tab, for people who trust its source
  * (decision 0049). Only for absolute http(s) addresses; it sends no referrer and gives the
@@ -100,7 +261,10 @@ function imageLink(url: string | undefined, options: RenderOptions): PhrasingCon
 	};
 }
 
-/** Drops the front matter block and turns `[[target#heading|alias]]` into links. */
+/**
+ * Drops the front matter block and hides images. In a document it also turns
+ * `[[target#heading|alias]]` into links; a note's links are `remarkObsidian`'s.
+ */
 const remarkNoteSyntax: Plugin<[RenderOptions], Root> = (options) => (tree) => {
 	tree.children = tree.children.filter((node) => node.type !== 'yaml');
 	const first = tree.children[0];
@@ -141,6 +305,7 @@ const remarkNoteSyntax: Plugin<[RenderOptions], Root> = (options) => (tree) => {
 		});
 	}
 
+	if (options.flavour !== 'document') return;
 	visit(tree, 'text', (node, index, parent) => {
 		if (
 			!parent ||
@@ -237,18 +402,190 @@ const rehypeTableScroll: Plugin<[], HastRoot> = () => (tree) => {
 	});
 };
 
-/** Renders note markdown to sanitised HTML. Mermaid blocks stay as `code.language-mermaid`. */
-export function renderNote(content: string, options: RenderOptions): string {
-	const file = unified()
+/**
+ * A link to a part of the same page (`#heading`, a footnote) points at the id the sanitiser
+ * gave that part: every id gets `user-content-` in front, so that a note cannot clobber the
+ * page's own names. Runs after the sanitiser, on its output.
+ */
+const rehypeFragmentLinks: Plugin<[{ footnotesOnly?: boolean }?], HastRoot> =
+	({ footnotesOnly = false } = {}) =>
+	(tree) => {
+		visit(tree, 'element', (node) => {
+			const href = node.properties.href;
+			if (node.tagName !== 'a' || typeof href !== 'string' || !href.startsWith('#')) return;
+			// A document's own `#` links stay as written; only its footnotes are ours.
+			const footnote =
+				'dataFootnoteRef' in node.properties || 'dataFootnoteBackref' in node.properties;
+			if (footnotesOnly && !footnote) return;
+			if (href.length > 1 && !href.startsWith(`#${ID_PREFIX}`)) {
+				node.properties.href = `#${ID_PREFIX}${href.slice(1)}`;
+			}
+		});
+	};
+
+/**
+ * The words of the footnotes, in the reader's language (or `locale`): the heading over them,
+ * read by screen readers only, and the label of each back link (`1`, or `1-2` for the second
+ * reference to the same footnote, as remark-rehype numbers them).
+ */
+function footnoteLabels(locale: Locale | undefined) {
+	const options = locale ? { locale } : undefined;
+	return {
+		footnoteLabel: m.notes_footnotes({}, options),
+		footnoteBackLabel: (reference: number, rereference: number) =>
+			m.notes_footnote_back(
+				{ n: `${reference + 1}${rereference > 1 ? `-${rereference}` : ''}` },
+				options
+			)
+	};
+}
+
+/**
+ * Code blocks with a language Prism knows get its highlighting, as in Obsidian (refractor is
+ * Prism for unified): spans with `token` classes, coloured by the reader's styles. Mermaid
+ * stays text for the browser to draw. Runs after the sanitiser, on its output: it reads only
+ * the block's text and adds spans of its own.
+ */
+const rehypePrism: Plugin<[], HastRoot> = () => (tree) => {
+	visit(tree, 'element', (node, _index, parent) => {
+		if (node.tagName !== 'code' || parent?.type !== 'element' || parent.tagName !== 'pre') return;
+		const className = Array.isArray(node.properties.className) ? node.properties.className : [];
+		const language = className
+			.map(String)
+			.find((c) => c.startsWith('language-'))
+			?.slice('language-'.length);
+		if (!language || language === 'mermaid' || !refractor.registered(language)) return;
+		const text = node.children.map((child) => (child.type === 'text' ? child.value : '')).join('');
+		node.children = refractor.highlight(text, language).children as ElementContent[];
+		return SKIP;
+	});
+};
+
+interface EmbedState {
+	depth: number;
+	/** The notes being shown, outermost first: one of them again is a loop. */
+	stack: string[];
+	shown: { count: number };
+}
+
+function obsidianOptions(options: RenderOptions, state: EmbedState): ObsidianOptions {
+	return {
+		resolveLink: options.resolveLink,
+		path: options.path,
+		missingLabel: options.missingLabel,
+		queryLabel: options.queryLabel ?? m.notes_query_hidden(),
+		embed: (target): Embedded | null => {
+			const note = options.embed?.(target) ?? null;
+			if (!note) return null;
+			if (
+				note.content === undefined ||
+				state.stack.includes(note.path) ||
+				state.depth >= MAX_EMBED_DEPTH ||
+				state.shown.count >= MAX_EMBEDS
+			) {
+				return { href: note.href };
+			}
+			state.shown.count++;
+			const tree = noteTree(
+				note.content,
+				{
+					...options,
+					title: undefined,
+					path: note.path,
+					resolveLink: note.resolveLink,
+					embed: note.embed
+				},
+				{ ...state, depth: state.depth + 1, stack: [...state.stack, note.path] }
+			);
+			prefixFootnotes(tree, `embed-${state.shown.count}-`);
+			return { href: note.href, tree };
+		}
+	};
+}
+
+/** The markdown side of a note: parsed, with Obsidian's syntax turned into what the reader shows. */
+function remarkNote(options: RenderOptions, state: EmbedState) {
+	return unified()
 		.use(remarkParse)
 		.use(remarkGfm)
 		.use(remarkFrontmatter, ['yaml'])
+		.use(remarkHighlightMark)
+		.use(remarkObsidianSyntax)
+		.use(remarkObsidianComments)
 		.use(remarkNoteSyntax, options)
-		.use(remarkRehype)
-		.use(rehypeSanitize, schema)
+		.use(remarkObsidian, obsidianOptions(options, state))
+		.use(remarkBreaks);
+}
+
+function noteTree(content: string, options: RenderOptions, state: EmbedState): Root {
+	const processor = remarkNote(options, state);
+	return processor.runSync(processor.parse(content), content);
+}
+
+function firstState(path: string | undefined): EmbedState {
+	return { depth: 0, stack: path ? [path] : [], shown: { count: 0 } };
+}
+
+/**
+ * Renders note markdown to sanitised HTML. Mermaid blocks stay as `code.language-mermaid`.
+ * A document (`flavour: 'document'`) goes through the pipeline the site's texts always had.
+ */
+export function renderNote(content: string, options: RenderOptions): string {
+	if (options.flavour === 'document') {
+		const file = unified()
+			.use(remarkParse)
+			.use(remarkGfm)
+			.use(remarkFrontmatter, ['yaml'])
+			.use(remarkNoteSyntax, options)
+			// Ids get their prefix once, from the sanitiser (issue #62).
+			.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.locale) })
+			.use(rehypeSanitize, schema)
+			.use(rehypeFragmentLinks, { footnotesOnly: true })
+			.use(rehypeTaskLabels)
+			.use(rehypeTableScroll)
+			.use(rehypeStringify)
+			.processSync(content);
+		return String(file);
+	}
+	const file = remarkNote(options, firstState(options.path))
+		// Ids get their prefix once, from the sanitiser (issue #62).
+		.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.locale) })
+		.use(rehypeKatex, { output: 'mathml', strict: 'ignore' })
+		.use(rehypeSlug)
+		.use(rehypeSanitize, noteSchema)
+		.use(rehypeFragmentLinks)
+		.use(rehypePrism)
 		.use(rehypeTaskLabels)
 		.use(rehypeTableScroll)
 		.use(rehypeStringify)
 		.processSync(content);
 	return String(file);
+}
+
+/**
+ * The link and embed targets a note's text names, as the renderer will ask for them (markdown
+ * links once per place they may point to), so a page can resolve them all before rendering.
+ */
+export function noteLinkTargets(
+	content: string,
+	path?: string
+): { links: string[]; embeds: string[] } {
+	const links = new Set<string>();
+	const embeds = new Set<string>();
+	noteTree(
+		content,
+		{
+			path,
+			resolveLink: (target) => {
+				links.add(target);
+				return null;
+			},
+			embed: (target) => {
+				embeds.add(target);
+				return null;
+			}
+		},
+		firstState(path)
+	);
+	return { links: [...links], embeds: [...embeds] };
 }

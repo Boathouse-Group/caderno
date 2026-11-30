@@ -2047,6 +2047,9 @@
 	"notes_image_hidden": "Imagem externa não mostrada",
 	"notes_image_open": "Abrir a imagem de {host}",
 	"notes_new_tab": "(abre num separador novo)",
+	"notes_query_hidden": "Os resultados desta pesquisa não aparecem aqui.",
+	"notes_footnotes": "Notas de rodapé",
+	"notes_footnote_back": "Voltar à referência {n}",
 	"data_import_too_large_notes": [
 		{
 			"declarations": ["input count", "input kb", "local countPlural = count: plural"],

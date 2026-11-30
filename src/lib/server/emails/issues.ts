@@ -56,7 +56,7 @@ function written(issue: EmailIssueText, locale: Locale): WrittenContent {
 		subject: issue.subject,
 		text: issue.body.trim(),
 		// The company writes the issues; an email has no Content-Security-Policy to keep.
-		html: renderNote(issue.body, { resolveLink: () => null, images: 'keep' }),
+		html: renderNote(issue.body, { flavour: 'document', resolveLink: () => null, images: 'keep' }),
 		preheader: plainText(issue.body).split('\n')[0] || undefined,
 		action: { label: button.label || fallback.label, url: absoluteUrl(button.url) }
 	};

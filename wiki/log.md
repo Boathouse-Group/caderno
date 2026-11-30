@@ -1816,6 +1816,12 @@ The patch release 1.1.1 holds the fix of [decision 0130](decisions/0130-structur
 
 Pages: none.
 
+## [2026-11-30] feature | Obsidian's syntax and safe HTML in the reader
+
+Issues #61, #62 and #63. The reader renders Obsidian's core syntax as Obsidian does: line breaks, highlights, Prism code, tasks with any mark, footnotes whose links work (the id prefix once, #62), inline footnotes, math as MathML, comments, heading and block anchors and links, markdown links to notes in other folders, note embeds under the link rule of decision 0115, inline tag chips, callouts with types, aliases, fold, nesting, colours and icons, plain quotes, and a box for query and Bases blocks. A short allowlist of raw HTML renders and every other tag shows as text (#63). Notes only: the legal and docs pages and the emails render with `flavour: 'document'`, and their HTML was compared before and after (all six pages in both states of the legal flag, and a corpus of every new syntax): identical apart from the footnote ids, since the #62 fix applies to documents too. Footnote headings and back-link labels follow the reader's language. The tag and link data rules are left for #66 and live query results for #65.
+
+Pages: [decision 0131](decisions/0131-obsidian-syntax-in-the-reader.md), [decision 0132](decisions/0132-a-short-allowlist-of-html-in-notes.md), [notes and folders](features/notes-and-folders.md), [visuals](features/visuals.md), [architecture overview](architecture/overview.md), [index](index.md).
+
 ## [2026-11-30] feature | A heading path chooses a repeated section
 
 Issue #64. An assistant could not read or edit one of two sections with the same heading, such as a `### Details` under each day of a log. `section` in `read_note` and `edit_note` now also takes a heading path separated by `>` with a space on each side (`2026-11-29 > Details`), each part inside the section of the part before it at any depth, with an exact heading text first. A value that matches several headings lists the value that chooses each one and its line, and sends a heading no value can choose to `old_text`. The outline gives each heading the value to pass. The tool descriptions, the connector instructions and three built-in skills say so ([decision 0133](decisions/0133-a-heading-path-chooses-a-repeated-section.md)).

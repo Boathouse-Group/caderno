@@ -1,0 +1,67 @@
+import { eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createUser } from '../../../../tests/helpers/users';
+import { shareAccepted } from '../../../../tests/helpers/sharing';
+import { db } from '#lib/server/db/index.ts';
+import { user } from '#lib/server/db/schema.ts';
+import { renderNote } from '#lib/markdown/render.ts';
+import { noteRenderContext } from './note-html';
+import { siteScope, type Scope } from './scope';
+import * as service from './service';
+import * as ws from './workspace';
+
+let owner: string;
+let friend: string;
+
+/** The note as the reader page renders it for this scope. */
+async function shown(scope: Scope, path: string): Promise<string> {
+	const note = await ws.readNote(scope, path);
+	const context = await noteRenderContext(scope, note.path, note.content);
+	return renderNote(note.content, { ...context.options, missingLabel: 'No note' });
+}
+
+beforeEach(async () => {
+	owner = await createUser('Ana');
+	friend = await createUser('Rui');
+	const site = siteScope(owner);
+	await service.writeNote(
+		site,
+		'Projetos/Plano.md',
+		'Plano\n\n![[Menu]]\n\n![[Projetos/Diário/hoje]]\n\n![[Pessoal/x]]\n\n[menu](Menu.md) [fora](../Pessoal/x.md)'
+	);
+	await service.writeNote(site, 'Projetos/Menu.md', '## Pratos\n\nBacalhau\n\n![[Plano]]');
+	await service.writeNote(site, 'Projetos/Diário/hoje.md', 'secreto');
+	await service.writeNote(site, 'Pessoal/x.md', 'pessoal');
+	await service.setFolderFlags(owner, 'Projetos/Diário', { isPrivate: true });
+});
+
+describe('note embeds on the site', () => {
+	it('show the notes the owner can open, and stop at a loop', async () => {
+		const html = await shown(siteScope(owner), 'Projetos/Plano.md');
+		expect(html).toContain('Bacalhau');
+		expect(html).toContain('secreto');
+		expect(html).toContain('pessoal');
+		// Menu embeds Plano back: a link, not the note again.
+		expect(html.match(/class="note-embed"/g)).toHaveLength(3);
+		expect(html).toContain('class="wikilink">Plano</a>');
+		expect(html).toContain('<a href="/notes/Projetos/Menu.md">menu</a>');
+		expect(html).toContain('<a href="/notes/Pessoal/x.md">fora</a>');
+	});
+
+	it('treat a note the reader cannot open as missing, in a shared folder', async () => {
+		const email = (await db.select({ e: user.email }).from(user).where(eq(user.id, friend)))[0].e;
+		const [folderId] = await service.folderIdsByPath(owner, ['Projetos']);
+		await shareAccepted({ ownerId: owner, folderId, email, access: 'read' });
+
+		const html = await shown(siteScope(friend), '@Projetos/Plano.md');
+		expect(html).toContain('Bacalhau');
+		expect(html).not.toContain('secreto');
+		expect(html).not.toContain('pessoal');
+		expect(html).toContain(
+			'<span class="wikilink-missing" title="No note">Projetos/Diário/hoje</span>'
+		);
+		expect(html).toContain('<span class="wikilink-missing" title="No note">Pessoal/x</span>');
+		expect(html).toContain('<span class="wikilink-missing" title="No note">fora</span>');
+		expect(html).toMatch(/<a href="\/notes\/(@|%40)Projetos\/Menu\.md">menu<\/a>/);
+	});
+});

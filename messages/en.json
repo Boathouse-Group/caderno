@@ -2047,6 +2047,9 @@
 	"notes_image_hidden": "External image not shown",
 	"notes_image_open": "Open image from {host}",
 	"notes_new_tab": "(opens in a new tab)",
+	"notes_query_hidden": "The results of this query are not shown here.",
+	"notes_footnotes": "Footnotes",
+	"notes_footnote_back": "Back to reference {n}",
 	"data_import_too_large_notes": [
 		{
 			"declarations": ["input count", "input kb", "local countPlural = count: plural"],

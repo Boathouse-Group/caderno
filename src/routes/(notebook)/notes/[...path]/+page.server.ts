@@ -21,9 +21,9 @@ import {
 	movedLinks,
 	readNote,
 	repairMovedLinks,
-	resolveLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
+import { noteRenderContext } from '#lib/server/notes/note-html.ts';
 import {
 	favouriteSchema,
 	isStaleNoteId,
@@ -71,16 +71,12 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
 	const analysis = analyzeNote(note.content, note.path);
-	const links = await resolveLinks(
-		scope,
-		note.path,
-		analysis.links.map((l) => l.target)
-	);
+	const wikilinks = analysis.links.map((l) => l.target);
+	const context = await noteRenderContext(scope, note.path, note.content, wikilinks);
+	// The note's wikilinks, the ones a move can leave behind.
+	const links = new Map(wikilinks.map((target) => [target, context.resolved.get(target) ?? null]));
 	const html = renderNote(note.content, {
-		resolveLink: (target) => {
-			const path = links.get(target);
-			return path ? noteHref(path) : null;
-		},
+		...context.options,
 		missingLabel: m.notes_missing_link(),
 		title: analysis.title
 	});

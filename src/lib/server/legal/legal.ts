@@ -56,11 +56,20 @@ export function legalPage(
 	locale: string,
 	values: ContentValues = installValues()
 ): { title: string; html: string } {
-	const raw =
-		files[`../../content/${doc.replace('/', `/${locale}/`)}.md`] ??
-		files[`../../content/${doc.replace('/', '/en/')}.md`];
+	const translated = files[`../../content/${doc.replace('/', `/${locale}/`)}.md`];
+	const raw = translated ?? files[`../../content/${doc.replace('/', '/en/')}.md`];
 	if (!raw) throw new Error(`Missing content page ${doc}`);
 	const content = fillContent(raw, values);
 	const title = analyzeNote(content).title;
-	return { title, html: renderNote(content, { resolveLink: () => null, title }) };
+	// The footnotes' words in the language of the text shown.
+	const textLocale = translated && locale === 'pt-pt' ? 'pt-pt' : 'en';
+	return {
+		title,
+		html: renderNote(content, {
+			flavour: 'document',
+			resolveLink: () => null,
+			title,
+			locale: textLocale
+		})
+	};
 }
