@@ -6,6 +6,8 @@ status: accepted
 
 # 0037 Passkeys are added by signed-in people and never create accounts
 
+Partly superseded on 2026-11-30 by [decision 0121](0121-passkeys-in-the-email-fields-autofill.md): the email field also offers passkeys in its autofill, next to the button. Everything else stands.
+
 ## Context
 
 [Sign-in](../features/sign-in.md) listed passkeys as a v1 method. A passkey proves only that the device holds a key; it says nothing about an email address, and the sign-up rules ([decision 0025](0025-self-hosted-signups-by-invitation.md)) and every lifecycle email depend on one.

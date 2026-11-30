@@ -1480,3 +1480,13 @@ Decisions: [0120](decisions/0120-end-other-sessions-in-the-sign-in-tab.md); [010
 Tests: `src/routes/settings/sign-in/sessions.spec.ts`, `src/lib/server/instance/fresh-sign-in.spec.ts`, `src/lib/server/sign-in/passkey-email.spec.ts`, `tests/e2e/end-other-sessions.e2e.ts`, `tests/e2e/recent-sign-in-connect.e2e.ts`.
 
 Pages: [sign-in](features/sign-in.md), [emails](features/emails.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | Passkeys in the email field's autofill
+
+Issue #34. The sign-in page's email field is `autocomplete="email webauthn"` and, where the browser supports conditional mediation, offers passkeys in its suggestions next to the button. One request at a time, aborted by the email post, the code step and the button, restarted after its challenge's lifetime only at the person's next move. Browser support from passkeys.dev, read 2026-11-30. `@simplewebauthn/browser` becomes a direct dependency.
+
+Decisions: [0121](decisions/0121-passkeys-in-the-email-fields-autofill.md); [0037](decisions/0037-passkeys-added-by-signed-in-people.md) partly superseded.
+
+Tests: `src/lib/passkey-autofill.spec.ts` (new), `src/lib/server/passkey-autofill.spec.ts` (new), `tests/e2e/passkey-autofill.e2e.ts` (new).
+
+Pages: [sign-in](features/sign-in.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).

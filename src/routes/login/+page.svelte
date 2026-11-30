@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
 	import type { Infer } from 'sveltekit-superforms';
@@ -22,6 +22,7 @@
 	import { Field, FieldDescription, FieldError, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import type { PasskeyAutofill } from '#lib/passkey-autofill.ts';
 	import type { PageProps } from './$types';
 
 	type LoginMessage =
@@ -92,6 +93,38 @@
 
 	let passkeyBusy = $state(false);
 	let passkeyFailed = $state(false);
+	/** Signed in: the page loads again, and nothing starts in the meantime. */
+	let leaving = $state(false);
+
+	/** Passkeys in the email field's autofill, where the browser offers them. */
+	let autofill = $state.raw<PasskeyAutofill | null>(null);
+
+	onMount(() => {
+		let gone = false;
+		let instance: PasskeyAutofill | null = null;
+		void import('#lib/passkey-autofill-browser.ts').then(({ passkeyAutofill }) => {
+			if (gone) return;
+			instance = passkeyAutofill({
+				onSignedIn: () => {
+					leaving = true;
+					window.location.reload();
+				},
+				onFailed: () => (passkeyFailed = true)
+			});
+			autofill = instance;
+		});
+		return () => {
+			gone = true;
+			instance?.destroy();
+		};
+	});
+
+	// The suggestions wait while the email is posted, the code step shows or the button runs.
+	$effect(() => {
+		if (!autofill) return;
+		if (!codeStep && !$submitting && !passkeyBusy && !leaving) autofill.resume();
+		else void autofill.stop();
+	});
 
 	/**
 	 * Signs in with a passkey of this device. The page then loads again with the same query,
@@ -101,12 +134,15 @@
 		passkeyBusy = true;
 		passkeyFailed = false;
 		try {
+			// The autofill request ends first, so its challenge never replaces this one.
+			if ((await autofill?.stop()) === 'signed-in') return;
 			const { authClient } = await import('#lib/auth-client.ts');
 			const result = await authClient.signIn.passkey();
 			if (result.error) {
 				passkeyFailed = true;
 				return;
 			}
+			leaving = true;
 			window.location.reload();
 		} catch {
 			passkeyFailed = true;
@@ -254,7 +290,7 @@
 						<Input
 							name="email"
 							type="email"
-							autocomplete="email"
+							autocomplete="email webauthn"
 							inputmode="email"
 							required
 							placeholder={m.login_email_placeholder()}
