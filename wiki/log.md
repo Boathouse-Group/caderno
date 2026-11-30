@@ -1470,3 +1470,13 @@ Pages: [teams](features/teams.md), [folder sharing](features/folder-sharing.md),
 The Admin tab's delete section shows how many shared folders go with an account and how many people accepted them, in the admin's language, in place of the script's English line. The refusal for the only admin of a team now says that the team has other members and what to do first.
 
 Pages: [admin](features/admin.md).
+
+## [2026-11-30] feature | End other sessions in the Sign-in tab
+
+Issue #1. The Sign-in tab has a "Sessions" card with "End other sessions", behind the recent sign-in, with and without scripts; it calls Better Auth's `revokeOtherSessions` and says how many sessions ended. Better Auth's session routes need a recent sign-in. The P1 email names the action, then the Assistants and tokens tab.
+
+Decisions: [0120](decisions/0120-end-other-sessions-in-the-sign-in-tab.md); [0101](decisions/0101-consent-and-a-new-client-secret-need-a-recent-sign-in.md) partly superseded.
+
+Tests: `src/routes/settings/sign-in/sessions.spec.ts`, `src/lib/server/instance/fresh-sign-in.spec.ts`, `src/lib/server/sign-in/passkey-email.spec.ts`, `tests/e2e/end-other-sessions.e2e.ts`, `tests/e2e/recent-sign-in-connect.e2e.ts`.
+
+Pages: [sign-in](features/sign-in.md), [emails](features/emails.md), [architecture overview](architecture/overview.md).

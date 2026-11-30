@@ -7,7 +7,9 @@ import {
 	recentSignInState,
 	sendCodeAction
 } from '#lib/server/admin/recent-sign-in.ts';
+import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import { logger } from '#lib/server/logger.ts';
+import { endOtherSessions } from '#lib/server/sign-in/sessions.ts';
 import { passkeyIdSchema, passkeyNameSchema } from '#lib/schemas/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -20,7 +22,7 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 		passkeys: passkeys
 			.map((p) => ({ id: p.id, name: p.name ?? '', createdAt: p.createdAt }))
 			.sort((a, b) => (b.createdAt?.getTime() ?? 0) - (a.createdAt?.getTime() ?? 0)),
-		// Adding a passkey needs a recent sign-in: the window on the page asks for it.
+		// Adding a passkey and ending other sessions need a recent sign-in: the window asks for it.
 		signIn: await recentSignInState(locals)
 	};
 };
@@ -40,7 +42,15 @@ export const actions: Actions = {
 		return { form };
 	},
 
-	/** The recent sign-in's two steps, for adding a passkey. */
+	/** Ends every other session of the account; this one stays. Needs a recent sign-in. */
+	endOtherSessions: async ({ locals, request }) => {
+		if (!locals.user || !locals.session) error(401, 'not_signed_in');
+		if (!isFreshSignIn(locals.session)) return fail(403, { reauth: true });
+		const ended = await endOtherSessions(request.headers, locals.session);
+		return { sessionsEnded: ended };
+	},
+
+	/** The recent sign-in's two steps, for adding a passkey and ending other sessions. */
 	sendCode: (event) => sendCodeAction(event, 'sign-in'),
 	confirmCode: (event) => confirmCodeAction(event)
 };

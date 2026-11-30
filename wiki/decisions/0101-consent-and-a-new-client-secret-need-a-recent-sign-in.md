@@ -8,6 +8,8 @@ status: accepted
 
 Supersedes in part [decision 0098](0098-new-access-needs-a-recent-sign-in.md), whose rule for passkeys, API tokens and new manual clients stays, and whose "rotating a client's secret needs nothing" goes.
 
+Partly superseded on 2026-11-30 by [decision 0120](0120-end-other-sessions-in-the-sign-in-tab.md): the Sign-in tab has "End other sessions", and the P1 email names it and the Assistants and tokens tab after the removal of the passkey.
+
 ## Context
 
 [Decision 0098](0098-new-access-needs-a-recent-sign-in.md) asked for a sign-in from the last 10 minutes before a new passkey, API token or manual OAuth client, and left two ways in open: "Allow" on the connect page, which gives an assistant a token, and a new secret for a manual client, which lets whoever holds it sign in through the client. A stolen session could do either. A person also had no way to hear that a passkey was added to their account.

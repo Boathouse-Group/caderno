@@ -19,9 +19,12 @@ describe('a recent sign-in for the instance settings', () => {
 });
 
 describe('the Better Auth routes that need a recent sign-in', () => {
-	it('are the passkey registration routes and a yes at the consent route', () => {
+	it('are the passkey registration routes, the session routes and a yes at the consent route', () => {
 		expect(needsRecentSignIn('/passkey/generate-register-options', undefined)).toBe(true);
 		expect(needsRecentSignIn('/passkey/verify-registration', {})).toBe(true);
+		expect(needsRecentSignIn('/revoke-other-sessions', undefined)).toBe(true);
+		expect(needsRecentSignIn('/revoke-sessions', undefined)).toBe(true);
+		expect(needsRecentSignIn('/revoke-session', { token: 't' })).toBe(true);
 		expect(needsRecentSignIn('/oauth2/consent', { accept: true })).toBe(true);
 	});
 

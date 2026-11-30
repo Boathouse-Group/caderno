@@ -110,8 +110,8 @@ export const auth = betterAuth({
 			if (ctx.path === '/sign-in/email' && !isReviewAccount(body?.email)) {
 				throw new APIError('UNAUTHORIZED', { message: 'Invalid email or password' });
 			}
-			// A new passkey, or a yes to an assistant, is new access: only a sign-in from the last
-			// few minutes may give it.
+			// A new passkey or a yes to an assistant (new access), and ending sessions of the
+			// account: only a sign-in from the last few minutes may do it.
 			if (needsRecentSignIn(ctx.path, ctx.body)) {
 				const current = await getSessionFromCtx(ctx);
 				if (current?.session && !isFreshSignIn(current.session)) {

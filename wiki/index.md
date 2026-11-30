@@ -22,7 +22,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Teams](features/teams.md): the team plan, its space, administration, audit log and trial.
 - [Versions and activity](features/versions-and-activity.md): a version per write, the recycle bin, restore and per-connection activity.
 - [Export and import](features/export-import.md): zip, single note and PDF export, zip import, and deleting one's own account from the same tab.
-- [Sign-in](features/sign-in.md): a sign-in email with a code and a link, Google or another OpenID Connect provider by configuration, and passkeys.
+- [Sign-in](features/sign-in.md): a sign-in email with a code and a link, Google or another OpenID Connect provider by configuration, passkeys, and "End other sessions".
 - [i18n](features/i18n.md): Portuguese (pt-PT) and English from day one, the browser's language by default, the language switch in the footer.
 - [Plans and limits](features/plans-and-limits.md): the behaviour of limits, the team trial and payments, with no numbers.
 - [Emails](features/emails.md): SMTP emails and the lifecycle flows A to H, their categories and how to send an issue.
@@ -159,6 +159,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0117 Folders move on the site](decisions/0117-folders-move-on-the-site.md): "Rename or move" on the folder page, a form post that works without JavaScript; no shared folder under a private one and no nested shares with the same person, refused in the service; warnings for leaving a private folder and entering a shared one, confirmed before the move; the path cap as the only depth bound.
 - [0118 The notes view refreshes itself](decisions/0118-the-notes-view-refreshes-itself.md): a check when the tab comes back and every 30 s while visible, paused while hidden, with a dialog open or a post pending; a stamp of what the person can see, scoped to each share and team space; the editor never touched, the conflict shown at once, a "gone" notice instead of a 404.
 - [0119 Account deletion takes shared folders and a team of one](decisions/0119-account-deletion-takes-shared-folders-and-a-team-of-one.md): folders others accepted go with the owner's account, counted first; a team of one goes with its space; the only admin of a team with members is refused; each team left logs "Left (account deleted)" and keeps the name and email.
+- [0120 "End other sessions" in the Sign-in tab, and the session routes need a recent sign-in](decisions/0120-end-other-sessions-in-the-sign-in-tab.md): a card that ends every other session of the account through Better Auth's `revokeOtherSessions` after a sign-in from the last 10 minutes, with and without scripts, and says how many; the three session routes behind the same check; the P1 email names it before the Assistants and tokens tab.
 
 ## Operations
 

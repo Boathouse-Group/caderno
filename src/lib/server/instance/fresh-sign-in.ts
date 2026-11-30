@@ -16,13 +16,16 @@ export function isFreshSignIn(
 }
 
 /**
- * Better Auth's passkey registration routes. Their own check allows a session up to a day
- * old, so a stolen session could add its own passkey; a new passkey is new access, so both
- * routes need a recent sign-in (the auth hook in auth.ts).
+ * Better Auth's routes that need a recent sign-in (the auth hook in auth.ts). The passkey
+ * registration routes give new access, and their own check allows a session up to a day old.
+ * The session routes end other sessions of the account.
  */
 export const RECENT_SIGN_IN_PATHS: readonly string[] = [
 	'/passkey/generate-register-options',
-	'/passkey/verify-registration'
+	'/passkey/verify-registration',
+	'/revoke-other-sessions',
+	'/revoke-sessions',
+	'/revoke-session'
 ];
 
 /** Better Auth's consent route: a yes gives an assistant access, a no gives nothing. */

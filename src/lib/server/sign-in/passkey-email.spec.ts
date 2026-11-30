@@ -64,7 +64,7 @@ describe('the email about a new passkey', () => {
 			'The passkey "Work laptop" was added to your account on 29 November 2026 at 14:05 (Lisbon time).'
 		);
 		expect(mail.text).toContain(
-			'If it was not you, remove it now in the Sign-in tab of the settings: it signs in to your account without an email. Also check that nobody else has access to your email.'
+			'If it was not you, remove it now in the Sign-in tab of the settings: it signs in to your account without an email. Then, in the same tab, choose "End other sessions", and look in the Assistants and tokens tab for any you do not know. Also check that nobody else has access to your email.'
 		);
 		expect(mail.text).toContain('/settings/sign-in');
 		// The shared signature of every email, and no other.
@@ -85,7 +85,7 @@ describe('the email about a new passkey', () => {
 			'A chave de acesso "Chave sem nome" foi adicionada à tua conta a 29 de novembro de 2026 às 14:05 (hora de Lisboa).'
 		);
 		expect(sentMails[0].text).toContain(
-			'Se não foste tu, remove-a já no separador Acesso das definições: com ela entra-se na tua conta sem email. Confirma também que mais ninguém tem acesso ao teu email.'
+			'Se não foste tu, remove-a já no separador Acesso das definições: com ela entra-se na tua conta sem email. Depois, no mesmo separador, escolhe "Terminar as outras sessões", e vê no separador Assistentes e tokens se há algum que não conheces. Confirma também que mais ninguém tem acesso ao teu email.'
 		);
 		expect(sentMails[0].text.trim().endsWith('Equipa Caderno')).toBe(true);
 	});
