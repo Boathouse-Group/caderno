@@ -1442,6 +1442,19 @@ export async function noteIdAt(scope: Scope, rawPath: string): Promise<string> {
 	return (await loadVisible(scope, flags, path)).id;
 }
 
+/** The version of the live note the scope can see at a path, or null when there is none. */
+export async function noteVersionAt(scope: Scope, rawPath: string): Promise<number | null> {
+	const path = normalizeNotePath(rawPath);
+	const flags = await folderFlags(scope.userId);
+	if (!canSeePath(scope, flags, path)) return null;
+	const [row] = await db
+		.select({ version: note.version })
+		.from(note)
+		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
+		.limit(1);
+	return row?.version ?? null;
+}
+
 /** The live notes among `ids` that the scope can see, under the same rules as a listing. */
 export async function notesByIds(
 	scope: Scope,

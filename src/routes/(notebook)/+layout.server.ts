@@ -1,15 +1,20 @@
 import { redirect } from '@sveltejs/kit';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { creatableFolders } from '#lib/server/notes/site.ts';
+import { notebookStamp } from '#lib/server/notes/stamp.ts';
 import { listFolders, listNotes } from '#lib/server/notes/workspace.ts';
+import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { SIDEBAR_COOKIE, sidebarState } from '#lib/notes/sidebar.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { LayoutServerLoad } from './$types';
 
 /** The notebook view: notes, folders, search, the recycle bin and shared folders, with the sidebar. */
-export const load: LayoutServerLoad = async ({ locals, cookies }) => {
+export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
+	depends(NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
+	// Taken before the lists: a change between the two shows at the next check.
+	const stamp = await notebookStamp(locals.user.id);
 	const [folders, notes] = await Promise.all([
 		listFolders(scope),
 		listNotes(scope, { limit: 500 })
@@ -25,6 +30,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies }) => {
 		/** Folders where new notes and folders can go, besides the top of the notebook. */
 		targets: creatableFolders(folders),
 		/** The sidebar as the browser last left it, or null when it has no choice stored. */
-		sidebar: sidebarState(cookies.get(SIDEBAR_COOKIE))
+		sidebar: sidebarState(cookies.get(SIDEBAR_COOKIE)),
+		/** What the person could see when this loaded: the page's checks compare against it. */
+		stamp
 	};
 };

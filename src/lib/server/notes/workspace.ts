@@ -516,6 +516,23 @@ export async function noteIdAt(scope: Scope, path: string): Promise<string> {
 	);
 }
 
+/** The version of a note the scope can read, own or in a mount; null when it cannot read one there. */
+export async function noteVersionAt(scope: Scope, path: string): Promise<number | null> {
+	try {
+		return await inMount(
+			scope,
+			path,
+			() => service.noteVersionAt(scope, path),
+			(t) => service.noteVersionAt(t.scope, t.ownerPath)
+		);
+	} catch (err) {
+		if (err instanceof NoteError && (err.code === 'not_found' || err.code === 'invalid_path')) {
+			return null;
+		}
+		throw err;
+	}
+}
+
 /**
  * The notes among `ids` that the scope can read now, at the path the person sees: own notes,
  * and notes of the mounts it may use (private sub-folders and the recycle bin left out).

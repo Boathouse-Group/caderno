@@ -5,7 +5,7 @@
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { superForm } from 'sveltekit-superforms';
 	import type { Infer } from 'sveltekit-superforms';
-	import { invalidateAll, replaceState } from '$app/navigation';
+	import { invalidate, invalidateAll, replaceState } from '$app/navigation';
 	import { page } from '$app/state';
 	import FolderInput from '@lucide/svelte/icons/folder-input';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -27,6 +27,8 @@
 	} from '@ui-sdk/svelte/dialog';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { MAX_NOTE_KB } from '#lib/notes/limits.ts';
+	import { useNoteWatch } from '#lib/notes/note-watch.ts';
+	import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
@@ -70,7 +72,12 @@
 
 	const note = $derived(data.note);
 	const folders = $derived(note.path.split('/').slice(0, -1));
+	const protectedByFolder = $derived(
+		data.folders.some((f) => f.path === folderOf(note.path) && f.isProtected)
+	);
 	let editing = $state(false);
+	/** The notebook view's checks found the note gone from here: moved or deleted elsewhere. */
+	let gone = $state(false);
 
 	// A note inside a mount only moves inside that mount.
 	const mountRoot = $derived(note.shared ? note.path.split('/')[0] : null);
@@ -143,7 +150,7 @@
 			filled: true
 		},
 		!note.shared &&
-			!note.protectedByFolder && {
+			!protectedByFolder && {
 				id: 'protect',
 				label: m.notes_protect(),
 				icon: ShieldCheck,
@@ -220,7 +227,7 @@
 		Infer<typeof noteEditSchema>,
 		NoteSaveMessage
 	>(
-		untrack(() => data.form),
+		untrack(() => data.edit.form),
 		{
 			resetForm: false,
 			onUpdated({ form }) {
@@ -230,19 +237,39 @@
 	);
 
 	function startEditing() {
-		reset({ data: data.form.data });
+		reset({ data: data.edit.form.data });
 		editing = true;
 	}
 
 	function stopEditing() {
-		reset({ data: data.form.data });
+		reset({ data: data.edit.form.data });
 		editing = false;
 	}
 
 	async function reloadNote() {
 		await invalidateAll();
-		reset({ data: data.form.data });
+		reset({ data: data.edit.form.data });
 	}
+
+	/**
+	 * What the notebook view's checks found: the note's current version, or null when it is gone.
+	 * An edit in progress is never touched: a newer version shows the conflict at once, and saving
+	 * still gets it. Otherwise the note renders again with the new content.
+	 */
+	function seen(version: number | null) {
+		gone = version === null;
+		if (version === null) return;
+		if (editing) {
+			if (version !== $form.version && $message?.kind !== 'conflict') {
+				$message = { kind: 'conflict' };
+			}
+		} else if (version !== note.version) {
+			void invalidate(NOTE_DEPENDENCY);
+		}
+	}
+
+	const watch = useNoteWatch();
+	$effect(() => watch?.watch({ path: note.path, seen }));
 
 	/** The result of the "fix the links" form, from `page.form`. */
 	const fixResult = $derived(
@@ -331,7 +358,7 @@
 				<div class="flex flex-wrap items-center gap-3 print:hidden" data-testid="note-toolbar">
 					{#if note.shared}
 						<Badge tone="sun">{m.notes_shared_note()}</Badge>
-					{:else if note.protectedByFolder}
+					{:else if protectedByFolder}
 						<Badge tone="outline" title={m.notes_protect_hint()}>
 							<ShieldCheck aria-hidden="true" class="size-4" />
 							{m.notes_protected_by_folder()}
@@ -399,7 +426,7 @@
 					<form id="note-favourite-form" method="POST" action="?/favourite" use:kitEnhance hidden>
 						<input type="hidden" name="value" value={note.favourite ? 'false' : 'true'} />
 					</form>
-					{#if !note.shared && !note.protectedByFolder}
+					{#if !note.shared && !protectedByFolder}
 						<form id="note-protect-form" method="POST" action="?/protect" use:kitEnhance hidden>
 							<input type="hidden" name="value" value={note.isProtected ? 'false' : 'true'} />
 						</form>
@@ -441,6 +468,21 @@
 			</details>
 		{/if}
 	</header>
+
+	{#if gone}
+		<Alert class="max-w-[68ch] print:hidden" data-testid="note-gone">
+			{m.notes_gone()}
+			{#snippet actions()}
+				<Button data-variant="secondary">
+					{#snippet render({ props })}
+						<a {...props} type={undefined} href={resolve('/(notebook)/notes')}>
+							{m.notes_gone_link()}
+						</a>
+					{/snippet}
+				</Button>
+			{/snippet}
+		</Alert>
+	{/if}
 
 	{#if editing}
 		<form method="POST" action="?/save" use:enhance class="flex flex-col gap-5">

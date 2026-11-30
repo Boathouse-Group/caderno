@@ -1444,3 +1444,13 @@ Decisions: [0117](decisions/0117-folders-move-on-the-site.md).
 Tests: `src/lib/server/notes/folder-move.spec.ts` (new), `tests/e2e/folder-move.e2e.ts` (new), `tests/e2e/notes-manage.e2e.ts` (the dialog's new title).
 
 Pages: [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [owner review](operations/owner-review.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | The notes view refreshes itself
+
+An open notes tab now shows what an assistant or another person changes, without a reload ([#45](https://github.com/Boathouse-Group/caderno/issues/45)). The layout checks `GET /notes-stamp` when the tab comes back and every 30 s while visible, paused while hidden, with a dialog open or a post pending, and reloads the tree and the lists only when the stamp of what the person can see changes; the stamp is scoped to each share and team space, outside the owner's private folders. The note page keeps an edit in progress: a newer version shows the conflict alert at once, whose text now names assistants and other people, and a note moved or deleted elsewhere shows a notice instead of a 404. Measured on 5,000 notes: under 1 ms per aggregate, no index added.
+
+Decisions: [0118](decisions/0118-the-notes-view-refreshes-itself.md).
+
+Tests: `src/lib/server/notes/stamp.spec.ts` (new), `src/lib/notes/refresh.spec.ts` (new), `tests/e2e/notes-refresh.e2e.ts` (new).
+
+Pages: [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md).

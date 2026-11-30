@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
 	import House from '@lucide/svelte/icons/house';
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
@@ -19,6 +19,15 @@
 	import FilePlus from '@lucide/svelte/icons/file-plus';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
 	import { buildTree, folderOf } from '#lib/notes/tree.ts';
+	import { provideNoteWatch } from '#lib/notes/note-watch.ts';
+	import {
+		NOTEBOOK_DEPENDENCY,
+		OPEN_DIALOG,
+		startRefresh,
+		trackPosts,
+		type NotebookStamp,
+		type PostTracker
+	} from '#lib/notes/refresh.ts';
 	import {
 		SIDEBAR_SHORTCUT,
 		SIDEBAR_STORAGE_KEY,
@@ -50,6 +59,49 @@
 
 	afterNavigate(() => {
 		listOpen = false;
+	});
+
+	// What assistants and other people change shows without a reload: see `refresh.ts`.
+	const noteWatch = provideNoteWatch();
+	let posts: PostTracker | undefined;
+
+	async function checkNotebook() {
+		const open = noteWatch.current;
+		const query = open ? `?${new URLSearchParams({ note: open.path })}` : '';
+		const response = await fetch(`${resolve('/notes-stamp')}${query}`, { cache: 'no-store' });
+		if (!response.ok) return;
+		const found = (await response.json()) as NotebookStamp;
+		// Started in the same tick, both reloads go to the server as one request.
+		const reload = found.stamp === data.stamp ? null : invalidate(NOTEBOOK_DEPENDENCY);
+		if (open && found.note && noteWatch.current === open) open.seen(found.note.version);
+		await reload;
+	}
+
+	onMount(() => {
+		posts = trackPosts({ document, now: Date.now });
+		const stop = startRefresh(
+			{
+				document,
+				window,
+				setInterval: (run, ms) => window.setInterval(run, ms),
+				clearInterval: (id) => window.clearInterval(id as number),
+				now: Date.now
+			},
+			{
+				check: checkNotebook,
+				paused: () => Boolean(posts?.pending()) || document.querySelector(OPEN_DIALOG) !== null
+			}
+		);
+		return () => {
+			stop();
+			posts?.stop();
+		};
+	});
+
+	// Every form post the page handles ends in a change of the page.
+	$effect(() => {
+		void [page.data, page.form, page.status, page.url];
+		untrack(() => posts?.settled());
 	});
 
 	// From 1024 px the sidebar collapses; the cookie set the first HTML, so nothing jumps.

@@ -51,6 +51,7 @@ export const ROUTE_IDS = [
 	'/modelos/[name]',
 	'/notes',
 	'/notes-sidebar',
+	'/notes-stamp',
 	'/notes/[...path]',
 	'/precos',
 	'/privacidade',

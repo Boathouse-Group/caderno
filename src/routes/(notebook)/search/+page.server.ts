@@ -1,11 +1,13 @@
 import { redirect } from '@sveltejs/kit';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { searchNotes } from '#lib/server/notes/workspace.ts';
+import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ url, locals }) => {
+export const load: PageServerLoad = async ({ url, locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
+	depends(NOTEBOOK_DEPENDENCY);
 	const q = (url.searchParams.get('q') ?? '').trim().slice(0, 200);
 	if (!q) return { q, hits: null };
 	const hits = await searchNotes(siteScope(locals.user.id), q, 50);

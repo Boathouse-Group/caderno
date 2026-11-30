@@ -1,0 +1,201 @@
+import { eq } from 'drizzle-orm';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createUser } from '../../../../tests/helpers/users';
+import { shareAccepted } from '../../../../tests/helpers/sharing';
+import { db } from '#lib/server/db/index.ts';
+import { user } from '#lib/server/db/schema.ts';
+import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
+import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
+import { siteScope } from './scope';
+import * as service from './service';
+import { notebookStamp } from './stamp';
+import * as ws from './workspace';
+
+/*
+ * The notes view's cheap check: the stamp changes with every change a person can see, and with
+ * nothing they cannot see.
+ */
+
+const unlimited = {
+	notes: null,
+	notesPerAcceptedInvite: 0,
+	notesMax: null,
+	assistants: null,
+	historyDays: null,
+	sharedFolders: null,
+	warnAtNotes: [],
+	checkout: true
+};
+const config: PlansConfig = {
+	defaultPlan: 'free',
+	plans: { free: unlimited, personal: unlimited },
+	teams: {
+		memberPlan: 'personal',
+		minSeats: 3,
+		maxSeats: 8,
+		trial: { days: 21, seats: 4 },
+		checkout: true
+	}
+};
+
+beforeEach(() => setPlansConfigForTests(config));
+afterEach(() => setPlansConfigForTests(undefined));
+
+async function emailOf(id: string): Promise<string> {
+	return (await db.select({ e: user.email }).from(user).where(eq(user.id, id)))[0].e;
+}
+
+/** Runs a change and says whether the person's stamp moved. */
+async function changes(userId: string, change: () => Promise<unknown>): Promise<boolean> {
+	const before = await notebookStamp(userId);
+	await change();
+	return (await notebookStamp(userId)) !== before;
+}
+
+describe('the stamp of one’s own notebook', () => {
+	it('stays the same while nothing changes', async () => {
+		const me = await createUser('Ana');
+		await ws.writeNote(siteScope(me), 'Casa/Obras.md', 'x');
+		expect(await notebookStamp(me)).toBe(await notebookStamp(me));
+		expect(await notebookStamp(me)).toMatch(/^[\w-]{22}$/);
+	});
+
+	it('changes on every note write, move and delete', async () => {
+		const me = await createUser('Ana');
+		const site = siteScope(me);
+		await ws.writeNote(site, 'Casa/Obras.md', 'x');
+		await ws.writeNote(site, 'Casa/Sala.md', 'y');
+		expect(await changes(me, () => ws.writeNote(site, 'Casa/Nova.md', 'nova'))).toBe(true);
+		expect(await changes(me, () => ws.writeNote(site, 'Casa/Obras.md', 'outra'))).toBe(true);
+		expect(
+			await changes(me, () =>
+				ws.editNote(site, 'Casa/Sala.md', { content: '!', operation: 'append' })
+			)
+		).toBe(true);
+		expect(await changes(me, () => ws.moveNote(site, 'Casa/Sala.md', 'Casa/Quarto.md'))).toBe(true);
+		expect(await changes(me, () => ws.deleteNote(site, 'Casa/Nova.md'))).toBe(true);
+	});
+
+	it('changes on every folder create, rename, move, mark and delete', async () => {
+		const me = await createUser('Ana');
+		const site = siteScope(me);
+		await ws.createFolder(site, 'Arquivo');
+		expect(await changes(me, () => ws.createFolder(site, 'Casa'))).toBe(true);
+		expect(await changes(me, () => ws.renameFolder(site, 'Casa', 'Lar'))).toBe(true);
+		expect(await changes(me, () => ws.renameFolder(site, 'Lar', 'Arquivo/Lar'))).toBe(true);
+		expect(
+			await changes(me, () => service.setFolderFlags(me, 'Arquivo', { isProtected: true }))
+		).toBe(true);
+		expect(await changes(me, () => ws.deleteFolder(site, 'Arquivo/Lar'))).toBe(true);
+	});
+
+	it('does not change with someone else’s notebook', async () => {
+		const me = await createUser('Ana');
+		const other = await createUser('Rui');
+		await ws.writeNote(siteScope(me), 'Casa.md', 'x');
+		expect(await changes(me, () => ws.writeNote(siteScope(other), 'Casa.md', 'y'))).toBe(false);
+		expect(await changes(me, () => ws.createFolder(siteScope(other), 'Pasta'))).toBe(false);
+	});
+});
+
+describe('the stamp through a share', () => {
+	let owner: string;
+	let reader: string;
+	beforeEach(async () => {
+		owner = await createUser('Ana');
+		reader = await createUser('Rui');
+		const site = siteScope(owner);
+		await ws.writeNote(site, 'Projetos/Plano.md', 'plano');
+		await ws.writeNote(site, 'Projetos/Segredo/Notas.md', 'segredo');
+		await ws.writeNote(site, 'Pessoal/Diario.md', 'diário');
+		await service.setFolderFlags(owner, 'Projetos/Segredo', { isPrivate: true });
+	});
+
+	async function share() {
+		return shareAccepted({
+			ownerId: owner,
+			folderId: (await service.folderIdsByPath(owner, ['Projetos']))[0],
+			email: await emailOf(reader),
+			access: 'write'
+		});
+	}
+
+	it('changes when the share is accepted, and with every change inside it', async () => {
+		expect(await changes(reader, share)).toBe(true);
+		const site = siteScope(owner);
+		expect(await changes(reader, () => ws.writeNote(site, 'Projetos/Plano.md', 'novo'))).toBe(true);
+		expect(await changes(reader, () => ws.writeNote(site, 'Projetos/Obra.md', 'obra'))).toBe(true);
+		expect(await changes(reader, () => ws.createFolder(site, 'Projetos/Fornecedores'))).toBe(true);
+		expect(
+			await changes(reader, () =>
+				ws.renameFolder(site, 'Projetos/Fornecedores', 'Projetos/Clientes')
+			)
+		).toBe(true);
+		expect(await changes(reader, () => ws.deleteNote(site, 'Projetos/Obra.md'))).toBe(true);
+		// The recipient's own changes inside the share too.
+		expect(
+			await changes(reader, () => ws.writeNote(siteScope(reader), '@Projetos/Rui.md', 'olá'))
+		).toBe(true);
+	});
+
+	it('never changes when the owner writes outside the share or in a private folder inside it', async () => {
+		await share();
+		const site = siteScope(owner);
+		expect(await changes(reader, () => ws.writeNote(site, 'Pessoal/Diario.md', 'hoje'))).toBe(
+			false
+		);
+		expect(await changes(reader, () => ws.writeNote(site, 'Fora.md', 'fora'))).toBe(false);
+		expect(await changes(reader, () => ws.createFolder(site, 'Pessoal/Viagens'))).toBe(false);
+		expect(await changes(reader, () => ws.deleteNote(site, 'Fora.md'))).toBe(false);
+		expect(
+			await changes(reader, () => ws.writeNote(site, 'Projetos/Segredo/Notas.md', 'mais'))
+		).toBe(false);
+		expect(
+			await changes(reader, () => ws.writeNote(site, 'Projetos/Segredo/Outra.md', 'nova'))
+		).toBe(false);
+		expect(await changes(reader, () => ws.createFolder(site, 'Projetos/Segredo/Sub'))).toBe(false);
+		// The owner sees every one of those.
+		expect(await changes(owner, () => ws.writeNote(site, 'Pessoal/Diario.md', 'amanhã'))).toBe(
+			true
+		);
+	});
+
+	it('gives the open note’s version, and null once it is gone or out of reach', async () => {
+		await share();
+		const rui = siteScope(reader);
+		const plan = await ws.readNote(rui, '@Projetos/Plano.md');
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toBe(plan.version);
+		await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'novo');
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano')).toBe(plan.version + 1);
+		expect(await ws.noteVersionAt(rui, '@Projetos/Segredo/Notas.md')).toBeNull();
+		expect(await ws.noteVersionAt(rui, '@Outro/Plano.md')).toBeNull();
+		expect(await ws.noteVersionAt(rui, '@Projetos/../Pessoal/Diario.md')).toBeNull();
+		await ws.moveNote(siteScope(owner), 'Projetos/Plano.md', 'Projetos/Meta.md');
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toBeNull();
+		expect(await ws.noteVersionAt(siteScope(owner), 'Projetos/Meta.md')).toBe(plan.version + 2);
+	});
+});
+
+describe('the stamp of a team space', () => {
+	it('changes with the space and not with the members’ own notebooks', async () => {
+		const admin = await createUser('Admin');
+		await createTeam({
+			creatorId: admin,
+			name: `Equipa ${Math.random().toString(36).slice(2, 7)}`,
+			trial: true
+		});
+		const member = await createUser('Membro');
+		const { invitation } = await inviteMember(admin, await emailOf(member));
+		expect(await changes(member, () => acceptInvitation(member, invitation.id))).toBe(true);
+		const mount = `@${(await teamFor(admin))!.mount}`;
+		const a = siteScope(admin);
+		expect(await changes(member, () => ws.writeNote(a, `${mount}/Clientes/Acme.md`, 'x'))).toBe(
+			true
+		);
+		expect(await changes(member, () => ws.createFolder(a, `${mount}/Arquivo`))).toBe(true);
+		expect(await changes(member, () => ws.writeNote(a, 'Meu.md', 'só meu'))).toBe(false);
+		expect(
+			await changes(admin, () => ws.writeNote(siteScope(member), 'Pessoal.md', 'do membro'))
+		).toBe(false);
+	});
+});

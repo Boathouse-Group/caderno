@@ -6,11 +6,13 @@ import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/h
 import { NoteError } from '#lib/server/notes/scope.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { trashItemSchema } from '#lib/schemas/settings.ts';
+import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
+	depends(NOTEBOOK_DEPENDENCY);
 	return { trash: await listTrash(locals.user.id) };
 };
 

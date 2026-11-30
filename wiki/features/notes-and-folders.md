@@ -10,7 +10,7 @@ updated: 2026-11-30
 
 Notes are markdown documents with YAML front matter and `[[wikilinks]]`, organised in folders and labelled with tags. The same notes are visible to the person in the web app and to assistants through the connector.
 
-Built 2026-11-26: storage, folders created on write, tags and wikilinks extracted on every write, the reader with resolved wikilinks and the editor, and creating, renaming, moving and deleting notes and folders on the site ([decision 0035](../decisions/0035-notes-and-folders-on-the-site.md)), proved by `src/lib/server/notes/site-changes.spec.ts` and `tests/e2e/notes-manage.e2e.ts`. Since 2026-11-30 a folder moves into another folder on the site too ([decision 0117](../decisions/0117-folders-move-on-the-site.md)), proved by `src/lib/server/notes/folder-move.spec.ts` and `tests/e2e/folder-move.e2e.ts`.
+Built 2026-11-26: storage, folders created on write, tags and wikilinks extracted on every write, the reader with resolved wikilinks and the editor, and creating, renaming, moving and deleting notes and folders on the site ([decision 0035](../decisions/0035-notes-and-folders-on-the-site.md)), proved by `src/lib/server/notes/site-changes.spec.ts` and `tests/e2e/notes-manage.e2e.ts`. Since 2026-11-30 a folder moves into another folder on the site too ([decision 0117](../decisions/0117-folders-move-on-the-site.md)), proved by `src/lib/server/notes/folder-move.spec.ts` and `tests/e2e/folder-move.e2e.ts`. Since 2026-11-30 the open notes view shows what assistants and other people change without a reload ([decision 0118](../decisions/0118-the-notes-view-refreshes-itself.md)).
 
 ## Behaviour
 
@@ -55,6 +55,16 @@ A move rewrites links only in the notes the caller may change ([decision 0020](.
 - **The agent.** Every `move_note` reply ends with the same line, "Links in notes this connection cannot change were left as they were. The person can fix them on the site.", and never names those notes ([MCP connector](mcp-connector.md)).
 
 Proved by `src/lib/server/notes/moved-links.spec.ts` and `tests/e2e/moved-links.e2e.ts`.
+
+### The view refreshes while it is open
+
+What an assistant, or another person in a share or a team space, adds or changes shows without a reload. The rules are [decision 0118](../decisions/0118-the-notes-view-refreshes-itself.md).
+
+- **When.** At once when the tab becomes visible again or gets focus, and every 30 s while it is visible. Nothing is checked while the tab is hidden, while a dialog is open or while a form post is pending. Without JavaScript nothing changes.
+- **Cheap.** Each check is one request for a stamp of what the person can see (their notebook, and each accepted share and the team space limited to what they can open there). The tree and the lists (`/notes`, the folder page, search, the recycle bin) reload only when the stamp changes. The stamp never moves for changes the person cannot see, such as the owner's notes outside a share or in a private folder inside it.
+- **The open note.** When not editing, it renders again with the new content. During an edit the editor is never touched: if the note changed elsewhere, the conflict alert shows at once, "This note changed somewhere else while you were editing, by an assistant or another person. Reload to see the new version. Copy your text first if you want to keep it.", with Reload, and saving still gets the same conflict ([MCP connector](mcp-connector.md), optimistic concurrency). A note moved or deleted elsewhere shows "This note was moved or deleted somewhere else." with "Go to your notes" instead of a 404.
+
+Proved by `src/lib/server/notes/stamp.spec.ts`, `src/lib/notes/refresh.spec.ts` and `tests/e2e/notes-refresh.e2e.ts`.
 
 ## Open questions
 

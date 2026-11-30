@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { noteHref } from '#lib/notes/href.ts';
+import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
 import { renderNote } from '#lib/markdown/render.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -45,8 +46,14 @@ function propertyText(value: unknown): string {
 	return JSON.stringify(value) ?? '';
 }
 
-export const load: PageServerLoad = async ({ params, locals, parent }) => {
+/*
+ * The notebook view's checks reload the layout without this load: it neither reads `parent()`
+ * nor depends on the layout's key, so an edit in progress keeps its text. The page invalidates
+ * `NOTE_DEPENDENCY` itself, only while the note is not being edited.
+ */
+export const load: PageServerLoad = async ({ params, locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
+	depends(NOTE_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
 
 	let note;
@@ -60,9 +67,6 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 	}
 
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
-	const { folders } = await parent();
-	const parentPath = note.path.includes('/') ? note.path.slice(0, note.path.lastIndexOf('/')) : '';
-	const protectedByFolder = folders.some((f) => f.path === parentPath && f.isProtected);
 	const analysis = analyzeNote(note.content, note.path);
 	const links = await resolveLinks(
 		scope,
@@ -104,7 +108,6 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 			version: note.version,
 			updatedAt: note.updatedAt,
 			isProtected: note.isProtected,
-			protectedByFolder,
 			shared: isSharedPath(note.path),
 			favourite: await isFavourite(locals.user.id, note.path),
 			/** The person may edit, rename, move and delete it. */
@@ -120,7 +123,12 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 			html,
 			movedLinks: moved
 		},
-		form
+		/*
+		 * Not at the top of the data: superForm rebinds a form it finds there whenever the page
+		 * updates, which would replace the text of an edit in progress. The editor takes this
+		 * form when editing starts and when the person reloads the note.
+		 */
+		edit: { form }
 	};
 };
 

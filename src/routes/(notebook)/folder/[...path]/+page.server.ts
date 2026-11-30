@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
 import { folderHref } from '#lib/notes/href.ts';
 import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { moveFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, newShareSchema } from '#lib/schemas/settings.ts';
 import { sendShareInvitationEmail } from '#lib/server/emails.ts';
@@ -47,8 +48,9 @@ export interface MoveFailure {
 }
 
 /** A folder of the workspace: its sub-folders and its notes, newest first. */
-export const load: PageServerLoad = async ({ params, locals, url }) => {
+export const load: PageServerLoad = async ({ params, locals, url, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
+	depends(NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
 	const path = folderPath(params.path);
 	const folders = await listFolders(scope);

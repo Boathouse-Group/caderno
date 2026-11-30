@@ -12,12 +12,13 @@ import { createFolder, listNotes, recentNotes, writeNote } from '#lib/server/not
 import { createItemSchema, favouriteSchema } from '#lib/schemas/notes.ts';
 import { listPendingShares } from '#lib/server/sharing/sharing.ts';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
+import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { Actions, PageServerLoad } from './$types';
 
 export const load: PageServerLoad = async ({ locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
-	depends('app:onboarding');
+	depends('app:onboarding', NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
 	const [recent, own, favourites, milestones, pending] = await Promise.all([
 		recentNotes(scope, 10),
