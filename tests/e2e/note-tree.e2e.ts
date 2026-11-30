@@ -56,7 +56,8 @@ test('the arrow and the open state of a folder are the same at every level', asy
 	baseURL
 }) => {
 	await signUp(page, `e2e-note-tree-${Date.now()}@example.test`);
-	// The tree holds only the folders below.
+	// The tree holds only the folders below and the root Skills folder, which is always there and
+	// stays closed (decision 0125).
 	await deleteDemoFolder(page);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
 	for (const path of [
@@ -76,7 +77,7 @@ test('the arrow and the open state of a folder are the same at every level', asy
 	await test.step('closed folders: no arrow turned, every row collapsed', async () => {
 		await page.goto('/notes', { waitUntil: 'networkidle' });
 		await expectArrow(casa, false);
-		expect(await announced(page)).toEqual({ Casa: false });
+		expect(await announced(page)).toEqual({ Casa: false, Skills: false });
 	});
 
 	await test.step('opening each level turns only its own arrow', async () => {
@@ -84,18 +85,28 @@ test('the arrow and the open state of a folder are the same at every level', asy
 		await expectArrow(casa, true);
 		// The sub-folder is still closed, so its arrow has not turned.
 		await expectArrow(obras, false);
-		expect(await announced(page)).toEqual({ Casa: true, Obras: false });
+		expect(await announced(page)).toEqual({ Casa: true, Obras: false, Skills: false });
 
 		await obras.click();
 		await expectArrow(obras, true);
 		await expectArrow(telhado, false);
-		expect(await announced(page)).toEqual({ Casa: true, Obras: true, Telhado: false });
+		expect(await announced(page)).toEqual({
+			Casa: true,
+			Obras: true,
+			Telhado: false,
+			Skills: false
+		});
 
 		// The keyboard opens a third level the same way.
 		await telhado.focus();
 		await page.keyboard.press('Enter');
 		await expectArrow(telhado, true);
-		expect(await announced(page)).toEqual({ Casa: true, Obras: true, Telhado: true });
+		expect(await announced(page)).toEqual({
+			Casa: true,
+			Obras: true,
+			Telhado: true,
+			Skills: false
+		});
 		expect(describeFindings(await axeFindings(page, 'tree open at three levels'))).toBe('');
 	});
 
@@ -110,7 +121,12 @@ test('the arrow and the open state of a folder are the same at every level', asy
 	await test.step('a note deep in the tree opens its folders from the first HTML', async () => {
 		await page.goto('/notes/Casa/Obras/Telhado/Or%C3%A7amento.md', { waitUntil: 'networkidle' });
 		for (const row of [casa, obras, telhado]) await expectArrow(row, true);
-		expect(await announced(page)).toEqual({ Casa: true, Obras: true, Telhado: true });
+		expect(await announced(page)).toEqual({
+			Casa: true,
+			Obras: true,
+			Telhado: true,
+			Skills: false
+		});
 	});
 
 	await test.step('the sidebar reads at the note’s scale; on a phone its rows stay 44 px', async () => {

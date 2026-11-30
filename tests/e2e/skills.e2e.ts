@@ -167,18 +167,24 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
 		await expect(page.getByTestId('built-in-skill')).toContainText('One primary note per topic');
 		const editor = page.getByRole('textbox', { name: 'Note text' });
+		// The editor draws only the lines near the screen, so these come from the top of the text:
+		// the shipped title and the default-version line the copy will carry (decision 0124).
+		const shipped = async () => {
+			await expect(editor).toContainText('# Note conventions');
+			await expect(editor).toContainText('default-version:');
+		};
 
 		// Leaving without saving makes no copy.
 		await edit.click();
 		await expect(page).toHaveURL(/\/skills\/note-conventions\/edit$/);
-		await expect(editor).toContainText('One primary note per topic');
+		await shipped();
 		await page.getByRole('link', { name: 'Cancel' }).click();
 		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
 		await expect(edit).toBeVisible();
 
 		// Saving the text as it is makes no copy either.
 		await edit.click();
-		await expect(editor).toContainText('One primary note per topic');
+		await shipped();
 		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
 		await expect(edit).toBeVisible();
