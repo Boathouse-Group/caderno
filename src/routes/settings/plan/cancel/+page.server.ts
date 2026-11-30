@@ -1,6 +1,7 @@
 import { error, redirect } from '@sveltejs/kit';
 import { cancelPlanSchema } from '#lib/schemas/settings.ts';
 import {
+	canPause,
 	cancellableSubscription,
 	cancelSubscription,
 	pauseSubscription,
@@ -25,7 +26,8 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const sub = await ownSubscription(locals.user.id);
 	const running = sub?.status === 'active' && !sub.cancelAtPeriodEnd;
 	return {
-		periodEnd: running ? sub.periodEnd : null,
+		// A pause is offered for simulated billing only (decision 0129).
+		periodEnd: sub && canPause(sub) ? sub.periodEnd : null,
 		canSwitchToAnnual: running && sub.interval === 'month'
 	};
 };

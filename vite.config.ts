@@ -214,7 +214,7 @@ export default defineConfig({
 					],
 					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}'],
 					globalSetup: ['./tests/setup/database.ts'],
-					setupFiles: ['./tests/setup/mail.ts'],
+					setupFiles: ['./tests/setup/mail.ts', './tests/setup/stripe.ts'],
 					fileParallelism: false
 				}
 			}

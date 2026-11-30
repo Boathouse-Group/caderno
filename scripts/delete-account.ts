@@ -16,6 +16,10 @@
  *
  * deletes again every account whose id hash is in that table, the same way, in one
  * transaction.
+ *
+ * Running Stripe subscriptions that go with an account (its own, and its team of one's) are
+ * listed in the dry run, which calls nothing, and cancelled in Stripe after a deletion with
+ * --delete, which then needs STRIPE_SECRET_KEY (test mode only): without it nothing is deleted.
  */
 import { parseArgs } from 'node:util';
 import postgres from 'postgres';
@@ -25,9 +29,11 @@ import {
 	formatPlan,
 	planAccountDeletion,
 	planRedeletion,
-	redeleteFromHashes
+	redeleteFromHashes,
+	type AccountDeletionPlan
 } from './account-deletion.ts';
 import { databaseUrlFromParts } from './settings-file.ts';
+import { cancelAfterDeletion, testModeStripe } from './stripe-cancel.ts';
 
 const usage = [
 	'Usage: node --env-file-if-exists=.env scripts/delete-account.ts --email <address> [--delete]',
@@ -61,6 +67,40 @@ if (!url) fail('DATABASE_URL is not set.');
 
 const sql = postgres(url, { max: 1, onnotice: () => {} });
 let code = 0;
+
+/**
+ * The Stripe client a deletion with --delete needs when these plans hold running Stripe
+ * subscriptions. Without a usable key the script stops before it deletes anything.
+ */
+function stripeFor(plans: AccountDeletionPlan[]) {
+	if (!plans.some((plan) => plan.stripeSubscriptions.length > 0)) return null;
+	const stripe = testModeStripe(process.env.STRIPE_SECRET_KEY);
+	if (typeof stripe === 'string') {
+		fail(`Nothing deleted. The Stripe subscriptions above must be cancelled: ${stripe}`);
+	}
+	return stripe;
+}
+
+/** After the deletion: cancels the subscriptions in Stripe and says which it could not. */
+async function cancelInStripe(
+	stripe: ReturnType<typeof stripeFor>,
+	plans: AccountDeletionPlan[]
+): Promise<void> {
+	const ids = plans.flatMap((plan) => plan.stripeSubscriptions);
+	if (ids.length === 0) return;
+	const failed = stripe ? await cancelAfterDeletion(stripe, ids) : ids;
+	console.log(`Cancelled ${ids.length - failed.length} Stripe subscription(s).`);
+	if (failed.length) {
+		console.error(`Cancel these in the Stripe dashboard: ${failed.join(', ')}`);
+		code = 1;
+	}
+}
+
+const dryRunStripe = (plans: AccountDeletionPlan[]) =>
+	plans.some((plan) => plan.stripeSubscriptions.length > 0)
+		? ' The Stripe subscriptions above would be cancelled; Stripe was not called.'
+		: '';
+
 try {
 	if (redelete) {
 		if (!values.delete) {
@@ -71,13 +111,15 @@ try {
 				code = 1;
 			} else {
 				console.log(
-					`Dry run, nothing deleted. ${plans.length} account(s) to delete again; add --delete.`
+					`Dry run, nothing deleted. ${plans.length} account(s) to delete again; add --delete.${dryRunStripe(plans)}`
 				);
 			}
 		} else {
+			const stripe = stripeFor(await planRedeletion(sql));
 			const plans = await redeleteFromHashes(sql);
 			for (const plan of plans) console.log(formatPlan(plan));
 			console.log(`Deleted ${plans.length} account(s) again.`);
+			await cancelInStripe(stripe, plans);
 		}
 	} else if (!values.delete) {
 		const plan = await planAccountDeletion(sql, values.email!);
@@ -86,12 +128,16 @@ try {
 			console.log('Nothing deleted. Resolve the cases above first.');
 			code = 1;
 		} else {
-			console.log('Dry run, nothing deleted. Add --delete to delete the account.');
+			console.log(
+				`Dry run, nothing deleted. Add --delete to delete the account.${dryRunStripe([plan])}`
+			);
 		}
 	} else {
+		const stripe = stripeFor([await planAccountDeletion(sql, values.email!)]);
 		const plan = await deleteAccount(sql, values.email!);
 		console.log(formatPlan(plan));
 		console.log(`Deleted the account ${plan.account.id}.`);
+		await cancelInStripe(stripe, [plan]);
 	}
 } catch (err) {
 	if (!(err instanceof AccountDeletionError)) throw err;

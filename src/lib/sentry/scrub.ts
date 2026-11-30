@@ -83,6 +83,8 @@ export const ROUTE_IDS = [
 	'/skills/[name]',
 	'/skills/[name]/edit',
 	'/sitemap.xml',
+	'/stripe/checkout',
+	'/stripe/webhook',
 	'/suspended',
 	'/termos',
 	'/trash',

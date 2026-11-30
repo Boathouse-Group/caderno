@@ -30,6 +30,7 @@
 	} from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
 	import { askFirst, type Question } from '#lib/confirm.ts';
+	import { followToStripe } from '#lib/billing/leave-for-stripe.ts';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { offerNamesTrialAndPurchase } from '#lib/teams.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -345,7 +346,10 @@
 				<div class="flex flex-col gap-3" data-testid="billing">
 					{#if b.status === 'past_due' && b.graceEnd}
 						<Alert kind="error">{m.plan_past_due({ date: formatDate(b.graceEnd) })}</Alert>
-						<form method="POST" action="?/retry" use:kitEnhance>
+						{#if b.confirm}
+							<p class="text-lg" data-testid="billing-confirm">{m.plan_payment_confirm()}</p>
+						{/if}
+						<form method="POST" action="?/retry" use:kitEnhance={followToStripe}>
 							<Button data-variant="primary" type="submit" data-testid="billing-retry">
 								{m.plan_retry()}
 							</Button>
@@ -439,7 +443,7 @@
 									</Button>
 								</div>
 							{:else}
-								<CheckoutForm data={data.form} plan={offer} />
+								<CheckoutForm data={data.form} plan={offer} payments={data.payments} />
 							{/if}
 						</section>
 					{/each}

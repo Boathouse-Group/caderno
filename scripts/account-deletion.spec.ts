@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { desc, eq, inArray, sql as raw } from 'drizzle-orm';
 import postgres from 'postgres';
+import type Stripe from 'stripe';
 import { loadEnv } from 'vite';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { createUser } from '../tests/helpers/users';
@@ -57,6 +58,7 @@ import {
 	sharedFoldersLine,
 	TEAM_ACCOUNT_PREFIX
 } from './account-deletion.ts';
+import { cancelAfterDeletion, testModeStripe } from './stripe-cancel.ts';
 
 const client = postgres(loadEnv('test', process.cwd(), '').DATABASE_URL, {
 	max: 1,
@@ -839,6 +841,65 @@ describe('deleting an account', () => {
 			.from(user)
 			.where(inArray(user.id, [id, ...bystanders]));
 		expect(left.map((u) => u.id).sort()).toEqual([...bystanders].sort());
+	});
+
+	it('lists the running Stripe subscriptions in the dry run, and cancels them only after the deletion', async () => {
+		const id = await createUser();
+		const email = await emailOf(id);
+		const { ownerId } = await addTeam([[id, 'admin']]);
+		const own = `sub_own_${randomUUID().slice(0, 8)}`;
+		const teams = `sub_team_${randomUUID().slice(0, 8)}`;
+		const periodEnd = new Date(Date.now() + 20 * DAY);
+		const base = { interval: 'month' as const, periodEnd };
+		await db.insert(subscription).values([
+			{ ...base, userId: id, plan: 'personal', status: 'active', stripeSubscriptionId: own },
+			{ ...base, userId: ownerId, plan: 'team', status: 'past_due', stripeSubscriptionId: teams }
+		]);
+		// Someone else's team with a subscription stays out of it.
+		const bystander = await createUser();
+		const theirs = await addTeam([[bystander, 'admin']]);
+		await db.insert(subscription).values({
+			userId: theirs.ownerId,
+			plan: 'team',
+			interval: 'month',
+			status: 'active',
+			periodEnd,
+			stripeSubscriptionId: `sub_theirs_${randomUUID().slice(0, 8)}`
+		});
+
+		const calls: string[] = [];
+		const fake = {
+			subscriptions: {
+				retrieve: (sub: string) => {
+					calls.push(`retrieve ${sub}`);
+					if (sub === teams) return Promise.reject(new Error('Stripe is down'));
+					return Promise.resolve({ id: sub, status: 'active', latest_invoice: null });
+				},
+				cancel: (sub: string) => {
+					calls.push(`cancel ${sub}`);
+					return Promise.resolve({ id: sub });
+				}
+			}
+		} as unknown as Stripe;
+
+		// The dry run says what goes to Stripe and calls nothing.
+		const plan = await planAccountDeletion(client, email);
+		expect([...plan.stripeSubscriptions].sort()).toEqual([own, teams].sort());
+		expect(formatPlan(plan)).toContain('Stripe subscriptions cancelled after the deletion:');
+		expect(formatPlan(plan)).toContain(own);
+		expect(calls).toEqual([]);
+
+		const deleted = await deleteAccount(client, email);
+		expect([...deleted.stripeSubscriptions].sort()).toEqual([own, teams].sort());
+		const failed = await cancelAfterDeletion(fake, deleted.stripeSubscriptions);
+		expect(calls).toContain(`cancel ${own}`);
+		expect(failed).toEqual([teams]);
+	});
+
+	it('takes only test-mode Stripe keys for the cancellations', () => {
+		expect(testModeStripe(undefined)).toBe('STRIPE_SECRET_KEY is not set.');
+		expect(testModeStripe('sk_live_abc')).toMatch(/live keys are refused/);
+		expect(typeof testModeStripe('sk_test_abc')).toBe('object');
 	});
 
 	describe('the hash of a deleted account, and deleting again after a restore', () => {

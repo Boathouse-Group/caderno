@@ -39,11 +39,20 @@ import {
 	addMonths,
 	getSubscription,
 	graceEnd,
+	paymentPageUrl,
 	retryPayment,
 	simulateFailedPayment,
 	startSubscription,
-	type BillingInterval
+	type BillingInterval,
+	type StripeLink
 } from '#lib/server/billing/subscription.ts';
+import {
+	changeStripeSeats,
+	createCheckoutSession,
+	openInvoiceUrl,
+	stripeEnabled,
+	upsertCustomer
+} from '#lib/server/billing/stripe.ts';
 import {
 	MOUNT_PREFIX,
 	forgetFavouritesIn,
@@ -240,6 +249,11 @@ export interface Billing {
 	interval?: BillingInterval;
 }
 
+/** A paid period that Stripe charged: its subscription, the period's end and the customer. */
+export interface StripePaid extends StripeLink {
+	customerId: string;
+}
+
 /** The plan id written on a paid team's subscription. */
 export const TEAM_SUBSCRIPTION_PLAN = 'team';
 
@@ -252,6 +266,8 @@ export type NewTeam =
 			selfHosted?: false;
 			seats: number;
 			billing: Billing;
+			/** Paid through Stripe Checkout; absent, the checkout is simulated. */
+			stripe?: StripePaid;
 	  }
 	/** A team on an install without plans: no trial, checkout or seats. */
 	| { creatorId: string; name: string; trial: false; selfHosted: true };
@@ -341,13 +357,14 @@ export async function createTeam(input: NewTeam): Promise<Team> {
 					tx
 				);
 			} else if (!input.selfHosted) {
-				await saveBilling(tx, ownerId, input.billing);
+				await saveBilling(tx, ownerId, input.billing, input.stripe?.customerId);
 				await startSubscription(
 					ownerId,
 					TEAM_SUBSCRIPTION_PLAN,
 					input.billing.interval ?? 'month',
 					now,
-					tx
+					tx,
+					input.stripe
 				);
 				await recordTeamEvent(
 					{
@@ -367,15 +384,22 @@ export async function createTeam(input: NewTeam): Promise<Team> {
 	}
 }
 
-/** Billing details of a team live with the account that owns its space. */
-async function saveBilling(tx: Tx, ownerId: string, billing: Billing): Promise<void> {
+/** Billing details of a team live with the account that owns its space, its Stripe customer too. */
+async function saveBilling(
+	tx: Tx,
+	ownerId: string,
+	billing: Billing,
+	stripeCustomerId?: string
+): Promise<void> {
+	const customer = stripeCustomerId ? { stripeCustomerId } : {};
 	await tx
 		.insert(billingProfile)
 		.values({
 			userId: ownerId,
 			name: billing.name,
 			country: billing.country,
-			vatNumber: billing.vatNumber
+			vatNumber: billing.vatNumber,
+			...customer
 		})
 		.onConflictDoUpdate({
 			target: billingProfile.userId,
@@ -383,6 +407,7 @@ async function saveBilling(tx: Tx, ownerId: string, billing: Billing): Promise<v
 				name: billing.name,
 				country: billing.country,
 				vatNumber: billing.vatNumber ?? null,
+				...customer,
 				updatedAt: new Date()
 			}
 		});
@@ -405,6 +430,8 @@ export interface TeamView {
 		periodEnd: Date;
 		/** When a failed payment turns the space read-only. */
 		graceEnd: Date | null;
+		/** The failed payment waits for the bank's confirmation on Stripe's page. */
+		confirm: boolean;
 	} | null;
 	role: TeamRole;
 	/** How the space appears in this person's notebook, without the `@`. */
@@ -438,7 +465,8 @@ export async function teamFor(userId: string): Promise<TeamView | null> {
 						status: sub.status,
 						interval: sub.interval,
 						periodEnd: sub.periodEnd,
-						graceEnd: sub.paymentFailedAt ? graceEnd(sub.paymentFailedAt) : null
+						graceEnd: sub.paymentFailedAt ? graceEnd(sub.paymentFailedAt) : null,
+						confirm: sub.paymentActionRequired
 					}
 				: null,
 		role: m.role,
@@ -831,14 +859,21 @@ export async function revokeMemberConnections(adminId: string, memberId: string)
 export async function seatChangePeriod(
 	t: Pick<Team, 'status' | 'ownerUserId'>,
 	q: Q = db
-): Promise<{ start: Date; end: Date; interval: BillingInterval } | null> {
+): Promise<{
+	start: Date;
+	end: Date;
+	interval: BillingInterval;
+	/** The Stripe subscription that runs the period, or null for simulated billing. */
+	stripeSubscriptionId: string | null;
+} | null> {
 	if (t.status !== 'active') return null;
 	const [sub] = await q.select().from(subscription).where(eq(subscription.userId, t.ownerUserId));
 	if (!sub || sub.status !== 'active' || sub.plan !== TEAM_SUBSCRIPTION_PLAN) return null;
 	return {
 		start: addMonths(sub.periodEnd, sub.interval === 'year' ? -12 : -1),
 		end: sub.periodEnd,
-		interval: sub.interval
+		interval: sub.interval,
+		stripeSubscriptionId: sub.stripeSubscriptionId
 	};
 }
 
@@ -866,6 +901,14 @@ export async function checkoutTeam(
 		const m = await adminOf(adminId, tx, true);
 		assertSeats(input.seats, await seatsUsed(m.t.id, tx));
 		const period = await seatChangePeriod(m.t, tx);
+		// With Stripe a new paid period starts only through Checkout (`stripeTeamCheckout`).
+		if (!period && stripeEnabled()) {
+			throw new TeamError('disabled', 'A new paid period goes through Stripe Checkout');
+		}
+		// Stripe first, inside the lock: a refused change leaves the seats as they were.
+		if (period?.stripeSubscriptionId) {
+			await changeStripeSeats(period.stripeSubscriptionId, input.seats);
+		}
 		await tx
 			.update(team)
 			.set({ status: 'active', seats: input.seats, paidAt: m.t.paidAt ?? now, updatedAt: now })
@@ -912,6 +955,143 @@ export async function checkoutTeam(
 		);
 		return { proration };
 	});
+}
+
+/** Who pays at a team checkout through Stripe, and in which language Checkout speaks. */
+export interface TeamPayer {
+	id: string;
+	email: string;
+	locale: 'en' | 'pt-pt';
+}
+
+/**
+ * The team checkout with Stripe (decision 0129). A new team, the purchase after a trial or a
+ * lapse, and a team without a running subscription go to Stripe Checkout: the result is the
+ * address of its page, and the team becomes paid when Stripe says the subscription started.
+ * A paid team whose payment is up to date changes its seats at once, and Stripe prorates
+ * them. A team whose payment failed goes to Stripe's page for the open invoice instead.
+ */
+export async function stripeTeamCheckout(
+	payer: TeamPayer,
+	input: { teamName?: string; seats: number; billing: Billing },
+	now = new Date()
+): Promise<{ url: string } | { proration: Proration | null }> {
+	if (!teamPlans() || !teamCheckout()) {
+		throw new TeamError('disabled', 'There is no checkout on this installation');
+	}
+	const interval = input.billing.interval ?? 'month';
+	const customer = {
+		name: input.billing.name,
+		email: payer.email,
+		country: input.billing.country,
+		vatNumber: input.billing.vatNumber,
+		locale: payer.locale
+	};
+	const m = await membershipOf(payer.id);
+	if (!m) {
+		const name = teamNameSchema.safeParse(input.teamName ?? '');
+		if (!name.success) throw new TeamError('invalid', 'The team name is not valid');
+		assertSeats(input.seats);
+		const customerId = await upsertCustomer(null, customer);
+		const url = await createCheckoutSession({
+			customerId,
+			plan: TEAM_SUBSCRIPTION_PLAN,
+			interval,
+			quantity: input.seats,
+			locale: payer.locale,
+			metadata: {
+				caderno_kind: 'team_new',
+				caderno_creator: payer.id,
+				caderno_team_name: name.data
+			},
+			cancelPath: '/settings/plan?team'
+		});
+		return { url };
+	}
+	if (m.role !== 'admin') throw new TeamError('forbidden', 'Only team admins can do this');
+	const sub = await getSubscription(m.t.ownerUserId);
+	const [profile] = await db
+		.select({ customerId: billingProfile.stripeCustomerId })
+		.from(billingProfile)
+		.where(eq(billingProfile.userId, m.t.ownerUserId));
+	if (sub?.stripeSubscriptionId && sub.status !== 'ended') {
+		if (sub.status === 'past_due') {
+			const url = (await openInvoiceUrl(sub.stripeSubscriptionId)) ?? sub.paymentUrl;
+			if (url) return { url };
+		}
+		if (profile?.customerId) await upsertCustomer(profile.customerId, customer);
+		return checkoutTeam(payer.id, { seats: input.seats, billing: input.billing }, now);
+	}
+	assertSeats(input.seats, await seatsUsed(m.t.id));
+	const customerId = await upsertCustomer(profile?.customerId ?? null, customer);
+	await db.transaction((tx) => saveBilling(tx, m.t.ownerUserId, input.billing, customerId));
+	const url = await createCheckoutSession({
+		customerId,
+		plan: TEAM_SUBSCRIPTION_PLAN,
+		interval,
+		quantity: input.seats,
+		locale: payer.locale,
+		metadata: {
+			caderno_kind: 'team',
+			caderno_account: m.t.ownerUserId,
+			caderno_team: m.t.id,
+			caderno_actor: payer.id
+		},
+		cancelPath: '/settings/team'
+	});
+	return { url };
+}
+
+/**
+ * Stripe says a team's subscription started (the purchase after a trial or a lapse, or a team
+ * without a running subscription): the team is paid with the seats bought, its space writable
+ * again, and the period is Stripe's. The checkout goes in the audit log.
+ */
+export async function activatePaidTeam(
+	input: {
+		teamId: string;
+		actorId: string | null;
+		seats: number;
+		billing: Billing;
+		stripe: StripePaid;
+	},
+	now = new Date()
+): Promise<void> {
+	await db.transaction(async (tx) => {
+		const [t] = await tx.select().from(team).where(eq(team.id, input.teamId)).for('update');
+		if (!t) throw new TeamError('not_found', 'The team no longer exists');
+		const [actor] = input.actorId
+			? await tx.select({ id: user.id }).from(user).where(eq(user.id, input.actorId))
+			: [];
+		await tx
+			.update(team)
+			.set({ status: 'active', seats: input.seats, paidAt: t.paidAt ?? now, updatedAt: now })
+			.where(eq(team.id, t.id));
+		await saveBilling(tx, t.ownerUserId, input.billing, input.stripe.customerId);
+		await startSubscription(
+			t.ownerUserId,
+			TEAM_SUBSCRIPTION_PLAN,
+			input.billing.interval ?? 'month',
+			now,
+			tx,
+			input.stripe
+		);
+		await recordTeamEvent(
+			{
+				teamId: t.id,
+				kind: 'checkout',
+				actorId: actor?.id ?? null,
+				details: { seats: input.seats, previousSeats: t.seats, from: teamState(t, now) }
+			},
+			tx
+		);
+	});
+}
+
+/** Stripe's page for the open invoice of the admin's team, or null (simulated, or nothing due). */
+export async function teamPaymentPageUrl(adminId: string): Promise<string | null> {
+	const m = await adminOf(adminId);
+	return paymentPageUrl(m.t.ownerUserId);
 }
 
 /**

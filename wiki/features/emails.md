@@ -91,7 +91,9 @@ C1 at the first threshold (what happens at the limit, and how to keep creating n
 
 ### Flow D: paid plans
 
-Reads the simulated billing of the personal plan and of paid teams ([plans and limits](plans-and-limits.md), [decision 0031](../decisions/0031-simulated-billing-state.md), [decision 0034](../decisions/0034-team-billing-and-the-marketing-pause.md)).
+Reads the billing of the personal plan and of paid teams, simulated or written by Stripe's webhooks ([plans and limits](plans-and-limits.md), [decision 0031](../decisions/0031-simulated-billing-state.md), [decision 0034](../decisions/0034-team-billing-and-the-marketing-pause.md), [decision 0129](../decisions/0129-payments-through-stripe-billing.md)).
+
+**With Stripe** (decided 2026-11-30, owner; [decision 0129](../decisions/0129-payments-through-stripe-billing.md)). Stripe sends no email: its customer and invoice emails are off. The ids, delays and categories stay. The button of D3, D4 and D5 (and D3T, D4T and D5T) leads straight to Stripe's page for the open invoice, where the person pays with another card or confirms the payment with the bank. When the payment waits for the bank's confirmation (SCA), day 0 sends the `confirm` variant of D3 or D3T (`email_d3_confirm_*`, `email_d3t_confirm_*`: "Confirm your payment", with the button "Confirm the payment"). D6 and D6T go on day 14, when the billing clock cancels the Stripe subscription. Proved on the development server with test clocks: the plain D3 of a declined renewal and the `confirm` variant of one that waits for the bank, both in MailPit with Stripe's invoice page as their button.
 
 | ID  | When                                                                                      | Stops when                                |
 | --- | ----------------------------------------------------------------------------------------- | ----------------------------------------- |

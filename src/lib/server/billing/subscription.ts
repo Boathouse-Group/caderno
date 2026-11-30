@@ -1,15 +1,21 @@
 /**
- * Simulated billing of a paid plan (decisions 0031 and 0034). There is no payment provider:
- * the checkout "charges" at once, renewals always succeed, and a failed payment only
- * happens through the development tool. The state is what flow D needs: the period and its
- * renewal, a failed payment with 14 days of grace, a cancellation that ends the plan at the
- * end of the period, a pause, and the moment the plan ended. Nothing is ever deleted.
+ * The billing of a paid plan (decisions 0031, 0034 and 0129). The state is what flow D needs:
+ * the period and its renewal, a failed payment with 14 days of grace, a cancellation that
+ * ends the plan at the end of the period, a pause, and the moment the plan ended. Nothing is
+ * ever deleted.
+ *
+ * Without Stripe the billing is simulated: the checkout "charges" at once, renewals always
+ * succeed, and a failed payment only happens through the development tool. A row with a
+ * `stripeSubscriptionId` is run by Stripe: its webhooks write the period, the failed payment
+ * and the end (`stripe-sync.ts`), the clock here never renews it, and day 14 of a failed
+ * payment cancels it in Stripe. Changes the person makes here go to Stripe first.
  *
  * A paid team has the same row, keyed by the account that owns its space. Its emails go to
  * the team's admins (the D*T variants), and on day 14 of a failed payment the team lapses:
  * the space turns read-only and members are back on their own plan, as after a trial.
  */
 import { and, eq, gt, inArray, isNull, like, lte, notLike, or } from 'drizzle-orm';
+import { cancelAfterDeletion } from '../../../../scripts/stripe-cancel.ts';
 import { db } from '#lib/server/db/index.ts';
 import { subscription, team, teamMember, userPlan } from '#lib/server/db/schema.ts';
 import {
@@ -19,8 +25,17 @@ import {
 	LATE_HOURS,
 	type EmailId
 } from '#lib/server/emails/flows.ts';
-import { formatDate, planName, sendFlowEmail } from '#lib/server/emails/send.ts';
+import { formatDate, planName, sendFlowEmail, type SendOptions } from '#lib/server/emails/send.ts';
+import { logger } from '#lib/server/logger.ts';
 import { plansConfig } from '#lib/server/plans/config.ts';
+import {
+	cancelStripeNow,
+	openInvoiceUrl,
+	setStripeCancelAtPeriodEnd,
+	stripeClient,
+	switchStripeToYear,
+	withStripeLock
+} from './stripe.ts';
 import { changePlan, getPlan, returnToDefaultPlan } from '#lib/server/plans/plans.ts';
 import { recordTeamEvent } from '#lib/server/teams/audit.ts';
 import { isTeamOwnerId, TEAM_OWNER_ID_PREFIX } from '#lib/server/teams/state.ts';
@@ -82,26 +97,42 @@ const cleared = {
 	pausedUntil: null,
 	paymentFailedAt: null,
 	endedAt: null,
-	endReason: null
+	endReason: null,
+	paymentUrl: null,
+	paymentActionRequired: false
 };
 
+/** The Stripe subscription a paid period comes from, and the end of that period. */
+export interface StripeLink {
+	subscriptionId: string;
+	periodEnd: Date;
+}
+
+/** Whether Stripe runs this billing (its webhooks write the row), or it is simulated. */
+export function runByStripe(sub: Pick<Subscription, 'stripeSubscriptionId'> | null): boolean {
+	return Boolean(sub?.stripeSubscriptionId);
+}
+
 /**
- * After the simulated checkout: a new paid period starts and is "charged" at once. For a
- * team, `userId` is the account that owns its space, and `q` the checkout's transaction.
+ * After a checkout: a new paid period starts. Simulated, it is "charged" at once; with
+ * `stripe`, Stripe charged it and the period is Stripe's. For a team, `userId` is the account
+ * that owns its space, and `q` the checkout's transaction.
  */
 export async function startSubscription(
 	userId: string,
 	plan: string,
 	interval: BillingInterval,
 	now = new Date(),
-	q: Pick<typeof db, 'insert'> = db
+	q: Pick<typeof db, 'insert'> = db,
+	stripe?: StripeLink
 ): Promise<void> {
 	const values = {
 		plan,
 		interval,
 		status: 'active' as const,
-		periodEnd: addPeriod(now, interval),
+		periodEnd: stripe?.periodEnd ?? addPeriod(now, interval),
 		...cleared,
+		stripeSubscriptionId: stripe?.subscriptionId ?? null,
 		updatedAt: now
 	};
 	await q
@@ -110,7 +141,11 @@ export async function startSubscription(
 		.onConflictDoUpdate({ target: subscription.userId, set: values });
 }
 
-async function endSubscription(
+/**
+ * Ends the plan: the free plan for a person, the read-only space for a team. Stripe's
+ * cancellation comes through here too, once its webhook says the subscription is over.
+ */
+export async function endSubscription(
 	userId: string,
 	reason: 'cancelled' | 'payment_failed',
 	at: Date,
@@ -203,6 +238,14 @@ export async function cancelSubscription(
 	let endsAt = now;
 	// The key names the cancellation, so a second click or request sends nothing more.
 	let key: string;
+	// Stripe first: a call that fails leaves the plan as it was.
+	if (sub?.stripeSubscriptionId) {
+		if (sub.status === 'active') {
+			await setStripeCancelAtPeriodEnd(sub.stripeSubscriptionId, true);
+		} else {
+			await cancelStripeNow(sub.stripeSubscriptionId);
+		}
+	}
 	if (sub?.status === 'active') {
 		await db
 			.update(subscription)
@@ -235,12 +278,25 @@ export async function cancelSubscription(
 
 /** Takes back a cancellation or a planned pause before the period ends. */
 export async function keepSubscription(userId: string, now = new Date()): Promise<boolean> {
+	const sub = await getSubscription(userId);
+	if (sub?.stripeSubscriptionId && sub.status === 'active' && sub.cancelAtPeriodEnd) {
+		await setStripeCancelAtPeriodEnd(sub.stripeSubscriptionId, false);
+	}
 	const rows = await db
 		.update(subscription)
 		.set({ cancelAtPeriodEnd: false, cancelledAt: null, pauseMonths: null, updatedAt: now })
 		.where(and(eq(subscription.userId, userId), eq(subscription.status, 'active')))
 		.returning({ id: subscription.userId });
 	return rows.length > 0;
+}
+
+/**
+ * Whether the person can pause instead of cancelling: only simulated billing pauses. Stripe's
+ * paused collection keeps the billing period running, so a paused yearly plan would come back
+ * months later without a charge (decision 0129).
+ */
+export function canPause(sub: Subscription | null): boolean {
+	return sub?.status === 'active' && !sub.cancelAtPeriodEnd && !runByStripe(sub);
 }
 
 /**
@@ -257,22 +313,36 @@ export async function pauseSubscription(
 	const rows = await db
 		.update(subscription)
 		.set({ pauseMonths: months, cancelAtPeriodEnd: false, cancelReason: reason, updatedAt: now })
-		.where(and(eq(subscription.userId, userId), eq(subscription.status, 'active')))
+		.where(
+			and(
+				eq(subscription.userId, userId),
+				eq(subscription.status, 'active'),
+				isNull(subscription.stripeSubscriptionId)
+			)
+		)
 		.returning({ periodEnd: subscription.periodEnd });
 	return rows[0]?.periodEnd ?? null;
 }
 
-/** From monthly to annual billing: a new annual period starts now. */
+/**
+ * From monthly to annual billing: a new annual period starts now. With Stripe, Stripe charges
+ * the year now, less what is left of the month, and the period is Stripe's.
+ */
 export async function switchToAnnual(
 	userId: string,
 	reason: CancelReason | null,
 	now = new Date()
 ): Promise<boolean> {
+	const sub = await getSubscription(userId);
+	if (sub?.status !== 'active' || sub.interval !== 'month') return false;
+	const periodEnd = sub.stripeSubscriptionId
+		? await switchStripeToYear(sub.stripeSubscriptionId, sub.plan)
+		: addPeriod(now, 'year');
 	const rows = await db
 		.update(subscription)
 		.set({
 			interval: 'year',
-			periodEnd: addPeriod(now, 'year'),
+			periodEnd,
 			cancelAtPeriodEnd: false,
 			cancelledAt: null,
 			pauseMonths: null,
@@ -311,20 +381,52 @@ async function resume(sub: Subscription, from: Date, now: Date): Promise<void> {
 	await changePlan(sub.userId, sub.plan);
 }
 
-/** Development tool: the renewal charge fails now. */
+/** Development tool: the renewal charge fails now. Simulated billing only. */
 export async function simulateFailedPayment(userId: string, now = new Date()): Promise<boolean> {
 	const rows = await db
 		.update(subscription)
 		.set({ status: 'past_due', paymentFailedAt: now, updatedAt: now })
-		.where(and(eq(subscription.userId, userId), eq(subscription.status, 'active')))
+		.where(
+			and(
+				eq(subscription.userId, userId),
+				eq(subscription.status, 'active'),
+				isNull(subscription.stripeSubscriptionId)
+			)
+		)
 		.returning({ id: subscription.userId });
 	return rows.length > 0;
+}
+
+/**
+ * After an account was deleted: the Stripe subscriptions that went with it (the deletion
+ * plan's `stripeSubscriptions`) are cancelled, so nothing charges a plan that no longer exists,
+ * with the code the operator script uses. A failure is logged for the owner to cancel it in
+ * the dashboard; the deletion stands.
+ */
+export async function cancelStripeAfterDeletion(ids: string[]): Promise<void> {
+	const stripe = stripeClient();
+	if (!stripe || ids.length === 0) return;
+	const failed = await cancelAfterDeletion(stripe, ids);
+	if (failed.length) {
+		logger.error({ stripeSubscriptions: failed }, 'stripe: cancel after account deletion failed');
+	}
+}
+
+/**
+ * Where a person whose payment failed pays it again: Stripe's page for the open invoice
+ * (another card, or the bank's confirmation), read from Stripe at that moment. Null for
+ * simulated billing, or when Stripe has no open invoice.
+ */
+export async function paymentPageUrl(userId: string): Promise<string | null> {
+	const sub = await getSubscription(userId);
+	if (sub?.status !== 'past_due' || !sub.stripeSubscriptionId) return null;
+	return (await openInvoiceUrl(sub.stripeSubscriptionId)) ?? sub.paymentUrl;
 }
 
 /** The person fixes the payment (simulated): it goes through and a new period starts. */
 export async function retryPayment(userId: string, now = new Date()): Promise<boolean> {
 	const sub = await getSubscription(userId);
-	if (sub?.status !== 'past_due') return false;
+	if (sub?.status !== 'past_due' || sub.stripeSubscriptionId) return false;
 	await db
 		.update(subscription)
 		.set({
@@ -389,11 +491,94 @@ async function sendTeamBillingEmail(
 	for (const p of people) {
 		const ok = await sendFlowEmail(p.userId, id, {
 			key: `${id}:${t.id}:${stamp.toISOString()}`,
-			params: (locale) => ({ team: t.name, date: formatDate(date, locale) })
+			params: (locale) => ({ team: t.name, date: formatDate(date, locale) }),
+			...failedPaymentOptions(sub, id)
 		});
 		if (ok) sent++;
 	}
 	return sent;
+}
+
+const FAILED_PAYMENT_REMINDERS: readonly EmailId[] = ['D3', 'D4', 'D5', 'D3T', 'D4T', 'D5T'];
+
+/**
+ * With Stripe, Stripe sends nobody anything: a failed-payment reminder's button opens
+ * Stripe's page for the open invoice, where the person pays with another card or confirms the
+ * payment with their bank, and the first one says so when the bank's confirmation (SCA) is
+ * what the payment waits for.
+ */
+function failedPaymentOptions(
+	sub: Subscription,
+	id: EmailId
+): Pick<SendOptions, 'actionUrl' | 'variant'> {
+	if (!sub.paymentUrl || !FAILED_PAYMENT_REMINDERS.includes(id)) return {};
+	const confirm = sub.paymentActionRequired && (id === 'D3' || id === 'D3T');
+	return { actionUrl: sub.paymentUrl, ...(confirm ? { variant: 'confirm' } : {}) };
+}
+
+/**
+ * Sends one billing email of flow D: to the person, or a team's variant to its admins (only
+ * `onlyUserId` when given). `stamp` names the event the email is about, so it goes once per
+ * event. Returns how many went.
+ */
+async function sendBillingEmail(
+	sub: Subscription,
+	id: EmailId,
+	stamp: Date,
+	date: Date,
+	onlyUserId?: string
+): Promise<number> {
+	if (isTeamOwnerId(sub.userId)) {
+		if (!(id in TEAM_VARIANT)) return 0;
+		const variant = TEAM_VARIANT[id as TeamBillingEmail];
+		return sendTeamBillingEmail(sub, variant, stamp, date, onlyUserId);
+	}
+	const key = `${id}:${stamp.toISOString()}`;
+	const sent = await sendFlowEmail(sub.userId, id, {
+		key,
+		params: datesOf(sub, date),
+		...failedPaymentOptions(sub, id)
+	});
+	return sent ? 1 : 0;
+}
+
+/**
+ * Day 14 of a failed payment: the notebook moves to the free plan (a team's space turns
+ * read-only) and D6 (D6T) says so. Nothing is deleted. Returns how many emails went.
+ */
+export async function endAfterFailedPayment(
+	sub: Subscription,
+	now: Date,
+	onlyUserId?: string
+): Promise<number> {
+	await endSubscription(sub.userId, 'payment_failed', now, null);
+	return sendBillingEmail(sub, 'D6', sub.paymentFailedAt ?? sub.updatedAt, now, onlyUserId);
+}
+
+/**
+ * Day 14 of a failed payment that Stripe runs: the subscription is cancelled in Stripe and
+ * its open invoice voided, so no later retry charges a plan that ended, then the plan ends
+ * here. When Stripe cannot be reached nothing changes, and the next tick tries again.
+ */
+async function endStripeAfterFailedPayment(
+	stripeSubscriptionId: string,
+	now: Date,
+	onlyUserId?: string
+): Promise<number> {
+	return withStripeLock(stripeSubscriptionId, async () => {
+		const [sub] = await db
+			.select()
+			.from(subscription)
+			.where(eq(subscription.stripeSubscriptionId, stripeSubscriptionId));
+		if (sub?.status !== 'past_due') return 0;
+		try {
+			await cancelStripeNow(stripeSubscriptionId);
+		} catch (err) {
+			logger.error({ err, stripeSubscriptionId }, 'stripe: day 14 cancellation failed');
+			return 0;
+		}
+		return endAfterFailedPayment(sub, now, onlyUserId);
+	});
 }
 
 /**
@@ -419,22 +604,22 @@ export async function runBillingTick(now = new Date(), userId?: string): Promise
 	let sent = 0;
 	/** `stamp` names the event the email is about, so it goes once per event. */
 	const send = async (sub: Subscription, id: EmailId, stamp: Date, date: Date) => {
-		if (isTeamOwnerId(sub.userId)) {
-			if (id in TEAM_VARIANT) {
-				const variant = TEAM_VARIANT[id as TeamBillingEmail];
-				sent += await sendTeamBillingEmail(sub, variant, stamp, date, userId);
-			}
-			return;
-		}
-		const key = `${id}:${stamp.toISOString()}`;
-		if (await sendFlowEmail(sub.userId, id, { key, params: datesOf(sub, date) })) sent++;
+		sent += await sendBillingEmail(sub, id, stamp, date, userId);
 	};
 
 	// Paid periods that came to their end: renew, end a cancelled plan, or start a pause.
+	// Stripe renews and ends its own subscriptions, and its webhooks write them.
 	const periodsDone = await db
 		.select()
 		.from(subscription)
-		.where(and(eq(subscription.status, 'active'), lte(subscription.periodEnd, now), own));
+		.where(
+			and(
+				eq(subscription.status, 'active'),
+				lte(subscription.periodEnd, now),
+				isNull(subscription.stripeSubscriptionId),
+				own
+			)
+		);
 	for (const sub of periodsDone) {
 		if (sub.cancelAtPeriodEnd) {
 			await endSubscription(sub.userId, 'cancelled', sub.periodEnd, sub.cancelReason);
@@ -497,8 +682,11 @@ export async function runBillingTick(now = new Date(), userId?: string): Promise
 		const failed = sub.paymentFailedAt ?? sub.updatedAt;
 		const deadline = graceEnd(failed);
 		if (now >= deadline) {
-			await endSubscription(sub.userId, 'payment_failed', now, null);
-			await send(sub, 'D6', failed, now);
+			if (sub.stripeSubscriptionId) {
+				sent += await endStripeAfterFailedPayment(sub.stripeSubscriptionId, now, userId);
+			} else {
+				sent += await endAfterFailedPayment(sub, now, userId);
+			}
 			continue;
 		}
 		for (const id of ['D3', 'D4', 'D5'] as const) {

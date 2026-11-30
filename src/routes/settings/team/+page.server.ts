@@ -32,11 +32,13 @@ import {
 	simulateTeamFailedPayment,
 	teamCheckout,
 	teamFor,
+	teamPaymentPageUrl,
 	teamPlans,
 	teamSeatAmount,
 	teamsEnabled,
 	TeamError
 } from '#lib/server/teams/teams.ts';
+import { STRIPE_PAGES, stripeEnabled } from '#lib/server/billing/stripe.ts';
 import {
 	checkoutAction,
 	leaveAction,
@@ -101,7 +103,10 @@ export const load: PageServerLoad = async ({ locals }) => {
 		checkout: teamCheckout(),
 		seatRange: seatRange(),
 		checkoutForm: await teamCheckoutForm(locals.user, mine),
-		devTools: devToolsEnabled,
+		// The development tool fails simulated renewals only; Stripe's are tested with its test clocks.
+		devTools: devToolsEnabled && !stripeEnabled(),
+		/** Checkouts go to Stripe's page, or are simulated. */
+		payments: stripeEnabled() ? ('stripe' as const) : ('simulated' as const),
 		team: mine,
 		seatChange,
 		members: members.map((mm) => ({ ...mm, you: mm.userId === userId })),
@@ -259,6 +264,14 @@ export const actions: Actions = {
 
 	retryPayment: async ({ locals }) => {
 		const me = userOf(locals);
+		let url: string | null;
+		try {
+			// With Stripe, an admin pays the open invoice, or confirms it, on Stripe's page.
+			url = await teamPaymentPageUrl(me.id);
+		} catch (err) {
+			return refused(err);
+		}
+		if (url) redirect(303, url, STRIPE_PAGES);
 		try {
 			await retryTeamPayment(me.id);
 		} catch (err) {

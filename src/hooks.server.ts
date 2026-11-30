@@ -25,6 +25,7 @@ import { closePostHog, postHogEnabled } from '#lib/server/posthog.ts';
 import { PUBLIC_SENTRY_DSN } from '$app/env/public';
 import { logOnlyMail } from '#lib/server/mail.ts';
 import { warnTeamsWithoutCheckout } from '#lib/server/teams/checkout-warning.ts';
+import { checkStripeConfig } from '#lib/server/billing/stripe-sync.ts';
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
@@ -79,6 +80,7 @@ export const init: ServerInit = async () => {
 		);
 	}
 	await warnTeamsWithoutCheckout();
+	checkStripeConfig();
 	if (EMAIL_SCHEDULER) startEmailScheduler();
 	shutDownOnSignal(
 		{

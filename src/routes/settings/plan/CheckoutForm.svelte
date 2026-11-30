@@ -16,24 +16,29 @@
 	import { Input } from '@ui-sdk/svelte/input';
 	import RadioCard from '#lib/components/ui/RadioCard.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import { leaveForStripe } from '#lib/billing/leave-for-stripe.ts';
 
-	/** Simulated checkout: collects what a real one would (name, country, optional VAT number). */
+	/**
+	 * The checkout: the name, country and optional VAT number, then Stripe's page for the card,
+	 * or a simulated payment where there is no Stripe.
+	 */
 	interface Props {
 		data: SuperValidated<Infer<typeof checkoutSchema>>;
 		plan: string;
+		payments: 'stripe' | 'simulated';
 	}
 
-	let { data, plan }: Props = $props();
+	let { data, plan, payments }: Props = $props();
 
 	const { form, errors, enhance, submitting } = superForm(
 		untrack(() => data),
-		{ resetForm: false, invalidateAll: true }
+		{ resetForm: false, invalidateAll: true, onResult: leaveForStripe }
 	);
 </script>
 
 <form method="POST" action="?/checkout" use:enhance class="flex flex-col gap-6">
 	<input type="hidden" name="plan" value={plan} />
-	<Alert kind="info">{m.plan_simulated()}</Alert>
+	<Alert kind="info">{payments === 'stripe' ? m.plan_checkout_stripe() : m.plan_simulated()}</Alert>
 	<FieldSet>
 		<FieldLegend>{m.plan_checkout_interval()}</FieldLegend>
 		<div class="grid max-w-choices gap-4 sm:grid-cols-2">

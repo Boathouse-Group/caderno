@@ -25,6 +25,7 @@
 	import type { DialogContentState } from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
 	import { askFirst, type Question } from '#lib/confirm.ts';
+	import { followToStripe } from '#lib/billing/leave-for-stripe.ts';
 	import { formatDate, formatDateTime } from '#lib/format.ts';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteName } from '#lib/notes/tree.ts';
@@ -306,7 +307,12 @@
 						<div class="flex flex-col gap-3" data-testid="team-billing">
 							{#if b.status === 'past_due' && b.graceEnd}
 								<Alert kind="error">{m.team_past_due({ date: formatDate(b.graceEnd) })}</Alert>
-								<form method="POST" action="?/retryPayment" use:kitEnhance>
+								{#if b.confirm}
+									<p class="text-lg" data-testid="team-billing-confirm">
+										{m.plan_payment_confirm()}
+									</p>
+								{/if}
+								<form method="POST" action="?/retryPayment" use:kitEnhance={followToStripe}>
 									<Button data-variant="primary" type="submit" data-testid="team-billing-retry">
 										{m.plan_retry()}
 									</Button>
@@ -333,6 +339,7 @@
 							creating={false}
 							seatRange={data.seatRange}
 							seatChange={data.seatChange}
+							payments={data.payments}
 						/>
 					{/if}
 				</Card>

@@ -348,20 +348,62 @@ export interface Checkout {
 export async function simulateCheckout(userId: string, input: Checkout): Promise<void> {
 	if (!checkoutPlans().includes(input.plan)) throw new Error(`Plan "${input.plan}" is not on sale`);
 	await db.transaction(async (tx) => {
-		await tx
-			.insert(billingProfile)
-			.values({ userId, name: input.name, country: input.country, vatNumber: input.vatNumber })
-			.onConflictDoUpdate({
-				target: billingProfile.userId,
-				set: {
-					name: input.name,
-					country: input.country,
-					vatNumber: input.vatNumber ?? null,
-					updatedAt: new Date()
-				}
-			});
+		await saveBillingProfile(tx, userId, input);
 		await setPlan(tx, userId, input.plan);
 	});
+}
+
+/**
+ * The person's billing details as the checkout collected them, with their Stripe customer
+ * when payments go through Stripe.
+ */
+export async function saveBillingProfile(
+	q: Pick<typeof db, 'insert'>,
+	userId: string,
+	input: Omit<Checkout, 'plan'> & { stripeCustomerId?: string }
+): Promise<void> {
+	const customer = input.stripeCustomerId ? { stripeCustomerId: input.stripeCustomerId } : {};
+	await q
+		.insert(billingProfile)
+		.values({
+			userId,
+			name: input.name,
+			country: input.country,
+			vatNumber: input.vatNumber,
+			...customer
+		})
+		.onConflictDoUpdate({
+			target: billingProfile.userId,
+			set: {
+				name: input.name,
+				country: input.country,
+				vatNumber: input.vatNumber ?? null,
+				...customer,
+				updatedAt: new Date()
+			}
+		});
+}
+
+/**
+ * Stripe says the person's subscription started: the billing details and the plan, in the
+ * transaction that starts the subscription. A plan set by hand ends here, as at any checkout.
+ */
+export async function recordPaidCheckout(
+	q: Pick<typeof db, 'insert'>,
+	userId: string,
+	input: Checkout & { stripeCustomerId: string }
+): Promise<void> {
+	await saveBillingProfile(q, userId, input);
+	await setPlan(q, userId, input.plan);
+}
+
+/** The person's Stripe customer, created at their first checkout through Stripe. */
+export async function stripeCustomerOf(userId: string): Promise<string | null> {
+	const [row] = await db
+		.select({ id: billingProfile.stripeCustomerId })
+		.from(billingProfile)
+		.where(eq(billingProfile.userId, userId));
+	return row?.id ?? null;
 }
 
 /** Back to the default plan. Nothing is deleted: notes beyond the limit stay readable and editable. */

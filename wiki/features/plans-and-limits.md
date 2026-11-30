@@ -40,7 +40,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 - **History:** versions older than the plan's window are kept but not listed or restorable.
 - **Invitations:** each new account that arrives through the person's invite link (`/convite/<code>`, a 30-day cookie) or through a folder they shared counts once and adds notes up to the ceiling.
 - **Plan page** (`/settings/plan`): one plan card with the plan, usage bars, history window and the billing of a paid plan, then the person's team, then the ways up in the same card: "Move to Personal" with the simulated checkout (monthly or yearly, name, two-letter country, optional VAT number) for plans with `checkout`, and "Move to Team", whose button opens the team's trial and purchase in a window (`?team` shows them on the page without JavaScript). A member of a team sees the team in the card and can leave it there; an admin gets a link to the Team tab ([teams](teams.md), [decision 0067](../decisions/0067-team-offer-on-the-plan-page-and-a-team-tab-for-admins.md)). The invite link has its card below. On a self-hosted install the card says there are no limits and holds the team, or "Create a team" where the instance allows it. Going back to the default plan goes through the cancellation page and deletes nothing.
-- Prices are not in the repository. The hosted pricing file (`PRICING_CONFIG`) holds a `currency` and, per plan id, `month` and `year` amounts as numbers (for `team`, of one person) and an optional `vatIncluded`. The pricing page and the seat adjustment of the team checkout read the same entry ([decision 0053](../decisions/0053-pricing-page-four-plans-and-amounts-in-configuration.md)); the team minimum and trial are not repeated there. An optional `comparison` key in the same file holds the other products' public prices for the comparison page and is validated on its own: when it is malformed only the comparison's prices section is hidden, and the plans' prices stay ([decision 0127](../decisions/0127-the-comparison-with-the-app-tested-in-chatgpt.md)). Inside it, Basic Memory's entry (`products.basicmemory`, with an optional `year` and `free.trialDays`) is optional, so a file without it keeps the other products' prices (same decision).
+- Prices are not in the repository. The hosted pricing file (`PRICING_CONFIG`) holds a `currency` and, per plan id, `month` and `year` amounts as numbers (for `team`, of one person), an optional `vatIncluded` and, for payments through Stripe, an optional `stripeProduct` ([decision 0129](../decisions/0129-payments-through-stripe-billing.md)). The pricing page and the seat adjustment of the team checkout read the same entry ([decision 0053](../decisions/0053-pricing-page-four-plans-and-amounts-in-configuration.md)); the team minimum and trial are not repeated there. An optional `comparison` key in the same file holds the other products' public prices for the comparison page and is validated on its own: when it is malformed only the comparison's prices section is hidden, and the plans' prices stay ([decision 0127](../decisions/0127-the-comparison-with-the-app-tested-in-chatgpt.md)). Inside it, Basic Memory's entry (`products.basicmemory`, with an optional `year` and `free.trialDays`) is optional, so a file without it keeps the other products' prices (same decision).
 - **Shared folders** count every share the owner keeps, a declined one included, until the owner stops it ([decision 0050](../decisions/0050-share-acceptance-as-built.md)).
 
 ### Reasonable-use storage cap (decided 2026-11-27, product owner; built by engineering)
@@ -87,12 +87,25 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 
 ### Payments
 
-- For now payments are simulated and no payment keys exist in the project.
+- **Stripe, in test mode** ([decision 0129](../decisions/0129-payments-through-stripe-billing.md)). With `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET`, checkouts go to Stripe Checkout and Stripe Billing runs the subscriptions: renewals, payment retries, the bank's confirmation (SCA) and the proration of seat changes. Stripe's webhooks write the same `subscription` states, and flow D sends the same emails. The amounts come from `PRICING_CONFIG` inline, with the Stripe product of each plan (`stripeProduct`) from the same file. A live key stops the start; live payments and open sign-ups are the rest of [#14](https://github.com/Boathouse-Group/caderno/issues/14).
+- **Without the keys** (self-hosted, CI, the end-to-end tests) payments are simulated as described below, with the development tools.
 - **Checkout off (the hosted service before payments).** Every simulated charge is off by configuration alone, and the pricing page still shows the amounts of `PRICING_CONFIG` ([decision 0077](../decisions/0077-team-checkout-by-configuration.md)): `checkout` absent or `false` on every plan (the plan page then offers no "Move to Personal" and the pricing page's button opens the notebook) and under `teams` (no team can be started, not even a trial; the pricing page's team card and `/equipas` lead to the business contact, [decision 0080](../decisions/0080-no-team-trial-without-the-team-checkout.md)), and `DEV_TOOLS` unset or `off`. Renewals, "Try the payment again" and "Resume now" need a subscription, which only a checkout starts, and a failed payment comes only from the development tools. With all of them off, nothing in the app collects billing data.
-- A payment provider (Stripe) comes later. Tracked in [#14](https://github.com/Boathouse-Group/caderno/issues/14).
-- Checkout collects the name, the country and an optional VAT number, and monthly or yearly billing.
+- Checkout collects the name, the country and an optional VAT number, and monthly or yearly billing. With Stripe they go on the Stripe customer (the country as its address, the VAT number as an `eu_vat` tax ID), automatic tax stays off, and the card is entered on Stripe's page. One running Stripe subscription per account.
+
+### Paid plans through Stripe (decided 2026-11-30, owner; built by engineering)
+
+[Decision 0129](../decisions/0129-payments-through-stripe-billing.md); code in `src/lib/server/billing/stripe.ts` and `stripe-sync.ts`, webhooks at `/stripe/webhook`.
+
+- **Period and renewal.** Stripe's period end is the plan's; Stripe renews, and the billing clock leaves the row alone.
+- **Failed payment.** Stripe retries the charge. The plan is `past_due` from the first failure, with D3, D4 and D5 on days 0, 3 and 7, whose button opens Stripe's page for the open invoice. A payment that waits for the bank's confirmation (SCA) gets D3's `confirm` variant, and the plan page says that the bank asks for a confirmation. "Try the payment again" opens Stripe's page. A payment made there brings the plan back. On day 14 the clock cancels the subscription in Stripe, voids its open invoice and moves the notebook to the free plan with D6.
+- **Cancellation** sets the cancellation at the period's end in Stripe ("Keep my plan" takes it back); Stripe ends the subscription then, and its webhook moves the notebook to the free plan. A past-due plan is cancelled at once. **Yearly billing instead** charges the year now, less the unused part of the month, and starts a yearly period.
+- **No pause** for a Stripe subscription: the cancellation page offers it only for simulated billing.
+- **Account deletion** (the settings, the Admin tab or the operator script) cancels the account's Stripe subscription and that of a team of one that goes with it; the script's dry run lists them.
+- **Cards only**, set by the app on Checkout and on each subscription's invoices, whatever the Stripe dashboard enables.
 
 ### Paid plans and their simulated billing (engineering, 2026-11-26)
+
+Without Stripe keys. With them, see "Paid plans through Stripe" above.
 
 [Decision 0031](../decisions/0031-simulated-billing-state.md); code in `src/lib/server/billing/subscription.ts`, emails in flow D ([emails](emails.md)).
 
@@ -117,7 +130,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 
 Answered in the behaviour above: notes in a shared folder count for its owner, versions older than the window are kept but cannot be restored, and the connector and flow C warn before the limit. Still open:
 
-- The payment provider (Stripe, after v1), tracked in [#14](https://github.com/Boathouse-Group/caderno/issues/14).
+- Live payments and open sign-ups, the second half of [#14](https://github.com/Boathouse-Group/caderno/issues/14). Payments through Stripe work in test mode ([decision 0129](../decisions/0129-payments-through-stripe-billing.md)).
 
 ## Related
 

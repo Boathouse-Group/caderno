@@ -6,10 +6,30 @@ import {
 	parsePostHogKey,
 	POSTHOG_EU_HOST,
 	parseRateLimits,
+	parseStripeKey,
+	parseStripeWebhookSecret,
 	parseTrustedProxies,
 	supportEmail,
 	variables
 } from './env';
+
+describe('STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET', () => {
+	it('accept test-mode keys only, and refuse live keys at start', () => {
+		expect(parseStripeKey(undefined)).toBeUndefined();
+		expect(parseStripeKey('')).toBeUndefined();
+		expect(parseStripeKey('sk_test_abc123')).toBe('sk_test_abc123');
+		expect(parseStripeKey('rk_test_abc123')).toBe('rk_test_abc123');
+		expect(() => parseStripeKey('sk_live_abc123')).toThrow('live keys are refused');
+		expect(() => parseStripeKey('rk_live_abc123')).toThrow('live keys are refused');
+		expect(() => parseStripeKey('pk_test_abc123')).toThrow('test-mode key');
+	});
+
+	it('takes a webhook signing secret', () => {
+		expect(parseStripeWebhookSecret(undefined)).toBeUndefined();
+		expect(parseStripeWebhookSecret('whsec_abc123')).toBe('whsec_abc123');
+		expect(() => parseStripeWebhookSecret('abc')).toThrow('whsec_');
+	});
+});
 
 describe('PUBLIC_SENTRY_DSN', () => {
 	it('is a public variable read at run time, never inlined into the build', () => {

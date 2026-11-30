@@ -373,8 +373,9 @@ export const subscriptionStatus = pgEnum('subscription_status', [
 ]);
 
 /**
- * The simulated billing of a person's paid plan (there is no payment provider yet): its
- * period, a failed payment, a cancellation, a pause and its end. Flow D reads it.
+ * The billing of a paid plan, a person's or a paid team's: its period, a failed payment, a
+ * cancellation, a pause and its end. Flow D reads it. Simulated without Stripe; with Stripe,
+ * its webhooks write the same states (decision 0129).
  */
 export const subscription = pgTable('subscription', {
 	userId: text('user_id')
@@ -397,7 +398,20 @@ export const subscription = pgTable('subscription', {
 	endedAt: timestamp('ended_at', { withTimezone: true }),
 	/** `cancelled` or `payment_failed`. */
 	endReason: text('end_reason'),
+	/** The Stripe subscription that runs this billing; null for simulated billing. */
+	stripeSubscriptionId: text('stripe_subscription_id').unique(),
+	/** Stripe's page where the open invoice of a failed payment is paid or confirmed. */
+	paymentUrl: text('payment_url'),
+	/** The failed payment waits for the person to confirm it with their bank (SCA). */
+	paymentActionRequired: boolean('payment_action_required').notNull().default(false),
 	...timestamps
+});
+
+/** Stripe events already handled, so a retried or repeated delivery changes nothing. */
+export const stripeEvent = pgTable('stripe_event', {
+	id: text('id').primaryKey(),
+	type: text('type').notNull(),
+	processedAt: timestamp('processed_at', { withTimezone: true }).notNull().defaultNow()
 });
 
 export interface EmailIssueText {
@@ -419,7 +433,7 @@ export const emailIssue = pgTable('email_issue', {
 	sent: integer('sent').notNull().default(0)
 });
 
-/** Data collected at (simulated) checkout. */
+/** Data collected at checkout. */
 export const billingProfile = pgTable('billing_profile', {
 	userId: text('user_id')
 		.primaryKey()
@@ -427,6 +441,8 @@ export const billingProfile = pgTable('billing_profile', {
 	name: text('name').notNull(),
 	country: text('country').notNull(),
 	vatNumber: text('vat_number'),
+	/** The Stripe customer of this account (a person, or the account that owns a team space). */
+	stripeCustomerId: text('stripe_customer_id').unique(),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 

@@ -77,6 +77,7 @@
 					creating
 					seatRange={offer.seatRange}
 					action={action('teamCheckout')}
+					payments={offer.payments}
 				/>
 			</section>
 		{/if}

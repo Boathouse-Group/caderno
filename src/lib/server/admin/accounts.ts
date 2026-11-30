@@ -2,6 +2,7 @@ import { and, asc, count, eq, gt, ne, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { connection, session, user, userSuspension } from '#lib/server/db/schema.ts';
 import { revokeAllConnectionsIn } from '#lib/server/connections.ts';
+import { cancelStripeAfterDeletion } from '#lib/server/billing/subscription.ts';
 import { countNotes, getPlan, storedBytes } from '#lib/server/plans/plans.ts';
 import { TEAM_OWNER_ID_PREFIX } from '#lib/server/teams/state.ts';
 import {
@@ -216,8 +217,9 @@ export async function deleteAccountByAdmin(
 	if (typedEmail.trim().toLowerCase() !== account.email.toLowerCase()) {
 		throw new AccountActionRefused('email_mismatch');
 	}
+	let stripeSubscriptions: string[];
 	try {
-		await deleteAccount(db.$client, account.email, {
+		({ stripeSubscriptions } = await deleteAccount(db.$client, account.email, {
 			actor: { actorId },
 			record: (tx, plan) =>
 				tx`insert into admin_action (actor_id, action, target_user_id, details)
@@ -225,7 +227,7 @@ export async function deleteAccountByAdmin(
 						notes: plan.deletes.notes + plan.deletes.notesInBin,
 						connections: plan.deletes.connections
 					})}::jsonb)`
-		});
+		}));
 	} catch (err) {
 		if (!(err instanceof AccountDeletionError)) throw err;
 		if (err.code === 'refused' && err.plan?.refusals.length) {
@@ -234,4 +236,5 @@ export async function deleteAccountByAdmin(
 		}
 		throw new AccountActionRefused(err.code === 'ambiguous' ? 'ambiguous' : 'not_found');
 	}
+	await cancelStripeAfterDeletion(stripeSubscriptions);
 }

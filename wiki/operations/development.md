@@ -126,9 +126,21 @@ Never point a development instance at a real mail server.
 Under `pnpm dev` (and in a build only with `DEV_TOOLS=on`, as CI sets for the end-to-end tests) two tools help test the timed emails ([emails](../features/emails.md)). `DEV_TOOLS` is `on` or `off`; any other value, `false` included, stops the start.
 
 - `POST /dev/email-tick`, signed in, runs the email scheduler now, or as if it were the moment in a JSON body `{ "at": "2026-11-30T08:31:00Z" }` (for the Monday weekly summary). With `at` it only acts on your own account and the teams you administer. Move other dates in the database first, as the end-to-end tests do.
-- "Simulate a failed payment" on `/settings/plan` for a paid plan, which starts flow D, and on `/settings/team` for admins of a paid team, which starts its team variants (D3T to D6T).
+- "Simulate a failed payment" on `/settings/plan` for a paid plan, which starts flow D, and on `/settings/team` for admins of a paid team, which starts its team variants (D3T to D6T). Simulated billing only: hidden for a subscription Stripe runs.
 
 To send an issue of an opt-in list, see flow H on the [emails](../features/emails.md) page.
+
+## Payments with the Stripe sandbox
+
+Without Stripe keys billing is simulated, as in CI and the unit tests (which set no Stripe client, whatever `.env` holds). To try real payments, in test mode only ([decision 0129](../decisions/0129-payments-through-stripe-billing.md)):
+
+1. In the Stripe sandbox, create one product per plan sold (the Personal plan and the Team plan) and put their ids in the private pricing file as `stripeProduct`, next to the amounts. Never in the repository.
+2. Put a test-mode secret key in the git-ignored `.env` as `STRIPE_SECRET_KEY`. A live key stops the start.
+3. Install the Stripe CLI and forward the webhooks to the dev server, with the key from the environment and the output kept free of secrets: `stripe listen --api-key "$STRIPE_SECRET_KEY" --forward-to https://localhost:5190/stripe/webhook --skip-verify --events checkout.session.completed,customer.subscription.created,customer.subscription.updated,customer.subscription.deleted,invoice.paid,invoice.payment_failed,invoice.payment_action_required`. Its signing secret is the same for the device and account; put it in `.env` as `STRIPE_WEBHOOK_SECRET`. Restart the dev server after changing either.
+4. Pay on Checkout with Stripe's test cards (`4242 4242 4242 4242`, any future date and code).
+5. To move a subscription through time, give its customer a test clock before the checkout (create the clock and a customer on it, then set `billing_profile.stripe_customer_id` of the account to that customer; the checkout reuses it) and advance the clock. A renewal fails with the test payment method `pm_card_chargeCustomerFail` as the subscription's default, and waits for the bank with `pm_card_authenticationRequired`. The email scheduler sends D3 within a minute, to MailPit.
+
+The billing clock runs inside the email scheduler, which starts with the server: code changes to billing reach it only after a restart, while pages and webhooks take them at once.
 
 ## Demo account
 

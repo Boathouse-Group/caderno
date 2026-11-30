@@ -2,6 +2,8 @@ import { error, fail, redirect, type RequestEvent } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import type { Proration } from '#lib/billing/proration.ts';
+import { getLocale } from '#lib/paraglide/runtime.js';
+import { STRIPE_PAGES, stripeEnabled } from '#lib/server/billing/stripe.ts';
 import {
 	teamCheckoutSchema,
 	teamInvitationSchema,
@@ -16,6 +18,7 @@ import {
 	leaveTeam,
 	mayCreateTeam,
 	seatRange,
+	stripeTeamCheckout,
 	teamCheckout,
 	teamFor,
 	teamPlans,
@@ -74,6 +77,8 @@ export async function teamOffer(user: User) {
 		plans: teamPlans(),
 		/** The team plan can be bought here; without it the page shows no offer (`teamOffered`). */
 		checkout: teamCheckout(),
+		/** Checkouts go to Stripe's page, or are simulated. */
+		payments: stripeEnabled() ? ('stripe' as const) : ('simulated' as const),
 		seatRange: seatRange(),
 		/** The trial's terms, or null where there is no trial to start. */
 		trial: teamTrialTerms(),
@@ -140,6 +145,35 @@ export async function checkoutAction({ request, locals }: RequestEvent, then?: s
 		vatNumber: form.data.vatNumber || undefined,
 		interval: form.data.interval
 	};
+	if (stripeEnabled()) {
+		let result: Awaited<ReturnType<typeof stripeTeamCheckout>>;
+		try {
+			const locale = getLocale() === 'en' ? ('en' as const) : ('pt-pt' as const);
+			const payer = { id: me.id, email: me.email, locale };
+			result = await stripeTeamCheckout(payer, {
+				teamName: form.data.teamName,
+				seats: form.data.seats,
+				billing
+			});
+		} catch (err) {
+			if (err instanceof TeamError) {
+				return setError(form, err.code === 'seats' ? 'seats' : 'teamName', err.code);
+			}
+			throw err;
+		}
+		// Stripe Checkout, or Stripe's page for the open invoice of a failed payment.
+		if ('url' in result) redirect(303, result.url, STRIPE_PAGES);
+		if (result.proration) {
+			const interval = (await teamFor(me.id))?.billing?.interval ?? 'month';
+			return message<CheckoutMessage>(form, {
+				kind: 'seats',
+				seats: form.data.seats,
+				proration: result.proration,
+				currency: teamSeatAmount(interval)?.currency ?? null
+			});
+		}
+		return message<CheckoutMessage>(form, { kind: 'paid' });
+	}
 	try {
 		if (await teamFor(me.id)) {
 			const { proration } = await checkoutTeam(me.id, { seats: form.data.seats, billing });

@@ -18,6 +18,7 @@
 	import RadioCard from '#lib/components/ui/RadioCard.svelte';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import { prorateSeats } from '#lib/billing/proration.ts';
+	import { leaveForStripe } from '#lib/billing/leave-for-stripe.ts';
 	import { formatDate } from '#lib/format.ts';
 	import { seatsHintShown } from '#lib/teams.ts';
 	import type { CheckoutMessage } from './+page.server';
@@ -32,7 +33,10 @@
 		seatAmount: { amount: number; currency: string } | null;
 	}
 
-	/** Simulated checkout of the team plan: a new team (with its name), or the seats of the current one. */
+	/**
+	 * Checkout of the team plan: a new team (with its name), or the seats of the current one. A
+	 * new paid period goes to Stripe's page, or is simulated where there is no Stripe.
+	 */
 	interface Props {
 		data: SuperValidated<Infer<typeof teamCheckoutSchema>, CheckoutMessage>;
 		creating: boolean;
@@ -40,13 +44,21 @@
 		seatChange?: SeatChangeInfo | null;
 		/** The form action, `?/checkout` unless given. */
 		action?: string;
+		payments: 'stripe' | 'simulated';
 	}
 
-	let { data, creating, seatRange, seatChange = null, action = '?/checkout' }: Props = $props();
+	let {
+		data,
+		creating,
+		seatRange,
+		seatChange = null,
+		action = '?/checkout',
+		payments
+	}: Props = $props();
 
 	const { form, errors, enhance, submitting, message } = superForm(
 		untrack(() => data),
-		{ resetForm: false, invalidateAll: true }
+		{ resetForm: false, invalidateAll: true, onResult: leaveForStripe }
 	);
 
 	/** The adjustment the seats on the form would bring, shown before the person confirms. */
@@ -68,7 +80,12 @@
 </script>
 
 <form method="POST" {action} use:enhance class="flex flex-col gap-6">
-	<Alert kind="info">{m.plan_simulated()}</Alert>
+	{#if payments === 'simulated'}
+		<Alert kind="info">{m.plan_simulated()}</Alert>
+	{:else if !seatChange}
+		<!-- A change of seats is charged on the card the team pays with, with no page of its own. -->
+		<Alert kind="info">{m.plan_checkout_stripe()}</Alert>
+	{/if}
 	{#if $message?.kind === 'paid'}
 		<Alert kind="success">{m.team_paid()}</Alert>
 	{:else if $message?.kind === 'seats'}

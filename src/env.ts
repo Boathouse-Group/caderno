@@ -165,6 +165,32 @@ export function parsePostHogHost(value: string | undefined): string {
 	return url.origin;
 }
 
+/**
+ * STRIPE_SECRET_KEY: unset or empty (simulated billing), or a Stripe test-mode key, secret
+ * (`sk_test_…`) or restricted (`rk_test_…`). A live key stops the start: live payments wait
+ * for a later decision (decision 0129).
+ */
+export function parseStripeKey(value: string | undefined): string | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	const key = value.trim();
+	if (/^(sk|rk)_live_/.test(key)) {
+		throw new Error('STRIPE_SECRET_KEY: live keys are refused; use a test-mode key');
+	}
+	if (!/^(sk|rk)_test_[A-Za-z0-9]+$/.test(key)) {
+		throw new Error('STRIPE_SECRET_KEY must be a Stripe test-mode key, sk_test_… or rk_test_…');
+	}
+	return key;
+}
+
+/** STRIPE_WEBHOOK_SECRET: unset or empty, or the signing secret of a webhook endpoint, `whsec_…`. */
+export function parseStripeWebhookSecret(value: string | undefined): string | undefined {
+	if (value === undefined || value.trim() === '') return undefined;
+	if (!/^whsec_[A-Za-z0-9]+$/.test(value.trim())) {
+		throw new Error('STRIPE_WEBHOOK_SECRET must be a webhook signing secret, whsec_…');
+	}
+	return value.trim();
+}
+
 /** SUPPORT_EMAIL: an email address, or empty for none. */
 export const supportEmail = z.preprocess(
 	(value: string | undefined) => value || undefined,
@@ -289,6 +315,16 @@ export const variables = defineEnvVars({
 		description:
 			"Optional JSON file with the public prices: a currency and, per plan, the amounts of a month and a year and whether they include VAT, and optionally the other products' prices for the comparison page under `comparison` (see config/pricing.example.json). Without it the pricing page shows the plans without prices, and the comparison page has no prices section.",
 		schema: optionalString
+	},
+	STRIPE_SECRET_KEY: {
+		description:
+			'Optional. A Stripe test-mode API key (`sk_test_…` or `rk_test_…`): checkouts, renewals, failed payments and seat changes go through Stripe Billing, with the product of each plan from `stripeProduct` in PRICING_CONFIG. Needs STRIPE_WEBHOOK_SECRET. A live key stops the start. Unset: billing is simulated, as on a self-hosted install.',
+		schema: parseStripeKey
+	},
+	STRIPE_WEBHOOK_SECRET: {
+		description:
+			'Signing secret (`whsec_…`) of the Stripe webhook endpoint that sends events to `/stripe/webhook`. Required with STRIPE_SECRET_KEY; the start stops when one is set without the other.',
+		schema: parseStripeWebhookSecret
 	},
 	CONTACT_EMAIL: {
 		description:

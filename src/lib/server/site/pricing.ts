@@ -12,6 +12,17 @@ const planPriceSchema = z.object({
 	vatIncluded: z.boolean().optional()
 });
 
+/**
+ * A plan of the hosted service: its amounts and, with Stripe, the Stripe product its checkout
+ * charges for. The amounts go to Stripe inline, so no Stripe price is kept anywhere.
+ */
+const planEntrySchema = planPriceSchema.extend({
+	stripeProduct: z
+		.string()
+		.regex(/^prod_[A-Za-z0-9]+$/)
+		.optional()
+});
+
 /** ISO 4217 code, such as "EUR". */
 const currencySchema = z
 	.string()
@@ -65,7 +76,7 @@ const comparisonSchema = z.object({
 const pricingSchema = z.object({
 	currency: currencySchema,
 	/** Per plan id of PLANS_CONFIG; the team plan is `team`. A plan left out shows no price. */
-	plans: z.record(z.string(), planPriceSchema),
+	plans: z.record(z.string(), planEntrySchema),
 	/**
 	 * The comparison page's prices, checked on their own by `parseComparison`: a malformed key
 	 * must not take the plans' prices down. Unset: the comparison page shows no prices.

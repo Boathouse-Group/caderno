@@ -5,6 +5,7 @@ import { db } from '#lib/server/db/index.ts';
 import { layout } from '#lib/server/emails.ts';
 import { formatDateTime, type Locale } from '#lib/server/emails/send.ts';
 import { logger } from '#lib/server/logger.ts';
+import { cancelStripeAfterDeletion } from '#lib/server/billing/subscription.ts';
 import { sendMail } from '#lib/server/mail.ts';
 import {
 	AccountDeletionError,
@@ -88,8 +89,9 @@ export async function deleteOwnAccount(
 	if (typedEmail.trim().toLowerCase() !== person.email.trim().toLowerCase()) {
 		throw new OwnDeletionRefused('email_mismatch');
 	}
+	let deleted: AccountDeletionPlan;
 	try {
-		return await deleteAccount(db.$client, person.email, {
+		deleted = await deleteAccount(db.$client, person.email, {
 			actor: { actorId: null, by: 'owner' },
 			record: async (tx, plan) => {
 				// The email finds exactly one account; it must be the one signed in.
@@ -114,6 +116,8 @@ export async function deleteOwnAccount(
 		if (err.code === 'ambiguous') throw new OwnDeletionRefused('ambiguous', ['ambiguous']);
 		throw new OwnDeletionRefused('not_found');
 	}
+	await cancelStripeAfterDeletion(deleted.stripeSubscriptions);
+	return deleted;
 }
 
 /** The service email that confirms the deletion to the address the account had. */

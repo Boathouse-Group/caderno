@@ -83,6 +83,11 @@ export interface AccountDeletionPlan {
 	keeps: Record<keyof typeof KEPT, number>;
 	/** Cases that need a decision: while there is one, nothing is deleted. */
 	refusals: Refusal[];
+	/**
+	 * Running Stripe subscriptions that go with the account: its own, and that of a team where
+	 * it is the only member. The caller cancels them in Stripe after the deletion.
+	 */
+	stripeSubscriptions: string[];
 }
 
 export class AccountDeletionError extends Error {
@@ -165,6 +170,17 @@ async function soloTeamOf(sql: Sql, id: string): Promise<SoloTeam | null> {
 		where m.user_id = ${id}
 			and (select count(*) from team_member a where a.team_id = t.id) = 1`;
 	return row ?? null;
+}
+
+/** The running Stripe subscriptions of the account and of its team of one (decision 0129). */
+async function stripeSubscriptionsOf(sql: Sql, id: string): Promise<string[]> {
+	const solo = await soloTeamOf(sql, id);
+	const rows = await sql<{ id: string }[]>`
+		select stripe_subscription_id as id from subscription
+		where stripe_subscription_id is not null and status <> 'ended'
+			and user_id in (${id}, ${solo?.ownerId ?? id})
+		order by stripe_subscription_id`;
+	return rows.map((r) => r.id);
 }
 
 /** The account's folders that other people accepted, and how many people accepted them. */
@@ -356,7 +372,12 @@ async function refusalsFor(sql: Sql, id: string): Promise<Refusal[]> {
 export async function planAccountDeletion(sql: Sql, email: string): Promise<AccountDeletionPlan> {
 	const account = await findAccount(sql, email, false);
 	const counts = await countsFor(sql, account.id, account.email);
-	return { account, ...counts, refusals: await refusalsFor(sql, account.id) };
+	return {
+		account,
+		...counts,
+		refusals: await refusalsFor(sql, account.id),
+		stripeSubscriptions: await stripeSubscriptionsOf(sql, account.id)
+	};
 }
 
 /**
@@ -397,7 +418,8 @@ async function deleteInTransaction(
 	const plan: AccountDeletionPlan = {
 		account,
 		...(await countsFor(tx, id, account.email)),
-		refusals: await refusalsFor(tx, id)
+		refusals: await refusalsFor(tx, id),
+		stripeSubscriptions: await stripeSubscriptionsOf(tx, id)
 	};
 	if (plan.refusals.length > 0) {
 		throw new AccountDeletionError('refused', 'The account needs a decision first.', plan);
@@ -415,7 +437,7 @@ async function deleteInTransaction(
 	await tx`delete from verification where ${signInRowIsTheirs(tx, em)}`;
 	await tx`delete from rate_limit where ${counterKeyIsTheirs(tx, id, em)}`;
 	// A team of one goes with its space's own account: the space, its notes, its invitations,
-	// its audit log and its simulated subscription and billing all reference that account.
+	// its audit log and its subscription and billing all reference that account.
 	const solo = await soloTeamOf(tx, id);
 	if (solo) await tx`delete from "user" where id = ${solo.ownerId}`;
 	// Every other team logs that the person left, with the name and email copied in.
@@ -504,6 +526,10 @@ export function formatPlan(plan: AccountDeletionPlan): string {
 	lines.push('Kept:');
 	for (const [key, label] of Object.entries(KEPT)) {
 		lines.push(`  ${String(plan.keeps[key as keyof typeof KEPT]).padStart(6)}  ${label}`);
+	}
+	if (plan.stripeSubscriptions.length > 0) {
+		lines.push('Stripe subscriptions cancelled after the deletion:');
+		for (const id of plan.stripeSubscriptions) lines.push(`  - ${id}`);
 	}
 	if (plan.refusals.length > 0) {
 		lines.push('Refused, needs a decision first:');

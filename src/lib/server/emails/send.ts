@@ -211,6 +211,10 @@ export interface SendOptions {
 	/** Plain links under the text (notes to pick up again). The email keeps one button. */
 	links?: Link[];
 	content?: (locale: Locale) => WrittenContent;
+	/** An absolute address for the button instead of the email's own page. */
+	actionUrl?: string;
+	/** Texts of a variant of the email: `email_<id>_<variant>_*` instead of `email_<id>_*`. */
+	variant?: string;
 }
 
 /**
@@ -286,12 +290,12 @@ export async function sendFlowEmailResult(
 			unsubscribe
 		});
 	} else {
-		const lower = id.toLowerCase();
+		const lower = opts.variant ? `${id.toLowerCase()}_${opts.variant}` : id.toLowerCase();
 		const title = text(`email_${lower}_title`, params, locale);
 		const lines = text(`email_${lower}_body`, params, locale).split('\n').filter(Boolean);
 		const action = {
 			label: text(`email_${lower}_action`, params, locale),
-			url: absoluteUrl(actionPath(id, params))
+			url: opts.actionUrl ?? absoluteUrl(actionPath(id, params))
 		};
 		subject = text(`email_${lower}_subject`, params, locale);
 		plain = [
