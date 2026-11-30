@@ -1537,3 +1537,11 @@ Issue #45, same review. A refresh of the notes view erased text being typed: the
 Tests: `tests/e2e/notes-refresh.e2e.ts`.
 
 Pages: [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] fix | The notes stamp covers favourites, the recycle bin and share invitations
+
+Issue #45, after a review. `/notes` and the recycle bin reload with the stamp, but a new share invitation for the person, a favourite set in another tab and a change in the recycle bin (a purge in particular) did not move it. The stamp now adds a hash of the person's favourites counted only through notes they can see in each part, a hash of the notes in their recycle bin, and a hash of the shares waiting for their answer outside private folders. The layout starts the stamp first and awaits it with the lists, which leaves a window of a few milliseconds in which a write can show only at the next change (noted in the decision's consequences).
+
+Tests: `src/lib/server/notes/stamp.spec.ts`.
+
+Pages: [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [notes and folders](features/notes-and-folders.md).

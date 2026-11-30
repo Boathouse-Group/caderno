@@ -3,7 +3,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
-import { user } from '#lib/server/db/schema.ts';
+import { favourite, user } from '#lib/server/db/schema.ts';
+import { setFavourite } from '#lib/server/notes/favourites.ts';
+import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
+import { acceptShare, createShare, declineShare } from '#lib/server/sharing/sharing.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
 import { siteScope } from './scope';
@@ -98,6 +101,86 @@ describe('the stamp of one’s own notebook', () => {
 	});
 });
 
+describe('the stamp of the person’s favourites, recycle bin and invitations', () => {
+	it('changes when a favourite is set or removed, in this tab or another', async () => {
+		const me = await createUser('Ana');
+		await ws.writeNote(siteScope(me), 'Casa.md', 'x');
+		await ws.writeNote(siteScope(me), 'Obras.md', 'y');
+		expect(await changes(me, () => setFavourite(me, 'Casa.md', true))).toBe(true);
+		expect(await changes(me, () => setFavourite(me, 'Obras.md', true))).toBe(true);
+		expect(await changes(me, () => setFavourite(me, 'Casa.md', false))).toBe(true);
+		expect(await changes(me, () => setFavourite(me, 'Casa.md', false))).toBe(false);
+	});
+
+	it('does not change with someone else’s favourites', async () => {
+		const me = await createUser('Ana');
+		const other = await createUser('Rui');
+		await ws.writeNote(siteScope(other), 'Casa.md', 'x');
+		expect(await changes(me, () => setFavourite(other, 'Casa.md', true))).toBe(false);
+	});
+
+	it('changes when a note goes to the recycle bin, comes back or is removed for good', async () => {
+		const me = await createUser('Ana');
+		const site = siteScope(me);
+		await ws.writeNote(site, 'Casa.md', 'x');
+		await ws.writeNote(site, 'Obras.md', 'y');
+		expect(await changes(me, () => ws.deleteNote(site, 'Casa.md'))).toBe(true);
+		await ws.deleteNote(site, 'Obras.md');
+		const [first, second] = await listTrash(me);
+		expect(await changes(me, () => purgeFromTrash(me, first.id))).toBe(true);
+		expect(await changes(me, () => restoreFromTrash(me, second.id))).toBe(true);
+		expect(await changes(me, () => ws.deleteNote(site, second.path))).toBe(true);
+	});
+
+	it('does not change with the recycle bin of someone else', async () => {
+		const me = await createUser('Ana');
+		const other = await createUser('Rui');
+		await ws.writeNote(siteScope(other), 'Casa.md', 'x');
+		expect(await changes(me, () => ws.deleteNote(siteScope(other), 'Casa.md'))).toBe(false);
+	});
+
+	describe('a share waiting for an answer', () => {
+		let owner: string;
+		let me: string;
+		let folderId: string;
+		beforeEach(async () => {
+			owner = await createUser('Dono');
+			me = await createUser('Rui');
+			await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'plano');
+			folderId = (await service.folderIdsByPath(owner, ['Projetos']))[0];
+		});
+
+		it('changes when it arrives and when it is answered', async () => {
+			const email = await emailOf(me);
+			const invite = () => createShare({ ownerId: owner, folderId, email, access: 'read' });
+			let id = '';
+			expect(
+				await changes(me, async () => {
+					id = (await invite()).share.id;
+				})
+			).toBe(true);
+			expect(await changes(me, () => declineShare(me, id))).toBe(true);
+			expect(await changes(me, invite)).toBe(true);
+			expect(await changes(me, () => acceptShare(me, id))).toBe(true);
+		});
+
+		it('changes when the owner makes the folder private, which hides it', async () => {
+			await createShare({ ownerId: owner, folderId, email: await emailOf(me), access: 'read' });
+			expect(
+				await changes(me, () => service.setFolderFlags(owner, 'Projetos', { isPrivate: true }))
+			).toBe(true);
+		});
+
+		it('does not change for a share addressed to someone else or to an address with no account', async () => {
+			const email = await emailOf(await createUser('Eva'));
+			const invite = (to: string) => () =>
+				createShare({ ownerId: owner, folderId, email: to, access: 'read' });
+			expect(await changes(me, invite(email))).toBe(false);
+			expect(await changes(me, invite('sem.conta@example.com'))).toBe(false);
+		});
+	});
+});
+
 describe('the stamp through a share', () => {
 	let owner: string;
 	let reader: string;
@@ -158,6 +241,21 @@ describe('the stamp through a share', () => {
 		expect(await changes(owner, () => ws.writeNote(site, 'Pessoal/Diario.md', 'amanhã'))).toBe(
 			true
 		);
+	});
+
+	it('never changes with the owner’s writes to a favourite the reader can no longer see', async () => {
+		await share();
+		const site = siteScope(owner);
+		const secret = await ws.noteIdAt(site, 'Projetos/Segredo/Notas.md');
+		await db.insert(favourite).values({ userId: reader, noteId: secret });
+		expect(await changes(reader, () => ws.deleteNote(site, 'Projetos/Segredo/Notas.md'))).toBe(
+			false
+		);
+		// A favourite in the share itself counts.
+		const plan = await ws.noteIdAt(site, 'Projetos/Plano.md');
+		expect(
+			await changes(reader, () => db.insert(favourite).values({ userId: reader, noteId: plan }))
+		).toBe(true);
 	});
 
 	it('gives the open note’s version, and null once it is gone or out of reach', async () => {

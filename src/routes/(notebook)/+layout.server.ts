@@ -13,9 +13,10 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	depends(NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
-	// Taken before the lists: a change between the two shows at the next check.
-	const stamp = await notebookStamp(locals.user.id);
-	const [folders, notes] = await Promise.all([
+	// The stamp starts first and the three run together; a write inside those few milliseconds
+	// can show only at the next change.
+	const [stamp, folders, notes] = await Promise.all([
+		notebookStamp(locals.user.id),
 		listFolders(scope),
 		listNotes(scope, { limit: 500 })
 	]);
