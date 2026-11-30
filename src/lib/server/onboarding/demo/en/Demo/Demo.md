@@ -22,12 +22,12 @@ This note is the folder's MOC, its map of content. A MOC is the index note of a 
 
 ## Notes
 
-- [[Welcome]]: what {{app}} is, and how it differs from your assistant's own memory. - What {{app}} is, what it is for and how you work in it with your assistant.
-- [[Mermaid diagrams]]: diagrams written as text, and when they help. - How a few lines of text become a diagram, with examples.
-- [[Built-in skills]]: the skills every assistant gets, and how to add skills for everything. - The skills every assistant gets and what each one does.
-- [[How skills work]]: skills for one folder, and the Skills folder of a project. - Where a skill lives, what it applies to and how you write one.
-- [[Demo/Playbook|Playbook]]: the reading order for a new session on this folder. - The reading order that brings a new conversation about this folder up to the last one.
-- [[Demo/Skills/playbook|Skills/playbook]]: the folder skill that sends your assistant to the playbook. - Use at the start of every conversation about this folder.
+- [[Welcome]]: What {{app}} is, what it is for and how you work in it with your assistant.
+- [[Mermaid diagrams]]: How a few lines of text become a diagram, with examples.
+- [[Built-in skills]]: The skills every assistant gets and what each one does.
+- [[How skills work]]: Where a skill lives, what it applies to and how you write one.
+- [[Demo/Playbook|Playbook]]: The reading order that brings a new conversation about this folder up to the last one.
+- [[Demo/Skills/playbook|Skills/playbook]]: the folder skill that sends your assistant to the playbook.
 
 ## Where the work is
 

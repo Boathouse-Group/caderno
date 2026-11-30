@@ -22,12 +22,12 @@ Esta nota é o MOC da pasta, o seu mapa de conteúdos. Um MOC é a nota índice 
 
 ## Notas
 
-- [[Boas-vindas]]: o que é este caderno, e em que é diferente da memória do teu assistente. - O que é o {{app}}, para que serve e como trabalhas nele com o teu assistente.
-- [[Diagramas Mermaid]]: diagramas escritos em texto, e quando ajudam. - Como transformar umas linhas de texto num diagrama, com exemplos.
-- [[Skills incluídas]]: as skills que todos os assistentes recebem, e como acrescentar skills para tudo. - As skills que todos os assistentes recebem e o que cada uma faz.
-- [[Como funcionam as skills]]: skills para uma pasta, e a pasta Skills de um projeto. - Onde fica uma skill, a quem se aplica e como escreves uma.
-- [[Demo/Playbook|Playbook]]: a ordem de leitura de uma sessão nova sobre esta pasta. - A ordem de leitura que põe uma conversa nova sobre esta pasta ao nível da anterior.
-- [[Demo/Skills/playbook|Skills/playbook]]: a skill da pasta que manda o teu assistente para o playbook. - Usa no início de cada conversa sobre esta pasta.
+- [[Boas-vindas]]: O que é o {{app}}, para que serve e como trabalhas nele com o teu assistente.
+- [[Diagramas Mermaid]]: Como transformar umas linhas de texto num diagrama, com exemplos.
+- [[Skills incluídas]]: As skills que todos os assistentes recebem e o que cada uma faz.
+- [[Como funcionam as skills]]: Onde fica uma skill, a quem se aplica e como escreves uma.
+- [[Demo/Playbook|Playbook]]: A ordem de leitura que põe uma conversa nova sobre esta pasta ao nível da anterior.
+- [[Demo/Skills/playbook|Skills/playbook]]: a skill da pasta que manda o teu assistente para o playbook.
 
 ## Onde está o trabalho
 
