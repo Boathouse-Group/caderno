@@ -9,7 +9,7 @@ Use this when the person says "save this", "write down what we decided", "guarda
 
 1. Find the right folder with `start_session` (or the folder you already work in). Ask only if it is truly unclear.
 2. Decide where each piece goes:
-   - A decision about an existing topic goes into that topic's primary note, in its decisions section, with `edit_note` (`section`).
+   - A decision about an existing topic goes into that topic's primary note, in its decisions section, with `edit_note` (`section`). When the note has several sections with that heading, pass its path, for example `Menu > Decisions`.
    - A new topic gets a new note following the note conventions.
 3. For each decision write: what was decided, why, the options rejected and why, and today's date.
 4. Integrate. When the session changed a state that a note already records, rewrite that line so the note states the current state once. Add a new line only for a new fact.

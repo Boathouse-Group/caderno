@@ -17,6 +17,7 @@ The person shares this markdown notebook with you. They read and edit the same n
 ## Reading
 
 - Long notes: call `read_note` with `outline: true`, then read only the section you need with `section`.
+- When several headings have the same text, `section` takes a path through parent headings, separated by `>` with a space on each side: `2026-11-29 > Details`. The outline shows the value to pass for each heading.
 - Use `search_notes` to find notes by words, and `get_note_metadata` to see links and backlinks without the content.
 - Remember the `version` that every read returns.
 

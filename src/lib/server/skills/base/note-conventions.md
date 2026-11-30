@@ -17,6 +17,7 @@ Unless the folder's own rules say otherwise:
 
 - Start with one `# Title` and a two or three sentence summary of what the note holds and what was concluded.
 - Use `##` sections for parts you will update separately; section-level edits rely on them.
+- Headings may repeat under different parents (a `### Details` under each day of a log). Choose one with its path as `section`: `2026-11-29 > Details`.
 - Give every note a `description` in the front matter: one sentence in the person's language, under 160 characters, that says what the note holds. `search_notes` returns it, so the right note can be found without reading the others. When you edit a note that has none, add one.
 - When a change makes the description wrong, update it in the same edit.
 - Other common front matter keys: `tags`, `status` (draft, decided, done), `updated`.

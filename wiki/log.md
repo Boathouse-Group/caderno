@@ -1815,3 +1815,9 @@ Pages: [MCP connector](features/mcp-connector.md), [decision 0130](decisions/013
 The patch release 1.1.1 holds the fix of [decision 0130](decisions/0130-structured-content-repeats-the-text-result.md): the structured content of every tool repeats the text result. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.1.1` on this commit makes CI publish the image `1.1.1`. It has no new migrations.
 
 Pages: none.
+
+## [2026-11-30] feature | A heading path chooses a repeated section
+
+Issue #64. An assistant could not read or edit one of two sections with the same heading, such as a `### Details` under each day of a log. `section` in `read_note` and `edit_note` now also takes a heading path separated by `>` with a space on each side (`2026-11-29 > Details`), each part inside the section of the part before it at any depth, with an exact heading text first. A value that matches several headings lists the value that chooses each one and its line, and sends a heading no value can choose to `old_text`. The outline gives each heading the value to pass. The tool descriptions, the connector instructions and three built-in skills say so ([decision 0133](decisions/0133-a-heading-path-chooses-a-repeated-section.md)).
+
+Pages: [MCP connector](features/mcp-connector.md), [skills](features/skills.md), [architecture overview](architecture/overview.md), [decision 0133](decisions/0133-a-heading-path-chooses-a-repeated-section.md), [index](index.md).

@@ -148,6 +148,154 @@ describe('edit_note', () => {
 	});
 });
 
+describe('repeated headings', () => {
+	const log = '# Log\n## 2026-11-28\n### Detalhe\ntext A\n## 2026-11-29\n### Detalhe\ntext B\n';
+	const several = [
+		'Several sections match "Detalhe". Pass one of these values as section:',
+		'- "2026-11-28 > Detalhe" (line 3)',
+		'- "2026-11-29 > Detalhe" (line 6)'
+	].join('\n');
+
+	async function errorMessage(promise: Promise<unknown>): Promise<string> {
+		const err = await promise.then(
+			() => null,
+			(e: unknown) => e
+		);
+		if (!(err instanceof NoteError) || err.code !== 'invalid_request') throw err;
+		return err.message;
+	}
+
+	beforeEach(async () => {
+		await notes.writeNote(site, 'log.md', log);
+	});
+
+	it('reads one of them by its path, and the error lists the paths', async () => {
+		expect(await errorMessage(notes.readNote(agent(), 'log.md', { section: 'Detalhe' }))).toBe(
+			several
+		);
+		const r = await notes.readNote(agent(), 'log.md', { section: '2026-11-29 > Detalhe' });
+		expect(r.content).toBe('### Detalhe\ntext B\n');
+		expect(r.section).toBe('Detalhe');
+	});
+
+	it('gives the section value of each heading in the outline', async () => {
+		const r = await notes.readNote(agent(), 'log.md', { outline: true });
+		expect(r.outline?.map((h) => [h.line, h.section])).toEqual([
+			[1, 'Log'],
+			[2, '2026-11-28'],
+			[3, '2026-11-28 > Detalhe'],
+			[5, '2026-11-29'],
+			[6, '2026-11-29 > Detalhe']
+		]);
+	});
+
+	it('refuses every edit operation on the repeated text, and applies it on the path', () => {
+		const cases: [notes.EditInput, string][] = [
+			[
+				{ operation: 'append', content: 'more' },
+				'# Log\n## 2026-11-28\n### Detalhe\ntext A\n## 2026-11-29\n### Detalhe\ntext B\nmore\n'
+			],
+			[
+				{ operation: 'prepend', content: 'first' },
+				'# Log\n## 2026-11-28\n### Detalhe\ntext A\n## 2026-11-29\n### Detalhe\nfirst\ntext B\n'
+			],
+			[
+				{ operation: 'replace', content: 'new body' },
+				'# Log\n## 2026-11-28\n### Detalhe\ntext A\n## 2026-11-29\n### Detalhe\nnew body\n'
+			],
+			[
+				{ operation: 'replace', oldText: 'text', content: 'note' },
+				'# Log\n## 2026-11-28\n### Detalhe\ntext A\n## 2026-11-29\n### Detalhe\nnote B\n'
+			]
+		];
+		for (const [input, expected] of cases) {
+			const what = `${input.operation}${input.oldText ? ' with old_text' : ''}`;
+			expect(() => notes.applyEdit(log, { ...input, section: 'Detalhe' }), what).toThrow(several);
+			expect(notes.applyEdit(log, { ...input, section: '2026-11-29 > Detalhe' }), what).toBe(
+				expected
+			);
+		}
+		expect(
+			notes.applyEdit(log, {
+				operation: 'replace',
+				oldText: 'text',
+				content: 'note',
+				section: '2026-11-28 > Detalhe'
+			})
+		).toBe('# Log\n## 2026-11-28\n### Detalhe\nnote A\n## 2026-11-29\n### Detalhe\ntext B\n');
+	});
+
+	it('edits through the service by the path and refuses the repeated text', async () => {
+		expect(
+			await errorMessage(
+				notes.editNote(agent(), 'log.md', { operation: 'append', content: 'x', section: 'Detalhe' })
+			)
+		).toBe(several);
+		const r = await notes.editNote(agent(), 'log.md', {
+			operation: 'append',
+			content: 'more',
+			section: '2026-11-28 > Detalhe',
+			expectedVersion: 1
+		});
+		expect(r.version).toBe(2);
+		expect((await notes.readNote(agent(), 'log.md')).content).toBe(
+			'# Log\n## 2026-11-28\n### Detalhe\ntext A\nmore\n\n## 2026-11-29\n### Detalhe\ntext B\n'
+		);
+	});
+
+	it('matches a path through skipped levels, and the whole text of one heading first', async () => {
+		await notes.writeNote(
+			site,
+			'deep.md',
+			'# Log\n## Day 1\n### Detalhe\n#### Nota\na\n## Day 2\n### Detalhe\n#### Nota\nb\n'
+		);
+		const deep = await notes.readNote(agent(), 'deep.md', { section: 'day 2 > nota' });
+		expect(deep.content).toBe('#### Nota\nb\n');
+
+		await notes.writeNote(site, 'arrow.md', '# A > B\nx\n# A\n## B\ny\n');
+		const arrow = await notes.readNote(agent(), 'arrow.md', { section: 'A > B' });
+		expect(arrow.content).toBe('# A > B\nx');
+	});
+
+	it('says when a path matches nothing', async () => {
+		expect(
+			await errorMessage(notes.readNote(agent(), 'log.md', { section: '2026-11-30 > Detalhe' }))
+		).toMatch(/^No section matches "2026-11-30 > Detalhe"\. In a heading path/);
+		expect(
+			await errorMessage(notes.readNote(agent(), 'log.md', { section: 'Detalhe > 2026-11-29' }))
+		).toMatch(/^No section matches/);
+	});
+
+	it('sends headings with the same path to old_text, which works in their parent', async () => {
+		const twice = '# Log\n## 2026-11-29\n### Detalhe\na\n## 2026-11-29\n### Detalhe\nb\n';
+		await notes.writeNote(site, 'twice.md', twice);
+		const message = await errorMessage(
+			notes.readNote(agent(), 'twice.md', { section: '2026-11-29 > Detalhe' })
+		);
+		const line = (n: number) =>
+			`- line ${n}: no section value chooses only this heading, because each heading path to it also leads to another heading. To change its text, use operation "replace" with old_text, and section "Log" or no section.`;
+		expect(message).toBe(
+			[
+				'Several sections match "2026-11-29 > Detalhe". Pass one of these values as section:',
+				line(3),
+				line(6)
+			].join('\n')
+		);
+		const outline = await notes.readNote(agent(), 'twice.md', { outline: true });
+		expect(outline.outline?.map((h) => h.section)).toEqual(['Log', null, null, null, null]);
+		const r = await notes.editNote(agent(), 'twice.md', {
+			operation: 'replace',
+			section: 'Log',
+			oldText: 'b\n',
+			content: 'B\n'
+		});
+		expect(r.version).toBe(2);
+		expect((await notes.readNote(agent(), 'twice.md')).content).toBe(
+			'# Log\n## 2026-11-29\n### Detalhe\na\n## 2026-11-29\n### Detalhe\nB\n'
+		);
+	});
+});
+
 describe('scope', () => {
 	beforeEach(async () => {
 		await notes.writeNote(site, 'Work/plan.md', 'work #job');

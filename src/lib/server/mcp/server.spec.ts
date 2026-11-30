@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createUser } from '../../../../tests/helpers/users';
+import { connectorInstructions } from './instructions';
 import { buildMcpServer, READ_TOOLS, WRITE_TOOLS } from './server';
 
 async function listedTools(canWrite: boolean) {
@@ -50,5 +51,27 @@ describe('tool annotations', () => {
 	it('gives a read-only connection only the read tools', async () => {
 		const names = (await listedTools(false)).map((t) => t.name).sort();
 		expect(names).toEqual([...READ_TOOLS].sort());
+	});
+});
+
+describe('repeated headings', () => {
+	it('tells an assistant how to choose one, in the tools and the instructions', async () => {
+		const tools = new Map((await listedTools(true)).map((t) => [t.name, t]));
+		for (const name of ['read_note', 'edit_note']) {
+			const section = tools.get(name)?.inputSchema.properties?.section as { description: string };
+			expect(section.description, name).toContain("separated by ' > '");
+		}
+		expect(tools.get('read_note')?.description).toContain('the section value of each one');
+		expect(tools.get('edit_note')?.description).toContain('needs its path as section');
+		const userId = await createUser();
+		expect(
+			connectorInstructions({
+				userId,
+				connectionId: null,
+				canWrite: true,
+				folderPaths: null,
+				agent: true
+			})
+		).toContain('section "2026-11-29 > Details"');
 	});
 });

@@ -46,6 +46,7 @@ export function connectorInstructions(
 		'get_note_metadata gives the links of a note in two lists: resolved (the paths of the notes you can open) and unresolved (links that open no note for you, because the note does not exist or you cannot see it; you cannot tell which).',
 		'A note can have a description in its front matter: one sentence that says what it holds. search_notes returns it with each hit, so choose notes by it before you read them.',
 		'Read economically: for long notes call read_note with outline=true, then read only the section you need.',
+		'When several headings have the same text (daily logs, meeting notes), choose one by its path through parent headings, e.g. section "2026-11-29 > Details". The outline gives the section value of each heading.',
 		'Prefer edit_note over write_note for changes. Pass expected_version (from your last read) so you never overwrite a newer edit.',
 		'Notes marked read-only are protected by the user: never try to work around that.'
 	];

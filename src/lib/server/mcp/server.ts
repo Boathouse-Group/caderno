@@ -67,7 +67,13 @@ const expectedVersion = z
 const section = z
 	.string()
 	.optional()
-	.describe("Heading text of a section, e.g. 'Decisions'. Limits the operation to that section.");
+	.describe(
+		"Heading text of a section, e.g. 'Decisions'. Limits the operation to that section. When several headings have that text, give a path through parent headings, separated by ' > ', e.g. '2026-11-29 > Details'. read_note with outline=true gives the value for each heading."
+	);
+
+/** The server's line above an outline: what to pass as `section`. */
+export const OUTLINE_HINT =
+	'[To choose a section, pass its heading text as section, or the "section:" value when its line shows one. For a heading with "no section value", use old_text instead.]';
 
 /** Above this, read_note returns the start of the note and asks for a section. */
 export const MAX_RESULT_CHARS = 100_000;
@@ -234,7 +240,7 @@ export function buildMcpServer(
 		{
 			title: 'Read a note',
 			description:
-				'Read a note. For long notes, call first with outline=true to get the headings, then read only the section you need.',
+				'Read a note. For long notes, call first with outline=true to get the headings and the section value of each one, then read only the section you need.',
 			inputSchema: z.object({
 				path,
 				section,
@@ -249,11 +255,19 @@ export function buildMcpServer(
 				// The server's own lines (path, version, a cut) come before the fenced note text.
 				const header = `[path: ${JSON.stringify(r.path)} | version: ${r.version}${r.section ? ` | section: ${JSON.stringify(r.section)}` : ''}]`;
 				if (r.outline) {
-					const lines = r.outline.map(
-						(h) => `${'  '.repeat(h.depth - 1)}- ${h.text} (line ${h.line})`
-					);
+					const lines = r.outline.map((h) => {
+						const choose =
+							h.section === null
+								? ', no section value: use old_text'
+								: h.section === h.text
+									? ''
+									: `, section: ${JSON.stringify(h.section)}`;
+						return `${'  '.repeat(h.depth - 1)}- ${h.text} (line ${h.line}${choose})`;
+					});
 					return text(
-						`${header}\n${lines.length ? fence('note headings', lines.join('\n')) : '(no headings)'}`,
+						lines.length
+							? `${header}\n${OUTLINE_HINT}\n${fence('note headings', lines.join('\n'))}`
+							: `${header}\n(no headings)`,
 						{ ...meta, outline: r.outline }
 					);
 				}
@@ -436,7 +450,7 @@ export function buildMcpServer(
 		{
 			title: 'Edit a note',
 			description:
-				"Change part of a note. 'append' (default) adds to the end, 'prepend' adds after the front matter, 'replace' swaps old_text (must match exactly once) with content. With section, the operation applies to that section; 'replace' with a section and no old_text replaces the section body.",
+				"Change part of a note. 'append' (default) adds to the end, 'prepend' adds after the front matter, 'replace' swaps old_text (must match exactly once) with content. With section, the operation applies to that section; 'replace' with a section and no old_text replaces the section body. A heading that appears more than once needs its path as section (see section).",
 			inputSchema: z.object({
 				path,
 				content: z.string().describe('Text to add, or the replacement'),

@@ -3,7 +3,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createUser } from '../../../../tests/helpers/users';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
-import { buildMcpServer, READ_TOOLS, WRITE_TOOLS } from './server';
+import { buildMcpServer, OUTLINE_HINT, READ_TOOLS, WRITE_TOOLS } from './server';
 
 type Result = { text: string; structured: Record<string, unknown> | undefined; isError: boolean };
 
@@ -57,6 +57,54 @@ describe('structured content holds everything the text result holds', () => {
 			const part = await call('read_note', { path: 'Obra/Plan.md', section: 'Decisions' });
 			expect(part.structured?.text).toContain('Use oak for the floor.');
 			expect(part.structured?.text).not.toContain('Paint.');
+		});
+	});
+
+	it('gives the section value of each heading in the outline, in the text and the keys', async () => {
+		await service.writeNote(
+			siteScope(userId),
+			'Obra/Log.md',
+			'# Log\n## 2026-11-28\n### Detalhe\na\n## 2026-11-29\n### Detalhe\nb\n## #tag\n### X\n### X\n'
+		);
+		await withClient(async (call) => {
+			const r = await call('read_note', { path: 'Obra/Log.md', outline: true });
+			const [header, hint, , ...rest] = r.text.split('\n');
+			expect(header).toBe('[path: "Obra/Log.md" | version: 1]');
+			expect(hint).toBe(OUTLINE_HINT);
+			expect(rest.slice(0, -1)).toEqual([
+				'- Log (line 1)',
+				'  - 2026-11-28 (line 2)',
+				'    - Detalhe (line 3, section: "2026-11-28 > Detalhe")',
+				'  - 2026-11-29 (line 5)',
+				'    - Detalhe (line 6, section: "2026-11-29 > Detalhe")',
+				'  - #tag (line 8, section: "# #tag")',
+				'    - X (line 9, no section value: use old_text)',
+				'    - X (line 10, no section value: use old_text)'
+			]);
+			expect(r.structured?.outline).toEqual([
+				{ depth: 1, text: 'Log', line: 1, section: 'Log' },
+				{ depth: 2, text: '2026-11-28', line: 2, section: '2026-11-28' },
+				{ depth: 3, text: 'Detalhe', line: 3, section: '2026-11-28 > Detalhe' },
+				{ depth: 2, text: '2026-11-29', line: 5, section: '2026-11-29' },
+				{ depth: 3, text: 'Detalhe', line: 6, section: '2026-11-29 > Detalhe' },
+				{ depth: 2, text: '#tag', line: 8, section: '# #tag' },
+				{ depth: 3, text: 'X', line: 9, section: null },
+				{ depth: 3, text: 'X', line: 10, section: null }
+			]);
+
+			const twice = await call('edit_note', {
+				path: 'Obra/Log.md',
+				content: 'c',
+				section: 'Detalhe'
+			});
+			expect(twice.isError).toBe(true);
+			expect(twice.text).toContain('- "2026-11-29 > Detalhe" (line 6)');
+			const ok = await call('edit_note', {
+				path: 'Obra/Log.md',
+				content: 'c',
+				section: '2026-11-29 > Detalhe'
+			});
+			expect(ok.isError, ok.text).toBe(false);
 		});
 	});
 

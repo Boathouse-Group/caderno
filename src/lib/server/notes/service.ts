@@ -39,18 +39,22 @@ import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
 	analyzeNote,
-	findSection,
 	linkKey,
 	linkResolver,
 	noteDescription,
 	noteNameFromPath,
 	sliceLines,
 	spliceLines,
-	SectionError,
 	splitFrontmatter,
 	WIKILINK,
 	type Heading
 } from '#lib/markdown/extract.ts';
+import {
+	findSection,
+	SectionError,
+	sectionOutline,
+	type OutlineEntry
+} from '#lib/markdown/sections.ts';
 import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
 import {
 	MAX_PATH_LENGTH,
@@ -377,7 +381,8 @@ export interface ReadResult {
 	/** The note itself is protected (folders can also protect it; see getNoteMetadata). */
 	isProtected: boolean;
 	section?: string;
-	outline?: Pick<Heading, 'depth' | 'text' | 'line'>[];
+	/** Each heading with the `section` value that chooses it alone (null when none can). */
+	outline?: OutlineEntry[];
 }
 
 export async function readNote(
@@ -396,12 +401,7 @@ export async function readNote(
 		isProtected: row.isProtected
 	};
 	if (opts.outline) {
-		const outline = analyzeNote(row.content, row.path).headings.map(({ depth, text, line }) => ({
-			depth,
-			text,
-			line
-		}));
-		return { ...base, content: '', outline };
+		return { ...base, content: '', outline: sectionOutline(row.content) };
 	}
 	if (opts.section) {
 		const h = sectionOrThrow(row.content, opts.section);

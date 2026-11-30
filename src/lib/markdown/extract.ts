@@ -171,20 +171,6 @@ export function linkResolver(paths: string[]): (target: string) => string | null
 	};
 }
 
-/** Finds a heading by its text (case-insensitive). Throws on no or several matches. */
-export function findSection(content: string, heading: string): Heading {
-	const wanted = heading
-		.replace(/^#+\s*/, '')
-		.trim()
-		.toLowerCase();
-	const matches = analyzeNote(content).headings.filter((h) => h.text.toLowerCase() === wanted);
-	if (matches.length === 0) throw new SectionError(`No section titled "${heading}"`);
-	if (matches.length > 1) throw new SectionError(`Several sections are titled "${heading}"`);
-	return matches[0];
-}
-
-export class SectionError extends Error {}
-
 export function sliceLines(content: string, from: number, to: number): string {
 	return content
 		.split('\n')
