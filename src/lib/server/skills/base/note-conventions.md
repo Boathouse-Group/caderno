@@ -9,7 +9,7 @@ Unless the folder's own rules say otherwise:
 
 ## Folders and names
 
-- One folder per project or area. Its index note, the MOC (map of content), has the folder's name (`Restaurant/Restaurant.md`) and lists the important notes with one line each.
+- One folder per project or area. Its index note, the MOC (map of content), has the folder's name (`Restaurant/Restaurant.md`) and lists the important notes with one line each: the link and the note's description.
 - Note names are short and readable, in the person's language: `Location comparison.md` reads better than `notes-2026-11-26-v2.md`.
 - Dates go in the front matter. Only a log of one day carries its date in the name.
 
@@ -17,7 +17,9 @@ Unless the folder's own rules say otherwise:
 
 - Start with one `# Title` and a two or three sentence summary of what the note holds and what was concluded.
 - Use `##` sections for parts you will update separately; section-level edits rely on them.
-- Front matter is optional. Common keys: `tags`, `status` (draft, decided, done), `updated`.
+- Give every note a `description` in the front matter: one sentence in the person's language, under 160 characters, that says what the note holds. `search_notes` returns it, so the right note can be found without reading the others. When you edit a note that has none, add one.
+- When a change makes the description wrong, update it in the same edit.
+- Other common front matter keys: `tags`, `status` (draft, decided, done), `updated`.
 - Link related notes with `[[Note name]]`. Link to the MOC from every new note of a project.
 - Tables and Mermaid diagrams (```mermaid) are rendered in the browser. Use them for comparisons and flows.
 
@@ -34,6 +36,7 @@ Unless the folder's own rules say otherwise:
 
 ## Reading
 
+- Pick notes by their description in `search_notes` results or in the MOC, then read only those.
 - Read the MOC first, then only the sub-notes the task needs.
 - Before you read a long note, get its size and headings with `get_note_metadata` (size in bytes) or `read_note` with `outline: true`. Then read only the `section` you need.
 

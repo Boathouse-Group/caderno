@@ -153,6 +153,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0111 Migrations run with a lock timeout](decisions/0111-migrations-run-with-a-lock-timeout.md): the migrations run on a connection of their own with a 5 s `lock_timeout`, so one that cannot get its lock fails the start, which the platform retries, while the old pod keeps serving; the app's pool has no lock timeout.
 - [0112 Starter notes written in one transaction](decisions/0112-starter-notes-written-in-one-transaction.md): the Demo folder and the starter vaults are written in one transaction with the rules of `writeNote`, which takes the Demo from about 80 ms to 37 ms of the sign-up, still complete on the first page.
 - [0113 Release tags, and backups of the Compose install](decisions/0113-release-tags-and-backups-of-the-compose-install.md): a tag `vX.Y.Z` publishes the image `X.Y.Z` after the whole CI, the Compose install pulls the release `CADERNO_VERSION` names (no `latest`, no `X.Y`), `compose.build.yaml` builds from source, and a backup is a `pg_dump` plus a `tar` of `/data`.
+- [0114 Note descriptions from the Open Knowledge Format](decisions/0114-note-descriptions-from-the-open-knowledge-format.md): only OKF's `description` (spec 0.3 at `527e81aff5`, read 2026-11-29), returned by `search_notes` under the connection's scope and nothing for a note without one, shown under the title on the note page and in the site's search, and asked for by `note-conventions`; no `type`, OKF `status`, OKF links or `index.md`/`log.md`.
 
 ## Operations
 

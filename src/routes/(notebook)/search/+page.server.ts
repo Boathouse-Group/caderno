@@ -12,6 +12,6 @@ export const load: PageServerLoad = async ({ url, locals }) => {
 	return {
 		q,
 		// Plain text in parts, the matches marked, so the page never renders HTML.
-		hits: hits.map((h) => ({ path: h.path, parts: h.parts }))
+		hits: hits.map((h) => ({ path: h.path, description: h.description, parts: h.parts }))
 	};
 };

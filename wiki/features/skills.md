@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Skills
@@ -24,7 +24,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 
 ### Good note practice ([decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md))
 
-- `note-conventions`: one primary note per topic with short dated lines; past about 15,000 characters with sub-topics, propose a split into a MOC and sub-notes that link back up and share a tag; read the MOC first and check a long note's size and headings before reading it.
+- `note-conventions`: one primary note per topic with short dated lines; past about 15,000 characters with sub-topics, propose a split into a MOC and sub-notes that link back up and share a tag; read the MOC first and check a long note's size and headings before reading it. Every note gets a `description` in its front matter (one sentence in the person's language, under 160 characters, added when a note without one is edited and kept right in the same edit), the MOC lists each note with its link and description, and reading starts by picking notes by their description in `search_notes` results or the MOC ([decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)).
 - `session-start-playbook`: how to follow and write a folder's playbook. Start-up is read only and silent by default; the assistant speaks first in one or two lines only when the reading touches the task, and gives a full summary only on request.
 - `save-session-decisions`: rewrite a line whose state changed, propagate closed decisions, rewrite the MOC's "Where the work is" section on each save, name the unknowns, raise the contradictions found outside the task.
 - Both skills have the assistant write section names in the person's language ("Onde está o trabalho", "Ler mesmo antes de agir") and find a section by its meaning in any language. `session-start-playbook` also applies when the person asks to start a session on a folder.
@@ -54,7 +54,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - "Edit" creates the person's copy, `Skills/<name>.md`, from the shipped file with `default-version: "<hash>"` added to its front matter, and opens it; an existing copy just opens. The shipped file never changes.
 - The copy is a normal note: versions, scope and private folders apply, and it counts toward the note limit and the storage cap. A connection that cannot see `Skills/` gets the built-in text.
 - "Back to the default" asks first, then moves the copy to the recycle bin, where it can be restored; the built-in skill is served again at once.
-- When the shipped file changed after the copy was made, the card says that a newer default exists. Nothing merges.
+- When the shipped file changed after the copy was made, the card says that a newer default exists. Nothing merges. The version is a hash of the shipped file computed at build time, so any edit of a file in `base/` (as the `description` lines of [decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)) reaches every account without a copy at once, and shows the notice to every account with one.
 - A copy is listed with the built-in skills only, so "Your skills" shows the person's other skills.
 
 Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`; the playbook's lock and acceptance in `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/notes/site-changes.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts` and `tests/e2e/teams.e2e.ts`.

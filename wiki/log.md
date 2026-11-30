@@ -1390,3 +1390,13 @@ Decisions: [0113](decisions/0113-release-tags-and-backups-of-the-compose-install
 Tests: `tests/selfhost/install.selfhost.ts`; `scripts/release-version.spec.ts` (new).
 
 Pages: [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [testing](operations/testing.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | Note descriptions, returned by search_notes
+
+The Open Knowledge Format's `SPEC.md` (Version 0.3, commit `527e81aff5`) was read on 2026-11-29, and only its `description` front matter key is adopted ([#42](https://github.com/Boathouse-Group/caderno/issues/42)). `search_notes` returns each hit's description under its path, in the text and in the structured content, and nothing for a note without one; the tool's description and the connector instructions say so. The site shows the description in muted text under the note's title, on the note page (Properties leaves it out) and in the site's search results. The built-in skill `note-conventions` asks for a description in every note, lists the MOC's notes with their description and picks notes by it before reading; accounts with their own copy of the skill see that a newer default exists. A folder exported as an OKF bundle stays in [#48](https://github.com/Boathouse-Group/caderno/issues/48).
+
+Decisions: [0114](decisions/0114-note-descriptions-from-the-open-knowledge-format.md).
+
+Tests: `src/lib/server/mcp/search-notes.spec.ts` (new), `src/lib/server/skills/skills.spec.ts`, `tests/e2e/data.e2e.ts`.
+
+Pages: [MCP connector](features/mcp-connector.md), [skills](features/skills.md), [notes and folders](features/notes-and-folders.md), [export and import](features/export-import.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md).

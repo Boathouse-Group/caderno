@@ -58,6 +58,11 @@
 							class="flex flex-col gap-2 rounded-control border border-line bg-surface p-5 hover:bg-wash sm:p-6"
 						>
 							<span class="text-xl font-semibold wrap-anywhere">{noteName(hit.path)}</span>
+							{#if hit.description}
+								<span class="text-lg wrap-anywhere text-ink-muted" data-testid="search-description">
+									{hit.description}
+								</span>
+							{/if}
 							<span class="wrap-anywhere text-ink-muted">{hit.path}</span>
 							<p class="text-lg wrap-anywhere text-ink-soft">
 								{#each hit.parts as part, i (i)}{#if part.match}<mark

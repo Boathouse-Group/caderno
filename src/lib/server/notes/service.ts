@@ -25,6 +25,7 @@ import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
 	analyzeNote,
 	findSection,
+	noteDescription,
 	noteNameFromPath,
 	sliceLines,
 	spliceLines,
@@ -555,6 +556,8 @@ export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<No
 
 export interface SearchHit {
 	path: string;
+	/** The note's front matter `description`, on one line, or null when it has none. */
+	description: string | null;
 	/** Plain text around the matches, on one line, with each match wrapped in `**`. */
 	excerpt: string;
 	/** The same excerpt in parts, for a page that marks the matches itself. */
@@ -567,7 +570,7 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	const flags = await folderFlags(scope.userId);
 	const tsq = sql`websearch_to_tsquery('simple', ${q})`;
 	const rows = await db
-		.select({ path: note.path, content: note.content })
+		.select({ path: note.path, content: note.content, frontmatter: note.frontmatter })
 		.from(note)
 		.where(
 			and(
@@ -590,7 +593,12 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	const byIndex = new Map(marked.map((r) => [Number(r.i), r.h]));
 	return rows.map((r, i) => {
 		const parts = excerptParts(byIndex.get(i) ?? '');
-		return { path: r.path, excerpt: excerptLine(parts), parts };
+		return {
+			path: r.path,
+			description: noteDescription(r.frontmatter),
+			excerpt: excerptLine(parts),
+			parts
+		};
 	});
 }
 

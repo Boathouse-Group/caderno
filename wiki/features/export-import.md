@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Export and import
@@ -12,7 +12,7 @@ A person can take their notes out and bring notes in without leaving markdown, a
 
 Deleting the account was built 2026-11-29 ([decision 0104](../decisions/0104-a-person-deletes-their-own-account-in-the-settings.md); `/settings/data/delete`, `/account-deleted`, `src/lib/server/account/deletion.ts`), proved by `src/routes/settings/data/delete/delete-account.spec.ts`, `scripts/account-deletion.spec.ts` and `tests/e2e/delete-account.e2e.ts`.
 
-Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export/notebook.zip`, `/export/note/<path>`), proved by `tests/e2e/data.e2e.ts` and `src/lib/server/notes/transfer.spec.ts`. Site search (`/search`, magnifier in the header) was built in the same change; it uses the same index as `search_notes` and covers shared folders the person accepted. Its excerpts are plain text with the matches highlighted, as described for `search_notes` in the [MCP connector](mcp-connector.md).
+Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export/notebook.zip`, `/export/note/<path>`), proved by `tests/e2e/data.e2e.ts` and `src/lib/server/notes/transfer.spec.ts`. Site search (`/search`, magnifier in the header) was built in the same change; it uses the same index as `search_notes` and covers shared folders the person accepted. Its excerpts are plain text with the matches highlighted, as described for `search_notes` in the [MCP connector](mcp-connector.md), and a hit whose note has a `description` shows it in muted text under the note's name ([decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)).
 
 ## Behaviour
 
@@ -50,6 +50,7 @@ Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export
 
 ## Open questions
 
+- Exporting a folder as an Open Knowledge Format bundle, next to the markdown export, is not built ([#48](https://github.com/Boathouse-Group/caderno/issues/48), [decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)).
 - How import handles name collisions and front matter that is not valid YAML.
 - Whether the export includes version history or only the current text.
 - Whether images referenced by markdown are left as plain links, given that the app hosts no images ([decision 0005](../decisions/0005-no-attachments-text-visuals.md)).

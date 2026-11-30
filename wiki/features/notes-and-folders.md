@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Notes and folders
@@ -15,6 +15,7 @@ Built 2026-11-26: storage, folders created on write, tags and wikilinks extracte
 ## Behaviour
 
 - A note is markdown text plus optional YAML front matter. The front matter is stored as structured data so it can be queried and returned by `get_note_metadata`.
+- **A description** is the front matter's `description`, the Open Knowledge Format's key: one sentence that says what the note holds ([decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)). Only a text value counts, on one line. `search_notes` returns it with each hit, and the site shows it in muted text under the note's title, on the note page (where Properties leaves it out, as it leaves out the title) and in the site's search results, with no label. A note without one shows nothing in its place. The built-in skill `note-conventions` asks the assistant to write one ([skills](skills.md)).
 - Notes link to each other with `[[wikilinks]]`. The server records outgoing links and derives backlinks, and `get_note_metadata` returns both.
 - `move_note` rewrites the wikilinks that pointed at the old location, so renaming and moving never leaves dead links.
 - Folders form a tree and each folder has one owner. Notes live in exactly one folder.

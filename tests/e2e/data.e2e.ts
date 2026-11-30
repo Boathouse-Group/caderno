@@ -13,13 +13,38 @@ test('search, export and import', async ({ page, baseURL }) => {
 		name: 'write_note',
 		arguments: { path: 'Viagens/Porto.md', content: '# Porto\n\nApanhar o comboio noturno.' }
 	});
+	await client.callTool({
+		name: 'write_note',
+		arguments: {
+			path: 'Viagens/Lisboa.md',
+			content:
+				'---\ndescription: O horário do comboio para Lisboa.\nstatus: draft\n---\n# Lisboa\n\nO comboio sai às oito.'
+		}
+	});
 	await client.close();
 
 	await test.step('search finds a note by its words', async () => {
 		await page.goto('/search?q=comboio', { waitUntil: 'networkidle' });
 		const results = page.getByTestId('search-results');
 		await expect(results).toContainText('Porto');
-		await expect(results.locator('mark')).toContainText('comboio');
+		await expect(results.locator('mark').first()).toContainText('comboio');
+	});
+
+	await test.step('a description shows under the title in search and on the note', async () => {
+		const results = page.getByTestId('search-results');
+		await expect(results.getByTestId('search-description')).toHaveCount(1);
+		await expect(results.getByTestId('search-description')).toHaveText(
+			'O horário do comboio para Lisboa.'
+		);
+		await page.goto('/notes/Viagens/Lisboa.md', { waitUntil: 'networkidle' });
+		await expect(page.getByTestId('note-description')).toHaveText(
+			'O horário do comboio para Lisboa.'
+		);
+		await page.getByTestId('note-properties').locator('summary').click();
+		await expect(page.getByTestId('note-properties')).toContainText('draft');
+		await expect(page.getByTestId('note-properties')).not.toContainText('description');
+		await page.goto('/notes/Viagens/Porto.md', { waitUntil: 'networkidle' });
+		await expect(page.getByTestId('note-description')).toHaveCount(0);
 	});
 
 	await test.step('export the notebook as a zip and one note as markdown', async () => {

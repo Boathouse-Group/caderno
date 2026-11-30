@@ -117,6 +117,30 @@ export function analyzeNote(content: string, path = ''): NoteAnalysis {
 	};
 }
 
+/** Above this, a note's description is cut: it travels with every search hit. */
+export const MAX_DESCRIPTION_CHARS = 300;
+
+/**
+ * The note's `description` from its front matter, on one line and cut at `max` characters,
+ * or null when it has none. Only a text value counts.
+ */
+export function noteDescription(
+	frontmatter: Record<string, unknown>,
+	max = MAX_DESCRIPTION_CHARS
+): string | null {
+	const raw = frontmatter.description;
+	if (typeof raw !== 'string') return null;
+	const line = raw.replace(/\s+/g, ' ').trim();
+	if (!line) return null;
+	const chars = [...line];
+	return chars.length > max
+		? `${chars
+				.slice(0, max - 1)
+				.join('')
+				.trimEnd()}…`
+		: line;
+}
+
 export function noteNameFromPath(path: string): string {
 	const file = path.split('/').pop() ?? path;
 	return file.replace(/\.md$/i, '');

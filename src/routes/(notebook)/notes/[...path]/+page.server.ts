@@ -2,7 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { noteHref } from '#lib/notes/href.ts';
-import { analyzeNote } from '#lib/markdown/extract.ts';
+import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
 import { linkResolver, renderNote } from '#lib/markdown/render.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
@@ -70,8 +70,16 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 		title: analysis.title
 	});
 
+	// A description shows under the title, so the properties leave it out, like the title.
+	const description = noteDescription(analysis.frontmatter, Infinity);
 	const properties = Object.entries(analysis.frontmatter)
-		.filter(([key]) => key !== 'tags' && key !== 'tag' && key !== 'title')
+		.filter(
+			([key]) =>
+				key !== 'tags' &&
+				key !== 'tag' &&
+				key !== 'title' &&
+				!(key === 'description' && description)
+		)
 		.map(([key, value]) => ({ key, value: propertyText(value) }));
 
 	const form = await superValidate(
@@ -96,6 +104,7 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 				? await teamNoteHistoryPath(locals.user.id, note.path)
 				: null,
 			title: analysis.title,
+			description,
 			tags: analysis.tags,
 			properties,
 			html

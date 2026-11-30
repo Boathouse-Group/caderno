@@ -142,6 +142,23 @@ describe('skills', () => {
 		expect((await getSkill(agent(), 'note-conventions')).source).toBe('base');
 	});
 
+	it('teaches note descriptions, and leaves a copy of an older default as it is', async () => {
+		const base = baseSkills.find((s) => s.name === 'note-conventions')!;
+		expect(base.body).toContain('Give every note a `description` in the front matter');
+		expect(base.body).toContain('Pick notes by their description in `search_notes` results');
+		expect((await getSkill(agent(), 'note-conventions')).body).toBe(base.body);
+
+		// A copy made before the change keeps its own text, and the page offers the newer default.
+		const older = baseCopyContent('note-conventions')!
+			.replace(/default-version: .*/, 'default-version: "0123456789ab"')
+			.replace(/^- Give every note a `description`.*\n/m, '');
+		await notes.writeNote(site, baseCopyPath('note-conventions'), older, { expectedVersion: 0 });
+		const copy = await getSkill(agent(), 'note-conventions');
+		expect(copy.source).toBe('own');
+		expect(copy.body).not.toContain('Give every note a `description`');
+		expect(newerDefault(copy, base)).toBe(true);
+	});
+
 	it('indexes skills in the connector instructions', async () => {
 		await notes.writeNote(site, 'Skills/tone.md', '---\ndescription: Be brief.\n---\nx');
 		const text = connectorInstructions(agent(), await listSkills(agent()));

@@ -356,7 +356,7 @@ export function buildMcpServer(
 		{
 			title: 'Search notes',
 			description:
-				'Search note text and paths. Returns paths with a short plain-text excerpt around the matches, each match between **.',
+				"Search note text and paths. Returns each note's path, its description when the note has one (the description key of its front matter: one sentence that says what the note holds), and a short plain-text excerpt around the matches, each match between **. Use the descriptions to choose which notes to read.",
 			inputSchema: z.object({
 				query: z
 					.string()
@@ -369,9 +369,16 @@ export function buildMcpServer(
 		async ({ query, limit }) =>
 			exec('search_notes', async () => {
 				const hits = await notes.searchNotes(scope, query, limit);
-				const lines = hits.map((h) => `- ${h.path}\n  ${h.excerpt}`);
+				const lines = hits.map(
+					(h) =>
+						`- ${h.path}\n${h.description ? `  description: ${h.description}\n` : ''}  ${h.excerpt}`
+				);
 				return text(lines.length ? fence('search results', lines.join('\n')) : '(no matches)', {
-					hits: hits.map(({ path, excerpt }) => ({ path, excerpt }))
+					hits: hits.map(({ path, description, excerpt }) => ({
+						path,
+						...(description ? { description } : {}),
+						excerpt
+					}))
 				});
 			})
 	);

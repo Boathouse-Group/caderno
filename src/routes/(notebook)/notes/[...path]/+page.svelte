@@ -277,6 +277,15 @@
 			>
 				{note.title}
 			</h1>
+			{#if note.description}
+				<!-- From 1024 px as wide as the note's text, so both end at the same edge. -->
+				<p
+					data-testid="note-description"
+					class="max-w-[68ch] font-note text-lg wrap-anywhere text-ink-muted lg:max-w-none"
+				>
+					{note.description}
+				</p>
+			{/if}
 			{#if !editing}
 				<div class="flex flex-wrap items-center gap-3 print:hidden" data-testid="note-toolbar">
 					{#if note.shared}
