@@ -141,13 +141,15 @@ jobs:
       - uses: actions/checkout@v5
         with:
           # A release tag needs the history to tell whether its commit is on main.
-          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && 0 || 1 }}
+          # A string: the number 0 is falsy in expressions and would always give 1.
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}
       # A release image is built only from a commit of main that names the tag's version.
       - name: Check the release tag
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
           version="${GITHUB_REF_NAME#v}"
-          chart="$(sed -nE "s/^appVersion:[[:space:]]*['\"]?([^'\"]*)['\"]?[[:space:]]*$/\1/p" deploy/helm/notebook/Chart.yaml)"
+          # The value alone: without a trailing comment, spaces or quotes.
+          chart="$(sed -nE 's/^appVersion:[[:space:]]*//p' deploy/helm/notebook/Chart.yaml | sed -E "s/[[:space:]]+#.*//; s/[[:space:]]+\$//; s/^['\"]//; s/['\"]\$//")"
           if [ "$version" != "$chart" ]; then
             echo "::error::The tag $GITHUB_REF_NAME does not match appVersion $chart in the Helm chart"
             exit 1

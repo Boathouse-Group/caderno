@@ -72,10 +72,10 @@ docker compose exec -T db pg_dump -U notebook -d notebook --format=custom > cade
 docker compose exec -T app tar -c -f - -C /data . > caderno-data.tar
 ```
 
-A backup counts only when both commands ended with exit code 0 and both files read back: a failed command leaves an empty or cut-short file behind the shell's redirect. Check it before relying on the backup, and always before `docker compose down --volumes`:
+A backup counts only when both commands ended with exit code 0 and both files read back: a failed command leaves an empty or cut-short file behind the shell's redirect. Check it before relying on the backup, and always before `docker compose down --volumes`. The check reads the whole dump and the whole archive, so a cut-short file fails it (`pg_restore --list` reads only the dump's table of contents and would pass one):
 
 ```sh
-docker compose exec -T db pg_restore --list < caderno-db.dump >/dev/null && tar -tf caderno-data.tar >/dev/null && echo "backup readable"
+docker compose exec -T db pg_restore -f /dev/null < caderno-db.dump && tar -tf caderno-data.tar >/dev/null && echo "backup readable"
 ```
 
 Joining the two backup commands and this check with `&&` stops at the first one that fails.

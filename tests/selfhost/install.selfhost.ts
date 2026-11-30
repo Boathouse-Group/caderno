@@ -338,7 +338,7 @@ const BACKUP = [
 ];
 /** The check before `down --volumes`, as written there. */
 const CHECK =
-	'docker compose exec -T db pg_restore --list < caderno-db.dump >/dev/null && tar -tf caderno-data.tar >/dev/null';
+	'docker compose exec -T db pg_restore -f /dev/null < caderno-db.dump && tar -tf caderno-data.tar >/dev/null';
 const RESTORE = [
 	'docker compose up -d --wait db',
 	'docker compose exec -T db pg_restore -U notebook -d notebook < caderno-db.dump',
