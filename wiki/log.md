@@ -1545,3 +1545,11 @@ Issue #45, after a review. `/notes` and the recycle bin reload with the stamp, b
 Tests: `src/lib/server/notes/stamp.spec.ts`.
 
 Pages: [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-11-30] fix | Restore over a migrated database, a checked backup and a database check over TCP
+
+Issue #38, after a review. The Kubernetes restore ran `pg_restore --clean --if-exists` over a database that a newer release had already migrated, which leaves the tables only the newer schema has; it now installs the image tag of the backup, drops the `public` and `drizzle` schemas, creates `public` and restores (the dump creates `drizzle`). The Compose backup section says a backup counts only when both commands ended with 0 and both files read back (`pg_restore --list`, `tar -t`), always before `docker compose down --volumes`. The database's health check in `compose.yaml` and the chart's readiness probe ask over TCP (`-h 127.0.0.1 -d notebook`), because the PostgreSQL image listens on its socket only during its first start. The clean-install test runs the new check before it deletes the volumes and needs a run.
+
+Tests: `tests/selfhost/install.selfhost.ts`.
+
+Pages: [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md).

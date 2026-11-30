@@ -55,7 +55,7 @@ Progress (2026-11-26): the one-command install, the setup wizard and the admin's
   - `PUBLIC_POSTHOG_HOST` names the PostHog instance that receives them; unset, PostHog's EU cloud.
 - **Compose passes these through.** `compose.yaml` hands `ADMIN_EMAIL`, `NO_LIMITS`, `PUBLIC_SENTRY_DSN`, `PUBLIC_POSTHOG_KEY` and `PUBLIC_POSTHOG_HOST` from `.env` to the app, each empty (off) unless set.
 - **Stopping.** On SIGTERM or SIGINT the email scheduler stops at once and the server stops taking requests; once its open requests are done the database pool closes, so the process exits by itself.
-- **Health check.** `/healthz` answers 200 while the database answers; the image's health check and the chart's readiness probe use it.
+- **Health check.** `/healthz` answers 200 while the database answers; the image's health check and the chart's readiness probe use it. The database's own check (Compose and chart) asks over TCP (`pg_isready -h 127.0.0.1 -d notebook`), since the PostgreSQL image listens on its socket only during its first start, while it sets up, and a check over the socket would pass before the database accepts the app.
 - **License.** AGPL-3.0 ([decision 0001](../decisions/0001-agpl-3-open-source.md)). A modified version offered over a network must offer its source to its users.
 
 ### Backups
@@ -72,7 +72,15 @@ docker compose exec -T db pg_dump -U notebook -d notebook --format=custom > cade
 docker compose exec -T app tar -c -f - -C /data . > caderno-data.tar
 ```
 
-To restore, start from an empty install (a new machine, or after `docker compose down --volumes`, which deletes both volumes) with the same `.env` and the backup's release or a newer one. The app starts only at the end, so it finds the restored data:
+A backup counts only when both commands ended with exit code 0 and both files read back: a failed command leaves an empty or cut-short file behind the shell's redirect. Check it before relying on the backup, and always before `docker compose down --volumes`:
+
+```sh
+docker compose exec -T db pg_restore --list < caderno-db.dump >/dev/null && tar -tf caderno-data.tar >/dev/null && echo "backup readable"
+```
+
+Joining the two backup commands and this check with `&&` stops at the first one that fails.
+
+To restore, start from an empty install (a new machine, or after `docker compose down --volumes`, which deletes both volumes and so only comes after that check) with the same `.env` and the backup's release or a newer one. The app starts only at the end, so it finds the restored data:
 
 ```sh
 docker compose up -d --wait db

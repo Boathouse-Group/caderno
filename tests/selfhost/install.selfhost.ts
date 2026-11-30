@@ -336,6 +336,9 @@ const BACKUP = [
 	'docker compose exec -T db pg_dump -U notebook -d notebook --format=custom > caderno-db.dump',
 	'docker compose exec -T app tar -c -f - -C /data . > caderno-data.tar'
 ];
+/** The check before `down --volumes`, as written there. */
+const CHECK =
+	'docker compose exec -T db pg_restore --list < caderno-db.dump >/dev/null && tar -tf caderno-data.tar >/dev/null';
 const RESTORE = [
 	'docker compose up -d --wait db',
 	'docker compose exec -T db pg_restore -U notebook -d notebook < caderno-db.dump',
@@ -345,7 +348,9 @@ const RESTORE = [
 
 test('the backup of both volumes restores into an empty install', async ({ page }) => {
 	test.setTimeout(5 * 60_000);
+	// Each command must end with 0 (`run` throws otherwise), and the files must read back.
 	for (const command of BACKUP) run('sh', ['-c', command], 120_000);
+	run('sh', ['-c', CHECK], 120_000);
 	run('docker', ['compose', 'down', '--volumes'], 120_000);
 	for (const command of RESTORE) run('sh', ['-c', command], 180_000);
 	await expect

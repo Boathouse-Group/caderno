@@ -48,12 +48,13 @@ kubectl exec statefulset/notes-notebook-postgresql -- pg_dump -U notebook -d not
 kubectl exec deployment/notes-notebook -- tar -c -f - -C /data . > caderno-data.tar
 ```
 
-To restore into a new release with the same values, copy `/data` back while the app runs, stop the app, replace the database that its first start migrated, then start the app again:
+To restore into a new release with the same values, install the same image tag that made the backup (`image.tag` or the chart's `appVersion`), copy `/data` back while the app runs, stop the app, empty the database that its first start migrated, then restore and start the app again. `pg_restore --clean` would leave behind the tables that only a newer schema has, so the two schemas are dropped first (`pg_restore` recreates `drizzle`, and `public` is created before it). Upgrade after the restore, as any other upgrade:
 
 ```sh
 kubectl exec -i deployment/notes-notebook -- tar -x -f - -C /data < caderno-data.tar
 kubectl scale deployment/notes-notebook --replicas=0
-kubectl exec -i statefulset/notes-notebook-postgresql -- pg_restore -U notebook -d notebook --clean --if-exists < caderno-db.dump
+kubectl exec statefulset/notes-notebook-postgresql -- psql -U notebook -d notebook -c 'DROP SCHEMA IF EXISTS drizzle CASCADE; DROP SCHEMA IF EXISTS public CASCADE; CREATE SCHEMA public;'
+kubectl exec -i statefulset/notes-notebook-postgresql -- pg_restore -U notebook -d notebook < caderno-db.dump
 kubectl scale deployment/notes-notebook --replicas=1
 ```
 
