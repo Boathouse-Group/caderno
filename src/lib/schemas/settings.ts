@@ -11,7 +11,13 @@ export const noteProtectSchema = z.object({
 });
 
 export const newSkillSchema = z.object({
-	title: z.string().trim().min(1).max(80),
+	// The name is the note's file name: a separator would put the note in a subfolder.
+	title: z
+		.string()
+		.trim()
+		.min(1)
+		.max(80)
+		.refine((title) => !/[/\\]/.test(title)),
 	description: z.string().trim().min(1).max(300),
 	/** '' for a general skill, else the folder whose rules it holds. */
 	folder: z.string().default('')

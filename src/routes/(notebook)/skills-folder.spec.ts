@@ -147,6 +147,17 @@ describe('creating a skill from a skills folder', () => {
 		expect(taken.result.data.form.errors.title).toEqual(['conflict']);
 		expect(await create('Projetos', 'Outra')).toEqual({ error: 404 });
 	});
+
+	it('refuses a name with a path separator, which would make a note in a subfolder', async () => {
+		for (const title of ['Relatórios/Mensais', 'Relatórios\\Mensais']) {
+			const refused = (await create('Skills', title)) as {
+				result: { status: number; data: { form: { errors: { title?: string[] } } } };
+			};
+			expect(refused.result.status).toBe(400);
+			expect(refused.result.data.form.errors.title).toHaveLength(1);
+		}
+		expect(await service.listNotes(site)).toEqual([]);
+	});
 });
 
 describe('a built-in skill and its copy', () => {

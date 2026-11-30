@@ -1769,3 +1769,11 @@ Issue #56, follow-up to an independent review. The start-up cleanup of unchanged
 Tests: `src/lib/server/skills/copies.spec.ts` (two copies binned, two log lines with the owner and the path), failing before the change.
 
 Pages: [decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [skills](features/skills.md), [decision 0114](decisions/0114-note-descriptions-from-the-open-knowledge-format.md).
+
+## [2026-11-30] fix | Second review of batch 4: Stripe payments and the skill name
+
+Issues #14 and #57, second independent review. Stripe: the switch to yearly billing takes back a cancellation at the period's end in Stripe too; a paid team checkout whose seats no longer cover the team (members or invitations) is refunded and cancelled; a team in past due with no open invoice gets a message on the form; a change of seats runs in Stripe under the subscription's lock and outside a database transaction, and goes back in Stripe if people joined meanwhile; an error on the return from Checkout shows "the payment went through" and a refunded payment says so; the cards-only settings are set on every sync; a payment refunded in part gets the rest, once; a VAT number takes its country's prefix only when it lacks it (EL for Greece); a new team's checkout creates no Stripe customer before the payment. Skills: a skill name with "/" or "\" is refused with the invalid-name message. Three new texts, in both languages: "payment pending", "payment refused" and "seats could not be changed now".
+
+Tests, each failing before its fix: `src/lib/server/billing/stripe-sync.spec.ts` (every fix above), `src/routes/stripe/checkout/checkout.spec.ts` and `src/routes/(notebook)/skills-folder.spec.ts`.
+
+Pages: [decision 0129](decisions/0129-payments-through-stripe-billing.md), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md), [skills](features/skills.md).
