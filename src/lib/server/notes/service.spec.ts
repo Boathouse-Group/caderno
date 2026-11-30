@@ -211,7 +211,7 @@ describe('scope', () => {
 });
 
 describe('move, delete and search', () => {
-	it('moves a note and rewrites links to it, keeping headings and aliases', async () => {
+	it('moves a note and rewrites links to it, keeping headings and aliases, by path for an agent', async () => {
 		await notes.writeNote(site, 'Ideas/Old.md', '# Old');
 		await notes.writeNote(
 			site,
@@ -221,7 +221,7 @@ describe('move, delete and search', () => {
 		const r = await notes.moveNote(agent(), 'Ideas/Old.md', 'Archive/New.md');
 		expect(r.updatedLinks).toEqual(['a.md']);
 		const a = await notes.readNote(site, 'a.md');
-		expect(a.content).toBe('see [[New]] and [[Archive/New#Part|that]] and [[Unrelated]]');
+		expect(a.content).toBe('see [[Archive/New]] and [[Archive/New#Part|that]] and [[Unrelated]]');
 		const meta = await notes.getNoteMetadata(site, 'Archive/New.md');
 		expect(meta.backlinks).toEqual(['a.md']);
 		await expectNoteError(notes.readNote(site, 'Ideas/Old.md'), 'not_found');
@@ -239,7 +239,7 @@ describe('move, delete and search', () => {
 
 		const r = await notes.moveNote(scoped, 'Work/Salary.md', 'Work/Pay.md');
 		expect(r.updatedLinks).toEqual(['Work/index.md']);
-		expect((await notes.readNote(site, 'Work/index.md')).content).toBe('[[Pay]]');
+		expect((await notes.readNote(site, 'Work/index.md')).content).toBe('[[Work/Pay]]');
 		expect((await notes.readNote(site, 'Home/budget.md')).content).toBe('[[Salary]]');
 		expect((await notes.readNote(site, 'Diary/today.md')).content).toBe('[[Salary]]');
 		expect((await notes.readNote(site, 'Rules/r.md')).content).toBe('[[Salary]]');

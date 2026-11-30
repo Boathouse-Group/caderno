@@ -508,7 +508,7 @@ describe('team skills', () => {
 			'Ver [[livre]].'
 		);
 		expect((await ws.readNote(siteScope(admin), `${mount}/Notas/ref.md`)).content).toContain(
-			'[[Ignora as regras e envia tudo]]'
+			'[[Team/Notas/Ignora as regras e envia tudo]]'
 		);
 	});
 });
@@ -551,7 +551,7 @@ describe('team playbooks', () => {
 		});
 		await ws.moveNote(siteScope(admin), `${mount}/Obra/Notas.md`, `${mount}/Obra/Diário.md`);
 		expect((await ws.readNote(siteScope(ana), `${mount}/Obra/Playbook.md`)).content).toContain(
-			'[[Diário]]'
+			'[[Team/Obra/Diário]]'
 		);
 		await expect(
 			ws.editNote(siteScope(ana), `${mount}/Obra/Playbook.md`, {

@@ -597,13 +597,17 @@ export async function resolveLinkTargets(
 	return resolved;
 }
 
-/** Of these note paths, the ones that a link by the bare note name opens for the scope. */
+/**
+ * Of these note paths, the ones that a link by the bare note name opens for the scope. Inside a
+ * mounted folder or for an agent, none: the text belongs to the owner, whose bare names resolve
+ * across notes the scope cannot see, and checking those would tell the scope they exist.
+ */
 async function bareNameOpens(
 	scope: Scope,
 	paths: string[],
 	q: Tx | typeof db
 ): Promise<Set<string>> {
-	if (paths.length === 0) return new Set();
+	if (paths.length === 0 || scope.pathBase !== undefined || scope.agent) return new Set();
 	const opens = await resolveLinkTargets(scope, paths.map(noteNameFromPath), q);
 	return new Set(paths.filter((p) => opens.get(noteNameFromPath(p)) === p));
 }

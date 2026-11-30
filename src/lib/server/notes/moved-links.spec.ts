@@ -71,7 +71,7 @@ beforeEach(async () => {
 
 describe('links left by a limited move', () => {
 	it('leaves the links in notes outside the agent’s folders as they were', async () => {
-		expect(await contentOf(owner, 'Projetos/Resumo.md')).toBe('Ver [[Plano final]].');
+		expect(await contentOf(owner, 'Projetos/Resumo.md')).toBe('Ver [[Projetos/Plano final]].');
 		expect(await contentOf(owner, 'Pessoal/Diário.md')).toBe(
 			'Hoje: [[Projetos/Plano]], [[Plano|o plano]] e [[Nada]].'
 		);
@@ -313,6 +313,54 @@ describe('a bare name that would open another note', () => {
 		await service.writeNote(site, 'Pessoal/Ref 2.md', '[[Other]]');
 		await service.moveNote(site, 'C/Other.md', 'C/Final.md');
 		expect(await contentOf(owner, 'Pessoal/Ref 2.md')).toBe('[[Final]]');
+	});
+});
+
+describe('a bare name rewritten in a share or by an agent', () => {
+	let friend: string;
+
+	beforeEach(async () => {
+		friend = await createUser('Rui');
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Partilha/Plano.md', 'o plano partilhado');
+		// For the owner, a bare [[Plano final]] would open this note, which sorts first.
+		await service.writeNote(site, 'Arquivo/Plano final.md', 'outro plano');
+		const [folderId] = await service.folderIdsByPath(owner, ['Partilha']);
+		await shareAccepted({
+			ownerId: owner,
+			folderId,
+			email: await emailOf(friend),
+			access: 'write'
+		});
+	});
+
+	it('becomes the path when a recipient moves the note', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Partilha/Ref.md', '[[Plano]]');
+		await ws.moveNote(siteScope(friend), '@Partilha/Plano.md', '@Partilha/Plano final.md');
+		expect(await contentOf(owner, 'Partilha/Ref.md')).toBe('[[Partilha/Plano final]]');
+		expect(
+			(await ws.resolveLinks(site, 'Partilha/Ref.md', ['Partilha/Plano final'])).get(
+				'Partilha/Plano final'
+			)
+		).toBe('Partilha/Plano final.md');
+	});
+
+	it('becomes the path when a recipient fixes the link', async () => {
+		await ws.moveNote(siteScope(friend), '@Partilha/Plano.md', '@Partilha/Plano final.md');
+		await service.writeNote(siteScope(owner), 'Partilha/Ref.md', '[[Plano]]');
+		expect(await notice(siteScope(friend), '@Partilha/Ref.md')).toEqual([
+			{ target: 'Plano', path: '@Partilha/Plano final.md' }
+		]);
+		await ws.repairMovedLinks(siteScope(friend), '@Partilha/Ref.md');
+		expect(await contentOf(owner, 'Partilha/Ref.md')).toBe('[[Partilha/Plano final]]');
+	});
+
+	it('becomes the path when an agent moves the note, a private note of that name present', async () => {
+		await service.setFolderFlags(owner, 'Arquivo', { isPrivate: true });
+		await service.writeNote(siteScope(owner), 'Partilha/Ref.md', '[[Plano]]');
+		await service.moveNote(agentOf(owner), 'Partilha/Plano.md', 'Partilha/Plano final.md');
+		expect(await contentOf(owner, 'Partilha/Ref.md')).toBe('[[Partilha/Plano final]]');
 	});
 });
 
