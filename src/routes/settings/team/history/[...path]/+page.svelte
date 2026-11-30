@@ -80,7 +80,8 @@
 		</ol>
 	</aside>
 
-	<div class="flex min-w-0 flex-col gap-6">
+	<!-- The version reads at the size chosen on the note page (decision 0126). -->
+	<div class="flex min-w-0 flex-col gap-6" data-note-size={data.noteSize}>
 		{#if refusal}
 			<Alert kind="error" data-testid="team-refusal">{refusal}</Alert>
 		{/if}

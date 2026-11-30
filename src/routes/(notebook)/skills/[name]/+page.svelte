@@ -11,9 +11,13 @@
 	import { SKILLS_FOLDER } from '#lib/notes/skills.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
+	import NoteSizeButtons from '#lib/components/notes/NoteSizeButtons.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
+
+	// The size of the text while reading, as on a note; the cookie set the first HTML.
+	let size = $derived(data.noteSize);
 
 	// The success line of "Back to the default" shows once: the address drops its signal.
 	const reset = $derived(data.reset);
@@ -28,7 +32,7 @@
 	<title>{data.name} · {PUBLIC_APP_NAME}</title>
 </svelte:head>
 
-<article class="flex flex-col gap-8" data-testid="built-in-skill">
+<article class="flex flex-col gap-8" data-testid="built-in-skill" data-note-size={size}>
 	<header class="flex flex-col gap-5">
 		<nav aria-label={m.notes_breadcrumb()}>
 			<ol class="flex flex-wrap items-center gap-1 text-base text-ink-muted">
@@ -79,6 +83,7 @@
 						{/snippet}
 					</Button>
 				{/if}
+				<NoteSizeButtons bind:size />
 			</div>
 		</div>
 		<p class="max-w-[68ch] text-ink-soft">{m.skills_base_intro()}</p>

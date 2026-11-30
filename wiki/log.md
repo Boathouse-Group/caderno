@@ -1657,3 +1657,11 @@ Issue #55. From 1024 px the button and Ctrl+\ (⌘\) move the sidebar the same w
 Tests: a step with motion in `tests/e2e/notebook-view.e2e.ts`.
 
 Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | The reader chooses the size of a note's text
+
+Issue #46, with the owner's answers to its open questions. The note's action row gets a "Text size" group (`NoteSizeButtons.svelte`): "Smaller text", "Bigger text" and "Default text size" move the text between 13, 15, 17 and 19 px (15 px the default, in rem so the browser's zoom still applies), with the headings following in `em`. The size applies wherever note content is read: the note page, a built-in skill's page (which gets the same buttons, since skills now sit in the notes tree and read like notes) and the versions of both history pages; the editor, the title and every other page keep their size. The choice lives in the `note-size` cookie, which those pages' loads read so the first HTML has it; without scripts the buttons post to `/note-size`, which takes one step and goes back. Buttons at an end are `aria-disabled` and keep the focus, and a hidden status announces the size as a share of the default. The privacy policy names the new cookie. The owner approved the texts.
+
+Tests: `src/lib/notes/note-size.spec.ts`, a text size test in `tests/e2e/notebook-view.e2e.ts`, stories in `NoteSizeButtons.stories.svelte`.
+
+Pages: [decision 0126](decisions/0126-the-reader-chooses-the-size-of-a-notes-text.md), [notes and folders](features/notes-and-folders.md), [skills](features/skills.md), [versions and activity](features/versions-and-activity.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [index](index.md).

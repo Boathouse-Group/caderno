@@ -50,6 +50,7 @@ export const ROUTE_IDS = [
 	'/mcp',
 	'/migrar',
 	'/modelos/[name]',
+	'/note-size',
 	'/notes',
 	'/notes-sidebar',
 	'/notes-stamp',

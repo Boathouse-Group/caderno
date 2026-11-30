@@ -20,7 +20,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), sociedade com sede em Portug
 
 Os pagamentos ainda não estão ativos, por isso não recolhemos dados de faturação. Antes de os ativarmos, atualizamos esta política.
 
-Não usamos cookies de publicidade. Para percebermos como o serviço é usado, usamos o PostHog (ver abaixo), que não põe cookies nem guarda nada no teu browser. Os cookies que usamos servem para manter a sessão, a língua, se a barra lateral do caderno está aberta (guardado também no armazenamento do teu browser), a tua resposta sobre dicas e novidades entre o pedido de entrada e a criação da conta (durante uma hora) e, se vieres por um convite, quem te convidou. Há ainda cookies de poucos minutos que só servem para concluir a entrada com uma passkey ou com um fornecedor de identidade.
+Não usamos cookies de publicidade. Para percebermos como o serviço é usado, usamos o PostHog (ver abaixo), que não põe cookies nem guarda nada no teu browser. Os cookies que usamos servem para manter a sessão, a língua, se a barra lateral do caderno está aberta (guardado também no armazenamento do teu browser), o tamanho do texto que escolheste para ler as notas, a tua resposta sobre dicas e novidades entre o pedido de entrada e a criação da conta (durante uma hora) e, se vieres por um convite, quem te convidou. Há ainda cookies de poucos minutos que só servem para concluir a entrada com uma passkey ou com um fornecedor de identidade.
 
 ## O teu assistente de IA
 

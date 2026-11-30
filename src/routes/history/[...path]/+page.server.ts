@@ -4,13 +4,14 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { analyzeNote } from '#lib/markdown/extract.ts';
 import { renderNote } from '#lib/markdown/render.ts';
 import { noteHref } from '#lib/notes/href.ts';
+import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { getVersion, listVersions, restoreVersion } from '#lib/server/notes/history.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
 import { versionSchema } from '#lib/schemas/settings.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-export const load: PageServerLoad = async ({ params, locals, url }) => {
+export const load: PageServerLoad = async ({ params, locals, url, cookies }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	try {
 		const versions = await listVersions(locals.user.id, params.path);
@@ -25,7 +26,9 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 				version: shown.version,
 				createdAt: shown.createdAt,
 				html: renderNote(shown.content, { resolveLink: () => null })
-			}
+			},
+			/** A version reads at the size this browser chose for notes. */
+			noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE))
 		};
 	} catch (err) {
 		if (err instanceof NoteError) error(404, 'not_found');

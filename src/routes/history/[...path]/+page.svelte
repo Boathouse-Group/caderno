@@ -71,7 +71,8 @@
 		</ol>
 	</aside>
 
-	<div class="flex min-w-0 flex-col gap-6">
+	<!-- The version reads at the size chosen on the note page (decision 0126). -->
+	<div class="flex min-w-0 flex-col gap-6" data-note-size={data.noteSize}>
 		<div class="flex flex-wrap items-center justify-between gap-4">
 			<p class="text-lg text-ink-soft">
 				{m.notes_version({ version: data.shown.version })} · {formatDateTime(data.shown.createdAt)}

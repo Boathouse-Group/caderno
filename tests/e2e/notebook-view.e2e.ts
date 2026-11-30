@@ -542,3 +542,112 @@ test('the note actions sit under the title, short or long', async ({ page, baseU
 	}
 	expect(describeFindings(await axeFindings(page, 'long title at 390'))).toBe('');
 });
+
+test('the text of a note gets bigger and smaller while reading', async ({
+	page,
+	browser,
+	baseURL
+}) => {
+	test.setTimeout(180_000);
+	await signUp(page, `e2e-note-size-${Date.now()}@example.test`);
+	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
+	await client.callTool({
+		name: 'write_note',
+		arguments: { path: SHORT, content: 'Obras.\n\n## Orçamento\n\nTexto.' }
+	});
+	await client.close();
+	await page.setViewportSize({ width: 1280, height: 900 });
+	await page.goto(NOTE, { waitUntil: 'networkidle' });
+
+	const content = page.getByTestId('note-content');
+	const heading = content.getByRole('heading', { name: 'Orçamento' });
+	const smaller = page.getByTestId('note-size-smaller');
+	const bigger = page.getByTestId('note-size-bigger');
+	const reset = page.getByTestId('note-size-reset');
+	const status = page.getByTestId('note-size-status');
+
+	await test.step('15 px by default, the buttons named, reset unavailable', async () => {
+		await expect(page.getByRole('group', { name: 'Text size' })).toBeVisible();
+		await expect(content).toHaveCSS('font-size', '15px');
+		await expect(heading).toHaveCSS('font-size', '22.5px');
+		await expect(smaller).toHaveAccessibleName('Smaller text');
+		await expect(bigger).toHaveAccessibleName('Bigger text');
+		await expect(reset).toHaveAccessibleName('Default text size');
+		await expect(reset).toHaveAttribute('aria-disabled', 'true');
+		await expect(status).toHaveText('Text at 100%');
+		await expect(status).toHaveAttribute('role', 'status');
+	});
+
+	await test.step('bigger up to 19 px, the headings with it, the focus kept', async () => {
+		await bigger.click();
+		await expect(content).toHaveCSS('font-size', '17px');
+		await expect(status).toHaveText('Text at 113%');
+		await bigger.click();
+		await expect(content).toHaveCSS('font-size', '19px');
+		await expect(heading).toHaveCSS('font-size', '28.5px');
+		await expect(bigger).toHaveAttribute('aria-disabled', 'true');
+		await bigger.click();
+		await expect(content).toHaveCSS('font-size', '19px');
+		await expect(bigger).toBeFocused();
+		expect(describeFindings(await axeFindings(page, 'note text at 19 px'))).toBe('');
+	});
+
+	await test.step('after a reload the first HTML already has the size, and the editor does not', async () => {
+		const html = await (await page.request.get(NOTE)).text();
+		expect(html).toContain('data-note-size="19"');
+		await page.reload({ waitUntil: 'networkidle' });
+		await expect(content).toHaveCSS('font-size', '19px');
+		await page.getByTestId('note-edit').click();
+		const editor = page.getByRole('textbox', { name: 'Note text' });
+		const editorSize = await editor.evaluate((el) => getComputedStyle(el).fontSize);
+		expect(editorSize).toBe('19px');
+		await page.getByRole('button', { name: 'Cancel' }).click();
+	});
+
+	await test.step('a built-in skill and a version read at the same size', async () => {
+		await page.goto('/skills/note-conventions', { waitUntil: 'networkidle' });
+		const skill = page.getByTestId('built-in-skill').locator('.prose-note');
+		await expect(skill).toHaveCSS('font-size', '19px');
+		await expect(page.getByTestId('note-size-bigger')).toHaveAttribute('aria-disabled', 'true');
+		await page.getByTestId('note-size-smaller').click();
+		await expect(skill).toHaveCSS('font-size', '17px');
+		await page.goto(`/history/${SHORT}`, { waitUntil: 'networkidle' });
+		await expect(page.getByTestId('history-content')).toHaveCSS('font-size', '17px');
+		await expect(page.getByTestId('note-size')).toHaveCount(0);
+		await page.goto(NOTE, { waitUntil: 'networkidle' });
+		await expect(content).toHaveCSS('font-size', '17px');
+	});
+
+	await test.step('smaller down to 13 px, and reset back to 15 px', async () => {
+		for (let i = 0; i < 4; i++) await smaller.click();
+		await expect(content).toHaveCSS('font-size', '13px');
+		await expect(status).toHaveText('Text at 87%');
+		await expect(smaller).toHaveAttribute('aria-disabled', 'true');
+		await reset.click();
+		await expect(content).toHaveCSS('font-size', '15px');
+		await expect(status).toHaveText('Text at 100%');
+	});
+
+	await test.step('without scripts, the buttons still change it', async () => {
+		const { context, bare } = await withoutScripts(browser, page, baseURL!);
+		await bare.goto(NOTE);
+		const bareContent = bare.getByTestId('note-content');
+		await expect(bareContent).toHaveCSS('font-size', '15px');
+		await bare.getByTestId('note-size-bigger').click();
+		await expect(bare).toHaveURL(new RegExp(`${NOTE}$`));
+		await expect(bareContent).toHaveCSS('font-size', '17px');
+		await bare.getByTestId('note-size-reset').click();
+		await expect(bareContent).toHaveCSS('font-size', '15px');
+		await context.close();
+	});
+
+	await test.step('on a phone the size buttons keep 44 px targets', async () => {
+		await page.setViewportSize({ width: 390, height: 844 });
+		await page.goto(NOTE, { waitUntil: 'networkidle' });
+		for (const button of [smaller, bigger, reset]) {
+			const box = (await button.boundingBox())!;
+			expect(box.width).toBeGreaterThanOrEqual(44);
+			expect(box.height).toBeGreaterThanOrEqual(44);
+		}
+	});
+});

@@ -60,6 +60,22 @@
 		}
 	}
 
+	/*
+	 * The size the reader chose on the note page (decision 0126), in rem so the browser's zoom
+	 * and font size still apply. 15 px is the default above; headings scale with it in `em`.
+	 */
+	[data-note-size='13'] &.prose {
+		font-size: 0.8125rem;
+	}
+
+	[data-note-size='17'] &.prose {
+		font-size: 1.0625rem;
+	}
+
+	[data-note-size='19'] &.prose {
+		font-size: 1.1875rem;
+	}
+
 	/* List markers in the tertiary text colour, a little larger than the plugin's, so they show. */
 	& :where(ul > li)::marker {
 		font-size: 1.15em;

@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { builtInSkillHref, noteHref } from '#lib/notes/href.ts';
 import { builtInCopyOf } from '#lib/server/skills/skills.ts';
 import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
+import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
 import { renderNote } from '#lib/markdown/render.ts';
 import { m } from '#lib/paraglide/messages.js';
@@ -53,7 +54,7 @@ function propertyText(value: unknown): string {
  * nor depends on the layout's key, so an edit in progress keeps its text. The page invalidates
  * `NOTE_DEPENDENCY` itself, only while the note is not being edited.
  */
-export const load: PageServerLoad = async ({ params, locals, depends }) => {
+export const load: PageServerLoad = async ({ params, locals, cookies, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	depends(NOTE_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
@@ -128,6 +129,8 @@ export const load: PageServerLoad = async ({ params, locals, depends }) => {
 			/** A copy of a built-in skill: "Back to the default", and whether the default changed since. */
 			builtInCopy: isSharedPath(note.path) ? null : builtInCopyOf(note.path, note.content)
 		},
+		/** The size of the note's text as this browser last left it, so the first HTML has it. */
+		noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE)),
 		/*
 		 * Not at the top of the data: superForm rebinds a form it finds there whenever the page
 		 * updates, which would replace the text of an edit in progress. The editor takes this

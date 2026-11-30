@@ -62,6 +62,7 @@
 	import type { noteEditSchema, NoteSaveMessage } from '#lib/schemas/notes.ts';
 	import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
 	import NoteHtml from '#lib/components/notes/NoteHtml.svelte';
+	import NoteSizeButtons from '#lib/components/notes/NoteSizeButtons.svelte';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -198,6 +199,9 @@
 			});
 	}
 
+	// The size of the note's text while reading; the cookie set the first HTML, so nothing jumps.
+	let size = $derived(data.noteSize);
+
 	function openRename() {
 		newName = noteName(note.path);
 		newFolder = folderOf(note.path);
@@ -319,7 +323,7 @@
 	<title>{note.title} · {PUBLIC_APP_NAME}</title>
 </svelte:head>
 
-<article class="flex flex-col gap-8">
+<article class="flex flex-col gap-8" data-note-size={size}>
 	<header class="flex flex-col gap-5">
 		{#if folders.length > 0}
 			<nav aria-label={m.notes_breadcrumb()}>
@@ -427,6 +431,7 @@
 							</Tooltip>
 						{/each}
 					</div>
+					<NoteSizeButtons bind:size />
 					<form id="note-favourite-form" method="POST" action="?/favourite" use:kitEnhance hidden>
 						<input type="hidden" name="value" value={note.favourite ? 'false' : 'true'} />
 					</form>

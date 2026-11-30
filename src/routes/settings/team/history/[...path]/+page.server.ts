@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { analyzeNote } from '#lib/markdown/extract.ts';
 import { renderNote } from '#lib/markdown/render.ts';
 import { noteHref } from '#lib/notes/href.ts';
+import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import {
@@ -24,7 +25,7 @@ function refused(err: unknown): never {
 	throw err;
 }
 
-export const load: PageServerLoad = async ({ params, locals, url }) => {
+export const load: PageServerLoad = async ({ params, locals, url, cookies }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	const me = locals.user.id;
 	try {
@@ -44,7 +45,9 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 				version: shown.version,
 				createdAt: shown.createdAt,
 				html: renderNote(shown.content, { resolveLink: () => null })
-			}
+			},
+			/** A version reads at the size this browser chose for notes. */
+			noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE))
 		};
 	} catch (err) {
 		refused(err);
