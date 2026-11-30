@@ -173,10 +173,51 @@ async function paidDetails(stripe: Stripe, s: Stripe.Subscription): Promise<Paid
 }
 
 /**
+ * Refunds what the subscription's latest invoice charged, in full, once per payment: a payment
+ * that already has a refund gets no other, and each refund carries an idempotency key, so a
+ * retried webhook or two deliveries at once never refund twice. Returns the refunds' ids.
+ */
+export async function refundLatestPayment(
+	stripe: Stripe,
+	s: Stripe.Subscription,
+	reason: string
+): Promise<string[]> {
+	if (!s.latest_invoice) return [];
+	const payments = await stripe.invoicePayments.list({
+		invoice: idOf(s.latest_invoice),
+		limit: 10
+	});
+	const refunds: string[] = [];
+	for (const p of payments.data) {
+		const intent = p.payment.payment_intent;
+		if (p.status !== 'paid' || !intent) continue;
+		const paymentIntent = idOf(intent);
+		const listed = await stripe.refunds.list({ payment_intent: paymentIntent, limit: 1 });
+		const [existing] = listed.data;
+		if (existing) {
+			refunds.push(existing.id);
+			continue;
+		}
+		const refund = await stripe.refunds.create(
+			{
+				payment_intent: paymentIntent,
+				reason: 'requested_by_customer',
+				metadata: { caderno_subscription: s.id, caderno_reason: reason }
+			},
+			{ idempotencyKey: `caderno-refund-${paymentIntent}` }
+		);
+		refunds.push(refund.id);
+	}
+	return refunds;
+}
+
+/**
  * Starts the paid period a Checkout Session bought, from the metadata the app gave it: a
  * person's plan, a new team, or a team that was in its trial or lapsed. A checkout the app can
- * no longer apply (the account is gone, the person joined a team meanwhile) is cancelled in
- * Stripe and logged as an error, for a refund by hand. Returns whether a period started.
+ * no longer apply (the account is gone, the person joined a team meanwhile) is refunded and
+ * then cancelled in Stripe, and logged as a warning. Refunding first means that a failure
+ * leaves the subscription running, so Stripe's next delivery of the event tries both again.
+ * Returns whether a period started.
  */
 async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date) {
 	const meta = s.metadata ?? {};
@@ -188,11 +229,12 @@ async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date
 	const paid = await paidDetails(stripe, s);
 	const link = { subscriptionId: s.id, periodEnd: stripePeriodEnd(s) };
 	const refuse = async (reason: string) => {
-		logger.error(
-			{ subscription: s.id, kind, reason },
-			'stripe: a paid checkout could not be applied; it was cancelled, refund it in the dashboard'
-		);
+		const refunds = await refundLatestPayment(stripe, s, reason);
 		await cancelStripeNow(s.id);
+		logger.warn(
+			{ subscription: s.id, kind, reason, refunds },
+			'stripe: a paid checkout could not be applied; it was refunded and cancelled'
+		);
 		return false;
 	};
 	if (!paid) return refuse('no_details');

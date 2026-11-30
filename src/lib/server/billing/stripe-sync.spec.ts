@@ -8,7 +8,7 @@ import { billingProfile, subscription, team, user, userPlan } from '#lib/server/
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { setPricingConfigForTests } from '#lib/server/site/pricing.ts';
 import { euVatValue, minorUnits, setStripeForTests } from './stripe';
-import { handleStripeEvent, subscriptionOfEvent } from './stripe-sync';
+import { handleStripeEvent, refundLatestPayment, subscriptionOfEvent } from './stripe-sync';
 import { runBillingTick } from './subscription';
 
 const DAY = 24 * 3600_000;
@@ -53,6 +53,9 @@ let requiresAction = false;
 const calls: string[] = [];
 /** Subscriptions the app set to cards only. */
 const cardsOnly = new Set<string>();
+/** Refunds made, and how many of the next cancellations fail. */
+const refunds: { id: string; payment_intent: string }[] = [];
+let cancelFails = 0;
 const answer = <T>(value: T) => Promise.resolve(value);
 const fake = {
 	subscriptions: {
@@ -62,9 +65,23 @@ const fake = {
 			return answer(subs.get(id));
 		},
 		cancel: (id: string) => {
+			if (cancelFails > 0) {
+				cancelFails -= 1;
+				return Promise.reject(new Error('Stripe is down'));
+			}
 			calls.push(`cancel ${id}`);
 			subs.get(id)!.status = 'canceled';
 			return answer(subs.get(id));
+		}
+	},
+	refunds: {
+		list: ({ payment_intent }: { payment_intent: string }) =>
+			answer({ data: refunds.filter((r) => r.payment_intent === payment_intent) }),
+		create: (params: { payment_intent: string }, opts: { idempotencyKey: string }) => {
+			calls.push(`refund ${params.payment_intent} key ${opts.idempotencyKey}`);
+			const refund = { id: `re_${refunds.length + 1}`, payment_intent: params.payment_intent };
+			refunds.push(refund);
+			return answer(refund);
 		}
 	},
 	customers: {
@@ -79,12 +96,14 @@ const fake = {
 			})
 	},
 	invoicePayments: {
-		list: () =>
+		list: ({ invoice }: { invoice: string }) =>
 			answer({
 				data: [
 					{
+						status: invoice.startsWith('in_paid') ? 'paid' : 'open',
 						payment: {
 							payment_intent: {
+								id: `pi_${invoice}`,
 								status: requiresAction ? 'requires_action' : 'requires_payment_method'
 							}
 						}
@@ -93,7 +112,7 @@ const fake = {
 			})
 	},
 	invoices: {
-		retrieve: (id: string) => answer({ id, status: 'open' }),
+		retrieve: (id: string) => answer({ id, status: id.startsWith('in_paid') ? 'paid' : 'open' }),
 		voidInvoice: (id: string) => {
 			calls.push(`void ${id}`);
 			return answer({ id });
@@ -151,6 +170,8 @@ async function row(subId: string) {
 beforeEach(() => {
 	sentMails.length = 0;
 	calls.length = 0;
+	refunds.length = 0;
+	cancelFails = 0;
 	requiresAction = false;
 	setPlansConfigForTests(config);
 	setPricingConfigForTests(null);
@@ -325,12 +346,37 @@ describe('Stripe webhooks write the billing states', () => {
 		expect(after.seats).toBe(7);
 	});
 
-	it('cancels in Stripe a checkout it cannot apply', async () => {
+	it('refunds and cancels a checkout it cannot apply, once, even when Stripe fails midway', async () => {
 		const subId = `sub_x_${Date.now()}`;
-		makeSub(subId, { caderno_kind: 'personal', caderno_account: 'gone', caderno_plan: 'personal' });
-		await handleStripeEvent(invoiceEvent('invoice.paid', subId));
+		const sub = makeSub(subId, {
+			caderno_kind: 'personal',
+			caderno_account: 'gone',
+			caderno_plan: 'personal'
+		});
+		sub.latest_invoice = { id: 'in_paid_1', status: 'paid', hosted_invoice_url: '' };
+		const paid = invoiceEvent('invoice.paid', subId);
+		// The cancellation fails after the refund: the event fails, so Stripe sends it again.
+		cancelFails = 1;
+		await expect(handleStripeEvent(paid)).rejects.toThrow('Stripe is down');
+		expect(calls).toEqual(['refund pi_in_paid_1 key caderno-refund-pi_in_paid_1']);
+		// The next delivery refunds nothing more and cancels.
+		expect(await handleStripeEvent(paid)).toBe('handled');
+		expect(calls).toEqual([
+			'refund pi_in_paid_1 key caderno-refund-pi_in_paid_1',
+			`cancel ${subId}`
+		]);
+		expect(refunds).toHaveLength(1);
+		// Later events find a cancelled subscription and do nothing.
+		await handleStripeEvent(event('customer.subscription.deleted', { id: subId }));
+		expect(refunds).toHaveLength(1);
 		expect(await row(subId)).toBeUndefined();
-		expect(calls).toContain(`cancel ${subId}`);
 		expect(await db.select().from(user).where(eq(user.id, 'gone'))).toHaveLength(0);
+	});
+
+	it('refunds nothing when the latest invoice was not paid', async () => {
+		const s = makeSub(`sub_u_${Date.now()}`, {});
+		s.latest_invoice = { id: 'in_open_1', status: 'open', hosted_invoice_url: '' };
+		expect(await refundLatestPayment(fake as unknown as Stripe, s as never, 'test')).toEqual([]);
+		expect(refunds).toHaveLength(0);
 	});
 });

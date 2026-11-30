@@ -102,6 +102,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 - **No pause** for a Stripe subscription: the cancellation page offers it only for simulated billing.
 - **Account deletion** (the settings, the Admin tab or the operator script) cancels the account's Stripe subscription and that of a team of one that goes with it; the script's dry run lists them.
 - **Cards only**, set by the app on Checkout and on each subscription's invoices, whatever the Stripe dashboard enables.
+- **A payment the app cannot apply** (the account was deleted, or the person joined a team, between Checkout and Stripe's confirmation) is refunded in full and the subscription cancelled, once, whatever Stripe's retries.
 
 ### Paid plans and their simulated billing (engineering, 2026-11-26)
 
