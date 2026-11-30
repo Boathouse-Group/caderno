@@ -348,4 +348,43 @@
 			}
 		}
 	}
+
+	/*
+	 * The notes sidebar from 1024 px (`src/routes/(notebook)/+layout.svelte`): a column of 18 rem
+	 * open and 2.5 rem collapsed, which keeps only the toggle. The panel keeps its 18 rem, so its
+	 * content never reflows. Collapsed, it moves 15.5 rem to the left, is cut at the column's left
+	 * edge and is hidden; it stays in the layout, so the page keeps its height.
+	 *
+	 * Only after a toggle on the page (`data-sidebar-motion`, never on load) the change moves: the
+	 * column narrows or widens in the page transition's time and curve, the note column with it,
+	 * and the panel slides with the column's right edge and fades. Hidden stays visible until the
+	 * end of a collapse and turns visible at the start of an opening. With reduced motion everything
+	 * changes at once.
+	 */
+	@media (width >= 64rem) {
+		[data-sidebar-panel] {
+			/* Cut only on the left, with room for a focus ring. */
+			clip-path: inset(-100vmax -100vmax -100vmax -1rem);
+		}
+
+		[data-sidebar='collapsed'] [data-sidebar-panel] {
+			visibility: hidden;
+			opacity: 0;
+			translate: -15.5rem;
+			clip-path: inset(-100vmax -100vmax -100vmax 15.5rem);
+		}
+
+		@media (prefers-reduced-motion: no-preference) {
+			[data-sidebar-motion] {
+				transition: grid-template-columns var(--page-transition-duration)
+					var(--page-transition-ease);
+
+				& [data-sidebar-panel] {
+					transition-property: translate, clip-path, opacity, visibility;
+					transition-duration: var(--page-transition-duration);
+					transition-timing-function: var(--page-transition-ease);
+				}
+			}
+		}
+	}
 }

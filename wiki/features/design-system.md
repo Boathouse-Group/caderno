@@ -19,7 +19,7 @@ Progress (2026-11-26): the tokens, the base layer and the look of the ui-sdk par
 - Light mode only.
 - Lots of negative space.
 - Big text and short sentences, easy for non-technical people.
-- Thin lines and small corners; no pills, no hard shadows, nothing that moves on hover. The only motion is the short page transition (see Page transitions).
+- Thin lines and small corners; no pills, no hard shadows, nothing that moves on hover. The only motion is the short page transition and what moves with its time and curve: disclosures and the notes sidebar (see Page transitions).
 - Colour appears in actions, tags and a few large sky patches; the page stays white and calm. The homepage has one dark band, ink with white text and a sun accent ([decision 0065](../decisions/0065-hero-mini-demo-and-the-dark-band.md)).
 
 ### Tokens
@@ -102,6 +102,7 @@ The owner's choice, option 2 of a demo, "Subir" ([decision 0069](../decisions/00
 - **Reduced motion** starts none, and a browser without the View Transitions API swaps at once, as before.
 - **Implementation:** `onNavigate` in `src/routes/+layout.svelte` calls `document.startViewTransition` and marks `<html>` with `data-page-transition` (`section` or `inner`, from `src/lib/components/site/page-transition.ts`); `layout.css` names `#main` and `.nav-marker` for a section, `[data-page-transition-inner]` inside one, and holds the durations and the curve (`--page-transition-duration`, `--page-transition-ease`). `tests/e2e/page-transition.e2e.ts` checks it.
 - **Disclosures** move with the same duration and curve: a native `details` marked `data-animated` grows and fades in over 300 ms and closes in 120 ms, in CSS only (`::details-content`, `interpolate-size: allow-keywords`), and opens at once with reduced motion or where the browser lacks `::details-content`. The homepage's questions use it ([public site](public-site.md)).
+- **The notes sidebar** collapses and opens with the same duration and curve, both ways, in CSS only: its grid column moves between 18 rem and 2.5 rem, and the panel slides with the column's edge, cut at its left edge, and fades. It moves only after a toggle on the page (`data-sidebar-motion`), never on load, and changes at once with reduced motion ([notes and folders](notes-and-folders.md)).
 
 ### Accessibility
 

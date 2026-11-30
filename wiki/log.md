@@ -1649,3 +1649,11 @@ Issue #57, with the owner's answers to its open questions. The settings lose the
 Tests: `src/lib/notes/tree.spec.ts`, `src/routes/(notebook)/skills-folder.spec.ts`, `src/routes/(notebook)/skills/[name]/edit/edit-built-in.spec.ts` (moved), `tests/e2e/skills.e2e.ts`, and the skills pages in `tests/e2e/accessibility.e2e.ts`, `tests/e2e/phone.e2e.ts`, `tests/e2e/page-width.e2e.ts` and `tests/e2e/note-tree.e2e.ts`.
 
 Pages: [decision 0125](decisions/0125-skills-as-a-folder-in-the-notes-tree.md), [decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [skills](features/skills.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-30] feature | The notes sidebar moves when it collapses and opens
+
+Issue #55. From 1024 px the button and Ctrl+\ (⌘\) move the sidebar the same way, in CSS only: its grid column narrows or widens between 18 rem and 2.5 rem in the page transition's 300 ms and curve, both ways, the note column with it, and the panel keeps its 18 rem and slides with the column's right edge, cut at its left edge, as it fades. Collapsed, the panel now stays in the layout with `visibility: hidden` instead of `display: none`, so the page keeps its height and nothing jumps at the end of a collapse or the start of an opening. `aria-expanded` changes at once, the panel is `inert` from the first moment of a collapse, and the focus rules of decision 0063 are unchanged. The layout marks the view with `data-sidebar-motion` only after a toggle on the page, so nothing moves on load, when the stored choice comes back, or after the form post without scripts; with reduced motion it changes at once.
+
+Tests: a step with motion in `tests/e2e/notebook-view.e2e.ts`.
+
+Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).

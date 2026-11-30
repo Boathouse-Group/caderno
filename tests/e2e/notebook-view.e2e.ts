@@ -229,6 +229,32 @@ test('the sidebar collapses and reopens, by button and by shortcut', async ({
 		await page.keyboard.press('Escape');
 	});
 
+	// The project runs with reduced motion, where every step above changes at once.
+	await test.step('with motion: it moves only after a toggle, and its state changes at once', async () => {
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto(NOTE, { waitUntil: 'networkidle' });
+		const notebook = page.getByTestId('notebook');
+		await expect(notebook).not.toHaveAttribute('data-sidebar-motion');
+		await expect(notebook).toHaveCSS('transition-duration', '0s');
+
+		await toggle.click();
+		await expect(notebook).toHaveAttribute('data-sidebar-motion', '');
+		await expect(notebook).toHaveCSS('transition-property', 'grid-template-columns');
+		await expect(notebook).toHaveCSS('transition-duration', '0.3s');
+		// While the panel still slides, it is already out of reach and the button tells the new state.
+		await expect(panel).toHaveAttribute('inert');
+		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+		await expect(toggle).toBeFocused();
+		await expect(panel).toBeHidden();
+
+		await page.keyboard.press('Control+Backslash');
+		await expect(panel).not.toHaveAttribute('inert');
+		await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+		await expect(toggle).toBeFocused();
+		await expect(panel).toBeVisible();
+		await page.emulateMedia({ reducedMotion: 'reduce' });
+	});
+
 	await test.step('without scripts, the button still collapses and reopens it', async () => {
 		const { context, bare } = await withoutScripts(browser, page, baseURL!);
 		await bare.goto(NOTE);

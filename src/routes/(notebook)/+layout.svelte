@@ -129,6 +129,15 @@
 		keep(state);
 	}
 
+	// The sidebar moves only after the person toggles it here: never on load, and never when the
+	// stored choice comes back (layout.css).
+	let moves = $state(false);
+
+	function toggleSidebar() {
+		moves = true;
+		setSidebar(collapsed ? 'open' : 'collapsed');
+	}
+
 	onMount(() => {
 		// The cookie is what the server drew. Without one (cleared, or expired), the stored choice
 		// comes back; with one, the storage follows it.
@@ -145,7 +154,7 @@
 	function onToggle(event: SubmitEvent) {
 		// With scripts the page changes in place; the form posts only before or without them.
 		event.preventDefault();
-		setSidebar(collapsed ? 'open' : 'collapsed');
+		toggleSidebar();
 	}
 
 	/** The shortcut is for the wide layout, and never while typing in a field or the editor. */
@@ -161,7 +170,7 @@
 	useShortcut(
 		SIDEBAR_SHORTCUT,
 		() => {
-			setSidebar(collapsed ? 'open' : 'collapsed');
+			toggleSidebar();
 			// The focus may have been inside the sidebar that just went away: the toggle keeps it.
 			toggle?.focus();
 		},
@@ -209,6 +218,7 @@
 		collapsed ? 'lg:grid-cols-[2.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[18rem_minmax(0,1fr)]'
 	]}
 	data-sidebar={sidebar}
+	data-sidebar-motion={moves ? '' : undefined}
 	data-testid="notebook"
 >
 	<aside
@@ -265,13 +275,13 @@
 				</TooltipContent>
 			</Tooltip>
 		</form>
+		<!-- From 1024 px the panel keeps its 18 rem while its column narrows, and slides under the
+		     column's edge (layout.css). Collapsed it is hidden, and out of reach from the first moment. -->
 		<div
 			id="notes-panel"
-			class={[
-				'min-h-0 flex-col gap-4',
-				listOpen ? 'flex' : 'hidden',
-				collapsed ? 'lg:hidden' : 'lg:flex'
-			]}
+			class={['min-h-0 flex-col gap-4 lg:flex lg:w-72', listOpen ? 'flex' : 'hidden']}
+			inert={collapsed && wide.current}
+			data-sidebar-panel
 		>
 			{@render search('phone')}
 			<div class="flex gap-3">
