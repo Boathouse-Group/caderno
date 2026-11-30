@@ -41,6 +41,7 @@ import {
 	keepToCards,
 	stripeClient,
 	stripePeriodEnd,
+	upsertCustomer,
 	withStripeLock
 } from './stripe.ts';
 
@@ -102,54 +103,79 @@ export async function handleStripeEvent(
 	return subscriptionId ? 'handled' : 'ignored';
 }
 
+/** What the return from Checkout found: the plan is in place, the payment was refunded, or neither is known yet. */
+export type CheckoutOutcome = 'done' | 'refused' | 'pending';
+
 /**
  * The return from Checkout: the subscription starts here when its webhook has not arrived
  * yet, so the page that follows already shows the plan. Returns what the checkout bought, or
- * nothing for a session that Stripe does not know (an address typed or changed by hand).
+ * nothing for a session that Stripe does not know (an address typed or changed by hand), and
+ * the outcome. A failure here is logged and answered as pending: the person has paid, and
+ * Stripe sends the webhook again.
  */
 export async function completeCheckout(
 	sessionId: string
-): Promise<{ kind: 'personal' | 'team' | null }> {
+): Promise<{ kind: 'personal' | 'team' | null; outcome: CheckoutOutcome }> {
 	const stripe = stripeClient();
-	if (!stripe) return { kind: null };
-	let session: Stripe.Checkout.Session;
+	if (!stripe) return { kind: null, outcome: 'done' };
+	let kind: 'personal' | 'team' | null = null;
 	try {
-		session = await stripe.checkout.sessions.retrieve(sessionId);
+		let session: Stripe.Checkout.Session;
+		try {
+			session = await stripe.checkout.sessions.retrieve(sessionId);
+		} catch (err) {
+			if ((err as { type?: string }).type !== 'StripeInvalidRequestError') throw err;
+			logger.info('stripe: a return from Checkout with a session that Stripe does not know');
+			return { kind: null, outcome: 'done' };
+		}
+		if (session.mode !== 'subscription' || session.status !== 'complete' || !session.subscription) {
+			return { kind: null, outcome: 'done' };
+		}
+		const bought = session.metadata?.caderno_kind;
+		kind = bought === 'personal' ? 'personal' : bought ? 'team' : null;
+		const result = await syncStripeSubscription(idOf(session.subscription));
+		return { kind, outcome: result === 'refused' ? 'refused' : 'done' };
 	} catch (err) {
-		if ((err as { type?: string }).type !== 'StripeInvalidRequestError') throw err;
-		logger.info('stripe: a return from Checkout with a session that Stripe does not know');
-		return { kind: null };
+		logger.error(
+			{ err, session: sessionId },
+			'stripe: the return from Checkout failed; the webhook retries'
+		);
+		return { kind, outcome: 'pending' };
 	}
-	if (session.mode !== 'subscription' || session.status !== 'complete' || !session.subscription) {
-		return { kind: null };
-	}
-	await syncStripeSubscription(idOf(session.subscription));
-	const kind = session.metadata?.caderno_kind;
-	return { kind: kind === 'personal' ? 'personal' : kind ? 'team' : null };
 }
 
 /** Brings the app's billing to the subscription as Stripe has it now. */
-export async function syncStripeSubscription(id: string, now = new Date()): Promise<void> {
-	await withStripeLock(id, () => syncLocked(id, now));
+export async function syncStripeSubscription(
+	id: string,
+	now = new Date()
+): Promise<'done' | 'refused'> {
+	return withStripeLock(id, () => syncLocked(id, now));
 }
 
 /** A subscription Stripe charged, which the app can start a paid period from. */
 const STARTED: readonly Stripe.Subscription.Status[] = ['active', 'trialing', 'past_due'];
 
-async function syncLocked(id: string, now: Date): Promise<void> {
+async function syncLocked(id: string, now: Date): Promise<'done' | 'refused'> {
 	const stripe = stripeClient();
-	if (!stripe) return;
+	if (!stripe) return 'done';
 	const s = await stripe.subscriptions.retrieve(id, { expand: ['latest_invoice'] });
 	const find = () =>
 		db.select().from(subscription).where(eq(subscription.stripeSubscriptionId, id));
 	let [row] = await find();
 	if (!row) {
-		if (!STARTED.includes(s.status) || !(await startFromStripe(stripe, s, now))) return;
-		await keepToCards(s);
+		if (!STARTED.includes(s.status)) {
+			// Cancelled with no row: a checkout that an earlier delivery refused, or one cancelled otherwise.
+			return s.metadata?.caderno_kind && (await wasRefunded(stripe, s)) ? 'refused' : 'done';
+		}
+		const started = await startFromStripe(stripe, s, now);
+		if (started !== 'started') return started === 'refused' ? 'refused' : 'done';
 		[row] = await find();
-		if (!row) return;
+		if (!row) return 'done';
 	}
 	await applyStripeState(stripe, row, s, now);
+	// On every sync, so a failure after the period started is made good by the next delivery.
+	if (STARTED.includes(s.status) && row.status !== 'ended') await keepToCards(s);
+	return 'done';
 }
 
 interface Paid {
@@ -181,43 +207,89 @@ async function paidDetails(stripe: Stripe, s: Stripe.Subscription): Promise<Paid
 	};
 }
 
+/** The refunds of a payment that hold money back: the ones that succeeded or are pending. */
+async function liveRefunds(stripe: Stripe, paymentIntent: string) {
+	const listed = await stripe.refunds.list({ payment_intent: paymentIntent, limit: 100 });
+	return listed.data.filter((r) => r.status === 'succeeded' || r.status === 'pending');
+}
+
+/** The paid payments of the subscription's latest invoice, with their payment intents. */
+async function paidPayments(stripe: Stripe, s: Stripe.Subscription) {
+	if (!s.latest_invoice) return [];
+	const payments = await stripe.invoicePayments.list({
+		invoice: idOf(s.latest_invoice),
+		limit: 10
+	});
+	return payments.data.flatMap((p) => {
+		const intent = p.payment.payment_intent;
+		return p.status === 'paid' && intent
+			? [{ paymentIntent: idOf(intent), paid: p.amount_paid }]
+			: [];
+	});
+}
+
+/** Whether money was refunded on the subscription's latest invoice. */
+async function wasRefunded(stripe: Stripe, s: Stripe.Subscription): Promise<boolean> {
+	for (const { paymentIntent } of await paidPayments(stripe, s)) {
+		if ((await liveRefunds(stripe, paymentIntent)).length > 0) return true;
+	}
+	return false;
+}
+
 /**
- * Refunds what the subscription's latest invoice charged, in full, once per payment: a payment
- * that already has a refund gets no other, and each refund carries an idempotency key, so a
- * retried webhook or two deliveries at once never refund twice. Returns the refunds' ids.
+ * Refunds what the subscription's latest invoice charged, once per payment: it refunds what the
+ * payment's succeeded and pending refunds leave (the whole payment when there are none), and
+ * each refund carries an idempotency key from the amount already refunded, so a retried webhook
+ * or two deliveries at once never refund more. Returns the ids of the refunds that hold the
+ * payment's money back.
  */
 export async function refundLatestPayment(
 	stripe: Stripe,
 	s: Stripe.Subscription,
 	reason: string
 ): Promise<string[]> {
-	if (!s.latest_invoice) return [];
-	const payments = await stripe.invoicePayments.list({
-		invoice: idOf(s.latest_invoice),
-		limit: 10
-	});
-	const refunds: string[] = [];
-	for (const p of payments.data) {
-		const intent = p.payment.payment_intent;
-		if (p.status !== 'paid' || !intent) continue;
-		const paymentIntent = idOf(intent);
-		const listed = await stripe.refunds.list({ payment_intent: paymentIntent, limit: 1 });
-		const [existing] = listed.data;
-		if (existing) {
-			refunds.push(existing.id);
-			continue;
-		}
+	const ids: string[] = [];
+	for (const { paymentIntent, paid } of await paidPayments(stripe, s)) {
+		const existing = await liveRefunds(stripe, paymentIntent);
+		ids.push(...existing.map((r) => r.id));
+		const refunded = existing.reduce((sum, r) => sum + r.amount, 0);
+		if (paid === null ? existing.length > 0 : paid <= refunded) continue;
 		const refund = await stripe.refunds.create(
 			{
 				payment_intent: paymentIntent,
+				// Without a refund the whole payment goes back; otherwise the rest of it.
+				...(refunded > 0 && paid !== null ? { amount: paid - refunded } : {}),
 				reason: 'requested_by_customer',
 				metadata: { caderno_subscription: s.id, caderno_reason: reason }
 			},
-			{ idempotencyKey: `caderno-refund-${paymentIntent}` }
+			{
+				idempotencyKey:
+					refunded > 0
+						? `caderno-refund-${paymentIntent}-after-${refunded}`
+						: `caderno-refund-${paymentIntent}`
+			}
 		);
-		refunds.push(refund.id);
+		ids.push(refund.id);
 	}
-	return refunds;
+	return ids;
+}
+
+/**
+ * A new team's Checkout creates its Stripe customer; the details the person gave go on it now,
+ * as for the other checkouts, where the app puts them before Checkout starts.
+ */
+async function detailsToCustomer(stripe: Stripe, s: Stripe.Subscription): Promise<void> {
+	const meta = s.metadata ?? {};
+	if (!meta.caderno_billing_name || !meta.caderno_billing_country) return;
+	const customer = await stripe.customers.retrieve(idOf(s.customer));
+	if (customer.deleted) return;
+	await upsertCustomer(customer.id, {
+		name: meta.caderno_billing_name,
+		email: customer.email ?? '',
+		country: meta.caderno_billing_country,
+		vatNumber: meta.caderno_billing_vat || undefined,
+		locale: meta.caderno_locale === 'en' ? 'en' : 'pt-pt'
+	});
 }
 
 /**
@@ -227,15 +299,21 @@ export async function refundLatestPayment(
  * subscription already runs the plan: a second tab, a second admin) is refunded and then
  * cancelled in Stripe, and logged as a warning. Refunding first means that a failure
  * leaves the subscription running, so Stripe's next delivery of the event tries both again.
- * Returns whether a period started.
+ * Returns whether a period started, the checkout was refused, or the subscription is not one
+ * the app started.
  */
-async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date) {
+async function startFromStripe(
+	stripe: Stripe,
+	s: Stripe.Subscription,
+	now: Date
+): Promise<'started' | 'refused' | 'none'> {
 	const meta = s.metadata ?? {};
 	const kind = meta.caderno_kind;
 	if (!kind) {
 		logger.warn({ subscription: s.id }, 'stripe: a subscription the app did not start');
-		return false;
+		return 'none';
 	}
+	if (kind === 'team_new') await detailsToCustomer(stripe, s);
 	const paid = await paidDetails(stripe, s);
 	const link = { subscriptionId: s.id, periodEnd: stripePeriodEnd(s) };
 	const refuse = async (reason: string) => {
@@ -245,7 +323,7 @@ async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date
 			{ subscription: s.id, kind, reason, refunds },
 			'stripe: a paid checkout could not be applied; it was refunded and cancelled'
 		);
-		return false;
+		return 'refused' as const;
 	};
 	if (!paid) return refuse('no_details');
 	const stripePaid = { ...link, customerId: paid.customerId };
@@ -266,7 +344,7 @@ async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date
 				await startSubscription(accountId, plan, paid.interval, now, tx, link);
 			});
 			await sendFlowEmail(accountId, 'C5', { key: `C5:${s.id}` });
-			return true;
+			return 'started';
 		}
 		if (kind === 'team_new') {
 			await createTeam({
@@ -277,7 +355,7 @@ async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date
 				billing,
 				stripe: stripePaid
 			});
-			return true;
+			return 'started';
 		}
 		if (kind === 'team') {
 			await activatePaidTeam(
@@ -290,7 +368,7 @@ async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date
 				},
 				now
 			);
-			return true;
+			return 'started';
 		}
 	} catch (err) {
 		if (err instanceof TeamError) return refuse(err.code);

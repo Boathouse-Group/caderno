@@ -37,10 +37,12 @@ describe('the return from Stripe Checkout', () => {
 		expect(result).toMatchObject({ status: 303, location: '/settings/plan' });
 	});
 
-	it('lets any other failure of Stripe through', async () => {
+	it('tells someone who has paid that the plan follows when Stripe fails, and shows no error', async () => {
 		setStripeForTests({
 			checkout: { sessions: { retrieve: () => Promise.reject(new Error('Stripe is down')) } }
 		} as unknown as Stripe);
-		expect(await answer('cs_test_abc123')).toMatchObject({ message: 'Stripe is down' });
+		const result = await answer('cs_test_abc123');
+		expect(isRedirect(result)).toBe(true);
+		expect(result).toMatchObject({ status: 303, location: '/settings/plan?payment=pending' });
 	});
 });

@@ -88,6 +88,10 @@
 	{/if}
 	{#if $message?.kind === 'paid'}
 		<Alert kind="success">{m.team_paid()}</Alert>
+	{:else if $message?.kind === 'unavailable'}
+		<Alert kind="error" data-testid="team-checkout-unavailable">
+			{m.team_checkout_unavailable()}
+		</Alert>
 	{:else if $message?.kind === 'seats'}
 		<Alert kind="success" data-testid="team-seats-changed">
 			{m.team_seats_changed({ seats: $message.seats })}

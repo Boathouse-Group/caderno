@@ -51,8 +51,10 @@ import {
 	createCheckoutSession,
 	openInvoiceUrl,
 	stripeEnabled,
-	upsertCustomer
+	upsertCustomer,
+	withStripeLock
 } from '#lib/server/billing/stripe.ts';
+import { logger } from '#lib/server/logger.ts';
 import {
 	MOUNT_PREFIX,
 	forgetFavouritesIn,
@@ -897,64 +899,98 @@ export async function checkoutTeam(
 	now = new Date()
 ): Promise<{ proration: Proration | null }> {
 	if (!teamCheckout()) throw new TeamError('disabled', 'There is no checkout on this installation');
-	return db.transaction(async (tx) => {
-		const m = await adminOf(adminId, tx, true);
-		assertSeats(input.seats, await seatsUsed(m.t.id, tx));
-		const period = await seatChangePeriod(m.t, tx);
-		// With Stripe a new paid period starts only through Checkout (`stripeTeamCheckout`).
-		if (!period && stripeEnabled()) {
-			throw new TeamError('disabled', 'A new paid period goes through Stripe Checkout');
+	const stripeId = (await seatChangePeriod((await adminOf(adminId)).t))?.stripeSubscriptionId;
+	if (!stripeId) return db.transaction((tx) => applyCheckout(tx, adminId, input, now));
+	// The seats change in Stripe under the lock of its subscription, outside any database
+	// transaction: Stripe takes its time, and a transaction would hold the team's row meanwhile.
+	return withStripeLock(stripeId, async () => {
+		const before = await db.transaction(async (tx) => {
+			const m = await adminOf(adminId, tx, true);
+			assertSeats(input.seats, await seatsUsed(m.t.id, tx));
+			const period = await seatChangePeriod(m.t, tx);
+			if (period?.stripeSubscriptionId !== stripeId) {
+				throw new TeamError('disabled', 'The subscription of the team changed');
+			}
+			return m.t.seats;
+		});
+		// Stripe first: a refused change leaves the seats as they were.
+		await changeStripeSeats(stripeId, input.seats);
+		try {
+			return await db.transaction((tx) => applyCheckout(tx, adminId, input, now));
+		} catch (err) {
+			// The seats no longer fit (people joined meanwhile), or the write failed: Stripe goes back.
+			try {
+				await changeStripeSeats(stripeId, before);
+			} catch (undo) {
+				logger.error(
+					{ err: undo, stripeSubscriptionId: stripeId, seats: before },
+					'stripe: the seats could not be put back; set them in the dashboard'
+				);
+			}
+			throw err;
 		}
-		// Stripe first, inside the lock: a refused change leaves the seats as they were.
-		if (period?.stripeSubscriptionId) {
-			await changeStripeSeats(period.stripeSubscriptionId, input.seats);
-		}
-		await tx
-			.update(team)
-			.set({ status: 'active', seats: input.seats, paidAt: m.t.paidAt ?? now, updatedAt: now })
-			.where(eq(team.id, m.t.id));
-		await saveBilling(tx, m.t.ownerUserId, input.billing);
-		let proration: Proration | null = null;
-		if (period) {
-			proration = prorateSeats({
-				from: m.t.seats,
-				to: input.seats,
-				periodStart: period.start,
-				periodEnd: period.end,
-				now,
-				seatAmount: teamSeatAmount(period.interval)?.amount ?? null
-			});
-		} else {
-			await startSubscription(
-				m.t.ownerUserId,
-				TEAM_SUBSCRIPTION_PLAN,
-				input.billing.interval ?? 'month',
-				now,
-				tx
-			);
-		}
-		await recordTeamEvent(
-			{
-				teamId: m.t.id,
-				kind: 'checkout',
-				actorId: adminId,
-				details: {
-					seats: input.seats,
-					previousSeats: m.t.seats,
-					from: teamState(m.t, now),
-					...(proration
-						? {
-								remainingDays: proration.remainingDays,
-								periodDays: proration.periodDays,
-								amount: proration.amount
-							}
-						: {})
-				}
-			},
+	});
+}
+
+/** The database side of `checkoutTeam`: the seats, the billing details and the audit entry. */
+async function applyCheckout(
+	tx: Tx,
+	adminId: string,
+	input: { seats: number; billing: Billing },
+	now: Date
+): Promise<{ proration: Proration | null }> {
+	const m = await adminOf(adminId, tx, true);
+	assertSeats(input.seats, await seatsUsed(m.t.id, tx));
+	const period = await seatChangePeriod(m.t, tx);
+	// With Stripe a new paid period starts only through Checkout (`stripeTeamCheckout`).
+	if (!period && stripeEnabled()) {
+		throw new TeamError('disabled', 'A new paid period goes through Stripe Checkout');
+	}
+	await tx
+		.update(team)
+		.set({ status: 'active', seats: input.seats, paidAt: m.t.paidAt ?? now, updatedAt: now })
+		.where(eq(team.id, m.t.id));
+	await saveBilling(tx, m.t.ownerUserId, input.billing);
+	let proration: Proration | null = null;
+	if (period) {
+		proration = prorateSeats({
+			from: m.t.seats,
+			to: input.seats,
+			periodStart: period.start,
+			periodEnd: period.end,
+			now,
+			seatAmount: teamSeatAmount(period.interval)?.amount ?? null
+		});
+	} else {
+		await startSubscription(
+			m.t.ownerUserId,
+			TEAM_SUBSCRIPTION_PLAN,
+			input.billing.interval ?? 'month',
+			now,
 			tx
 		);
-		return { proration };
-	});
+	}
+	await recordTeamEvent(
+		{
+			teamId: m.t.id,
+			kind: 'checkout',
+			actorId: adminId,
+			details: {
+				seats: input.seats,
+				previousSeats: m.t.seats,
+				from: teamState(m.t, now),
+				...(proration
+					? {
+							remainingDays: proration.remainingDays,
+							periodDays: proration.periodDays,
+							amount: proration.amount
+						}
+					: {})
+			}
+		},
+		tx
+	);
+	return { proration };
 }
 
 /** Who pays at a team checkout through Stripe, and in which language Checkout speaks. */
@@ -992,9 +1028,10 @@ export async function stripeTeamCheckout(
 		const name = teamNameSchema.safeParse(input.teamName ?? '');
 		if (!name.success) throw new TeamError('invalid', 'The team name is not valid');
 		assertSeats(input.seats);
-		const customerId = await upsertCustomer(null, customer);
+		// No customer yet: Checkout creates it when the subscription starts, and the sync puts the
+		// details below on it, so a checkout that is never paid leaves nothing in Stripe.
 		const url = await createCheckoutSession({
-			customerId,
+			customerEmail: payer.email,
 			plan: TEAM_SUBSCRIPTION_PLAN,
 			interval,
 			quantity: input.seats,
@@ -1002,7 +1039,11 @@ export async function stripeTeamCheckout(
 			metadata: {
 				caderno_kind: 'team_new',
 				caderno_creator: payer.id,
-				caderno_team_name: name.data
+				caderno_team_name: name.data,
+				caderno_billing_name: input.billing.name,
+				caderno_billing_country: input.billing.country,
+				...(input.billing.vatNumber ? { caderno_billing_vat: input.billing.vatNumber } : {}),
+				caderno_locale: payer.locale
 			},
 			cancelPath: '/settings/plan?team'
 		});
@@ -1060,6 +1101,16 @@ export async function activatePaidTeam(
 	await db.transaction(async (tx) => {
 		const [t] = await tx.select().from(team).where(eq(team.id, input.teamId)).for('update');
 		if (!t) throw new TeamError('not_found', 'The team no longer exists');
+		// People may have joined or been invited while Checkout was open: the seats bought must
+		// still cover them, or the payment is refused and refunded.
+		const used = await seatsUsed(t.id, tx);
+		if (used > input.seats) {
+			logger.warn(
+				{ team: t.id, seatsUsed: used, seatsBought: input.seats },
+				'teams: a paid checkout buys fewer seats than the team now uses'
+			);
+			throw new TeamError('seats', 'The team now uses more seats than the checkout bought');
+		}
 		const [actor] = input.actorId
 			? await tx.select({ id: user.id }).from(user).where(eq(user.id, input.actorId))
 			: [];

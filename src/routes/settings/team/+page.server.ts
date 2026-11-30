@@ -67,17 +67,24 @@ export type RenameMessage = { kind: 'renamed' };
  * The page of a team's admins. Everyone else finds their team, its offer and their invitations
  * on the plan page.
  */
-export const load: PageServerLoad = async ({ locals }) => {
+export const load: PageServerLoad = async ({ locals, url }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	if (!teamsEnabled()) redirect(303, '/settings/plan');
 	const userId = locals.user.id;
 	const mine = await teamFor(userId);
+	// The return from Checkout says what became of the payment; the plan page shows it when the
+	// team is not there yet (a new team starts when Stripe says so).
+	const payment = url.searchParams.get('payment');
+	const planPage =
+		payment === 'pending' || payment === 'refused'
+			? `/settings/plan?payment=${payment}`
+			: '/settings/plan';
 	if (!mine) {
 		// The pricing page's "Try it free" lands here: the plan page opens the team offer.
 		const invited = (await invitationsFor(userId)).length > 0;
-		redirect(303, invited ? '/settings/plan' : '/settings/plan?team');
+		redirect(303, invited || planPage !== '/settings/plan' ? planPage : '/settings/plan?team');
 	}
-	if (mine.role !== 'admin') redirect(303, '/settings/plan');
+	if (mine.role !== 'admin') redirect(303, planPage);
 
 	// A paid team whose payment is up to date changes its seats within the current period.
 	const b = mine.billing;

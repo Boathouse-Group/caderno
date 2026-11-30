@@ -1,15 +1,31 @@
 import type Stripe from 'stripe';
-import { eq } from 'drizzle-orm';
+import { isRedirect } from '@sveltejs/kit';
+import { eq, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { sentMails } from '../../../../tests/setup/mail';
 import { createUser } from '../../../../tests/helpers/users';
+import { GET as returnFromCheckout } from '../../../routes/stripe/checkout/+server';
 import { db } from '#lib/server/db/index.ts';
-import { billingProfile, subscription, team, user, userPlan } from '#lib/server/db/schema.ts';
+import {
+	billingProfile,
+	subscription,
+	team,
+	teamMember,
+	user,
+	userPlan
+} from '#lib/server/db/schema.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { setPricingConfigForTests } from '#lib/server/site/pricing.ts';
 import { text } from '#lib/server/emails/send.ts';
-import { euVatValue, minorUnits, setStripeForTests } from './stripe';
-import { handleStripeEvent, refundLatestPayment, subscriptionOfEvent } from './stripe-sync';
+import { checkoutAction } from '#lib/server/teams/forms.ts';
+import { checkoutTeam, stripeTeamCheckout } from '#lib/server/teams/teams.ts';
+import { euVatValue, minorUnits, setStripeForTests, withStripeLock } from './stripe';
+import {
+	completeCheckout,
+	handleStripeEvent,
+	refundLatestPayment,
+	subscriptionOfEvent
+} from './stripe-sync';
 import { cancelSubscription, runBillingTick, switchToAnnual } from './subscription';
 
 const DAY = 24 * 3600_000;
@@ -38,6 +54,7 @@ type FakeSub = {
 	cancel_at: number | null;
 	cancellation_details: { reason: string | null } | null;
 	latest_invoice: { id: string; status: string; hosted_invoice_url: string } | null;
+	payment_settings?: { payment_method_types?: string[]; save_default_payment_method?: string };
 	items: {
 		data: {
 			id: string;
@@ -55,8 +72,19 @@ const calls: string[] = [];
 /** Subscriptions the app set to cards only. */
 const cardsOnly = new Set<string>();
 /** Refunds made, and how many of the next cancellations fail. */
-const refunds: { id: string; payment_intent: string }[] = [];
+const refunds: { id: string; payment_intent: string; amount: number; status: string }[] = [];
 let cancelFails = 0;
+/** What the customer paid on each paid invoice, in the smallest unit. */
+const PAID = 1000;
+/** How many of the next sets of the card-only payment settings fail. */
+let keepFails = 0;
+/** Every update of a subscription, the customers made and updated, and the Checkout Sessions. */
+const updates: { id: string; params: Record<string, unknown> }[] = [];
+const customersMade: Record<string, unknown>[] = [];
+const customerEdits = new Map<string, Record<string, unknown>>();
+const sessions: Record<string, unknown>[] = [];
+/** The sessions the return from Checkout can retrieve, by id. */
+const checkoutSessions = new Map<string, Record<string, unknown>>();
 /** How many of the next voids of an invoice fail. */
 let voidFails = 0;
 /** Runs inside a call to Stripe, after Stripe changed the subscription and before it answers. */
@@ -67,7 +95,21 @@ const fake = {
 	subscriptions: {
 		retrieve: (id: string) => answer(structuredClone(subs.get(id)!)),
 		update: async (id: string, params: Record<string, unknown>) => {
-			if (params.payment_settings) cardsOnly.add(id);
+			const stored = subs.get(id)!;
+			if (params.payment_settings) {
+				if (keepFails > 0) {
+					keepFails -= 1;
+					throw new Error('Stripe is down');
+				}
+				cardsOnly.add(id);
+				stored.payment_settings = params.payment_settings;
+			}
+			updates.push({ id, params });
+			const items = params.items as { quantity?: number }[] | undefined;
+			if (items?.[0]?.quantity) stored.items.data[0].quantity = items[0].quantity;
+			if (typeof params.cancel_at_period_end === 'boolean') {
+				stored.cancel_at_period_end = params.cancel_at_period_end;
+			}
 			await onUpdate?.(id, params);
 			return subs.get(id);
 		},
@@ -85,9 +127,19 @@ const fake = {
 	refunds: {
 		list: ({ payment_intent }: { payment_intent: string }) =>
 			answer({ data: refunds.filter((r) => r.payment_intent === payment_intent) }),
-		create: (params: { payment_intent: string }, opts: { idempotencyKey: string }) => {
-			calls.push(`refund ${params.payment_intent} key ${opts.idempotencyKey}`);
-			const refund = { id: `re_${refunds.length + 1}`, payment_intent: params.payment_intent };
+		create: (
+			params: { payment_intent: string; amount?: number },
+			opts: { idempotencyKey: string }
+		) => {
+			calls.push(
+				`refund ${params.payment_intent} key ${opts.idempotencyKey}${params.amount ? ` amount ${params.amount}` : ''}`
+			);
+			const refund = {
+				id: `re_${refunds.length + 1}`,
+				payment_intent: params.payment_intent,
+				amount: params.amount ?? PAID,
+				status: 'succeeded'
+			};
 			refunds.push(refund);
 			return answer(refund);
 		}
@@ -98,10 +150,32 @@ const fake = {
 				id,
 				deleted: false,
 				name: 'Ana Lda',
+				email: 'ana@example.test',
 				address: { country: 'PT' },
 				metadata: { vat_number: 'PT123456789' },
-				tax_ids: { data: [] }
-			})
+				tax_ids: { data: [] },
+				...customerEdits.get(id)
+			}),
+		create: (params: Record<string, unknown>) => {
+			customersMade.push(params);
+			return answer({ id: `cus_made_${customersMade.length}` });
+		},
+		update: (id: string, params: Record<string, unknown>) => {
+			customerEdits.set(id, { ...customerEdits.get(id), ...params });
+			return answer({ id });
+		},
+		listTaxIds: () => answer({ data: [] }),
+		createTaxId: () => answer({}),
+		deleteTaxId: () => answer({})
+	},
+	checkout: {
+		sessions: {
+			retrieve: (id: string) => answer(structuredClone(checkoutSessions.get(id)!)),
+			create: (params: Record<string, unknown>) => {
+				sessions.push(params);
+				return answer({ url: 'https://checkout.stripe.com/c/pay/cs_test_fake' });
+			}
+		}
 	},
 	invoicePayments: {
 		list: ({ invoice }: { invoice: string }) =>
@@ -109,6 +183,7 @@ const fake = {
 				data: [
 					{
 						status: invoice.startsWith('in_paid') ? 'paid' : 'open',
+						amount_paid: invoice.startsWith('in_paid') ? PAID : 0,
 						payment: {
 							payment_intent: {
 								id: `pi_${invoice}`,
@@ -183,6 +258,12 @@ beforeEach(() => {
 	sentMails.length = 0;
 	calls.length = 0;
 	refunds.length = 0;
+	updates.length = 0;
+	customersMade.length = 0;
+	customerEdits.clear();
+	sessions.length = 0;
+	checkoutSessions.clear();
+	keepFails = 0;
 	cancelFails = 0;
 	voidFails = 0;
 	onUpdate = null;
@@ -608,5 +689,330 @@ describe("the person's own changes while Stripe's events arrive", () => {
 		expect(await switchToAnnual(userId, 'too_expensive')).toBe(true);
 		await webhook;
 		expect(await row(subId)).toMatchObject({ interval: 'year', cancelReason: 'too_expensive' });
+	});
+
+	it('takes back a cancellation at the period end in Stripe too when it switches to yearly', async () => {
+		setPricingConfigForTests({
+			currency: 'EUR',
+			plans: { personal: { month: 2, year: 20, stripeProduct: 'prod_test' } }
+		});
+		const { userId, subId, sub } = await paidPerson('sub_yc');
+		await cancelSubscription(userId, 'too_expensive');
+		expect(sub.cancel_at_period_end).toBe(true);
+		onUpdate = (_id, params) => {
+			if (params.billing_cycle_anchor) {
+				sub.items.data[0].price.recurring.interval = 'year';
+				sub.items.data[0].current_period_end = Math.floor((Date.now() + 365 * DAY) / 1000);
+			}
+			return Promise.resolve();
+		};
+		expect(await switchToAnnual(userId, null)).toBe(true);
+		expect(sub.cancel_at_period_end).toBe(false);
+		await handleStripeEvent(event('customer.subscription.updated', { id: subId }));
+		expect(await row(subId)).toMatchObject({ interval: 'year', cancelAtPeriodEnd: false });
+	});
+});
+
+const delay = <T>(ms: number, value: T) =>
+	new Promise<T>((resolve) => setTimeout(resolve, ms, value));
+const teamBilling = { name: 'Acme Lda', country: 'PT' };
+
+/** A paid team of `seats` seats that Stripe runs, and its creator, the admin. */
+async function stripeTeam(prefix: string, seats: number) {
+	const creatorId = await createUser();
+	const sub = makeSub(
+		`${prefix}_${Date.now()}`,
+		{
+			caderno_kind: 'team_new',
+			caderno_creator: creatorId,
+			caderno_team_name: `Equipa ${prefix}${Date.now()}`
+		},
+		seats
+	);
+	await handleStripeEvent(
+		event('checkout.session.completed', { mode: 'subscription', subscription: sub.id })
+	);
+	const ownerId = (await row(sub.id)).userId;
+	const [t] = await db.select().from(team).where(eq(team.ownerUserId, ownerId));
+	return { creatorId, sub, ownerId, team: t };
+}
+
+async function addMembers(teamId: string, count: number) {
+	for (let i = 0; i < count; i++) {
+		await db.insert(teamMember).values({
+			teamId,
+			userId: await createUser(),
+			role: 'member',
+			mountName: `membro-${Date.now()}-${i}`
+		});
+	}
+}
+
+describe('a team checkout that outgrew its seats', () => {
+	it('refunds and cancels it when more people joined than the seats bought', async () => {
+		const { sub: created, ownerId, team: t, creatorId } = await stripeTeam('sub_sc', 3);
+		await db
+			.update(subscription)
+			.set({ status: 'ended', endedAt: new Date(), endReason: 'payment_failed' })
+			.where(eq(subscription.userId, ownerId));
+		await db.update(team).set({ status: 'lapsed' }).where(eq(team.id, t.id));
+		// Three people joined while the checkout was open: four members, two seats bought.
+		await addMembers(t.id, 3);
+		const second = makeSub(
+			`sub_sd_${Date.now()}`,
+			{ caderno_kind: 'team', caderno_team: t.id, caderno_actor: creatorId },
+			2
+		);
+		second.latest_invoice = { id: 'in_paid_sd', status: 'paid', hosted_invoice_url: '' };
+		calls.length = 0;
+		await handleStripeEvent(invoiceEvent('invoice.paid', second.id));
+		expect(calls).toEqual([
+			'refund pi_in_paid_sd key caderno-refund-pi_in_paid_sd',
+			`cancel ${second.id}`
+		]);
+		const [after] = await db.select().from(team).where(eq(team.id, t.id));
+		expect(after).toMatchObject({ status: 'lapsed', seats: 3 });
+		expect((await row(created.id)).status).toBe('ended');
+		expect(await row(second.id)).toBeUndefined();
+	});
+});
+
+describe('the seats of a paid team in Stripe', () => {
+	it('change under the lock of the subscription, with no database lock held meanwhile', async () => {
+		const { creatorId, sub, team: t } = await stripeTeam('sub_sl', 5);
+		let during: { rowLocked: boolean; lock: string } | null = null;
+		onUpdate = async (id, params) => {
+			if (!params.items) return;
+			const rowLocked = await db
+				.transaction((tx) =>
+					tx.execute(sql`select id from team where id = ${t.id} for update nowait`)
+				)
+				.then(
+					() => false,
+					() => true
+				);
+			const lock = await Promise.race([
+				withStripeLock(id, () => Promise.resolve('free')),
+				delay(300, 'held')
+			]);
+			during = { rowLocked, lock };
+		};
+		await checkoutTeam(creatorId, { seats: 7, billing: teamBilling });
+		expect(during).toEqual({ rowLocked: false, lock: 'held' });
+		const [after] = await db.select().from(team).where(eq(team.id, t.id));
+		expect(after.seats).toBe(7);
+		expect(sub.items.data[0].quantity).toBe(7);
+	});
+
+	it('go back in Stripe when people joined meanwhile and the seats no longer fit', async () => {
+		const { creatorId, sub, team: t } = await stripeTeam('sub_sb', 5);
+		onUpdate = async (_id, params) => {
+			const items = params.items as { quantity: number }[] | undefined;
+			if (items?.[0].quantity === 2) await addMembers(t.id, 2);
+		};
+		await expect(checkoutTeam(creatorId, { seats: 2, billing: teamBilling })).rejects.toMatchObject(
+			{ code: 'seats' }
+		);
+		expect(sub.items.data[0].quantity).toBe(5);
+		const [after] = await db.select().from(team).where(eq(team.id, t.id));
+		expect(after.seats).toBe(5);
+	});
+});
+
+describe('the Stripe customer of a new team checkout', () => {
+	it('is not created before the payment, so a retried checkout leaves none behind', async () => {
+		setPricingConfigForTests({
+			currency: 'EUR',
+			plans: { team: { month: 3, year: 30, stripeProduct: 'prod_team' } }
+		});
+		const creatorId = await createUser();
+		const payer = { id: creatorId, email: `${creatorId}@example.test`, locale: 'pt-pt' as const };
+		const input = {
+			teamName: 'Equipa Nova',
+			seats: 3,
+			billing: { ...teamBilling, vatNumber: 'PT123456789', interval: 'month' as const }
+		};
+		await stripeTeamCheckout(payer, input);
+		await stripeTeamCheckout(payer, input);
+		expect(customersMade).toHaveLength(0);
+		expect(sessions).toHaveLength(2);
+		expect(sessions[0]).toMatchObject({ customer_email: payer.email });
+		expect(sessions[0].customer).toBeUndefined();
+	});
+
+	it('gets the details of the checkout when the team is created', async () => {
+		const creatorId = await createUser();
+		const sub = makeSub(
+			`sub_tcd_${Date.now()}`,
+			{
+				caderno_kind: 'team_new',
+				caderno_creator: creatorId,
+				caderno_team_name: `Equipa ${Date.now()}`,
+				caderno_billing_name: 'Acme Lda',
+				caderno_billing_country: 'PT',
+				caderno_billing_vat: 'PT999999990',
+				caderno_locale: 'pt-pt'
+			},
+			3
+		);
+		await handleStripeEvent(
+			event('checkout.session.completed', { mode: 'subscription', subscription: sub.id })
+		);
+		expect(customerEdits.get(`cus_${sub.id}`)).toMatchObject({
+			name: 'Acme Lda',
+			address: { country: 'PT' },
+			metadata: { vat_number: 'PT999999990' }
+		});
+		const [profile] = await db
+			.select()
+			.from(billingProfile)
+			.where(eq(billingProfile.userId, (await row(sub.id)).userId));
+		expect(profile).toMatchObject({ name: 'Acme Lda', country: 'PT', vatNumber: 'PT999999990' });
+	});
+});
+
+describe('the team checkout form of a team whose payment failed', () => {
+	it('answers with a message of its own when there is no open invoice to send the admin to', async () => {
+		const { creatorId, sub } = await stripeTeam('sub_pf', 4);
+		sub.status = 'past_due';
+		await handleStripeEvent(invoiceEvent('invoice.payment_failed', sub.id));
+		expect((await row(sub.id)).status).toBe('past_due');
+		const body = new URLSearchParams({
+			seats: '4',
+			interval: 'month',
+			name: 'Acme Lda',
+			country: 'PT',
+			vatNumber: ''
+		});
+		const request = new Request('http://localhost/settings/team', { method: 'POST', body });
+		const locals = { user: { id: creatorId, email: `${creatorId}@example.test`, name: 'Admin' } };
+		const result = (await checkoutAction({ request, locals } as never)) as {
+			data: { form: { message?: unknown; errors: Record<string, unknown> } };
+		};
+		expect(result.data.form.message).toEqual({ kind: 'unavailable' });
+		expect(result.data.form.errors.teamName).toBeUndefined();
+	});
+});
+
+describe('the cards-only settings of a subscription', () => {
+	it('are set on a later delivery when the first one failed after the plan started', async () => {
+		const userId = await createUser();
+		const subId = `sub_kc_${Date.now()}`;
+		makeSub(subId, { caderno_kind: 'personal', caderno_account: userId, caderno_plan: 'personal' });
+		const paid = invoiceEvent('invoice.paid', subId);
+		keepFails = 1;
+		await expect(handleStripeEvent(paid)).rejects.toThrow('Stripe is down');
+		expect(cardsOnly.has(subId)).toBe(false);
+		expect(await handleStripeEvent(paid)).toBe('handled');
+		expect(cardsOnly.has(subId)).toBe(true);
+		// Settings that already match are left alone.
+		await handleStripeEvent(invoiceEvent('invoice.paid', subId));
+		expect(updates.filter((u) => u.params.payment_settings)).toHaveLength(1);
+	});
+});
+
+describe('the refund of a paid checkout that cannot be applied', () => {
+	it('refunds only what is left of a payment already refunded in part, once', async () => {
+		const s = makeSub(`sub_rp_${Date.now()}`, {});
+		s.latest_invoice = { id: 'in_paid_rp', status: 'paid', hosted_invoice_url: '' };
+		const pi = 'pi_in_paid_rp';
+		refunds.push(
+			{ id: 're_a', payment_intent: pi, amount: 300, status: 'succeeded' },
+			{ id: 're_b', payment_intent: pi, amount: 200, status: 'pending' },
+			{ id: 're_c', payment_intent: pi, amount: 400, status: 'failed' }
+		);
+		await refundLatestPayment(fake as unknown as Stripe, s as never, 'test');
+		expect(calls).toEqual([`refund ${pi} key caderno-refund-${pi}-after-500 amount 500`]);
+		// A retried event refunds nothing more.
+		calls.length = 0;
+		await refundLatestPayment(fake as unknown as Stripe, s as never, 'test');
+		expect(calls).toEqual([]);
+	});
+});
+
+describe('the return from Checkout', () => {
+	async function returned(sessionId: string): Promise<string> {
+		const url = new URL(`http://localhost/stripe/checkout?session_id=${sessionId}`);
+		try {
+			await returnFromCheckout({ url } as never);
+		} catch (err) {
+			if (isRedirect(err)) return err.location;
+			throw err;
+		}
+		throw new Error('GET returned without a redirect');
+	}
+
+	function session(id: string, subscriptionId: string, kind: string) {
+		checkoutSessions.set(id, {
+			id,
+			mode: 'subscription',
+			status: 'complete',
+			subscription: subscriptionId,
+			metadata: { caderno_kind: kind }
+		});
+	}
+
+	it('goes on to the page of what was bought when the plan started', async () => {
+		const userId = await createUser();
+		const subId = `sub_rc_${Date.now()}`;
+		makeSub(subId, { caderno_kind: 'personal', caderno_account: userId, caderno_plan: 'personal' });
+		session('cs_test_ok1', subId, 'personal');
+		expect(await returned('cs_test_ok1')).toBe('/settings/plan');
+	});
+
+	it('tells a person who has just paid that the plan follows, when the work failed', async () => {
+		const userId = await createUser();
+		const subId = `sub_rf_${Date.now()}`;
+		makeSub(subId, { caderno_kind: 'personal', caderno_account: userId, caderno_plan: 'personal' });
+		session('cs_test_fail1', subId, 'personal');
+		keepFails = 1;
+		expect(await returned('cs_test_fail1')).toBe('/settings/plan?payment=pending');
+
+		const creatorId = await createUser();
+		const teamSub = makeSub(`sub_rg_${Date.now()}`, {
+			caderno_kind: 'team_new',
+			caderno_creator: creatorId,
+			caderno_team_name: `Equipa ${Date.now()}`
+		});
+		session('cs_test_fail2', teamSub.id, 'team_new');
+		keepFails = 1;
+		expect(await returned('cs_test_fail2')).toBe('/settings/team?payment=pending');
+	});
+
+	it('tells the person when the payment was refunded, whichever of the two ran first', async () => {
+		const subId = `sub_rr_${Date.now()}`;
+		const sub = makeSub(subId, {
+			caderno_kind: 'personal',
+			caderno_account: 'gone',
+			caderno_plan: 'personal'
+		});
+		sub.latest_invoice = { id: 'in_paid_rr', status: 'paid', hosted_invoice_url: '' };
+		session('cs_test_ref1', subId, 'personal');
+		expect(await returned('cs_test_ref1')).toBe('/settings/plan?payment=refused');
+		// The webhook ran first: the return finds the subscription cancelled and refunded.
+		expect(await returned('cs_test_ref1')).toBe('/settings/plan?payment=refused');
+		expect(refunds).toHaveLength(1);
+	});
+
+	it('does not say refunded for a subscription cancelled without a refund', async () => {
+		const subId = `sub_rn_${Date.now()}`;
+		const sub = makeSub(subId, { caderno_kind: 'personal', caderno_account: 'gone' });
+		sub.status = 'canceled';
+		sub.latest_invoice = { id: 'in_paid_rn', status: 'paid', hosted_invoice_url: '' };
+		session('cs_test_none1', subId, 'personal');
+		expect(await completeCheckout('cs_test_none1')).toMatchObject({ outcome: 'done' });
+	});
+});
+
+describe('VAT numbers for Stripe', () => {
+	it('keeps the prefix of the country and adds it only when it is missing', () => {
+		expect(euVatValue('PT', 'PT 123 456 789')).toBe('PT123456789');
+		expect(euVatValue('PT', '123.456.789')).toBe('PT123456789');
+		expect(euVatValue('GR', 'EL123456789')).toBe('EL123456789');
+		expect(euVatValue('GR', 'GR123456789')).toBe('EL123456789');
+		expect(euVatValue('GR', '123456789')).toBe('EL123456789');
+		// A French key can start with letters: they are not a country prefix.
+		expect(euVatValue('FR', 'AB123456789')).toBe('FRAB123456789');
+		expect(euVatValue('FR', 'fr12345678901')).toBe('FR12345678901');
 	});
 });

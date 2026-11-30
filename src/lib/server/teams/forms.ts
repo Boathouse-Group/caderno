@@ -36,6 +36,7 @@ import {
 
 export type CheckoutMessage =
 	| { kind: 'paid' }
+	| { kind: 'unavailable' }
 	| { kind: 'seats'; seats: number; proration: Proration; currency: string | null };
 
 type User = NonNullable<App.Locals['user']>;
@@ -157,6 +158,11 @@ export async function checkoutAction({ request, locals }: RequestEvent, then?: s
 			});
 		} catch (err) {
 			if (err instanceof TeamError) {
+				// A new paid period that Stripe offers no page for (a failed payment with no open
+				// invoice): a message for the form, not for a field that an existing team's form lacks.
+				if (err.code === 'disabled') {
+					return message<CheckoutMessage>(form, { kind: 'unavailable' }, { status: 409 });
+				}
 				return setError(form, err.code === 'seats' ? 'seats' : 'teamName', err.code);
 			}
 			throw err;

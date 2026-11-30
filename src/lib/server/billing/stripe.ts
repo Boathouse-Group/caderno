@@ -111,12 +111,17 @@ const EU_COUNTRIES = new Set(
 	'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' ')
 );
 
-/** A VAT number with its country prefix, as Stripe's `eu_vat` wants it (Greece is EL). */
+/**
+ * A VAT number with its country prefix, as Stripe's `eu_vat` wants it. Greece's prefix is EL,
+ * and its ISO code GR is read as one too. Other letters at the start are part of the number
+ * (a French key can be letters), so the prefix is added.
+ */
 export function euVatValue(country: string, vatNumber: string): string | null {
 	if (!EU_COUNTRIES.has(country)) return null;
+	const prefix = country === 'GR' ? 'EL' : country;
 	const compact = vatNumber.replace(/[\s.-]/g, '').toUpperCase();
-	if (/^[A-Z]{2}/.test(compact)) return compact;
-	return `${country === 'GR' ? 'EL' : country}${compact}`;
+	const own = [prefix, country].find((p) => compact.startsWith(p));
+	return `${prefix}${own ? compact.slice(own.length) : compact}`;
 }
 
 export interface CustomerDetails {
@@ -140,7 +145,8 @@ export async function upsertCustomer(
 	const stripe = requireStripe();
 	const params = {
 		name: d.name,
-		email: d.email,
+		// An empty email would clear the one Stripe has.
+		...(d.email ? { email: d.email } : {}),
 		address: { country: d.country },
 		preferred_locales: [d.locale === 'en' ? 'en' : 'pt'],
 		metadata: { vat_number: d.vatNumber ?? '' }
@@ -167,7 +173,12 @@ export async function upsertCustomer(
 
 /** What a Checkout Session starts; the metadata goes to the subscription too. */
 export interface CheckoutRequest {
-	customerId: string;
+	/**
+	 * The Stripe customer that pays. Without one, Checkout creates it when the subscription
+	 * starts, from `customerEmail`, so an attempt that is never paid leaves no customer.
+	 */
+	customerId?: string;
+	customerEmail?: string;
 	plan: string;
 	interval: 'month' | 'year';
 	quantity: number;
@@ -192,7 +203,7 @@ export async function createCheckoutSession(req: CheckoutRequest): Promise<strin
 	const origin = ORIGIN.replace(/\/$/, '');
 	const session = await stripe.checkout.sessions.create({
 		mode: 'subscription',
-		customer: req.customerId,
+		...(req.customerId ? { customer: req.customerId } : { customer_email: req.customerEmail }),
 		client_reference_id: req.metadata.caderno_account ?? req.metadata.caderno_creator,
 		line_items: [{ quantity: req.quantity, price_data: price }],
 		// Cards only, whatever the dashboard enables: the retries and the bank's confirmation
@@ -274,6 +285,8 @@ export async function switchStripeToYear(id: string, plan: string): Promise<Date
 	if (!item) throw new Error(`Stripe subscription ${id} has no items`);
 	const updated = await stripe.subscriptions.update(id, {
 		items: [{ id: item.id, price_data: price, quantity: item.quantity ?? 1 }],
+		// The switch takes back a cancellation, as the row does: the plan runs on into the year.
+		cancel_at_period_end: false,
 		billing_cycle_anchor: { type: 'now' },
 		proration_behavior: 'always_invoice'
 	});

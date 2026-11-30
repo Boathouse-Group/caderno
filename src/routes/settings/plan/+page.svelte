@@ -251,6 +251,11 @@
 	{#if done}
 		<Alert kind="success" data-testid="team-done">{done}</Alert>
 	{/if}
+	{#if page.url.searchParams.get('payment') === 'pending'}
+		<Alert kind="info" data-testid="payment-pending">{m.plan_checkout_pending()}</Alert>
+	{:else if page.url.searchParams.get('payment') === 'refused'}
+		<Alert kind="info" data-testid="payment-refused">{m.plan_checkout_refused()}</Alert>
+	{/if}
 
 	{#if data.team && data.team.invitations.length > 0}
 		<section class="flex flex-col gap-6" aria-labelledby="team-received">
