@@ -1777,3 +1777,11 @@ Issues #14 and #57, second independent review. Stripe: the switch to yearly bill
 Tests, each failing before its fix: `src/lib/server/billing/stripe-sync.spec.ts` (every fix above), `src/routes/stripe/checkout/checkout.spec.ts` and `src/routes/(notebook)/skills-folder.spec.ts`.
 
 Pages: [decision 0129](decisions/0129-payments-through-stripe-billing.md), [plans and limits](features/plans-and-limits.md), [teams](features/teams.md), [skills](features/skills.md).
+
+## [2026-11-30] fix | One neutral text for a refunded checkout, and the VAT prefix rule
+
+Issue #14. The text shown for every refunded checkout (seats, missing billing details, deleted account, already paid) said "You already had a paid plan". It is now "We could not apply this payment, so we refunded it." in English and "Não conseguimos aplicar este pagamento, por isso devolvemo-lo." in Portuguese, the owner's wording. A VAT number that starts with any member state's prefix keeps it again (GR becomes EL), and the country's prefix is added only when the number has none; a French key, two characters then nine digits, is not read as a prefix. The previous change had turned a Spanish number written for a Portuguese customer into "PTES...".
+
+Tests: `src/lib/server/billing/stripe-sync.spec.ts` (another member state's prefix, failing before the fix), `src/lib/billing/refused-text.spec.ts` (the text in both languages, failing before the change) and `tests/e2e/plan-and-team.e2e.ts` (the plan page shows the text for `payment=refused`; not run, as browser tests wait for the dev server to stop).
+
+Pages: [decision 0129](decisions/0129-payments-through-stripe-billing.md), [plans and limits](features/plans-and-limits.md).

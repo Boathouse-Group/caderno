@@ -1014,5 +1014,16 @@ describe('VAT numbers for Stripe', () => {
 		// A French key can start with letters: they are not a country prefix.
 		expect(euVatValue('FR', 'AB123456789')).toBe('FRAB123456789');
 		expect(euVatValue('FR', 'fr12345678901')).toBe('FR12345678901');
+		// A French key that looks like another country's prefix is still a key: two characters, nine digits.
+		expect(euVatValue('FR', 'DE123456789')).toBe('FRDE123456789');
+		expect(euVatValue('FR', '12123456789')).toBe('FR12123456789');
+	});
+
+	it('keeps the prefix of another member state, as the customer wrote it', () => {
+		expect(euVatValue('PT', 'ESB12345678')).toBe('ESB12345678');
+		expect(euVatValue('PT', 'es b123 45678')).toBe('ESB12345678');
+		expect(euVatValue('ES', 'B12345678')).toBe('ESB12345678');
+		expect(euVatValue('DE', 'FR12345678901')).toBe('FR12345678901');
+		expect(euVatValue('PT', 'GR123456789')).toBe('EL123456789');
 	});
 });

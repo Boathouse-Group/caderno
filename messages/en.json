@@ -1161,7 +1161,7 @@
 	"plan_simulated": "Payments are simulated for now: nothing is charged.",
 	"plan_checkout_stripe": "Next you go to Stripe's secure page, where you enter your card.",
 	"plan_checkout_pending": "The payment went through. The plan becomes active in a few minutes.",
-	"plan_checkout_refused": "You already had a paid plan, so we refunded this payment.",
+	"plan_checkout_refused": "We could not apply this payment, so we refunded it.",
 	"team_checkout_unavailable": "The seats could not be changed now. Try again in a few minutes.",
 	"plan_payment_confirm": "Your bank asks you to confirm this payment. The button opens Stripe's secure page, where you confirm it.",
 	"plan_checkout_name": "Name for the invoice",

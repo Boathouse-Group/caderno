@@ -111,17 +111,25 @@ const EU_COUNTRIES = new Set(
 	'AT BE BG CY CZ DE DK EE ES FI FR GR HR HU IE IT LT LU LV MT NL PL PT RO SE SI SK'.split(' ')
 );
 
+/** The VAT prefixes of the member states: the country codes, with EL for Greece. */
+const EU_VAT_PREFIXES = new Set([...EU_COUNTRIES].map((c) => (c === 'GR' ? 'EL' : c)));
+
 /**
- * A VAT number with its country prefix, as Stripe's `eu_vat` wants it. Greece's prefix is EL,
- * and its ISO code GR is read as one too. Other letters at the start are part of the number
- * (a French key can be letters), so the prefix is added.
+ * A VAT number with its country prefix, as Stripe's `eu_vat` wants it. A number that starts with
+ * any member state's prefix keeps it (GR, Greece's ISO code, becomes EL); otherwise the country's
+ * prefix is added (EL for Greece). A French key is two characters then nine digits (11 in all),
+ * and its letters can look like a prefix: a number for FR with that shape has no prefix yet, and
+ * gets FR.
  */
 export function euVatValue(country: string, vatNumber: string): string | null {
 	if (!EU_COUNTRIES.has(country)) return null;
-	const prefix = country === 'GR' ? 'EL' : country;
 	const compact = vatNumber.replace(/[\s.-]/g, '').toUpperCase();
-	const own = [prefix, country].find((p) => compact.startsWith(p));
-	return `${prefix}${own ? compact.slice(own.length) : compact}`;
+	const frenchKey = country === 'FR' && /^[A-Z0-9]{2}\d{9}$/.test(compact);
+	const start = compact.slice(0, 2);
+	if (!frenchKey && (EU_VAT_PREFIXES.has(start) || start === 'GR')) {
+		return `${start === 'GR' ? 'EL' : start}${compact.slice(2)}`;
+	}
+	return `${country === 'GR' ? 'EL' : country}${compact}`;
 }
 
 export interface CustomerDetails {

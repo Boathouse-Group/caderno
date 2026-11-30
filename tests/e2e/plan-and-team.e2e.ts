@@ -107,6 +107,16 @@ test('without JavaScript the team offer opens on the plan page, and its trial wo
 	await context.close();
 });
 
+test('the plan page tells a refunded checkout that the payment could not be applied', async ({
+	page
+}) => {
+	await signUp(page, `e2e-plan-refused-${Date.now()}@example.test`);
+	await page.goto('/settings/plan?payment=refused', { waitUntil: 'networkidle' });
+	await expect(page.getByTestId('payment-refused')).toHaveText(
+		'We could not apply this payment, so we refunded it.'
+	);
+});
+
 test('a member sees the team in the plan card and leaves it there; only admins have the Team tab', async ({
 	browser
 }) => {
