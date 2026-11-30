@@ -88,8 +88,9 @@ interface PersonalRow extends Record<string, unknown> {
  * (every write and move adds one) and a hash of the folders' paths and marks (a rename,
  * a move or a new mark changes it). Hashes of the person's favourite notes they can see, of the
  * notes in their recycle bin and of their pending share invitations, and the start page's
- * milestones, cover the rest. One query for the mounts, one for the private folders of the
- * mounts' owners when there are mounts, and two for the numbers.
+ * milestones, cover the rest. Two queries for the mounts (shares, team space), one for the
+ * private folders of the mounts' owners only when there are mounts, one for the numbers of
+ * every part and one for the personal ones.
  */
 export async function notebookStamp(userId: string): Promise<string> {
 	const site = siteScope(userId);

@@ -8,7 +8,8 @@ import {
 	connectionsOfSameApp,
 	createPendingOAuthConnection,
 	discardPendingConnection,
-	InvalidScopeError
+	InvalidScopeError,
+	revokeConnections
 } from '#lib/server/connections.ts';
 import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -169,6 +170,13 @@ export const actions: Actions = {
 			error(400, 'oauth_flow_failed');
 		}
 		if (!next) error(500, 'oauth_flow_failed');
+		// The new connection exists and its client has its code: only now does the one it replaces go.
+		// A refused or failed "Allow" above leaves the old connection working.
+		if (form.data.replace)
+			await revokeConnections(
+				locals.user.id,
+				sameName.map((c) => c.id)
+			);
 		// The authorization server already checked this against the client's registered redirect URIs.
 		redirect(303, next, { external: true });
 	},

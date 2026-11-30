@@ -1721,3 +1721,11 @@ Issue #51. `createShare` ran its checks without a transaction and `renameFolder`
 Tests: `src/lib/server/notes/folder-move.spec.ts` stops the first of the two on a row lock after its checks, starts the second and lets the first go on, in both orders; without the lock both succeeded and the shares nested.
 
 Pages: [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] fix | "Replace the previous one" revokes only after the new connection is allowed
+
+Issue #52, follow-up. `createPendingOAuthConnection` revoked the connections "replace the previous one" named in the same transaction that made the new one, so an "Allow" refused afterwards (the sign-in turned old at the consent, or the flow failed) left the person with no working connection. It no longer revokes: the plan's limit still counts the replaced connections as gone, and the `allow` action calls `revokeConnections` once Better Auth has given the client its code. Better Auth's consent is its own transaction, so the two steps are not atomic; a failed revoke answers an error with the old connection still active. The notes and folders page now states the stamp's contents and its query count (four, five with a share or a team space), checked against `stamp.ts`; [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md) is unchanged. No text people see changed.
+
+Tests: `src/routes/connect/recent-sign-in.spec.ts` proves that a sign-in turning old during "Allow", an old sign-in and a failed flow keep the old connection working with "replace" ticked, that a successful "Allow" revokes it and leaves the new one pending, and that an unticked "replace" keeps it.
+
+Pages: [connections and OAuth](features/connections-and-oauth.md), [notes and folders](features/notes-and-folders.md).

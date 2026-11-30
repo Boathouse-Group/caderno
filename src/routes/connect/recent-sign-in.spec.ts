@@ -50,14 +50,19 @@ async function ageSessions(): Promise<void> {
 }
 
 /** "Allow" posted as the page does, with the session's age set. */
-async function allow(ageMinutes: number) {
+async function allow(ageMinutes: number, replace = false) {
 	const request = new Request('http://localhost/connect?client_id=some-client&/allow', {
 		method: 'POST',
 		headers: new Headers({
 			...Object.fromEntries(headers),
 			'content-type': 'application/x-www-form-urlencoded'
 		}),
-		body: new URLSearchParams({ name: 'Claude', access: 'read', folders: 'all' })
+		body: new URLSearchParams({
+			name: 'Claude',
+			access: 'read',
+			folders: 'all',
+			replace: replace ? 'on' : 'false'
+		})
 	});
 	const locals = {
 		user: { id: userId },
@@ -215,6 +220,80 @@ describe('an authorization request that expired while the person signed in again
 		});
 		const expired = await signedConnectUrl(-60);
 		expect(await thrown(actions.deny(post(expired, 'deny', [])))).toMatchObject({ status: 400 });
+	});
+});
+
+describe('"replace the previous one" revokes it only once the new connection is allowed', () => {
+	let oldId: string;
+	beforeEach(async () => {
+		[{ id: oldId }] = await db
+			.insert(connection)
+			.values({
+				userId,
+				name: 'Claude',
+				kind: 'oauth',
+				access: 'read',
+				allFolders: true,
+				status: 'active',
+				clientId: 'some-client'
+			})
+			.returning({ id: connection.id });
+	});
+
+	const rows = () => db.select().from(connection).where(eq(connection.userId, userId));
+	const statusOfOld = async () => (await rows()).find((r) => r.id === oldId)?.status;
+
+	it('keeps the old connection working when the sign-in turns old during "Allow"', async () => {
+		await ageSessions();
+		const continued = vi
+			.spyOn(auth.api, 'oauth2Continue')
+			.mockResolvedValue({ url: '/connect?client_id=some-client&sig=x' } as never);
+		try {
+			const answer = await allow(2, true);
+			expect(answer.status).toBe(403);
+			expect(answer.data?.form.message?.kind).toBe('reauth');
+		} finally {
+			continued.mockRestore();
+		}
+		expect(await statusOfOld()).toBe('active');
+		expect(await rows()).toHaveLength(1);
+	});
+
+	it('keeps the old connection when the sign-in is already old, and when the flow fails', async () => {
+		expect((await allow(60, true)).status).toBe(403);
+		expect(await statusOfOld()).toBe('active');
+		// No real request was signed, so the authorization fails after the new connection was made.
+		await expect(allow(2, true)).rejects.toMatchObject({ status: 400 });
+		expect(await statusOfOld()).toBe('active');
+		expect((await rows()).map((r) => r.status).sort()).toEqual(['active', 'pending']);
+	});
+
+	it('revokes the old connection when "Allow" succeeds, and the new one stays pending for its client', async () => {
+		const continued = vi
+			.spyOn(auth.api, 'oauth2Continue')
+			.mockResolvedValue({ url: 'https://example.test/cb?code=abc' } as never);
+		try {
+			await expect(allow(2, true)).rejects.toMatchObject({
+				status: 303,
+				location: 'https://example.test/cb?code=abc'
+			});
+		} finally {
+			continued.mockRestore();
+		}
+		expect(await statusOfOld()).toBe('revoked');
+		expect((await rows()).filter((r) => r.id !== oldId).map((r) => r.status)).toEqual(['pending']);
+	});
+
+	it('keeps the old connection when "replace" is not ticked', async () => {
+		const continued = vi
+			.spyOn(auth.api, 'oauth2Continue')
+			.mockResolvedValue({ url: 'https://example.test/cb?code=abc' } as never);
+		try {
+			await expect(allow(2, false)).rejects.toMatchObject({ status: 303 });
+		} finally {
+			continued.mockRestore();
+		}
+		expect(await statusOfOld()).toBe('active');
 	});
 });
 

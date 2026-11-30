@@ -27,7 +27,7 @@ export interface NewOAuthConnection {
 	name: string;
 	access: 'read' | 'write';
 	folderIds: FolderChoice;
-	/** Active connections this one replaces; they are revoked now. */
+	/** Active connections this one replaces: they count as gone for the plan's limit, and `revokeConnections` revokes them once the client has its code. */
 	replaceIds?: string[];
 }
 
@@ -125,7 +125,6 @@ export async function createPendingOAuthConnection(input: NewOAuthConnection): P
 			})
 			.returning();
 		await attachFolders(tx, input.userId, row.id, input.folderIds);
-		await revokeIn(tx, input.userId, input.replaceIds ?? []);
 		return row;
 	});
 }
@@ -528,7 +527,12 @@ export async function revokeAllConnectionsIn(tx: Tx, userId: string): Promise<nu
 }
 
 export async function revokeConnection(userId: string, connectionId: string): Promise<void> {
-	await db.transaction((tx) => revokeIn(tx, userId, [connectionId]));
+	await revokeConnections(userId, [connectionId]);
+}
+
+/** Revokes several connections of one person, and their refresh tokens, in one transaction. */
+export async function revokeConnections(userId: string, connectionIds: string[]): Promise<void> {
+	await db.transaction((tx) => revokeIn(tx, userId, connectionIds));
 }
 
 /**
