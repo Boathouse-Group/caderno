@@ -105,6 +105,11 @@
 							text: m.compare_ai_claude_obsidian(),
 							cites: ['O1', 'A3', 'A4'],
 							mark: 'no'
+						},
+						basicmemory: {
+							text: m.compare_ai_claude_basicmemory(),
+							cites: ['B1', 'B2', 'B4', 'A1'],
+							mark: 'partly'
 						}
 					}
 				},
@@ -114,7 +119,12 @@
 						app: { text: m.compare_ai_chatgpt_app(), cites: ['C9', 'G3'] },
 						notion: { text: m.compare_ai_chatgpt_notion(), cites: ['N15', 'G2'], mark: 'same' },
 						onenote: { text: m.compare_ai_chatgpt_onenote(), cites: ['M12'], mark: 'same' },
-						obsidian: { text: m.compare_ai_chatgpt_obsidian(), cites: ['O1', 'G2'], mark: 'no' }
+						obsidian: { text: m.compare_ai_chatgpt_obsidian(), cites: ['O1', 'G2'], mark: 'no' },
+						basicmemory: {
+							text: m.compare_ai_chatgpt_basicmemory(),
+							cites: ['B3', 'G2'],
+							mark: 'partly'
+						}
 					}
 				},
 				{
@@ -135,6 +145,11 @@
 							text: m.compare_ai_actions_obsidian(),
 							cites: ['O1', 'O2'],
 							mark: 'partly'
+						},
+						basicmemory: {
+							text: m.compare_ai_actions_basicmemory(),
+							cites: ['B5', 'B1'],
+							mark: 'same'
 						}
 					}
 				}
@@ -163,6 +178,11 @@
 							text: m.compare_same_versions_obsidian(),
 							cites: ['O3', 'O4', 'O7'],
 							mark: 'partly'
+						},
+						basicmemory: {
+							text: m.compare_same_versions_basicmemory(),
+							cites: ['B6', 'B7', 'B8'],
+							mark: 'partly'
 						}
 					}
 				},
@@ -172,7 +192,12 @@
 						app: { text: m.compare_same_access_app(), cites: ['C4'] },
 						notion: { text: m.compare_same_access_notion(), cites: ['N2', 'N6'], mark: 'no' },
 						onenote: { text: m.compare_same_access_onenote(), cites: ['M12'], mark: 'no' },
-						obsidian: { text: m.compare_same_access_obsidian(), cites: ['O1'], mark: 'no' }
+						obsidian: { text: m.compare_same_access_obsidian(), cites: ['O1'], mark: 'no' },
+						basicmemory: {
+							text: m.compare_same_access_basicmemory(),
+							cites: ['B8', 'B9'],
+							mark: 'no'
+						}
 					}
 				},
 				{
@@ -181,7 +206,12 @@
 						app: { text: m.compare_same_private_app(), cites: ['C5'] },
 						notion: { text: m.compare_same_private_notion(), cites: ['N2', 'N7'], mark: 'no' },
 						onenote: { text: m.compare_same_private_onenote(), cites: ['M8'], mark: 'partly' },
-						obsidian: { text: m.compare_same_private_obsidian(), cites: [], mark: 'no' }
+						obsidian: { text: m.compare_same_private_obsidian(), cites: [], mark: 'no' },
+						basicmemory: {
+							text: m.compare_same_private_basicmemory(),
+							cites: ['B10', 'B4'],
+							mark: 'partly'
+						}
 					}
 				},
 				{
@@ -194,7 +224,12 @@
 							cites: ['M9', 'M12'],
 							mark: 'no'
 						},
-						obsidian: { text: m.compare_same_protected_obsidian(), cites: [], mark: 'no' }
+						obsidian: { text: m.compare_same_protected_obsidian(), cites: [], mark: 'no' },
+						basicmemory: {
+							text: m.compare_same_protected_basicmemory(),
+							cites: ['B8', 'B9'],
+							mark: 'no'
+						}
 					}
 				}
 			]
@@ -222,6 +257,11 @@
 							text: m.compare_skills_included_obsidian(),
 							cites: ['O1', 'A3', 'A4', 'G2'],
 							mark: 'partly'
+						},
+						basicmemory: {
+							text: m.compare_skills_included_basicmemory(),
+							cites: ['B11', 'B12'],
+							mark: 'partly'
 						}
 					}
 				},
@@ -231,7 +271,12 @@
 						app: { text: m.compare_skills_edit_app(), cites: ['C6'] },
 						notion: { text: m.compare_skills_edit_notion(), cites: ['N16'], mark: 'same' },
 						onenote: { text: m.compare_skills_edit_onenote(), cites: ['M12'], mark: 'no' },
-						obsidian: { text: m.compare_skills_edit_obsidian(), cites: ['O1', 'O6'], mark: 'no' }
+						obsidian: { text: m.compare_skills_edit_obsidian(), cites: ['O1', 'O6'], mark: 'no' },
+						basicmemory: {
+							text: m.compare_skills_edit_basicmemory(),
+							cites: ['B11', 'B12'],
+							mark: 'no'
+						}
 					}
 				}
 			]
@@ -244,9 +289,11 @@
 		] ?? id;
 
 	const yearText = (price: ShownPrice) =>
-		price.yearPerMonth
-			? m.compare_prices_year_per_month({ amount: price.year, month: price.yearPerMonth })
-			: m.compare_prices_year({ amount: price.year });
+		price.year === null
+			? m.compare_prices_year_none()
+			: price.yearPerMonth
+				? m.compare_prices_year_per_month({ amount: price.year, month: price.yearPerMonth })
+				: m.compare_prices_year({ amount: price.year });
 
 	const vatText = (price: ShownPrice) =>
 		price.vatIncluded === null
@@ -267,14 +314,55 @@
 			: notes;
 	}
 
+	/**
+	 * Basic Memory's cells of the prices section: from its entry in the pricing file, or, when the
+	 * file has none, one text saying its prices are not checked yet, with no source.
+	 */
+	type PriceRow = 'entry' | 'month' | 'year' | 'vat' | 'storage' | 'history' | 'ai';
+
+	function basicMemoryCells(entry: Prices['basicmemory']): Record<PriceRow, Cell> {
+		if (!entry) {
+			const unchecked = (): Cell => ({ text: m.compare_prices_unchecked(), cites: [] });
+			return {
+				entry: unchecked(),
+				month: unchecked(),
+				year: unchecked(),
+				vat: unchecked(),
+				storage: unchecked(),
+				history: unchecked(),
+				ai: unchecked()
+			};
+		}
+		return {
+			entry: {
+				text: m.compare_prices_entry_basicmemory({ plan: entry.plan }),
+				cites: ['B13', 'B4']
+			},
+			month: { text: m.compare_prices_month({ amount: entry.price.month }), cites: ['B13'] },
+			year: { text: yearText(entry.price), cites: ['B13'] },
+			vat: { text: vatText(entry.price), cites: ['B13'] },
+			storage: {
+				text: m.compare_prices_storage_basicmemory({ count: entry.free.trialDays }),
+				cites: ['B13', 'B4']
+			},
+			history: { text: m.compare_prices_history_basicmemory(), cites: ['B6', 'B14'] },
+			ai: { text: m.compare_prices_ai_basicmemory(), cites: ['B2', 'B3'] }
+		};
+	}
+
 	/** The rows of the prices section, in the order of the draft table; no marks. */
 	function priceRows(prices: Prices): Row[] {
 		const { app: own, notion, onenote, obsidian } = prices;
-		const paid = (text: (price: ShownPrice) => string): Record<Compared, Cell> => ({
+		const basicmemory = basicMemoryCells(prices.basicmemory);
+		const paid = (
+			row: 'month' | 'year' | 'vat',
+			text: (price: ShownPrice) => string
+		): Record<Compared, Cell> => ({
 			app: { text: text(own.price), cites: [] },
 			notion: { text: text(notion.price), cites: ['N18'] },
 			onenote: { text: text(onenote.price), cites: ['M15'] },
-			obsidian: { text: text(obsidian.price), cites: ['O7', 'O8'] }
+			obsidian: { text: text(obsidian.price), cites: ['O7', 'O8'] },
+			basicmemory: basicmemory[row]
 		});
 		return [
 			{
@@ -291,17 +379,18 @@
 							? m.compare_prices_entry_obsidian({ plan: obsidian.plan })
 							: obsidian.plan,
 						cites: ['O7', 'O8']
-					}
+					},
+					basicmemory: basicmemory.entry
 				}
 			},
 			{
 				label: m.compare_prices_month_label(),
-				cells: paid((price) => m.compare_prices_month({ amount: price.month }))
+				cells: paid('month', (price) => m.compare_prices_month({ amount: price.month }))
 			},
-			{ label: m.compare_prices_year_label(), cells: paid(yearText) },
+			{ label: m.compare_prices_year_label(), cells: paid('year', yearText) },
 			{
 				label: m.compare_prices_vat_label(),
-				cells: { ...paid(vatText), app: { text: ownVatText(own.price), cites: [] } }
+				cells: { ...paid('vat', vatText), app: { text: ownVatText(own.price), cites: [] } }
 			},
 			{
 				label: m.compare_prices_storage_label(),
@@ -318,7 +407,8 @@
 						text: m.compare_prices_storage_onenote({ gb: onenote.free.storageGb }),
 						cites: ['M14']
 					},
-					obsidian: { text: m.compare_prices_storage_obsidian(), cites: ['O7'] }
+					obsidian: { text: m.compare_prices_storage_obsidian(), cites: ['O7'] },
+					basicmemory: basicmemory.storage
 				}
 			},
 			{
@@ -339,7 +429,8 @@
 					obsidian: {
 						text: m.compare_prices_history_obsidian({ count: obsidian.free.historyDays }),
 						cites: ['O4']
-					}
+					},
+					basicmemory: basicmemory.history
 				}
 			},
 			{
@@ -354,7 +445,8 @@
 					},
 					notion: { text: m.compare_prices_ai_notion(), cites: ['N13', 'N14', 'N15'] },
 					onenote: { text: m.compare_prices_ai_onenote(), cites: ['M12', 'M11'] },
-					obsidian: { text: m.compare_prices_ai_obsidian(), cites: ['O1', 'A3', 'A4'] }
+					obsidian: { text: m.compare_prices_ai_obsidian(), cites: ['O1', 'A3', 'A4'] },
+					basicmemory: basicmemory.ai
 				}
 			}
 		];
@@ -425,9 +517,9 @@
 {/snippet}
 
 {#snippet header()}
-	<!-- From 1024 px the cards read as the rows of a table under these names. -->
+	<!-- From 1280 px the cards read as the rows of a table under these names. -->
 	<div
-		class="hidden border border-transparent px-8 lg:grid lg:grid-cols-5 lg:gap-6"
+		class="hidden border border-transparent px-8 xl:grid xl:grid-cols-6 xl:gap-6"
 		data-testid="compare-header"
 	>
 		<span><span class="sr-only">{m.compare_col_aspect()}</span></span>
@@ -442,19 +534,22 @@
 {#snippet rowCard(row: Row, testid: string)}
 	<Card
 		as="article"
-		class="flex flex-col gap-5 lg:grid lg:grid-cols-5 lg:gap-6"
+		class="flex flex-col gap-5 xl:grid xl:grid-cols-6 xl:gap-6"
 		data-testid={testid}
 	>
 		<h3 class="text-xl sm:text-2xl">{row.label}</h3>
-		<!-- The subgrid keeps the card's 24 px gap, or its columns drift from the header's. -->
-		<dl class="flex flex-col gap-4 lg:col-span-4 lg:grid lg:grid-cols-subgrid lg:gap-6">
+		<!-- Two products a line from 1024 px; from 1280 px the subgrid keeps the card's 24 px gap,
+		     or its columns drift from the header's. -->
+		<dl
+			class="flex flex-col gap-4 lg:grid lg:grid-cols-2 lg:gap-x-8 lg:gap-y-5 xl:col-span-5 xl:grid-cols-subgrid xl:gap-6"
+		>
 			{#each COMPARED as product (product)}
 				{@const cell = row.cells[product]}
 				<div class="flex flex-col gap-1">
-					<dt class="text-base font-bold text-ink-muted lg:sr-only">
+					<dt class="text-base font-bold text-ink-muted xl:sr-only">
 						{groupName(product)}
 					</dt>
-					<dd class="text-lg lg:text-base">
+					<dd class="text-lg xl:text-base">
 						{#if cell.mark}
 							<span data-testid="compare-mark">
 								{@render markIcon(cell.mark)}<span class="sr-only">{markText(cell.mark)}</span>

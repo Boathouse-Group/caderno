@@ -14,7 +14,7 @@ test('without a pricing file the comparison has no prices section', async ({ pag
 	await expect(page.getByTestId('compare-row')).toHaveCount(9);
 	await expect(page.getByTestId('compare-legend')).toBeVisible();
 
-	for (const id of ['n19', 'm13', 'm14', 'm15', 'o8']) {
+	for (const id of ['n19', 'm13', 'm14', 'm15', 'o8', 'b13', 'b14']) {
 		await expect(page.locator(`#source-${id}`), id).toHaveCount(0);
 	}
 	// The price sources that other rows still cite show the day of the check.
@@ -29,4 +29,5 @@ test('without a pricing file the comparison has no prices section', async ({ pag
 	}
 	await expect(page.locator('#sources li[id^="source-"]')).toHaveCount(targets.size);
 	await expect(page.getByTestId('compare-sources-obsidian').locator('li')).toHaveCount(6);
+	await expect(page.getByTestId('compare-sources-basicmemory').locator('li')).toHaveCount(12);
 });

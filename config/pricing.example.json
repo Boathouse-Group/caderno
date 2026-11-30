@@ -1,5 +1,5 @@
 {
-	"$comment": "Structure only: the amounts are placeholders (0), not prices, and checkedOn is a placeholder date. The hosted service keeps its real prices outside this repository and points PRICING_CONFIG at them. month and year are the amounts of one month and one year; for team, of one person (one seat). vatIncluded is optional. The team minimum of seats and the trial live under teams in PLANS_CONFIG. comparison is optional and holds the other products' public prices for /comparar, as read on checkedOn; each product keeps the currency its own pricing page showed. Leave vatIncluded out when the product's page does not state it. Without comparison, /comparar shows no prices.",
+	"$comment": "Structure only: the amounts are placeholders (0), not prices, and checkedOn is a placeholder date. The hosted service keeps its real prices outside this repository and points PRICING_CONFIG at them. month and year are the amounts of one month and one year; for team, of one person (one seat). vatIncluded is optional. The team minimum of seats and the trial live under teams in PLANS_CONFIG. comparison is optional and holds the other products' public prices for /comparar, as read on checkedOn; each product keeps the currency its own pricing page showed. Leave vatIncluded out when the product's page does not state it. basicmemory is optional: without it, the other products keep their prices and Basic Memory's cells say its prices are not checked yet; its year is optional, for a page that shows monthly prices only. Without comparison, /comparar shows no prices.",
 	"currency": "EUR",
 	"plans": {
 		"personal": { "month": 0, "year": 0, "vatIncluded": true },
@@ -22,6 +22,11 @@
 				"currency": "USD",
 				"entry": { "plan": "Sync Standard", "month": 0, "year": 0, "addOn": true },
 				"free": { "historyDays": 0 }
+			},
+			"basicmemory": {
+				"currency": "USD",
+				"entry": { "plan": "Cloud", "month": 0 },
+				"free": { "trialDays": 0 }
 			}
 		}
 	}

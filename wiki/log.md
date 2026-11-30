@@ -1695,3 +1695,13 @@ Pages: [decision 0127](decisions/0127-the-comparison-with-the-app-tested-in-chat
 Issue #58, after the owner looked on the dev server: the piece sat too high. The owner's (12, 12.85) is where the centre of the whole 24 × 24 glyph lands after the 0.47 scale, which puts the centre of the piece's square at (12, 13.55); the piece keeps its square shape and scale and moves down 0.7. In the folder icon the square spans 8.7 to 15.3 by 10.3 to 16.8, and with its edge the piece spans 7.9 (the top knob) to 17.2, clear of the folder's top line (7) and bottom line (19).
 
 Pages: [design system](features/design-system.md).
+
+## [2026-11-30] ingest | Basic Memory joins the comparison
+
+Issue #54. New raw source `raw/2026-11-30-basic-memory-sources.md`: Basic Memory's own site and documentation read on 2026-11-30 (B1 to B14), without prices; Claude's and OpenAI's pages already on the page (A1, G2) cover the assistants. [Decision 0127](decisions/0127-the-comparison-with-the-app-tested-in-chatgpt.md), not yet published, is corrected in place to hold the whole rule set with Basic Memory: `/comparar` compares a fifth product, Basic Memory, judged as its hosted service for the page's reader, with marks on its cells (bars in "In Claude" and "In ChatGPT", since both need the paid Cloud plan; a tick in what the assistant can do; crosses for access per connection, notes it cannot change and how you change the skills; bars for versions, hidden notes and the included skills). The pricing schema accepts an optional `comparison.products.basicmemory` with an optional `year` and `free.trialDays`; without it the other products keep their prices and Basic Memory's price cells say they are not checked yet. The example pricing file holds placeholders only.
+
+Tests: `src/lib/server/site/pricing.spec.ts` (Basic Memory optional, no yearly price, malformed entry); `tests/e2e/comparison.e2e.ts` and `tests/e2e/comparison-without-prices.e2e.ts` cover the new column, its marks, its sources, the cards with two products a line at 1100 px and the six-column table (not run in this session).
+
+Layout, after screenshots at 1024 px (columns of about 130 px, up to 20 lines a cell): by the owner's decision D27 the table shows only from 1280 px; from 1024 to 1279 px each row is a card with two products a line, and below 1024 px the cards are unchanged. Texts approved by the owner, with three cells shortened.
+
+Pages: [decision 0127](decisions/0127-the-comparison-with-the-app-tested-in-chatgpt.md), [public site](features/public-site.md), [plans and limits](features/plans-and-limits.md), [index](index.md).

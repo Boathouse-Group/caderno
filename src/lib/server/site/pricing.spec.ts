@@ -26,8 +26,14 @@ describe('pricing', () => {
 		}
 		const comparison = parseComparison(config.comparison);
 		expect(comparison?.checkedOn).toBe('2026-01-01');
+		expect(Object.keys(comparison!.products)).toEqual([
+			'notion',
+			'onenote',
+			'obsidian',
+			'basicmemory'
+		]);
 		for (const product of Object.values(comparison!.products)) {
-			expect([product.entry.month, product.entry.year]).toEqual([0, 0]);
+			expect([product.entry.month, product.entry.year ?? 0]).toEqual([0, 0]);
 			expect(Object.values(product.free).every((value) => value === 0)).toBe(true);
 		}
 	});
@@ -165,11 +171,67 @@ describe('pricing', () => {
 					price: { month: '$7', year: '$72', yearPerMonth: '$6', vatIncluded: null },
 					addOn: true,
 					free: { historyDays: 9 }
-				}
+				},
+				basicmemory: null
 			});
 			expect(comparisonPrices(pricing, parsePlansConfig(plans), 'pt-pt')?.notion).toMatchObject({
 				price: { month: '3,50 €', yearPerMonth: '3 €' },
 				free: { blocks: '1234' }
+			});
+		});
+
+		describe('Basic Memory', () => {
+			const basicmemory = {
+				currency: 'USD',
+				entry: { plan: 'Plan D', month: 8 },
+				free: { trialDays: 4 }
+			};
+			const withBasicMemory = (entry: unknown) =>
+				parsePricing({
+					currency: 'EUR',
+					plans: { personal: { month: 4, year: 40 } },
+					comparison: { ...comparison, products: { ...comparison.products, basicmemory: entry } }
+				});
+
+			it('is optional: without it the other products keep their prices', () => {
+				const shown = comparisonPrices(
+					parsePricing({
+						currency: 'EUR',
+						plans: { personal: { month: 4, year: 40 } },
+						comparison
+					}),
+					parsePlansConfig(plans),
+					'en'
+				);
+				expect(shown?.basicmemory).toBeNull();
+				expect(shown?.notion.price.month).toBe('€3.50');
+				expect(shown?.obsidian.price.month).toBe('$7');
+			});
+
+			it('shows its monthly price, no yearly one when its page has none, and its trial', () => {
+				const shown = comparisonPrices(withBasicMemory(basicmemory), parsePlansConfig(plans), 'en');
+				expect(shown?.basicmemory).toEqual({
+					plan: 'Plan D',
+					price: { month: '$8', year: null, yearPerMonth: null, vatIncluded: null },
+					free: { trialDays: 4 }
+				});
+				const yearly = { ...basicmemory, entry: { ...basicmemory.entry, year: 96 } };
+				expect(
+					comparisonPrices(withBasicMemory(yearly), parsePlansConfig(plans), 'en')?.basicmemory
+						?.price
+				).toMatchObject({ year: '$96', yearPerMonth: '$8' });
+			});
+
+			it('hides the section like any other product when its entry is malformed', () => {
+				const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+				try {
+					const broken = { ...basicmemory, free: {} };
+					expect(
+						comparisonPrices(withBasicMemory(broken), parsePlansConfig(plans), 'en')
+					).toBeNull();
+				} finally {
+					error.mockRestore();
+				}
 			});
 		});
 

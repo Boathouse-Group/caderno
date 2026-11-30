@@ -37,13 +37,24 @@ const comparedProduct = <Free extends z.ZodRawShape>(free: Free) =>
 /**
  * The other products' public prices for the comparison page, in the currency each product's page
  * showed, as read on `checkedOn`. Facts that are not numbers are in the page's messages.
+ *
+ * Basic Memory is optional, so a pricing file written before it joined the page keeps the other
+ * products' prices; its cells then say its prices are not checked. Its page shows monthly prices
+ * only, so its yearly amount is optional too.
  */
 const comparisonSchema = z.object({
 	checkedOn: z.iso.date(),
 	products: z.object({
 		notion: comparedProduct({ blocks: count, uploadMb: size, historyDays: count }),
 		onenote: comparedProduct({ storageGb: size }),
-		obsidian: comparedProduct({ historyDays: count })
+		obsidian: comparedProduct({ historyDays: count }),
+		basicmemory: z
+			.object({
+				currency: currencySchema,
+				entry: comparedEntrySchema.extend({ year: z.number().nonnegative().optional() }),
+				free: z.object({ trialDays: count })
+			})
+			.optional()
 	})
 });
 
@@ -138,7 +149,8 @@ export function pricesIn(config: PricingConfig | null, locale: string): Record<s
 /** A paid plan's amounts as the comparison page shows them, formatted for one locale. */
 export interface ComparedPrice {
 	month: string;
-	year: string;
+	/** Null when the product's page shows no yearly price. */
+	year: string | null;
 	/** The yearly amount per month, only when it comes to a whole number of cents. */
 	yearPerMonth: string | null;
 	vatIncluded: boolean | null;
@@ -169,18 +181,21 @@ export interface ComparisonPrices {
 	};
 	onenote: { plan: string; price: ComparedPrice; free: { storageGb: string } };
 	obsidian: { plan: string; price: ComparedPrice; addOn: boolean; free: { historyDays: number } };
+	/** Null when the pricing file has no Basic Memory entry. */
+	basicmemory: { plan: string; price: ComparedPrice; free: { trialDays: number } } | null;
 }
 
 function comparedPrice(
-	price: z.infer<typeof planPriceSchema>,
+	price: { month: number; year?: number; vatIncluded?: boolean },
 	currency: string,
 	locale: string
 ): ComparedPrice {
-	const cents = Math.round(price.year * 100);
+	const cents = price.year === undefined ? null : Math.round(price.year * 100);
 	return {
 		month: formatAmount(price.month, currency, locale),
-		year: formatAmount(price.year, currency, locale),
-		yearPerMonth: cents % 12 === 0 ? formatAmount(cents / 1200, currency, locale) : null,
+		year: price.year === undefined ? null : formatAmount(price.year, currency, locale),
+		yearPerMonth:
+			cents !== null && cents % 12 === 0 ? formatAmount(cents / 1200, currency, locale) : null,
 		vatIncluded: price.vatIncluded ?? null
 	};
 }
@@ -199,7 +214,7 @@ export function comparisonPrices(
 	const free = plans?.plans[plans.defaultPlan];
 	if (!comparison || !own || !free) return null;
 	const number = new Intl.NumberFormat(locale);
-	const { notion, onenote, obsidian } = comparison.products;
+	const { notion, onenote, obsidian, basicmemory } = comparison.products;
 	return {
 		checkedOn: comparison.checkedOn,
 		app: {
@@ -232,7 +247,14 @@ export function comparisonPrices(
 			price: comparedPrice(obsidian.entry, obsidian.currency, locale),
 			addOn: obsidian.entry.addOn ?? false,
 			free: { historyDays: obsidian.free.historyDays }
-		}
+		},
+		basicmemory: basicmemory
+			? {
+					plan: basicmemory.entry.plan,
+					price: comparedPrice(basicmemory.entry, basicmemory.currency, locale),
+					free: { trialDays: basicmemory.free.trialDays }
+				}
+			: null
 	};
 }
 

@@ -1,10 +1,11 @@
 /**
  * The sources of the comparison page (`/comparar`), as recorded in
  * `raw/2026-11-30-comparison-research.md`, its addendum,
- * `raw/2026-11-30-comparison-research-rework.md` and `raw/2026-11-30-chatgpt-test.md`. Titles are
- * the pages' own, in their language; a page the research names without a title shows its address.
- * The app's own facts link to the public wiki pages they come from. The page lists only the
- * sources its cells cite.
+ * `raw/2026-11-30-comparison-research-rework.md`, `raw/2026-11-30-chatgpt-test.md` and
+ * `raw/2026-11-30-basic-memory-sources.md`. Titles are the pages' own, in their language; a page
+ * the research names without a title, or whose title holds prices, shows its address. The app's
+ * own facts link to the public wiki pages they come from. The page lists only the sources its
+ * cells cite.
  */
 
 import { m } from '#lib/paraglide/messages.js';
@@ -13,11 +14,11 @@ import { m } from '#lib/paraglide/messages.js';
 export const COMPARISON_CHECKED = '2026-11-30';
 
 /** The compared products, the app first, in the order of the columns. */
-export const COMPARED = ['app', 'notion', 'onenote', 'obsidian'] as const;
+export const COMPARED = ['app', 'notion', 'onenote', 'obsidian', 'basicmemory'] as const;
 export type Compared = (typeof COMPARED)[number];
 
 /** The sources of the prices section's figures: they show the date the prices were read. */
-export const PRICE_SOURCES: ReadonlySet<string> = new Set(['N18', 'M14', 'M15', 'O7', 'O8']);
+export const PRICE_SOURCES: ReadonlySet<string> = new Set(['N18', 'M14', 'M15', 'O7', 'O8', 'B13']);
 
 /** The groups of the sources list: the products, then the assistants the page names. */
 export const SOURCE_GROUPS = [...COMPARED, 'claude', 'chatgpt'] as const;
@@ -28,6 +29,7 @@ export const PRODUCT_NAMES: Record<Exclude<SourceGroup, 'app'>, string> = {
 	notion: 'Notion',
 	onenote: 'OneNote',
 	obsidian: 'Obsidian',
+	basicmemory: 'Basic Memory',
 	claude: 'Claude',
 	chatgpt: 'ChatGPT'
 };
@@ -64,6 +66,11 @@ const NOTION_MCP = link(
 );
 
 const OBSIDIAN_CONNECTORS = link('https://obsidian.md/help/connectors', 'Connectors');
+
+const BASIC_MEMORY_DOCS = 'https://docs.basicmemory.com';
+
+const basicMemory = (page: string, title: string): SourceLink =>
+	link(`${BASIC_MEMORY_DOCS}/${page}`, title);
 
 /** Every footnote the page can show, grouped in the order of SOURCE_GROUPS. */
 export const SOURCES: Record<SourceGroup, Source[]> = {
@@ -284,6 +291,32 @@ export const SOURCES: Record<SourceGroup, Source[]> = {
 		{ id: 'O6', links: [OBSIDIAN_CONNECTORS] },
 		{ id: 'O7', links: [link('https://obsidian.md/pricing', 'Pricing - Obsidian')] },
 		{ id: 'O8', links: [link('https://obsidian.md/sync', 'Obsidian Sync')] }
+	],
+	basicmemory: [
+		{ id: 'B1', links: [basicMemory('start-here/quickstart-cloud', 'Quickstart: Cloud')] },
+		{ id: 'B2', links: [basicMemory('integrations/claude-desktop', 'Claude Desktop')] },
+		{ id: 'B3', links: [basicMemory('integrations/chatgpt', 'ChatGPT')] },
+		{ id: 'B4', links: [basicMemory('start-here/quickstart-local', 'Quickstart: Local')] },
+		{
+			id: 'B5',
+			links: [basicMemory('reference/mcp-tools-reference', 'MCP Tools Reference')]
+		},
+		{ id: 'B6', links: [basicMemory('cloud/file-history', 'File History')] },
+		{ id: 'B7', links: [basicMemory('cloud/web-app', 'Web App')] },
+		{ id: 'B8', links: [basicMemory('cloud/api-keys', 'API Keys')] },
+		{ id: 'B9', links: [basicMemory('teams/seats-and-billing', 'Plans and Billing')] },
+		{ id: 'B10', links: [basicMemory('cloud/routing', 'Local & Cloud Routing')] },
+		{ id: 'B11', links: [basicMemory('integrations/skills', 'Agent Skills')] },
+		{
+			id: 'B12',
+			links: [basicMemory('reference/ai-assistant-guide', 'AI Assistant Guide')]
+		},
+		// The page's own title holds prices, so the address stands in for it.
+		{ id: 'B13', links: [link('https://basicmemory.com/pricing', null)] },
+		{
+			id: 'B14',
+			links: [basicMemory('start-here/what-is-basic-memory', 'What is Basic Memory')]
+		}
 	],
 	claude: [
 		{
