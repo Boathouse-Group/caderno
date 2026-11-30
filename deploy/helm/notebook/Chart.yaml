@@ -2,8 +2,8 @@ apiVersion: v2
 name: notebook
 description: The markdown notebook shared with your AI assistant, self-hosted with its PostgreSQL.
 type: application
-version: 0.1.1
-appVersion: '0.0.0'
+version: 1.0.0
+appVersion: '1.0.0'
 home: https://github.com/Boathouse-Group/caderno
 sources:
   - https://github.com/Boathouse-Group/caderno

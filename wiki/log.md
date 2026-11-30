@@ -1627,3 +1627,9 @@ Ingested `raw/2026-11-30-comparison-research-rework.md`: the sources of the owne
 Tests: `src/lib/server/site/pricing.spec.ts`, `src/routes/comparar/comparison.spec.ts`, `tests/e2e/comparison.e2e.ts`, `tests/e2e/comparison-without-prices.e2e.ts`.
 
 Pages: [decision 0123](decisions/0123-the-comparison-for-people-who-use-claude-or-chatgpt.md), [decision 0122](decisions/0122-a-comparison-page-from-official-documentation.md), [public site](features/public-site.md), [plans and limits](features/plans-and-limits.md), [design system](features/design-system.md), [hosted service](operations/hosted-service.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-11-30] setup | First release 1.0.0
+
+The first release is 1.0.0: `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.0.0` on this commit makes CI publish the image `1.0.0` ([#50](https://github.com/Boathouse-Group/caderno/issues/50)). The open question about the first release leaves the self-hosting page.
+
+Pages: [self-hosting](features/self-hosting.md).

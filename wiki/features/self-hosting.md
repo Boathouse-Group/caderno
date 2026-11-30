@@ -93,7 +93,6 @@ Avoid a backup during an upgrade: `pg_dump` holds locks that a migration waits f
 
 ## Open questions
 
-- The first release number is not chosen, and the first release is not published: [#50](https://github.com/Boathouse-Group/caderno/issues/50). Until it is, `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart's `appVersion` hold the placeholder `0.0.0`, which no image has, so the default Compose install cannot pull its image until the first release replaces it and its tag is pushed.
 - An install without the wizard at all: `ADMIN_EMAIL` names an admin ([decision 0088](../decisions/0088-admins-in-a-table-and-the-configured-admin.md)), but the wizard still runs until its own first account exists: [#32](https://github.com/Boathouse-Group/caderno/issues/32).
 
 ## Related
