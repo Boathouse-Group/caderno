@@ -21,7 +21,10 @@ Built 2026-11-26: storage, folders created on write, tags and wikilinks extracte
 - **A link to a note the reader cannot open looks exactly like a link to a missing note**, everywhere: in a private folder (for an agent), outside a connection's folders, outside a share or a team space. In the reader its text stays, muted with a dashed underline, and its tooltip says "No note you can open matches this link." It offers no action.
 - `move_note` rewrites the wikilinks that pointed at the old location in the notes the caller can change ([decision 0020](../decisions/0020-move-rewrites-only-writable-notes.md)). Links in other notes keep the old target until someone fixes them on the site (below).
 - Folders form a tree and each folder has one owner. Notes live in exactly one folder.
-- Tags come from the note front matter and are listed by `list_tags`. `list_notes` can filter by tag.
+- **Tags come from two places**, read on every write (`src/lib/markdown/extract.ts`), listed by `list_tags`, and `list_notes` can filter by them:
+  - The front matter `tags` key (or `tag`). A list is read item by item, and a string is split on commas and spaces. Only text values count, so an unquoted number such as `2024` is not a tag. A leading `#` is removed.
+  - Inline `#tags` in the body: a `#` at the start of a line or after a space or `(`, then a letter or `_`, then letters, digits, `_`, `-` and `/`. Code and inline code are skipped. The reader shows inline tags as plain text.
+  - Tags keep their case, so `#Tag` and `#tag` are two tags. The differences from Obsidian's tag rules are listed in [#61](https://github.com/Boathouse-Group/caderno/issues/61).
 - Headings give a note its outline. Reading and editing can address a section by its heading (see [MCP connector](mcp-connector.md)).
 - Deleting a note moves it to the recycle bin ([versions and activity](versions-and-activity.md)).
 - Notes are stored in PostgreSQL, not on disk ([decision 0012](../decisions/0012-postgresql-only-store.md)). Obsidian is an inspiration for the format and nothing else ([decision 0002](../decisions/0002-own-storage-no-obsidian.md)).
@@ -77,7 +80,7 @@ Proved by `src/lib/server/notes/stamp.spec.ts`, `src/routes/(notebook)/notebook-
 ## Open questions
 
 - Decided: a wikilink to a name that two folders hold opens the first path in order among the notes the reader can open ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md)).
-- Whether inline `#tags` in the body count as tags, or only the front matter list.
+- Decided by the code since the first build: inline `#tags` in the body count as tags, together with the front matter list (Behaviour above).
 - Decided: note size, 256 KB ([decision 0042](../decisions/0042-a-byte-cap-per-note.md)); no folder depth limit beyond the 512-character path cap ([decision 0117](../decisions/0117-folders-move-on-the-site.md)).
 
 ## Related

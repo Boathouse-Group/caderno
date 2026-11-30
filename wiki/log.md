@@ -1797,3 +1797,9 @@ Pages: [testing](operations/testing.md).
 The release 1.1.0 holds batch 4: `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.1.0` on this commit makes CI publish the image `1.1.0`. Its migrations `0021` and `0022` run when the app starts. Payments stay off until `STRIPE_SECRET_KEY` is set ([decision 0129](decisions/0129-payments-through-stripe-billing.md)).
 
 Pages: none.
+
+## [2026-11-30] fix | Tag rules as the code applies them
+
+The notes page said tags come only from the front matter, and kept that as an open question. `extract.ts` has read inline `#tags` too since the first build. The page now states both sources, the inline tag rule and that tags keep their case, and points to [#61](https://github.com/Boathouse-Group/caderno/issues/61) for the differences from Obsidian.
+
+Pages: [notes and folders](features/notes-and-folders.md).
