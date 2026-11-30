@@ -1,10 +1,12 @@
 ---
 date: 2026-11-29
 origin: product owner (issue #4, 2026-11-29), details by engineering
-status: accepted
+status: superseded
 ---
 
 # 0106 A built-in skill is edited as the person's own copy
+
+Superseded on 2026-11-30 by [decision 0124](0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md): "Edit" opens the shipped text in an editor and writes nothing, the copy is written at the first save whose text differs from the shipped file, and 0124 states the whole rule set.
 
 ## Context
 

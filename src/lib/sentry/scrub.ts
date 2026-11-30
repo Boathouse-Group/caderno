@@ -71,6 +71,7 @@ export const ROUTE_IDS = [
 	'/settings/sharing',
 	'/settings/sign-in',
 	'/settings/skills',
+	'/settings/skills/[name]',
 	'/settings/team',
 	'/settings/team/audit.csv',
 	'/settings/team/history/[...path]',

@@ -45,7 +45,6 @@
 	const ask = createConfirm<Question>();
 
 	const reset = $derived(result && 'reset' in result ? result.reset : null);
-	const editError = $derived(result && 'editError' in result ? result.editError : null);
 </script>
 
 <svelte:head>
@@ -170,13 +169,6 @@
 					{#if skill.newerDefault}
 						<Alert kind="info" data-testid="base-skill-newer">{m.skills_base_newer()}</Alert>
 					{/if}
-					{#if editError?.name === skill.name}
-						<Alert kind="error">
-							{editError.code === 'limit'
-								? m.limit_notes({ max: editError.max })
-								: m.storage_full()}
-						</Alert>
-					{/if}
 					<div class="flex flex-wrap gap-3">
 						{#if skill.copyPath}
 							<Button data-variant="secondary">
@@ -206,10 +198,18 @@
 								<Button type="submit" data-variant="ghost">{m.skills_base_reset()}</Button>
 							</form>
 						{:else}
-							<form method="POST" action="?/edit" use:enhanceAction>
-								<input type="hidden" name="name" value={skill.name} />
-								<Button type="submit" data-variant="secondary">{m.skills_base_edit()}</Button>
-							</form>
+							<!-- Opens the text in an editor: the copy is written at the first save that changes it. -->
+							<Button data-variant="secondary">
+								{#snippet render({ props })}
+									<a
+										{...props}
+										type={undefined}
+										href={resolve('/settings/skills/[name]', { name: skill.name })}
+									>
+										{m.skills_base_edit()}
+									</a>
+								{/snippet}
+							</Button>
 						{/if}
 					</div>
 				</li>

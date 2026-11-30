@@ -20,6 +20,16 @@ export const newSkillSchema = z.object({
 /** A built-in skill, by name: to edit it as the person's own copy, or to go back to it. */
 export const baseSkillSchema = z.object({ name: z.string().trim().min(1).max(64) });
 
+/** The text of a built-in skill as the person edits it, before their copy exists. */
+export const baseSkillEditSchema = z.object({ content: z.string().max(1_000_000) });
+
+/** What saving an edited built-in skill answers when no copy is made. */
+export type BaseSkillSaveMessage =
+	| { kind: 'limit'; max: number }
+	| { kind: 'storage_full' }
+	| { kind: 'too_large' }
+	| { kind: 'conflict' };
+
 export const versionSchema = z.object({ version: z.coerce.number().int().min(1) });
 
 export const trashItemSchema = z.object({ id: z.uuid() });

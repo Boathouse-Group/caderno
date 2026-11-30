@@ -143,6 +143,75 @@ export function newerDefault(copy: Skill, base: Skill): boolean {
 	return copy.defaultVersion !== null && copy.defaultVersion !== base.defaultVersion;
 }
 
+/** Text as compared with a shipped file: line endings and trailing whitespace do not count. */
+export function comparableText(text: string): string {
+	return text
+		.replace(/\r\n?/g, '\n')
+		.replace(/[ \t]+$/gm, '')
+		.replace(/\n+$/, '');
+}
+
+/** Comparable text without the `default-version` line that `baseCopyContent` adds. */
+function withoutDefaultVersion(text: string): string {
+	const block = /^---\n([\s\S]*?\n)?---(\n|$)/.exec(text);
+	if (!block) return text;
+	const lines = (block[1] ?? '')
+		.split('\n')
+		.filter((l) => !new RegExp(`^${DEFAULT_VERSION_KEY}\\s*:`).test(l))
+		.join('\n');
+	const rest = text.slice(block[0].length);
+	return lines.trim() ? `---\n${lines}---${block[2]}${rest}` : rest.replace(/^\n/, '');
+}
+
+const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+
+/**
+ * SHA-256 of the comparable text of every shipped file a copy made before copies needed a
+ * change can name in `default-version`, by skill and by that version.
+ */
+const EARLIER_DEFAULTS: Record<string, Record<string, string>> = {
+	'note-conventions': {
+		'62ca3643fc7f': '7a406dac64f32406553443d1ca97dbb7d5c08b2284a12928bef8330254dfc61b',
+		d4ec199dddaf: 'f00551f9709c8f88863bff608e37e608994ac2bcbf5d9aa663b1fdce8c14214d',
+		'279be84978da': '47d4f6d11f89277576861d8768d42cf32440c5662c6ac85719a9cb581134aae6'
+	},
+	'save-session-decisions': {
+		'3713cac40af0': 'a30e499e5459412b9a843f4f974851473661d051cc85514b20f91f172f727d95',
+		'0562224a62ea': '342e93819114ffbae6fa6d80c7cbc120d51e3d72207baa1b5fb5db0f25b79b4d'
+	},
+	'session-start-playbook': {
+		'35a67ad50988': 'f7fad500d55df1af1aeaea6ed5787e190bdf1b766fd70df62b7532025db30214',
+		'438d72d489a7': '375460dd44f5f8ecee02eb594c21cb347f90ad3a6eabfbd122ee78cac996d123'
+	},
+	'using-the-notebook': {
+		'60504c1072ec': '6a4b0087a865a3944495747f73c2e9eecc6c9da593265601600d773185b27d69',
+		e99b8de08b1f: 'dc4ac0d5347ad0f78efb226e198b75cc31c601a817d874954c91f6d2f22cf6d4'
+	},
+	'welcome-interview': {
+		'7f0781860e5d': 'e07f277e16b5462098b8005fc28ede41b7c75fee970720612d69376fa40754b8'
+	}
+};
+
+/** The comparable-text hash of a built-in skill's shipped file at a version, when known. */
+export function earlierDefaultHash(name: string, version: string): string | null {
+	const versions = Object.hasOwn(EARLIER_DEFAULTS, name) ? EARLIER_DEFAULTS[name] : {};
+	return Object.hasOwn(versions, version) ? versions[version] : null;
+}
+
+/**
+ * Whether `content`, for the built-in skill `name`, says nothing the shipped text does not:
+ * without its `default-version` line it is the current shipped file, or the shipped file of
+ * the version it names, apart from line endings and trailing whitespace.
+ */
+export function sameAsDefault(name: string, content: string): boolean {
+	const entry = baseEntries.find((e) => e.skill.name === name);
+	if (!entry) return false;
+	const text = withoutDefaultVersion(comparableText(content));
+	if (text === comparableText(entry.content)) return true;
+	const version = fromContent(content, name).defaultVersion;
+	return version !== null && earlierDefaultHash(name, version) === sha256(text);
+}
+
 /** The folder a skill note applies to: '' for `Skills/x.md`, 'Work' for `Work/Skills/x.md`. */
 export function skillFolderOf(path: string): string | null {
 	const parts = path.split('/');

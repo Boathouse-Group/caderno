@@ -548,14 +548,14 @@ export const deletedAccount = pgTable(
 );
 
 /**
- * Runs of operations outside the app, such as the nightly database dump, which inserts a row
- * after each successful run.
+ * Runs of operations: the nightly database dump outside the app inserts a row after each
+ * successful run, and a one-off task at start-up inserts one so it never runs again.
  */
 export const operationRun = pgTable(
 	'operation_run',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
-		/** `db_dump`. */
+		/** `db_dump`, or `skill_copies_returned` (`returnUnchangedCopiesOnce`). */
 		kind: text('kind').notNull(),
 		finishedAt: timestamp('finished_at', { withTimezone: true }).notNull().defaultNow(),
 		bytes: bigint('bytes', { mode: 'number' })

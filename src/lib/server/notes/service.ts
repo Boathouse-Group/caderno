@@ -1056,12 +1056,17 @@ export async function editNote(
 	});
 }
 
-export async function deleteNote(scope: Scope, rawPath: string): Promise<{ path: string }> {
+export async function deleteNote(
+	scope: Scope,
+	rawPath: string,
+	opts: { expectedVersion?: number } = {}
+): Promise<{ path: string }> {
 	const path = normalizeNotePath(rawPath);
 	return db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
 		assertWritable(scope, flags, path, row);
+		checkVersion(row, opts.expectedVersion);
 		await moveToTrash(tx, scope, row);
 		return { path };
 	});

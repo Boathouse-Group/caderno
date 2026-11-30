@@ -20,7 +20,7 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 - `Skills/<name>.md` at the top of the notebook is a **user skill**: it applies everywhere.
 - `<folder>/Skills/<name>.md` is a **per-folder skill**: the rules of that folder and of its sub-folders.
 - Front matter `name` (turned into lowercase with hyphens) and `description` (one sentence on when to use it) follow the Agent Skills format. Without them, the name comes from the file name and the description from the first paragraph.
-- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions`, `session-start-playbook` and `welcome-interview` ([onboarding](onboarding.md)). They are in English, the same text for every account. A user skill with the same name replaces a base skill: the assistant gets only the person's one, labelled `yours, replaces the built-in one` ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md)).
+- **Base skills** ship with the product in `src/lib/server/skills/base/` and are not notes, so they never count toward limits: `using-the-notebook`, `note-conventions`, `save-session-decisions`, `session-start-playbook` and `welcome-interview` ([onboarding](onboarding.md)). They are in English, the same text for every account. A user skill with the same name replaces a base skill: the assistant gets only the person's one, labelled `yours, replaces the built-in one` ([decision 0124](../decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md)).
 
 ### Good note practice ([decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md))
 
@@ -48,16 +48,18 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 
 `/settings/skills` lists the person's skills, creates a new one (name, when to use it, everywhere or for one folder) as a note from a template and opens it, and shows the built-in skills.
 
-### Editing a built-in skill ([decision 0106](../decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md))
+### Editing a built-in skill ([decision 0124](../decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md))
 
 - Each built-in skill shows "Default" or "Your copy", with the default text behind its name.
-- "Edit" creates the person's copy, `Skills/<name>.md`, from the shipped file with `default-version: "<hash>"` added to its front matter, and opens it; an existing copy just opens. The shipped file never changes.
+- "Edit" opens `/settings/skills/<name>`: the shipped file, with `default-version: "<hash>"` added to its front matter, in the note editor, with Save and Cancel. It writes nothing. A person who has a copy is sent to it. The shipped file never changes.
+- The person's copy, `Skills/<name>.md`, is written at the first save whose text differs from the shipped file, and then opens as a note. A save with no change writes nothing and goes back to the skills page. Line endings and trailing whitespace are no change; any other difference is. At the note limit or the storage cap the save is refused and the text stays in the editor.
+- Copies the old "Edit" made with no change are sent to the recycle bin once, at the first start of a version with this rule, on the hosted service and on every self-hosted install: a copy with a `default-version` line whose text is the current shipped file, or the shipped file of that version, apart from line endings and trailing whitespace. A copy with any other change stays.
 - The copy is a normal note: versions, scope and private folders apply, and it counts toward the note limit and the storage cap. A connection that cannot see `Skills/` gets the built-in text.
 - "Back to the default" asks first, then moves the copy to the recycle bin, where it can be restored; the built-in skill is served again at once.
 - When the shipped file changed after the copy was made, the card says that a newer default exists. Nothing merges. The version is a hash of the shipped file computed at build time, so any edit of a file in `base/` (as the `description` lines of [decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)) reaches every account without a copy at once, and shows the notice to every account with one.
 - A copy is listed with the built-in skills only, so "Your skills" shows the person's other skills.
 
-Tests: `src/lib/server/skills/skills.spec.ts`, `tests/e2e/skills.e2e.ts`; the playbook's lock and acceptance in `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/notes/site-changes.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts` and `tests/e2e/teams.e2e.ts`.
+Tests: `src/lib/server/skills/skills.spec.ts`, `src/lib/server/skills/copies.spec.ts`, `src/routes/settings/skills/[name]/edit-built-in.spec.ts`, `tests/e2e/skills.e2e.ts`; the playbook's lock and acceptance in `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/notes/site-changes.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `tests/e2e/sharing.e2e.ts` and `tests/e2e/teams.e2e.ts`.
 
 ## Open questions
 

@@ -1633,3 +1633,11 @@ Pages: [decision 0123](decisions/0123-the-comparison-for-people-who-use-claude-o
 The first release is 1.0.0: `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.0.0` on this commit makes CI publish the image `1.0.0` ([#50](https://github.com/Boathouse-Group/caderno/issues/50)). The open question about the first release leaves the self-hosting page.
 
 Pages: [self-hosting](features/self-hosting.md).
+
+## [2026-11-30] fix | Opening a built-in skill no longer makes a copy
+
+Issue #56, with the owner's choice that line endings and trailing whitespace are no change. "Edit" on `/settings/skills` is a link to `/settings/skills/<name>`, which shows the shipped text with its `default-version` line in the note editor and writes nothing; the person's copy is written at the first save whose text differs from the shipped file (`sameAsDefault`), with the limit and storage refusals at that save and the text kept in the editor. A save with no change goes back to the skills page. Copies the old "Edit" made with no change go to the recycle bin once, at start-up (`returnUnchangedCopiesOnce`, recorded as `skill_copies_returned` in `operation_run`), compared with the current shipped file or the shipped file of their `default-version`, known by a hash of its text. `deleteNote` takes an `expectedVersion`. The old `edit` action only redirects to the editor.
+
+Tests: `src/lib/server/skills/copies.spec.ts`, `src/routes/settings/skills/[name]/edit-built-in.spec.ts`, `tests/e2e/skills.e2e.ts`.
+
+Pages: [decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [decision 0106](decisions/0106-a-built-in-skill-edited-as-the-persons-own-copy.md), [skills](features/skills.md), [architecture overview](architecture/overview.md), [index](index.md).

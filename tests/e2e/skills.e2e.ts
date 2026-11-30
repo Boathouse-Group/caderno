@@ -138,12 +138,33 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 	const card = page.getByTestId('base-skill').filter({ hasText: 'note-conventions' });
 	const label = '- note-conventions [yours, replaces the built-in one; Skills/note-conventions.md]';
 
-	await test.step('"Edit" makes the copy and opens it', async () => {
+	await test.step('"Edit" opens the text, and only a save that changes it makes the copy', async () => {
 		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
 		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
-		await card.getByRole('button', { name: 'Edit' }).click();
+		const editor = page.getByRole('textbox', { name: 'Note text' });
+
+		// Leaving without saving makes no copy.
+		await card.getByRole('link', { name: 'Edit' }).click();
+		await expect(page).toHaveURL(/\/settings\/skills\/note-conventions$/);
+		await expect(editor).toContainText('One primary note per topic');
+		await page.getByRole('link', { name: 'Cancel' }).click();
+		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+
+		// Saving the text as it is makes no copy either.
+		await card.getByRole('link', { name: 'Edit' }).click();
+		await expect(editor).toContainText('One primary note per topic');
+		await page.getByRole('button', { name: 'Save' }).click();
+		await expect(page).toHaveURL(/\/settings\/skills$/);
+		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+
+		// A change makes the copy and opens it.
+		await card.getByRole('link', { name: 'Edit' }).click();
+		await editor.click();
+		await page.keyboard.press('ControlOrMeta+End');
+		await page.keyboard.type('\nWrite dates in full.');
+		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/notes\/Skills\/note-conventions\.md$/);
-		await expect(page.getByTestId('note-content')).toContainText('One primary note per topic');
+		await expect(page.getByTestId('note-content')).toContainText('Write dates in full.');
 
 		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
 		await expect(card.getByTestId('base-skill-state')).toHaveText('Your copy');

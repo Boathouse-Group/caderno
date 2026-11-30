@@ -5,10 +5,7 @@ import { renderNote } from '#lib/markdown/render.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import { deleteNote, listFolders, writeNote } from '#lib/server/notes/service.ts';
-import { LimitError } from '#lib/server/plans/plans.ts';
 import {
-	baseCopyContent,
-	baseCopyPath,
 	baseSkills,
 	listSkills,
 	newerDefault,
@@ -79,42 +76,19 @@ export const actions: Actions = {
 		redirect(303, noteHref(path));
 	},
 
-	/**
-	 * Edits a built-in skill: creates the person's copy in `Skills/` from the shipped text and
-	 * opens it. A copy that exists already is opened as it is.
-	 */
+	/** The "Edit" form of a page loaded before "Edit" became a link: opens the editor. */
 	edit: async ({ request, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
-		// The create form's superForm listens for `form` in action results, so these two
-		// actions answer without one.
 		const form = await superValidate(request, zod4(baseSkillSchema));
 		if (!form.valid) error(400, 'invalid_request');
-		const { name } = form.data;
-		const content = baseCopyContent(name);
-		if (!content) error(404, 'not_found');
-		const scope = siteScope(locals.user.id);
-		const existing = (await listSkills(scope)).find((s) => s.replacesBase && s.name === name);
-		if (existing?.path) redirect(303, noteHref(existing.path));
-		const path = baseCopyPath(name);
-		try {
-			await writeNote(scope, path, content, { expectedVersion: 0 });
-		} catch (err) {
-			// Another note already holds the path: open it, as the person's copy would be.
-			if (err instanceof NoteError && err.code === 'conflict') redirect(303, noteHref(path));
-			if (err instanceof LimitError) {
-				return fail(403, { editError: { name, code: 'limit' as const, max: err.max } });
-			}
-			if (err instanceof NoteError && err.code === 'storage_full') {
-				return fail(403, { editError: { name, code: 'storage_full' as const, max: 0 } });
-			}
-			throw err;
-		}
-		redirect(303, noteHref(path));
+		redirect(303, `/settings/skills/${encodeURIComponent(form.data.name)}`);
 	},
 
 	/** Back to the default: the person's copy goes to the recycle bin, where it can be restored. */
 	reset: async ({ request, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
+		// The create form's superForm listens for `form` in action results, so this action
+		// answers without one.
 		const form = await superValidate(request, zod4(baseSkillSchema));
 		if (!form.valid) error(400, 'invalid_request');
 		const { name } = form.data;
