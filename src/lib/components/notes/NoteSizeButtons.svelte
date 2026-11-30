@@ -121,6 +121,14 @@ size to screen readers. The page draws `data-note-size` around the note's conten
 		{m.notes_text_size_status({ percent: noteSizePercent(size) })}
 	</span>
 </div>
-<form id={formId} method="POST" action={resolve('/note-size')} onsubmit={onSubmit} hidden>
+<!-- With scripts it changes only this page, so it never holds the notebook view's checks. -->
+<form
+	id={formId}
+	method="POST"
+	action={resolve('/note-size')}
+	onsubmit={onSubmit}
+	hidden
+	data-in-place
+>
 	<input type="hidden" name="back" value={`${page.url.pathname}${page.url.search}`} />
 </form>

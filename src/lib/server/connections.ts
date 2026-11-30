@@ -130,6 +130,22 @@ export async function createPendingOAuthConnection(input: NewOAuthConnection): P
 	});
 }
 
+/** Removes a connection that is still pending: its client never got a code. */
+export async function discardPendingConnection(
+	userId: string,
+	connectionId: string
+): Promise<void> {
+	await db
+		.delete(connection)
+		.where(
+			and(
+				eq(connection.userId, userId),
+				eq(connection.id, connectionId),
+				eq(connection.status, 'pending')
+			)
+		);
+}
+
 export async function pendingConnectionForSession(
 	sessionId: string
 ): Promise<Connection | undefined> {

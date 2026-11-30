@@ -94,6 +94,26 @@ describe('saving from an edit form', () => {
 		expect((await service.readNote(site, 'Plano.md')).content).toBe('o meu texto');
 	});
 
+	it('answers a save of a note moved or deleted elsewhere with the gone notice, and writes nothing', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Plano.md', 'o plano');
+		await service.writeNote(site, 'Obra.md', 'a obra');
+		const plan = await ws.readNote(site, 'Plano.md');
+		const work = await ws.readNote(site, 'Obra.md');
+		await service.moveNote(agent(), 'Plano.md', 'Arquivo/Plano.md');
+		await service.deleteNote(agent(), 'Obra.md');
+
+		expect(
+			await save('Plano.md', { content: 'o meu texto', version: '1', noteId: plan.id })
+		).toEqual({ status: 404, message: { kind: 'gone' } });
+		expect(
+			await save('Obra.md', { content: 'o meu texto', version: '1', noteId: work.id })
+		).toEqual({ status: 404, message: { kind: 'gone' } });
+		expect(await ws.noteVersionAt(site, 'Plano.md')).toBeNull();
+		expect(await ws.noteVersionAt(site, 'Obra.md')).toBeNull();
+		expect((await service.readNote(site, 'Arquivo/Plano.md')).content).toBe('o plano');
+	});
+
 	it('leaves assistants’ writes, which carry no id, as they were', async () => {
 		await service.writeNote(agent(), 'Plano.md', 'o plano');
 		await expect(

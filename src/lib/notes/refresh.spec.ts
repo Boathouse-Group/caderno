@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	IN_PLACE_ATTRIBUTE,
 	MIN_GAP_MS,
+	noteChanged,
 	POST_PENDING_CAP_MS,
 	REFRESH_INTERVAL_MS,
 	startRefresh,
@@ -233,11 +235,38 @@ describe('trackPosts', () => {
 		expect(posts.pending()).toBe(false);
 	});
 
+	it('never holds the checks for the sidebar toggle, which changes only this page', () => {
+		const f = fakeEnvironment();
+		const posts = trackPosts(f.env);
+		const form = {
+			method: 'post',
+			action: '/notes-sidebar',
+			hasAttribute: (name: string) => name === IN_PLACE_ATTRIBUTE
+		};
+		f.submit(form);
+		expect(posts.pending()).toBe(false);
+		// Another post on the page still holds them.
+		f.submit({ method: 'post', hasAttribute: () => false });
+		expect(posts.pending()).toBe(true);
+	});
+
 	it('stops listening when stopped', () => {
 		const f = fakeEnvironment();
 		const posts = trackPosts(f.env);
 		posts.stop();
 		f.submit({ method: 'post' });
 		expect(posts.pending()).toBe(false);
+	});
+});
+
+describe('noteChanged', () => {
+	const shown = { id: 'a', version: 3, isProtected: false, canChange: true };
+
+	it('renders the note again for another note, a new version, or a change of its marks', () => {
+		expect(noteChanged({ ...shown }, shown)).toBe(false);
+		expect(noteChanged({ ...shown, id: 'b' }, shown)).toBe(true);
+		expect(noteChanged({ ...shown, version: 4 }, shown)).toBe(true);
+		expect(noteChanged({ ...shown, isProtected: true }, shown)).toBe(true);
+		expect(noteChanged({ ...shown, canChange: false }, shown)).toBe(true);
 	});
 });

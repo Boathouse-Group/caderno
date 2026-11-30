@@ -28,10 +28,25 @@ export interface NotebookStamp {
 	note?: { at: NoteAt | null };
 }
 
-/** Which note is at a path, and its version: another id at the same path is another note. */
+/**
+ * Which note is at a path, its version, and what its marks allow: another id at the same path
+ * is another note, and protecting a note changes neither its id nor its version.
+ */
 export interface NoteAt {
 	id: string;
 	version: number;
+	isProtected: boolean;
+	canChange: boolean;
+}
+
+/** Whether the note shown, when not being edited, must render again from what a check found. */
+export function noteChanged(at: NoteAt, shown: NoteAt): boolean {
+	return (
+		at.id !== shown.id ||
+		at.version !== shown.version ||
+		at.isProtected !== shown.isProtected ||
+		at.canChange !== shown.canChange
+	);
 }
 
 interface EventSource {
@@ -118,9 +133,18 @@ export interface PostTracker {
 	stop(): void;
 }
 
+/**
+ * Marks a form whose post, with scripts, the page handles in place and changes nothing on the
+ * server (the sidebar toggle, the text size): it never holds the checks, since no change of the
+ * page would settle it.
+ */
+export const IN_PLACE_ATTRIBUTE = 'data-in-place';
+
 function isPost(target: unknown): boolean {
-	const method = (target as { method?: unknown } | null)?.method;
-	return typeof method === 'string' && method.toLowerCase() === 'post';
+	const form = target as { method?: unknown; hasAttribute?: (name: string) => boolean } | null;
+	const method = form?.method;
+	if (typeof method !== 'string' || method.toLowerCase() !== 'post') return false;
+	return !form?.hasAttribute?.(IN_PLACE_ATTRIBUTE);
 }
 
 /**

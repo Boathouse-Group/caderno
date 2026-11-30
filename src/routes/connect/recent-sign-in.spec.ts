@@ -95,6 +95,23 @@ describe('allowing an assistant needs a recent sign-in', () => {
 		expect(rows.map((r) => r.status)).toEqual(['pending']);
 	});
 
+	it('shows the recent sign-in step when the sign-in turns old during "Allow", and keeps nothing', async () => {
+		// The action's check still finds the sign-in recent; by the consent, Better Auth finds it old.
+		await ageSessions();
+		const continued = vi
+			.spyOn(auth.api, 'oauth2Continue')
+			.mockResolvedValue({ url: '/connect?client_id=some-client&sig=x' } as never);
+		try {
+			const answer = await allow(2);
+			expect(answer.status).toBe(403);
+			expect(answer.data?.form.message?.kind).toBe('reauth');
+			expect(continued).toHaveBeenCalledOnce();
+		} finally {
+			continued.mockRestore();
+		}
+		expect(await db.select().from(connection).where(eq(connection.userId, userId))).toHaveLength(0);
+	});
+
 	it('refuses a yes at Better Auth’s consent route for an old session, never a no', async () => {
 		await ageSessions();
 		const body = { oauth_query: 'client_id=some-client&sig=x' };

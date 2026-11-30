@@ -252,6 +252,10 @@ export const actions: Actions = {
 			if (err instanceof NoteError && err.code === 'conflict') {
 				return message<NoteSaveMessage>(form, { kind: 'conflict' }, { status: 409 });
 			}
+			// Moved or deleted elsewhere since the edit started: the edit keeps its text.
+			if (err instanceof NoteError && err.code === 'not_found') {
+				return message<NoteSaveMessage>(form, { kind: 'gone' }, { status: 404 });
+			}
 			if (err instanceof NoteError && err.code === 'too_large') {
 				return message<NoteSaveMessage>(form, { kind: 'too_large' }, { status: 413 });
 			}

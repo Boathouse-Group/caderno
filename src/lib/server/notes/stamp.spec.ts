@@ -5,6 +5,14 @@ import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { favourite, user } from '#lib/server/db/schema.ts';
 import { setFavourite } from '#lib/server/notes/favourites.ts';
+import {
+	markActivatedIfAgentNote,
+	markDemoCreated,
+	markFirstAgentNote,
+	markFirstCall,
+	markFirstSignIn,
+	markTemplateUsed
+} from '#lib/server/onboarding/milestones.ts';
 import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
 import { acceptShare, createShare, declineShare } from '#lib/server/sharing/sharing.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
@@ -181,6 +189,25 @@ describe('the stamp of the person’s favourites, recycle bin and invitations', 
 	});
 });
 
+describe('the stamp of the start page’s onboarding', () => {
+	it('changes when a milestone the start page shows is reached, in another tab or by the assistant', async () => {
+		const me = await createUser('Ana');
+		await ws.writeNote(siteScope(me), 'Ideias.md', 'x');
+		expect(await changes(me, () => markFirstCall(me))).toBe(true);
+		expect(await changes(me, () => markFirstAgentNote(me, 'Ideias.md'))).toBe(true);
+		expect(await changes(me, () => markActivatedIfAgentNote(me, 'Ideias.md'))).toBe(true);
+		expect(await changes(me, () => markTemplateUsed(me, 'personal'))).toBe(true);
+	});
+
+	it('does not change with milestones the start page does not show, nor with someone else’s', async () => {
+		const me = await createUser('Ana');
+		const other = await createUser('Rui');
+		expect(await changes(me, () => markFirstSignIn(me))).toBe(false);
+		expect(await changes(me, () => markDemoCreated(me))).toBe(false);
+		expect(await changes(me, () => markFirstCall(other))).toBe(false);
+	});
+});
+
 describe('the stamp through a share', () => {
 	let owner: string;
 	let reader: string;
@@ -258,11 +285,40 @@ describe('the stamp through a share', () => {
 		).toBe(true);
 	});
 
+	it('tells the open note when it is protected or unprotected, to the owner and to the recipient', async () => {
+		await share();
+		const rui = siteScope(reader);
+		const ana = siteScope(owner);
+		const before = {
+			rui: await ws.noteVersionAt(rui, '@Projetos/Plano.md'),
+			ana: await ws.noteVersionAt(ana, 'Projetos/Plano.md')
+		};
+		await service.setNoteProtected(owner, 'Projetos/Plano.md', true);
+		const after = {
+			rui: await ws.noteVersionAt(rui, '@Projetos/Plano.md'),
+			ana: await ws.noteVersionAt(ana, 'Projetos/Plano.md')
+		};
+		expect(after.rui).not.toEqual(before.rui);
+		expect(after.ana).not.toEqual(before.ana);
+		// The recipient may no longer change it; the owner still may, on the site.
+		expect(after.rui).toMatchObject({ isProtected: true, canChange: false });
+		expect(after.ana).toMatchObject({ isProtected: true, canChange: true });
+		await service.setNoteProtected(owner, 'Projetos/Plano.md', false);
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toEqual(before.rui);
+		expect(await ws.noteVersionAt(ana, 'Projetos/Plano.md')).toEqual(before.ana);
+		// A protected folder takes the change from the recipient too.
+		await service.setFolderFlags(owner, 'Projetos', { isProtected: true });
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toMatchObject({
+			isProtected: false,
+			canChange: false
+		});
+	});
+
 	it('gives the open note’s id and version, and null once it is gone or out of reach', async () => {
 		await share();
 		const rui = siteScope(reader);
 		const plan = await ws.readNote(rui, '@Projetos/Plano.md');
-		const at = (version: number) => ({ id: plan.id, version });
+		const at = (version: number) => ({ id: plan.id, version, isProtected: false, canChange: true });
 		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toEqual(at(plan.version));
 		await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'novo');
 		expect(await ws.noteVersionAt(rui, '@Projetos/Plano')).toEqual(at(plan.version + 1));

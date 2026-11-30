@@ -28,7 +28,7 @@
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { MAX_NOTE_KB } from '#lib/notes/limits.ts';
 	import { useNoteWatch } from '#lib/notes/note-watch.ts';
-	import { NOTE_DEPENDENCY, type NoteAt } from '#lib/notes/refresh.ts';
+	import { NOTE_DEPENDENCY, noteChanged, type NoteAt } from '#lib/notes/refresh.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
@@ -78,7 +78,10 @@
 		data.folders.some((f) => f.path === folderOf(note.path) && f.isProtected)
 	);
 	let editing = $state(false);
-	/** The notebook view's checks found the note gone from here: moved or deleted elsewhere. */
+	/**
+	 * The notebook view's checks found the note gone from here: moved or deleted elsewhere. A save
+	 * that finds it gone (`$message`) shows the same notice.
+	 */
 	let gone = $state(false);
 
 	// A note inside a mount only moves inside that mount.
@@ -271,9 +274,7 @@
 			return;
 		}
 		gone = at === null;
-		if (at && (at.id !== note.id || at.version !== note.version)) {
-			void invalidate(NOTE_DEPENDENCY);
-		}
+		if (at && noteChanged(at, note)) void invalidate(NOTE_DEPENDENCY);
 	}
 
 	const watch = useNoteWatch();
@@ -486,7 +487,7 @@
 		/>
 	{/if}
 
-	{#if gone}
+	{#if gone || $message?.kind === 'gone'}
 		<Alert class="max-w-[68ch] print:hidden" data-testid="note-gone">
 			{m.notes_gone()}
 			{#snippet actions()}

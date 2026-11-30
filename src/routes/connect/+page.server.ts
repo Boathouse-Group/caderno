@@ -1,4 +1,5 @@
 import { error, fail, redirect, type ActionFailure, type RequestEvent } from '@sveltejs/kit';
+import { APIError } from 'better-auth/api';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { zod4 } from 'sveltekit-superforms/adapters';
@@ -6,8 +7,10 @@ import { auth } from '#lib/server/auth.ts';
 import {
 	connectionsOfSameApp,
 	createPendingOAuthConnection,
+	discardPendingConnection,
 	InvalidScopeError
 } from '#lib/server/connections.ts';
+import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
 import { logger } from '#lib/server/logger.ts';
 import { carriedChoices } from '#lib/server/connect-choices.ts';
 import { clientInfo, restartExpiredOAuthQuery, signedOAuthQuery } from '#lib/server/oauth-flow.ts';
@@ -117,8 +120,9 @@ export const actions: Actions = {
 		const sameName = (await connectionsOfSameApp(locals.user.id, query.get('client_id')!)).filter(
 			(c) => c.name.trim().toLowerCase() === form.data.name.trim().toLowerCase()
 		);
+		let pending: { id: string };
 		try {
-			await createPendingOAuthConnection({
+			pending = await createPendingOAuthConnection({
 				userId: locals.user.id,
 				sessionId: locals.session.id,
 				clientId: query.get('client_id')!,
@@ -155,6 +159,12 @@ export const actions: Actions = {
 				next = resultUrl(consented);
 			}
 		} catch (err) {
+			// The sign-in turned old between the check above and Better Auth's own check of the
+			// consent: the same window as above, and the connection that no client got goes.
+			if (err instanceof APIError && err.body?.code === RECENT_SIGN_IN_REQUIRED) {
+				await discardPendingConnection(locals.user.id, pending.id);
+				return message<ConnectMessage>(form, { kind: 'reauth' }, { status: 403 });
+			}
 			logger.error({ err }, 'oauth continue failed');
 			error(400, 'oauth_flow_failed');
 		}

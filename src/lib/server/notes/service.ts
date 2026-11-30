@@ -118,6 +118,28 @@ function pathWhere(scope: Scope, flags: FolderFlags, path: SQL | AnyColumn): SQL
 	return conds;
 }
 
+/**
+ * `pathWhere` for SQL written elsewhere (the notebook view's stamp): for each scope, the filter
+ * on a path expression. One query reads the private folders of every owner whose scope hides
+ * them, and none when no scope does.
+ */
+export async function placeFilters(scopes: Scope[]): Promise<((path: SQL) => SQL[])[]> {
+	const owners = [...new Set(scopes.filter((s) => s.agent).map((s) => s.userId))];
+	const rows = owners.length
+		? await db
+				.select({ ownerId: folder.ownerId, path: folder.path })
+				.from(folder)
+				.where(and(inArray(folder.ownerId, owners), folder.isPrivate))
+		: [];
+	return scopes.map((scope) => {
+		const flags: FolderFlags = {
+			privatePaths: rows.filter((r) => r.ownerId === scope.userId).map((r) => r.path),
+			protectedPaths: []
+		};
+		return (path) => pathWhere(scope, flags, path);
+	});
+}
+
 /** SQL filter for the live notes a scope can see. */
 function visibleWhere(scope: Scope, flags: FolderFlags): SQL {
 	return and(
@@ -155,7 +177,12 @@ function canSeeFolder(scope: Scope, flags: FolderFlags, path: string): boolean {
 	return true;
 }
 
-function assertWritable(scope: Scope, flags: FolderFlags, path: string, row?: NoteRow): void {
+function assertWritable(
+	scope: Scope,
+	flags: FolderFlags,
+	path: string,
+	row?: Pick<NoteRow, 'isProtected'>
+): void {
 	if (!scope.canWrite)
 		throw new NoteError('read_only', 'This connection can only read notes', 'access');
 	if (scope.skillsLocked && isLockedPath(path)) {
@@ -192,7 +219,11 @@ function folderProbe(path: string): string {
 	return `${path}/_.md`;
 }
 
-function isWritable(scope: Scope, flags: FolderFlags, row: NoteRow): boolean {
+function isWritable(
+	scope: Scope,
+	flags: FolderFlags,
+	row: Pick<NoteRow, 'path' | 'isProtected'>
+): boolean {
 	try {
 		assertWritable(scope, flags, row.path, row);
 		return true;
@@ -1536,23 +1567,31 @@ export async function noteIdAt(scope: Scope, rawPath: string): Promise<string> {
 	return (await loadVisible(scope, flags, path)).id;
 }
 
-/** Which note is at a path now, and its version. */
+/**
+ * Which note is at a path now, its version, and what its marks allow: protecting a note changes
+ * neither its version nor its id.
+ */
 export interface NoteAt {
 	id: string;
 	version: number;
+	/** The note's own mark (a protected folder does not set it). */
+	isProtected: boolean;
+	/** The scope may edit, rename, move and delete it. */
+	canChange: boolean;
 }
 
-/** The id and version of the live note the scope can see at a path, or null when there is none. */
+/** The live note the scope can see at a path, or null when there is none. */
 export async function noteVersionAt(scope: Scope, rawPath: string): Promise<NoteAt | null> {
 	const path = normalizeNotePath(rawPath);
 	const flags = await folderFlags(scope.userId);
 	if (!canSeePath(scope, flags, path)) return null;
 	const [row] = await db
-		.select({ id: note.id, version: note.version })
+		.select({ id: note.id, version: note.version, isProtected: note.isProtected })
 		.from(note)
 		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
 		.limit(1);
-	return row ?? null;
+	if (!row) return null;
+	return { ...row, canChange: isWritable(scope, flags, { path, isProtected: row.isProtected }) };
 }
 
 /** The live notes among `ids` that the scope can see, under the same rules as a listing. */

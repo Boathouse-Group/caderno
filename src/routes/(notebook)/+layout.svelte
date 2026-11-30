@@ -259,12 +259,14 @@
 			<PanelLeft aria-hidden="true" class="size-5" />
 			{listOpen ? m.notes_hide_list() : m.notes_show_list()}
 		</Button>
-		<!-- From 1024 px: collapses and reopens the sidebar, in the same place either way. -->
+		<!-- From 1024 px: collapses and reopens the sidebar, in the same place either way. With
+		     scripts it changes only this page, so it never holds the checks (refresh.ts). -->
 		<form
 			method="POST"
 			action={resolve('/notes-sidebar')}
 			class="hidden lg:flex"
 			onsubmit={onToggle}
+			data-in-place
 		>
 			<input type="hidden" name="collapsed" value={collapsed ? '0' : '1'} />
 			<input type="hidden" name="back" value={`${page.url.pathname}${page.url.search}`} />

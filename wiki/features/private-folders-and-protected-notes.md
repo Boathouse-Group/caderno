@@ -20,6 +20,7 @@ Progress (2026-11-26): the notes service enforces both flags for agents (covered
 - **On the note page**, for one's own notes: the Protect toggle of the action row (`aria-pressed`, a form post to `?/protect`), whose tooltip gives its name and the line "Assistants can read this note but not change it." A note whose folder is protected shows the badge "Protected by its folder" instead; notes of a share have no toggle.
 - **The settings tab** (`/settings/folders`, "Private and protected") keeps the two explanations and lists everything marked: the folders with their own mark (with a badge for each mark) and the notes protected one by one (name and folder). Each row is a link to the folder or the note, where the mark is changed. Folders and notes that only take a mark from a folder above are not listed. With nothing marked it says so and where to go.
 - None of the toggles asks for a confirmation, as before.
+- A note page open in another tab, the owner's or a recipient's, shows a new mark at the view's next check: the toggle's state, and for a recipient whether the note can still be changed ([notes and folders](notes-and-folders.md), the view refreshes while it is open).
 
 ### Private folders
 

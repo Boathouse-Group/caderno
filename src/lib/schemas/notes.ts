@@ -48,6 +48,8 @@ export const moveFolderSchema = z.object({
 export type NoteSaveMessage =
 	| { kind: 'saved' }
 	| { kind: 'conflict' }
+	/** No note at the path any more: moved or deleted somewhere else. */
+	| { kind: 'gone' }
 	| { kind: 'too_large' }
 	| { kind: 'storage_full'; shared: boolean }
 	| { kind: 'error' };
