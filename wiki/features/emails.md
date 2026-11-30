@@ -41,7 +41,7 @@ Built 2026-11-26: the engine and flows A, B, C, D, E, F and H, with the sign-up 
 
 From the review of the language and design of every email ([#20](https://github.com/Boathouse-Group/caderno/issues/20)). One `layout()` in `src/lib/server/emails.ts` draws every email, with the colours and sizes of the [design system](design-system.md) written out:
 
-- **Head:** `<html lang="pt-PT">` or `lang="en"` (the email's language), `meta charset`, the viewport, `<title>` with the email's title, and `color-scheme` and `supported-color-schemes` set to `light only`, because the app is light only.
+- **Head:** `<html lang="pt-PT">` or `lang="en"` (the email's language), `meta charset`, the viewport, `<title>` with the email's title, and `color-scheme` and `supported-color-schemes` set to `light only`, because the app is light only. Some clients respect it (Apple Mail); the Gmail apps and Outlook ignore it and may invert the colours of an email in dark mode.
 - **Preheader:** a hidden line right after `<body>` with the first line of the body (for an issue of flow H, the first line of its text without markdown), so inboxes show it next to the subject. A code to type is never the preheader; the line that introduces it is.
 - **Tables for Outlook for Windows:** a full-width table with `bgcolor="#FFFFFF"` holds a table of at most 520 px (a 520 px table inside an Outlook-only comment, since Outlook ignores `max-width`), with the text at 16 px and a line height of 1.5. The button is a table cell with `bgcolor="#89CDFC"`, 8 px corners and 12 / 18 px padding around a link in ink at the `text-button` size (14 / 20 px, 600), 44 px tall as the app's buttons.
 - **Logo:** the PNG mark with `alt=""`, since the name sits next to it as text.

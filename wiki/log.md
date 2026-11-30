@@ -1565,3 +1565,9 @@ Pages: [decision 0113](decisions/0113-release-tags-and-backups-of-the-compose-in
 Issue #26, after a review. The self-hosting page still said that deleting an account refuses the only admin of a team and an account whose folders others accepted. It now says what decision 0119 decided: the refusals are an admin's own account, a team space's own account and the only admin of a team with other members, and shared folders and a team of one go with the account. A sweep of the wiki found no other page with the old sentence; decisions 0081 and 0104 keep it as history under their notes of partial supersession.
 
 Pages: [self-hosting](features/self-hosting.md).
+
+## [2026-11-30] fix | The emails page says which clients respect light only
+
+Issue #20, after a review. `color-scheme: light only` is respected by some clients (Apple Mail) and ignored by the Gmail apps and Outlook, which may invert the colours of an email in dark mode. The emails page now says so.
+
+Pages: [emails](features/emails.md).
