@@ -25,7 +25,8 @@
 		meta: string;
 		eyebrow?: string;
 		title: string;
-		lead: string;
+		/** The text under the title, or a snippet for a lead with a link in it. */
+		lead: string | Snippet;
 		cta: LandingLink;
 		sections?: LandingSection[];
 		/** Extra content under the lead, inside the hero. */
@@ -48,7 +49,9 @@
 			<p class="text-lg font-semibold tracking-wide text-ink-muted uppercase">{eyebrow}</p>
 		{/if}
 		<h1 class="max-w-4xl text-5xl leading-[1.05] text-balance sm:text-6xl">{title}</h1>
-		<p class="max-w-2xl text-xl leading-relaxed text-ink-soft sm:text-2xl">{lead}</p>
+		<p class="max-w-2xl text-xl leading-relaxed text-ink-soft sm:text-2xl">
+			{#if typeof lead === 'string'}{lead}{:else}{@render lead()}{/if}
+		</p>
 		{@render hero?.()}
 		<div>
 			<Button data-variant="primary">

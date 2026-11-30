@@ -11,7 +11,7 @@
 		/**
 		 * `full` on the public site: the brand, the tagline, every link and the language switch.
 		 * `short` inside the app: the brand, the tagline, the legal links and the language switch
-		 * (see public-routes.ts). Without `legal`, neither has the legal links.
+		 * (see public-routes.ts). Without `hosted`, neither has the legal links.
 		 */
 		variant?: 'full' | 'short';
 		/**
@@ -19,11 +19,14 @@
 		 * homepage asks for it.
 		 */
 		word?: boolean;
-		/** Whether to link the privacy policy and the terms: only the hosted service has them. */
-		legal?: boolean;
+		/**
+		 * Whether this install is the hosted service, the only one with the privacy policy, the
+		 * terms and the comparison page.
+		 */
+		hosted?: boolean;
 	}
 
-	let { variant = 'full', word = false, legal = true }: Props = $props();
+	let { variant = 'full', word = false, hosted = true }: Props = $props();
 
 	interface FooterLink {
 		href: string;
@@ -34,7 +37,7 @@
 	}
 
 	const legalLinks = $derived<FooterLink[]>(
-		legal
+		hosted
 			? [
 					{ href: resolve('/privacidade'), label: m.site_link_privacy() },
 					{ href: resolve('/termos'), label: m.site_link_terms() }
@@ -47,6 +50,7 @@
 			title: m.site_footer_product(),
 			links: [
 				{ href: resolve('/precos'), label: m.site_link_pricing() },
+				...(hosted ? [{ href: resolve('/comparar'), label: m.site_link_compare() }] : []),
 				{ href: resolve('/self-hosted'), label: m.site_link_self_hosted() },
 				{ href: resolve('/migrar'), label: m.site_link_migrate() },
 				{ href: SOURCE_URL, label: m.site_link_source(), external: true, source: true }
@@ -72,7 +76,7 @@
 				{ href: resolve('/ajuda/conector'), label: m.site_link_connector_docs() }
 			]
 		},
-		...(legal ? [{ title: m.site_footer_legal(), links: legalLinks }] : [])
+		...(hosted ? [{ title: m.site_footer_legal(), links: legalLinks }] : [])
 	]);
 </script>
 
@@ -85,7 +89,7 @@
 			<p class="text-lg text-ink-soft sm:flex-1" data-testid="site-footer-tagline">
 				{m.site_footer_tagline()}
 			</p>
-			{#if legal}
+			{#if hosted}
 				<nav aria-label={m.site_footer_legal()}>
 					<ul class="flex gap-6">
 						{#each legalLinks as link (link.href)}
@@ -111,7 +115,7 @@
 	<footer class="border-t border-line bg-paper print:hidden">
 		<div class="mx-auto flex max-w-7xl flex-col gap-10 px-4 py-12 sm:px-8 sm:py-16">
 			<nav aria-label={m.site_footer_nav({ app: PUBLIC_APP_NAME })}>
-				<div class={['grid grid-cols-2 gap-8', legal ? 'md:grid-cols-4' : 'md:grid-cols-3']}>
+				<div class={['grid grid-cols-2 gap-8', hosted ? 'md:grid-cols-4' : 'md:grid-cols-3']}>
 					{#each columns as column (column.title)}
 						<div class="flex flex-col gap-3">
 							<h2 class="font-sans text-base font-bold tracking-wide text-ink-muted uppercase">

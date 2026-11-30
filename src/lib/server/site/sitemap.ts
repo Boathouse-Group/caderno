@@ -11,8 +11,11 @@ const EXPANSIONS: Record<string, readonly string[]> = {
 /** Public routes that are not pages to index: an invitation is one person's link. */
 export const NOT_IN_SITEMAP: ReadonlySet<string> = new Set(['/convite/[code]']);
 
-/** The privacy policy and the terms answer only on the hosted service (decision 0083). */
-export const HOSTED_ONLY: ReadonlySet<string> = new Set(['/privacidade', '/termos']);
+/**
+ * Pages that answer only on the hosted service: the privacy policy and the terms (decision
+ * 0083) and the comparison (decision 0122).
+ */
+export const HOSTED_ONLY: ReadonlySet<string> = new Set(['/comparar', '/privacidade', '/termos']);
 
 /**
  * The addresses of the public site on this install, from `PUBLIC_ROUTES`, so a new public page

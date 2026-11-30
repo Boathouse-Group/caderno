@@ -23,6 +23,7 @@ export const ROUTE_IDS = [
 	'/[icon=icon]',
 	'/account-deleted',
 	'/ajuda/conector',
+	'/comparar',
 	'/connect',
 	'/consultores',
 	'/convite/[code]',

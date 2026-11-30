@@ -6,6 +6,7 @@
 export const PUBLIC_ROUTES: ReadonlySet<string> = new Set([
 	'/',
 	'/ajuda/conector',
+	'/comparar',
 	'/consultores',
 	'/convite/[code]',
 	'/empresas',

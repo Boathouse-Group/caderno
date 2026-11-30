@@ -73,6 +73,7 @@ test('public pages fit a phone', async ({ page }) => {
 	for (const path of [
 		'/',
 		'/precos',
+		'/comparar',
 		'/self-hosted',
 		'/empresas',
 		'/migrar',

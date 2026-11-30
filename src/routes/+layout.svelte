@@ -87,7 +87,7 @@
 	<SiteFooter
 		variant={isPublicRoute(page.route.id) ? 'full' : 'short'}
 		word={page.route.id === '/'}
-		legal={data.legal}
+		hosted={data.hosted}
 	/>
 </div>
 

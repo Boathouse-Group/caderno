@@ -1515,3 +1515,11 @@ Then approved by the owner: A9 says the person has not opened a note the assista
 Tests: `src/lib/server/emails.spec.ts`, `src/lib/server/mail.spec.ts` (new), `src/lib/server/sign-in/passkey-email.spec.ts`, `src/lib/server/billing/subscription.spec.ts`, `src/lib/server/billing/team-billing.spec.ts`, `tests/e2e/teams.e2e.ts`, `tests/e2e/recent-sign-in-connect.e2e.ts`.
 
 Pages: [emails](features/emails.md), [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [design system](features/design-system.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | The comparison page
+
+Issue #41. Source: `raw/2026-11-30-comparison-research.md` (new), the official documentation of Notion, Microsoft OneNote and Obsidian read on 2026-11-30, and the wiki's feature pages for the app. `/comparar`, in pt-PT and EN with the texts the owner approved, compares the app with Notion, OneNote and Obsidian on three topics in nine rows: cards on a phone, a five-column grid from 1024 px, a footnote marker per source after each cell and a sources list grouped by product, each entry with its page's title, its address and the day it was read. The lead's link to the list is `{#link}…{/link}` markup in `compare_lead`. The footer's Product column links it and the sitemap lists it, on the hosted service only: a self-hosted install answers 404 (`HOSTED_ONLY`). The layout's and the footer's `legal` became `hosted`. `Landing.svelte` takes a snippet as the lead.
+
+Tests: `tests/e2e/comparison.e2e.ts` (new), `tests/e2e/accessibility.e2e.ts`, `tests/e2e/phone.e2e.ts`, `src/lib/server/site/sitemap.spec.ts`.
+
+Pages: [decision 0122](decisions/0122-a-comparison-page-from-official-documentation.md) (new), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [index](index.md).

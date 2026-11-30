@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import type { Snippet } from 'svelte';
 	import preview from '#storybook/preview.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import GuideLinks from './GuideLinks.svelte';
@@ -31,7 +32,7 @@
 {/snippet}
 
 {#snippet page(
-	args: { head: string; meta: string; title: string; lead: string },
+	args: { head: string; meta: string; title: string; lead: string | Snippet },
 	count: 0 | 2 | 3,
 	withHero = true
 )}

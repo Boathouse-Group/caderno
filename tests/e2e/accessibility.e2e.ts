@@ -201,6 +201,7 @@ test.beforeAll(async ({ browser, baseURL }) => {
 const publicPages = [
 	'/',
 	'/precos',
+	'/comparar',
 	'/usos/projetos',
 	'/usos/trabalho',
 	'/equipas',

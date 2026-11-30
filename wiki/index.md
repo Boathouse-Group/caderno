@@ -31,7 +31,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Admin tab](features/admin.md): accounts (counts only), suspension, sign-ups, admins, limits, status and the admin log, every change behind a recent sign-in.
 - [Design system](features/design-system.md): the "Celeste, Marinho e Sol, form C" tokens, typography, the Passagem logo, the theme file and the ui-sdk components of the visual identity.
 - [Onboarding](features/onboarding.md): milestones, the three live steps, guides per assistant, starter templates, the Demo folder of every new account, the welcome skill.
-- [Public site](features/public-site.md): homepage, landing pages and how the company is presented.
+- [Public site](features/public-site.md): homepage, landing pages, the comparison with other notebooks and how the company is presented.
 
 ## Architecture
 
@@ -161,6 +161,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0119 Account deletion takes shared folders and a team of one](decisions/0119-account-deletion-takes-shared-folders-and-a-team-of-one.md): folders others accepted go with the owner's account, counted first; a team of one goes with its space; the only admin of a team with members is refused; each team left logs "Left (account deleted)" and keeps the name and email.
 - [0120 "End other sessions" in the Sign-in tab, and the session routes need a recent sign-in](decisions/0120-end-other-sessions-in-the-sign-in-tab.md): a card that ends every other session of the account through Better Auth's `revokeOtherSessions` after a sign-in from the last 10 minutes, with and without scripts, and says how many; the three session routes behind the same check; the P1 email names it before the Assistants and tokens tab.
 - [0121 Passkeys in the email field's autofill, next to the button](decisions/0121-passkeys-in-the-email-fields-autofill.md): the email field offers passkeys through conditional mediation where the browser supports it (passkeys.dev, read 2026-11-30), one request at a time, aborted by the email post, the code step and the button, restarted after its challenge's lifetime only when someone is on the page; one `verification` row per request under Better Auth's default limit.
+- [0122 A comparison page from official documentation](decisions/0122-a-comparison-page-from-official-documentation.md): `/comparar` compares the app with Notion, OneNote and Obsidian on three topics, from each product's official documentation read on 2026-11-30, with a footnote per claim; "not in the official documentation" is not "no", third-party plugins left out, no prices or logos, the hosted service only.
 
 ## Operations
 

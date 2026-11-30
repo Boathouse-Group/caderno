@@ -25,7 +25,8 @@ describe('the sitemap', () => {
 		for (const name of TEMPLATES) expect(paths).toContain(`/modelos/${name}`);
 	});
 
-	it('leaves out the legal pages on a self-hosted install', () => {
+	it('leaves out the legal pages and the comparison on a self-hosted install', () => {
+		expect([...HOSTED_ONLY].sort()).toEqual(['/comparar', '/privacidade', '/termos']);
 		const selfHosted = sitemapPaths(false);
 		for (const route of HOSTED_ONLY) {
 			expect(sitemapPaths(true)).toContain(route);
