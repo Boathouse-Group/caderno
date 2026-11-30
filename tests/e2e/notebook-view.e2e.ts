@@ -235,17 +235,23 @@ test('the sidebar collapses and reopens, by button and by shortcut', async ({
 		await page.goto(NOTE, { waitUntil: 'networkidle' });
 		const notebook = page.getByTestId('notebook');
 		await expect(notebook).not.toHaveAttribute('data-sidebar-motion');
-		await expect(notebook).toHaveCSS('transition-duration', '0s');
+		await expect(panel).toHaveCSS('transition-duration', '0s');
 
 		await toggle.click();
 		await expect(notebook).toHaveAttribute('data-sidebar-motion', '');
-		await expect(notebook).toHaveCSS('transition-property', 'grid-template-columns');
-		await expect(notebook).toHaveCSS('transition-duration', '0.3s');
+		// The columns change at once; only the panel's transform and opacity move.
+		await expect(notebook).toHaveCSS('transition-duration', '0s');
+		await expect(panel).toHaveCSS('transition-property', 'transform, opacity, display');
+		await expect(panel).toHaveCSS('transition-duration', '0.3s');
 		// While the panel still slides, it is already out of reach and the button tells the new state.
 		await expect(panel).toHaveAttribute('inert');
 		await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 		await expect(toggle).toBeFocused();
 		await expect(panel).toBeHidden();
+		// At the end it leaves the layout: the sidebar is only its button.
+		await expect
+			.poll(async () => (await page.getByTestId('notes-aside').boundingBox())!.height)
+			.toBe(40);
 
 		await page.keyboard.press('Control+Backslash');
 		await expect(panel).not.toHaveAttribute('inert');

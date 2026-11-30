@@ -368,37 +368,34 @@
 	/*
 	 * The notes sidebar from 1024 px (`src/routes/(notebook)/+layout.svelte`): a column of 18 rem
 	 * open and 2.5 rem collapsed, which keeps only the toggle. The panel keeps its 18 rem, so its
-	 * content never reflows. Collapsed, it moves 15.5 rem to the left, is cut at the column's left
-	 * edge and is hidden; it stays in the layout, so the page keeps its height.
+	 * content never reflows. Collapsed, it sits 15.5 rem to the left, transparent, and out of the
+	 * layout (`lg:hidden`), so it adds no height to the page.
 	 *
-	 * Only after a toggle on the page (`data-sidebar-motion`, never on load) the change moves: the
-	 * column narrows or widens in the page transition's time and curve, the note column with it,
-	 * and the panel slides with the column's right edge and fades. Hidden stays visible until the
-	 * end of a collapse and turns visible at the start of an opening. With reduced motion everything
-	 * changes at once.
+	 * The columns change width at once. Only after a toggle on the page (`data-sidebar-motion`,
+	 * never on load) the panel moves, in the page transition's time and curve and with transform
+	 * and opacity only: it slides and fades, and leaves the layout at the end of a collapse
+	 * (`allow-discrete`). The layout's script slides the note column in the same time and curve.
+	 * With reduced motion there is no transition, and everything changes at once.
 	 */
 	@media (width >= 64rem) {
-		[data-sidebar-panel] {
-			/* Cut only on the left, with room for a focus ring. */
-			clip-path: inset(-100vmax -100vmax -100vmax -1rem);
-		}
-
 		[data-sidebar='collapsed'] [data-sidebar-panel] {
-			visibility: hidden;
 			opacity: 0;
-			translate: -15.5rem;
-			clip-path: inset(-100vmax -100vmax -100vmax 15.5rem);
+			transform: translateX(-15.5rem);
 		}
 
 		@media (prefers-reduced-motion: no-preference) {
-			[data-sidebar-motion] {
-				transition: grid-template-columns var(--page-transition-duration)
-					var(--page-transition-ease);
+			[data-sidebar-motion] [data-sidebar-panel] {
+				transition-property: transform, opacity, display;
+				transition-duration: var(--page-transition-duration);
+				transition-timing-function: var(--page-transition-ease);
+				transition-behavior: allow-discrete;
+			}
 
-				& [data-sidebar-panel] {
-					transition-property: translate, clip-path, opacity, visibility;
-					transition-duration: var(--page-transition-duration);
-					transition-timing-function: var(--page-transition-ease);
+			/* Opening, the panel comes back into the layout where a collapse leaves it. */
+			@starting-style {
+				[data-sidebar-motion][data-sidebar='open'] [data-sidebar-panel] {
+					opacity: 0;
+					transform: translateX(-15.5rem);
 				}
 			}
 		}

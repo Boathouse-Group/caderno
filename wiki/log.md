@@ -1665,3 +1665,11 @@ Issue #46, with the owner's answers to its open questions. The note's action row
 Tests: `src/lib/notes/note-size.spec.ts`, a text size test in `tests/e2e/notebook-view.e2e.ts`, stories in `NoteSizeButtons.stories.svelte`.
 
 Pages: [decision 0126](decisions/0126-the-reader-chooses-the-size-of-a-notes-text.md), [notes and folders](features/notes-and-folders.md), [skills](features/skills.md), [versions and activity](features/versions-and-activity.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-30] fix | The notes sidebar moves with transforms only, and adds no height collapsed
+
+Issue #55, after the owner tried it on the dev server: the motion was choppy, because the grid animated `grid-template-columns` (the note laid out and wrapped again on every frame) and the panel animated `clip-path` (a repaint on every frame); and a collapsed sidebar kept the hidden panel in the layout, so a short note beside a long tree had empty scroll. Now both columns take their new widths at once, so the note wraps again once per toggle; a CSS transition slides and fades the panel, and a Web Animation in the panel's time and curve slides the note column from its old place, both with transform and opacity only, while the grid clips what overhangs its sides. The panel leaves the layout at the end of a collapse (`display` with `allow-discrete`) and comes back at the start of an opening (`@starting-style`). In a Chrome trace of a long note with Mermaid diagrams at 1280 px, a toggle went from 19 layouts and about 57 paints to 3 layouts and 7 paints.
+
+Tests: the step with motion in `tests/e2e/notebook-view.e2e.ts`.
+
+Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).

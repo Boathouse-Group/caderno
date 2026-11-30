@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { onMount, untrack } from 'svelte';
+	import { flushSync, onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
@@ -112,6 +112,7 @@
 	let sidebar = $derived<SidebarState>(data.sidebar ?? 'open');
 	const collapsed = $derived(sidebar === 'collapsed');
 	const wide = new MediaQuery('min-width: 64rem');
+	const still = new MediaQuery('prefers-reduced-motion: reduce');
 	let toggle = $state<HTMLButtonElement>();
 	const toggleLabel = $derived(collapsed ? m.notes_sidebar_show() : m.notes_sidebar_hide());
 
@@ -132,10 +133,29 @@
 	// The sidebar moves only after the person toggles it here: never on load, and never when the
 	// stored choice comes back (layout.css).
 	let moves = $state(false);
+	let panel = $state<HTMLDivElement>();
+	let column = $state<HTMLDivElement>();
+	let follow: Animation | undefined;
 
+	/**
+	 * The columns take their new widths at once, so the note lays out once. The panel's CSS
+	 * transition moves it; the note column starts where it was and slides to its place in the
+	 * same time and curve, with a transform only. With reduced motion nothing slides.
+	 */
 	function toggleSidebar() {
 		moves = true;
-		setSidebar(collapsed ? 'open' : 'collapsed');
+		const from = column?.getBoundingClientRect().left;
+		flushSync(() => setSidebar(collapsed ? 'open' : 'collapsed'));
+		follow?.cancel();
+		if (still.current || !panel || !column || from === undefined) return;
+		const { transitionDuration, transitionTimingFunction } = getComputedStyle(panel);
+		const duration = parseFloat(transitionDuration) * 1000;
+		const shift = from - column.getBoundingClientRect().left;
+		if (!duration || !shift) return;
+		follow = column.animate([{ transform: `translateX(${shift}px)` }, { transform: 'none' }], {
+			duration,
+			easing: transitionTimingFunction
+		});
 	}
 
 	onMount(() => {
@@ -213,6 +233,8 @@
 	class={[
 		// 18 px under the header's logo line.
 		'mx-auto grid w-full max-w-7xl flex-1 gap-8 px-4 pt-4.5 pb-8 sm:px-8 lg:gap-12 lg:pb-12',
+		// While the sidebar moves, the note column and the panel overhang the page's sides.
+		'lg:overflow-x-clip',
 		// Collapsed, the first column is the width of its button (40 px from 640 px), and the note
 		// takes the rest.
 		collapsed ? 'lg:grid-cols-[2.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[18rem_minmax(0,1fr)]'
@@ -275,11 +297,16 @@
 				</TooltipContent>
 			</Tooltip>
 		</form>
-		<!-- From 1024 px the panel keeps its 18 rem while its column narrows, and slides under the
-		     column's edge (layout.css). Collapsed it is hidden, and out of reach from the first moment. -->
+		<!-- From 1024 px the panel keeps its 18 rem and slides out of its narrowed column (layout.css).
+		     Out of reach from the first moment of a collapse, and out of the layout at its end. -->
 		<div
+			bind:this={panel}
 			id="notes-panel"
-			class={['min-h-0 flex-col gap-4 lg:flex lg:w-72', listOpen ? 'flex' : 'hidden']}
+			class={[
+				'min-h-0 flex-col gap-4 lg:w-72',
+				listOpen ? 'flex' : 'hidden',
+				collapsed ? 'lg:hidden' : 'lg:flex'
+			]}
 			inert={collapsed && wide.current}
 			data-sidebar-panel
 		>
@@ -365,7 +392,7 @@
 	</aside>
 
 	<!-- Moving inside the view, only this column rises into place (layout.css); the sidebar stays. -->
-	<div class="min-w-0" data-page-transition-inner>
+	<div bind:this={column} class="min-w-0" data-page-transition-inner>
 		<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
 		{#key note ?? skill ?? folder}
 			{@render children()}
