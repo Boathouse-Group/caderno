@@ -70,12 +70,12 @@
 						/>
 						<Folder aria-hidden="true" class="size-4 shrink-0 text-navy">
 							{#if isSkillsFolder(child.path)}
-								<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 12.85): as far from
-								the folder's top line as from its bottom one, with the top knob clear of the line. Its
+								<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 13.55): with its edge
+								it spans 7.9 to 17.2, clear of the folder's top line (7) and bottom line (19). Its
 								edge is the folder's navy stroke, thin enough to leave the knobs open. -->
 								<path
 									d={PUZZLE}
-									transform="translate(12 12.85) scale(0.47) translate(-10 -14)"
+									transform="translate(12 13.55) scale(0.47) translate(-10 -14)"
 									stroke-width="1.5"
 									class="fill-sky"
 									data-testid="skills-folder-mark"
