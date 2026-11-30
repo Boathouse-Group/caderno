@@ -25,8 +25,16 @@ type ToolResult = {
 	isError?: boolean;
 };
 
-function text(value: string, structured?: Record<string, unknown>): ToolResult {
-	return { content: [{ type: 'text', text: value }], structuredContent: structured };
+/**
+ * Some clients (claude.ai among them) give the model only the structured content when a
+ * result has one. Its `text` key therefore repeats the text result, so those clients get
+ * the note text, the fences and the server's lines too.
+ */
+function text(value: string, structured: Record<string, unknown> = {}): ToolResult {
+	return {
+		content: [{ type: 'text', text: value }],
+		structuredContent: { ...structured, text: value }
+	};
 }
 
 async function run(tool: string, fn: () => Promise<ToolResult>): Promise<ToolResult> {

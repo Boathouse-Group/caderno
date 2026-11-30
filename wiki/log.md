@@ -1803,3 +1803,9 @@ Pages: none.
 The notes page said tags come only from the front matter, and kept that as an open question. `extract.ts` has read inline `#tags` too since the first build. The page now states both sources, the inline tag rule and that tags keep their case, and points to [#61](https://github.com/Boathouse-Group/caderno/issues/61) for the differences from Obsidian.
 
 Pages: [notes and folders](features/notes-and-folders.md).
+
+## [2026-11-30] fix | Structured content repeats the text result
+
+In claude.ai, `read_note` gave the assistant only the path, the version and the date, without the note text. claude.ai gives the model the structured content when a result has one, and the structured content of `read_note`, `get_skill`, `start_session` and `move_note` did not hold all of the text result. The structured content of every tool now has a `text` key equal to the text result, and a test calls every tool and checks it ([decision 0130](decisions/0130-structured-content-repeats-the-text-result.md)).
+
+Pages: [MCP connector](features/mcp-connector.md), [decision 0130](decisions/0130-structured-content-repeats-the-text-result.md).
