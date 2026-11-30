@@ -1587,3 +1587,11 @@ Issue #41, after a review. Two cells had no quote in the research file: Obsidian
 Tests: `tests/e2e/comparison.e2e.ts` (the Obsidian list has seven sources).
 
 Pages: [decision 0122](decisions/0122-a-comparison-page-from-official-documentation.md).
+
+## [2026-11-30] fix | The stamp before the data, bare names as paths in mounts, a full backup check
+
+Review findings on issues #45, #36 and #38. The layout read the notes stamp alongside its lists, and the pages of the view never waited for it, so a write in between could give old data with a new stamp that no later check reloads. Each request now takes the stamp once and every load awaits it before reading. A move or a link fix inside a share, a team space or by an agent wrote a bare name when it opened the note for the reader, though the owner's bare names resolve among notes the reader cannot see; it now always writes the path. Decision 0116 says the `note_version_place` index build blocks writes to `note_version` for about 250 ms on 200,000 rows. The self-hosting backup check reads the whole dump (`pg_restore -f /dev/null`), since `--list` passes a cut-short file. CI's release tag step uses a string fetch depth and parses only the `appVersion` value.
+
+Tests: `src/routes/(notebook)/notebook-stamp.spec.ts` (fails without the fix), `src/lib/server/notes/moved-links.spec.ts`, `src/lib/server/notes/service.spec.ts`.
+
+Pages: [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [self-hosting](features/self-hosting.md), [architecture overview](architecture/overview.md).

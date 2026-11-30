@@ -129,3 +129,19 @@ export async function notebookStamp(userId: string): Promise<string> {
 	);
 	return createHash('sha256').update(text.join('\n')).digest('base64url').slice(0, 22);
 }
+
+const taken = new WeakMap<object, Promise<string>>();
+
+/**
+ * The stamp of this request, taken once for its `locals`. The layout returns it, and the layout
+ * and every page load of the notebook view await it before they read, so nothing they show is
+ * older than the stamp the page holds: a write in between only brings one more reload.
+ */
+export function requestStamp(locals: App.Locals, userId: string): Promise<string> {
+	let stamp = taken.get(locals);
+	if (!stamp) {
+		stamp = notebookStamp(userId);
+		taken.set(locals, stamp);
+	}
+	return stamp;
+}

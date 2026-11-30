@@ -4,6 +4,7 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { noteHref } from '#lib/notes/href.ts';
 import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
+import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { trashItemSchema } from '#lib/schemas/settings.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
@@ -13,6 +14,8 @@ import type { Actions, PageServerLoad } from './$types';
 export const load: PageServerLoad = async ({ locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	depends(NOTEBOOK_DEPENDENCY);
+	// After the layout's stamp, so the page never shows less than the stamp says.
+	await requestStamp(locals, locals.user.id);
 	return { trash: await listTrash(locals.user.id) };
 };
 

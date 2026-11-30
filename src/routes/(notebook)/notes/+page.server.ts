@@ -7,6 +7,7 @@ import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import { listFavourites, setFavourite } from '#lib/server/notes/favourites.ts';
+import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { absolute, childPath, invalidName, siteFailure } from '#lib/server/notes/site.ts';
 import { createFolder, listNotes, recentNotes, writeNote } from '#lib/server/notes/workspace.ts';
 import { createItemSchema, favouriteSchema } from '#lib/schemas/notes.ts';
@@ -20,6 +21,8 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	depends('app:onboarding', NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
+	// After the layout's stamp, so the page never shows less than the stamp says.
+	await requestStamp(locals, locals.user.id);
 	const [recent, own, favourites, milestones, pending] = await Promise.all([
 		recentNotes(scope, 10),
 		// Two at most: enough to tell the assistant's first note from any other.

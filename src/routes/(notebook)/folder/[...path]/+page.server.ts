@@ -15,6 +15,7 @@ import { enforce, RateLimitError } from '#lib/server/rate-limit/limiter.ts';
 import { sendSharePendingEmail } from '#lib/server/sharing/emails.ts';
 import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';
 import { isWithin, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
+import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { absolute, childPath, creatableFolders, siteFailure } from '#lib/server/notes/site.ts';
 import {
 	binOf,
@@ -53,6 +54,8 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	depends(NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
 	const path = folderPath(params.path);
+	// After the layout's stamp, so the page never shows less than the stamp says.
+	await requestStamp(locals, locals.user.id);
 	const folders = await listFolders(scope);
 	const here = folders.find((f) => f.path === path);
 	if (!here) error(404, 'not_found');

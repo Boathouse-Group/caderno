@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { creatableFolders } from '#lib/server/notes/site.ts';
-import { notebookStamp } from '#lib/server/notes/stamp.ts';
+import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { listFolders, listNotes } from '#lib/server/notes/workspace.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { SIDEBAR_COOKIE, sidebarState } from '#lib/notes/sidebar.ts';
@@ -13,10 +13,9 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
 	depends(NOTEBOOK_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
-	// The stamp starts first and the three run together; a write inside those few milliseconds
-	// can show only at the next change.
-	const [stamp, folders, notes] = await Promise.all([
-		notebookStamp(locals.user.id),
+	// Taken before the lists: a change between the two shows at the next check.
+	const stamp = await requestStamp(locals, locals.user.id);
+	const [folders, notes] = await Promise.all([
 		listFolders(scope),
 		listNotes(scope, { limit: 500 })
 	]);
