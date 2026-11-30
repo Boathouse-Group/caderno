@@ -30,6 +30,7 @@ import {
 	TeamError
 } from '#lib/server/teams/teams.ts';
 import {
+	AlreadySubscribed,
 	endAfterFailedPayment,
 	endSubscription,
 	startSubscription,
@@ -103,14 +104,22 @@ export async function handleStripeEvent(
 
 /**
  * The return from Checkout: the subscription starts here when its webhook has not arrived
- * yet, so the page that follows already shows the plan. Returns what the checkout bought.
+ * yet, so the page that follows already shows the plan. Returns what the checkout bought, or
+ * nothing for a session that Stripe does not know (an address typed or changed by hand).
  */
 export async function completeCheckout(
 	sessionId: string
 ): Promise<{ kind: 'personal' | 'team' | null }> {
 	const stripe = stripeClient();
 	if (!stripe) return { kind: null };
-	const session = await stripe.checkout.sessions.retrieve(sessionId);
+	let session: Stripe.Checkout.Session;
+	try {
+		session = await stripe.checkout.sessions.retrieve(sessionId);
+	} catch (err) {
+		if ((err as { type?: string }).type !== 'StripeInvalidRequestError') throw err;
+		logger.info('stripe: a return from Checkout with a session that Stripe does not know');
+		return { kind: null };
+	}
 	if (session.mode !== 'subscription' || session.status !== 'complete' || !session.subscription) {
 		return { kind: null };
 	}
@@ -214,8 +223,9 @@ export async function refundLatestPayment(
 /**
  * Starts the paid period a Checkout Session bought, from the metadata the app gave it: a
  * person's plan, a new team, or a team that was in its trial or lapsed. A checkout the app can
- * no longer apply (the account is gone, the person joined a team meanwhile) is refunded and
- * then cancelled in Stripe, and logged as a warning. Refunding first means that a failure
+ * no longer apply (the account is gone, the person joined a team meanwhile, or another Stripe
+ * subscription already runs the plan: a second tab, a second admin) is refunded and then
+ * cancelled in Stripe, and logged as a warning. Refunding first means that a failure
  * leaves the subscription running, so Stripe's next delivery of the event tries both again.
  * Returns whether a period started.
  */
@@ -284,6 +294,7 @@ async function startFromStripe(stripe: Stripe, s: Stripe.Subscription, now: Date
 		}
 	} catch (err) {
 		if (err instanceof TeamError) return refuse(err.code);
+		if (err instanceof AlreadySubscribed) return refuse('already_subscribed');
 		throw err;
 	}
 	return refuse('unknown_kind');
@@ -393,16 +404,24 @@ async function applyStripeState(
 }
 
 /**
- * Checks the Stripe configuration at start: the key and the webhook secret go together, and
- * each plan sold through Stripe needs an amount and a product in PRICING_CONFIG. Throws on
- * the first, warns on the second.
+ * Checks the Stripe keys first at start, before the migrations and the start-up tasks: the key
+ * and the webhook secret go together, so half a configuration applies nothing. A live key
+ * never gets here: reading the variables refuses it (`parseStripeKey` in src/env.ts).
  */
-export function checkStripeConfig(): void {
+export function checkStripeKeys(): void {
 	if (Boolean(STRIPE_SECRET_KEY) !== Boolean(STRIPE_WEBHOOK_SECRET)) {
 		throw new Error(
 			'STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET go together: set both, or neither for simulated billing'
 		);
 	}
+}
+
+/**
+ * Checks the plans sold through Stripe at start, once the settings are read: each needs an
+ * amount and a product in PRICING_CONFIG. Warns when one has none.
+ */
+export function checkStripeConfig(): void {
+	checkStripeKeys();
 	if (!STRIPE_SECRET_KEY) return;
 	const plans = [...checkoutPlans(), ...(teamCheckout() ? [TEAM_SUBSCRIPTION_PLAN] : [])];
 	const missing = plans.filter((plan) => !pricingConfig()?.plans[plan]?.stripeProduct);

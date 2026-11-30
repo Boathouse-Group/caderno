@@ -33,6 +33,7 @@ import {
 	openInvoiceUrl,
 	setStripeCancelAtPeriodEnd,
 	stripeClient,
+	stripeSubscriptionCancelled,
 	switchStripeToYear,
 	withStripeLock
 } from './stripe.ts';
@@ -114,9 +115,17 @@ export function runByStripe(sub: Pick<Subscription, 'stripeSubscriptionId'> | nu
 }
 
 /**
+ * A paid checkout through Stripe for an account (or a team) whose plan another Stripe
+ * subscription still runs: two tabs, or two admins of a team. The checkout is refunded.
+ */
+export class AlreadySubscribed extends Error {}
+
+/**
  * After a checkout: a new paid period starts. Simulated, it is "charged" at once; with
  * `stripe`, Stripe charged it and the period is Stripe's. For a team, `userId` is the account
- * that owns its space, and `q` the checkout's transaction.
+ * that owns its space, and `q` the checkout's transaction. With `stripe`, a row that has not
+ * ended and belongs to another Stripe subscription stays as it is, and `AlreadySubscribed` is
+ * thrown, so the caller's transaction applies nothing of the second checkout.
  */
 export async function startSubscription(
 	userId: string,
@@ -135,10 +144,21 @@ export async function startSubscription(
 		stripeSubscriptionId: stripe?.subscriptionId ?? null,
 		updatedAt: now
 	};
-	await q
+	const replaceable = stripe
+		? or(
+				eq(subscription.status, 'ended'),
+				isNull(subscription.stripeSubscriptionId),
+				eq(subscription.stripeSubscriptionId, stripe.subscriptionId)
+			)
+		: undefined;
+	const rows = await q
 		.insert(subscription)
 		.values({ userId, ...values, createdAt: now })
-		.onConflictDoUpdate({ target: subscription.userId, set: values });
+		.onConflictDoUpdate({ target: subscription.userId, set: values, setWhere: replaceable })
+		.returning({ id: subscription.userId });
+	if (rows.length === 0) {
+		throw new AlreadySubscribed(`${userId} has a running Stripe subscription already`);
+	}
 }
 
 /**
@@ -234,38 +254,43 @@ export async function cancelSubscription(
 ): Promise<Date | null> {
 	const found = await cancellableSubscription(userId);
 	if (!found) return null;
+	const stripeId = found.sub?.stripeSubscriptionId;
+	// With Stripe, under the lock on its subscription: the webhooks this change makes Stripe
+	// send wait, and then find the row already written (one end, one email).
+	if (stripeId) return withStripeLock(stripeId, () => cancelNow(userId, reason, now));
+	return cancelNow(userId, reason, now);
+}
+
+async function cancelNow(
+	userId: string,
+	reason: CancelReason | null,
+	now: Date
+): Promise<Date | null> {
+	const found = await cancellableSubscription(userId);
+	if (!found) return null;
 	const { sub } = found;
 	let endsAt = now;
 	// The key names the cancellation, so a second click or request sends nothing more.
 	let key: string;
-	// Stripe first: a call that fails leaves the plan as it was.
-	if (sub?.stripeSubscriptionId) {
-		if (sub.status === 'active') {
-			await setStripeCancelAtPeriodEnd(sub.stripeSubscriptionId, true);
-		} else {
-			await cancelStripeNow(sub.stripeSubscriptionId);
-		}
-	}
 	if (sub?.status === 'active') {
+		// Stripe first: a call that fails leaves the plan as it was.
+		if (sub.stripeSubscriptionId) await setStripeCancelAtPeriodEnd(sub.stripeSubscriptionId, true);
+		// Cancelling again keeps the first moment and reason.
+		const again = sub.cancelAtPeriodEnd;
 		await db
 			.update(subscription)
 			.set({
 				cancelAtPeriodEnd: true,
-				cancelledAt: now,
-				cancelReason: reason,
+				cancelledAt: again ? (sub.cancelledAt ?? now) : now,
+				cancelReason: again ? (sub.cancelReason ?? reason) : reason,
 				pauseMonths: null,
 				updatedAt: now
 			})
-			.where(
-				and(
-					eq(subscription.userId, userId),
-					eq(subscription.status, 'active'),
-					eq(subscription.cancelAtPeriodEnd, false)
-				)
-			);
+			.where(and(eq(subscription.userId, userId), eq(subscription.status, 'active')));
 		endsAt = sub.periodEnd;
 		key = `D7:${sub.periodEnd.toISOString()}`;
 	} else {
+		if (sub?.stripeSubscriptionId) await cancelStripeOnRequest(sub.stripeSubscriptionId);
 		await endSubscription(userId, 'cancelled', now, reason);
 		key = `D7:${sub ? sub.periodEnd.toISOString() : 'before-billing'}:ended`;
 	}
@@ -274,6 +299,25 @@ export async function cancelSubscription(
 		params: (locale) => ({ date: formatDate(endsAt, locale) })
 	});
 	return endsAt;
+}
+
+/**
+ * The person cancels a plan that Stripe runs and that is not active (past due): Stripe
+ * cancels it now and voids its open invoice. When Stripe cancelled it but the void failed, the
+ * plan still ends as the person asked, and the error names the subscription for the owner to
+ * void its invoice in the dashboard. When the cancellation itself failed, it throws and
+ * nothing changes.
+ */
+async function cancelStripeOnRequest(stripeSubscriptionId: string): Promise<void> {
+	try {
+		await cancelStripeNow(stripeSubscriptionId);
+	} catch (err) {
+		if (!(await stripeSubscriptionCancelled(stripeSubscriptionId).catch(() => false))) throw err;
+		logger.error(
+			{ err, stripeSubscriptionId },
+			'stripe: cancelled, but its open invoice was not voided; void it in the dashboard'
+		);
+	}
 }
 
 /** Takes back a cancellation or a planned pause before the period ends. */
@@ -326,13 +370,22 @@ export async function pauseSubscription(
 
 /**
  * From monthly to annual billing: a new annual period starts now. With Stripe, Stripe charges
- * the year now, less what is left of the month, and the period is Stripe's.
+ * the year now, less what is left of the month, and the period is Stripe's; it runs under the
+ * lock on the subscription, so Stripe's webhook about the change waits for the row. Returns
+ * false when there was nothing to switch (no active monthly plan, as after a switch in another
+ * tab), before anything is charged.
  */
 export async function switchToAnnual(
 	userId: string,
 	reason: CancelReason | null,
 	now = new Date()
 ): Promise<boolean> {
+	const stripeId = (await getSubscription(userId))?.stripeSubscriptionId;
+	if (stripeId) return withStripeLock(stripeId, () => switchNow(userId, reason, now));
+	return switchNow(userId, reason, now);
+}
+
+async function switchNow(userId: string, reason: CancelReason | null, now: Date): Promise<boolean> {
 	const sub = await getSubscription(userId);
 	if (sub?.status !== 'active' || sub.interval !== 'month') return false;
 	const periodEnd = sub.stripeSubscriptionId
@@ -357,6 +410,10 @@ export async function switchToAnnual(
 			)
 		)
 		.returning({ id: subscription.userId });
+	if (rows.length === 0 && sub.stripeSubscriptionId) {
+		// Stripe charged the year: the row must say so.
+		throw new Error(`Stripe switched ${sub.stripeSubscriptionId} to yearly, but its row changed`);
+	}
 	return rows.length > 0;
 }
 

@@ -7,9 +7,10 @@ import { db } from '#lib/server/db/index.ts';
 import { billingProfile, subscription, team, user, userPlan } from '#lib/server/db/schema.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { setPricingConfigForTests } from '#lib/server/site/pricing.ts';
+import { text } from '#lib/server/emails/send.ts';
 import { euVatValue, minorUnits, setStripeForTests } from './stripe';
 import { handleStripeEvent, refundLatestPayment, subscriptionOfEvent } from './stripe-sync';
-import { runBillingTick } from './subscription';
+import { cancelSubscription, runBillingTick, switchToAnnual } from './subscription';
 
 const DAY = 24 * 3600_000;
 
@@ -56,22 +57,29 @@ const cardsOnly = new Set<string>();
 /** Refunds made, and how many of the next cancellations fail. */
 const refunds: { id: string; payment_intent: string }[] = [];
 let cancelFails = 0;
+/** How many of the next voids of an invoice fail. */
+let voidFails = 0;
+/** Runs inside a call to Stripe, after Stripe changed the subscription and before it answers. */
+let onUpdate: ((id: string, params: Record<string, unknown>) => Promise<void>) | null = null;
+let onCancel: ((id: string) => Promise<void>) | null = null;
 const answer = <T>(value: T) => Promise.resolve(value);
 const fake = {
 	subscriptions: {
 		retrieve: (id: string) => answer(structuredClone(subs.get(id)!)),
-		update: (id: string, params: { payment_settings?: object }) => {
+		update: async (id: string, params: Record<string, unknown>) => {
 			if (params.payment_settings) cardsOnly.add(id);
-			return answer(subs.get(id));
+			await onUpdate?.(id, params);
+			return subs.get(id);
 		},
-		cancel: (id: string) => {
+		cancel: async (id: string) => {
 			if (cancelFails > 0) {
 				cancelFails -= 1;
-				return Promise.reject(new Error('Stripe is down'));
+				throw new Error('Stripe is down');
 			}
 			calls.push(`cancel ${id}`);
 			subs.get(id)!.status = 'canceled';
-			return answer(subs.get(id));
+			await onCancel?.(id);
+			return subs.get(id);
 		}
 	},
 	refunds: {
@@ -114,6 +122,10 @@ const fake = {
 	invoices: {
 		retrieve: (id: string) => answer({ id, status: id.startsWith('in_paid') ? 'paid' : 'open' }),
 		voidInvoice: (id: string) => {
+			if (voidFails > 0) {
+				voidFails -= 1;
+				return Promise.reject(new Error('Stripe is down'));
+			}
 			calls.push(`void ${id}`);
 			return answer({ id });
 		}
@@ -172,6 +184,9 @@ beforeEach(() => {
 	calls.length = 0;
 	refunds.length = 0;
 	cancelFails = 0;
+	voidFails = 0;
+	onUpdate = null;
+	onCancel = null;
 	requiresAction = false;
 	setPlansConfigForTests(config);
 	setPricingConfigForTests(null);
@@ -203,6 +218,23 @@ describe('Stripe helpers', () => {
 			'sub_c'
 		);
 		expect(subscriptionOfEvent(event('charge.succeeded', {}))).toBeNull();
+	});
+
+	it('asks for the confirmation of a payment, which may be the first one or a seat change', () => {
+		const first = (key: string, plan: string, locale: 'en' | 'pt-pt') =>
+			text(key, { plan, date: '1/12' }, locale).split('\n')[0];
+		expect(first('email_d3_confirm_body', 'Pessoal', 'pt-pt')).toBe(
+			'O teu banco pede-te que confirmes o pagamento do plano Pessoal.'
+		);
+		expect(first('email_d3_confirm_body', 'Personal', 'en')).toBe(
+			'Your bank asks you to confirm the payment of the Personal plan.'
+		);
+		expect(first('email_d3t_confirm_body', '', 'pt-pt')).toBe(
+			'O banco pede a confirmação do pagamento do plano de equipa.'
+		);
+		expect(first('email_d3t_confirm_body', '', 'en')).toBe(
+			'The bank asks for a confirmation of the payment of the team plan.'
+		);
 	});
 });
 
@@ -378,5 +410,203 @@ describe('Stripe webhooks write the billing states', () => {
 		s.latest_invoice = { id: 'in_open_1', status: 'open', hosted_invoice_url: '' };
 		expect(await refundLatestPayment(fake as unknown as Stripe, s as never, 'test')).toEqual([]);
 		expect(refunds).toHaveLength(0);
+	});
+});
+
+/** Waits for `p` for at most `ms`; a webhook that waits for the lock is still running after. */
+function settleWithin(p: Promise<unknown>, ms: number): Promise<unknown> {
+	return Promise.race([p, new Promise((resolve) => setTimeout(resolve, ms))]);
+}
+
+/** The emails sent, by id. */
+const kinds = () => sentMails.map((m) => (m as { kind?: string }).kind);
+
+/** A person with a paid personal plan that Stripe runs. */
+async function paidPerson(prefix: string) {
+	const userId = await createUser();
+	const subId = `${prefix}_${Date.now()}`;
+	const sub = makeSub(subId, {
+		caderno_kind: 'personal',
+		caderno_account: userId,
+		caderno_plan: 'personal'
+	});
+	await handleStripeEvent(invoiceEvent('invoice.paid', subId));
+	sentMails.length = 0;
+	return { userId, subId, sub };
+}
+
+describe('the lock on a Stripe subscription', () => {
+	it('lets more syncs run at once than the database pool has connections', async () => {
+		const ids: string[] = [];
+		for (let i = 0; i < 12; i++) {
+			const userId = await createUser();
+			const id = `sub_many_${Date.now()}_${i}`;
+			makeSub(id, { caderno_kind: 'personal', caderno_account: userId, caderno_plan: 'personal' });
+			ids.push(id);
+		}
+		const all = Promise.all(ids.map((id) => handleStripeEvent(invoiceEvent('invoice.paid', id))));
+		const timedOut = new Promise((resolve) => setTimeout(() => resolve('timed out'), 15_000));
+		expect(await Promise.race([all.then(() => 'done'), timedOut])).toBe('done');
+		for (const id of ids) expect((await row(id)).status).toBe('active');
+	}, 20_000);
+
+	it('starts a subscription once when two of its events arrive at once', async () => {
+		const userId = await createUser();
+		const subId = `sub_twice_${Date.now()}`;
+		makeSub(subId, { caderno_kind: 'personal', caderno_account: userId, caderno_plan: 'personal' });
+		await Promise.all([
+			handleStripeEvent(invoiceEvent('invoice.paid', subId)),
+			handleStripeEvent(
+				event('checkout.session.completed', { mode: 'subscription', subscription: subId })
+			)
+		]);
+		expect((await row(subId)).status).toBe('active');
+		// C5, the plan's welcome, once.
+		expect(sentMails).toHaveLength(1);
+	});
+});
+
+describe('one running Stripe subscription per account or team', () => {
+	it('refunds and cancels a second paid checkout of a person, and keeps the first', async () => {
+		const { userId, subId } = await paidPerson('sub_first');
+		const second = makeSub(`sub_second_${Date.now()}`, {
+			caderno_kind: 'personal',
+			caderno_account: userId,
+			caderno_plan: 'personal'
+		});
+		second.latest_invoice = { id: 'in_paid_second', status: 'paid', hosted_invoice_url: '' };
+		calls.length = 0;
+		await handleStripeEvent(invoiceEvent('invoice.paid', second.id));
+		const [r] = await db.select().from(subscription).where(eq(subscription.userId, userId));
+		expect(r).toMatchObject({ status: 'active', stripeSubscriptionId: subId });
+		expect(calls).toEqual([
+			'refund pi_in_paid_second key caderno-refund-pi_in_paid_second',
+			`cancel ${second.id}`
+		]);
+		// A later delivery refunds nothing more.
+		await handleStripeEvent(invoiceEvent('invoice.paid', second.id));
+		expect(refunds).toHaveLength(1);
+		expect(sentMails).toHaveLength(0);
+	});
+
+	it('refunds and cancels a second paid checkout of the same lapsed team', async () => {
+		const creatorId = await createUser();
+		const created = makeSub(
+			`sub_tc_${Date.now()}`,
+			{
+				caderno_kind: 'team_new',
+				caderno_creator: creatorId,
+				caderno_team_name: `Equipa ${Date.now()}`
+			},
+			3
+		);
+		await handleStripeEvent(
+			event('checkout.session.completed', { mode: 'subscription', subscription: created.id })
+		);
+		const owner = (await row(created.id)).userId;
+		const [t] = await db.select().from(team).where(eq(team.ownerUserId, owner));
+		// The team lapsed after a failed payment.
+		await db
+			.update(subscription)
+			.set({ status: 'ended', endedAt: new Date(), endReason: 'payment_failed' })
+			.where(eq(subscription.userId, owner));
+		await db.update(team).set({ status: 'lapsed' }).where(eq(team.id, t.id));
+
+		// Two admins pay for it, in two tabs.
+		const meta = { caderno_kind: 'team', caderno_team: t.id, caderno_actor: creatorId };
+		const first = makeSub(`sub_ta_${Date.now()}`, meta, 4);
+		const second = makeSub(`sub_tb_${Date.now()}`, meta, 5);
+		second.latest_invoice = { id: 'in_paid_tb', status: 'paid', hosted_invoice_url: '' };
+		await handleStripeEvent(invoiceEvent('invoice.paid', first.id));
+		calls.length = 0;
+		await handleStripeEvent(invoiceEvent('invoice.paid', second.id));
+
+		const [r] = await db.select().from(subscription).where(eq(subscription.userId, owner));
+		expect(r).toMatchObject({ status: 'active', stripeSubscriptionId: first.id });
+		const [after] = await db.select().from(team).where(eq(team.id, t.id));
+		expect(after).toMatchObject({ status: 'active', seats: 4 });
+		expect(calls).toEqual([
+			'refund pi_in_paid_tb key caderno-refund-pi_in_paid_tb',
+			`cancel ${second.id}`
+		]);
+	});
+});
+
+describe("the person's own changes while Stripe's events arrive", () => {
+	async function pastDuePerson(prefix: string) {
+		const p = await paidPerson(prefix);
+		p.sub.status = 'past_due';
+		p.sub.latest_invoice = {
+			id: `in_open_${p.subId}`,
+			status: 'open',
+			hosted_invoice_url: 'https://invoice.stripe.com/i/z'
+		};
+		await handleStripeEvent(invoiceEvent('invoice.payment_failed', p.subId));
+		sentMails.length = 0;
+		return p;
+	}
+
+	it("ends a cancelled past-due plan once, with one email, when Stripe's event comes meanwhile", async () => {
+		const { userId, subId } = await pastDuePerson('sub_pd');
+		let webhook: Promise<unknown> = Promise.resolve();
+		onCancel = async (id) => {
+			webhook = handleStripeEvent(event('customer.subscription.deleted', { id }));
+			await settleWithin(webhook, 300);
+		};
+		await cancelSubscription(userId, 'too_expensive');
+		await webhook;
+		expect(await row(subId)).toMatchObject({
+			status: 'ended',
+			endReason: 'cancelled',
+			cancelReason: 'too_expensive'
+		});
+		// D7, the cancellation; no D6.
+		expect(kinds()).toEqual(['D7']);
+	});
+
+	it('ends a cancelled past-due plan as cancelled when voiding its invoice fails', async () => {
+		const { userId, subId } = await pastDuePerson('sub_pv');
+		voidFails = 1;
+		await cancelSubscription(userId, 'other');
+		await handleStripeEvent(event('customer.subscription.deleted', { id: subId }));
+		expect(await row(subId)).toMatchObject({ status: 'ended', endReason: 'cancelled' });
+		expect(kinds()).toEqual(['D7']);
+	});
+
+	it("keeps the reason of a cancellation when Stripe's event comes first", async () => {
+		const { userId, subId, sub } = await paidPerson('sub_cr');
+		let webhook: Promise<unknown> = Promise.resolve();
+		onUpdate = async (id, params) => {
+			if (params.cancel_at_period_end !== true) return;
+			sub.cancel_at_period_end = true;
+			webhook = handleStripeEvent(event('customer.subscription.updated', { id }));
+			await settleWithin(webhook, 300);
+		};
+		await cancelSubscription(userId, 'too_expensive');
+		await webhook;
+		expect(await row(subId)).toMatchObject({
+			status: 'active',
+			cancelAtPeriodEnd: true,
+			cancelReason: 'too_expensive'
+		});
+	});
+
+	it("switches to yearly billing, with its reason, when Stripe's event comes first", async () => {
+		setPricingConfigForTests({
+			currency: 'EUR',
+			plans: { personal: { month: 2, year: 20, stripeProduct: 'prod_test' } }
+		});
+		const { userId, subId, sub } = await paidPerson('sub_yr');
+		let webhook: Promise<unknown> = Promise.resolve();
+		onUpdate = async (id, params) => {
+			if (!params.billing_cycle_anchor) return;
+			sub.items.data[0].price.recurring.interval = 'year';
+			sub.items.data[0].current_period_end = Math.floor((Date.now() + 365 * DAY) / 1000);
+			webhook = handleStripeEvent(event('customer.subscription.updated', { id }));
+			await settleWithin(webhook, 300);
+		};
+		expect(await switchToAnnual(userId, 'too_expensive')).toBe(true);
+		await webhook;
+		expect(await row(subId)).toMatchObject({ interval: 'year', cancelReason: 'too_expensive' });
 	});
 });

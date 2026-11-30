@@ -11,6 +11,7 @@ import {
 	emailFailure,
 	rateLimit,
 	session,
+	stripeEvent,
 	verification
 } from '#lib/server/db/schema.ts';
 import { runEmailTick } from '#lib/server/emails/engine.ts';
@@ -197,6 +198,24 @@ describe('expired rows', () => {
 			.from(deletedAccount)
 			.where(inArray(deletedAccount.idHash, [old, recent]));
 		expect(left.map((r) => r.idHash)).toEqual([recent]);
+	});
+
+	it('deletes the ids of handled Stripe events after 90 days', async () => {
+		const now = new Date();
+		const old = `evt_old_${randomUUID()}`;
+		const recent = `evt_recent_${randomUUID()}`;
+		await db.insert(stripeEvent).values([
+			{ id: old, type: 'invoice.paid', processedAt: at(now, -(90 * 24 + 1) * 60) },
+			{ id: recent, type: 'invoice.paid', processedAt: at(now, -(90 * 24 - 1) * 60) }
+		]);
+
+		await pruneExpired(now);
+
+		const left = await db
+			.select({ id: stripeEvent.id })
+			.from(stripeEvent)
+			.where(inArray(stripeEvent.id, [old, recent]));
+		expect(left.map((r) => r.id)).toEqual([recent]);
 	});
 
 	it('runs in every tick of the scheduler, but not in a tick for one person', async () => {

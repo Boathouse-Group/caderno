@@ -9,9 +9,8 @@
  */
 import { createHash } from 'node:crypto';
 import Stripe from 'stripe';
-import { sql } from 'drizzle-orm';
 import { ORIGIN, STRIPE_SECRET_KEY } from '$app/env/private';
-import { db } from '#lib/server/db/index.ts';
+import { withAdvisoryLock } from '#lib/server/db/index.ts';
 import { logger } from '#lib/server/logger.ts';
 import { pricingConfig } from '#lib/server/site/pricing.ts';
 import { cancelSubscriptionNow, STRIPE_API_VERSION } from '../../../../scripts/stripe-cancel.ts';
@@ -57,15 +56,16 @@ function requireStripe(): Stripe {
 const STRIPE_LOCK_ID = 7_100_429;
 
 /**
- * Runs `fn` while holding a lock on one Stripe subscription (or checkout), so a webhook, the
- * return from Checkout and the billing clock never change the same subscription at once.
+ * Runs `fn` while holding a lock on one Stripe subscription, so a webhook, the return from
+ * Checkout, the billing clock and the person's own changes never change the same subscription
+ * at once. Inside, the app reads the subscription from Stripe and then writes, so the state it
+ * writes is never older than one already written. The lock lives on a connection of its own
+ * (`withAdvisoryLock`), so `fn` queries through `db` freely and no transaction stays open
+ * while Stripe answers. Never call it inside another `withStripeLock`.
  */
 export async function withStripeLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
 	const second = createHash('sha256').update(key).digest().readInt32BE(0);
-	return db.transaction(async (tx) => {
-		await tx.execute(sql`select pg_advisory_xact_lock(${STRIPE_LOCK_ID}::int, ${second}::int)`);
-		return fn();
-	});
+	return withAdvisoryLock(STRIPE_LOCK_ID, second, fn);
 }
 
 /** An amount in the currency's smallest unit, as Stripe takes it (cents for EUR). */
@@ -237,6 +237,11 @@ export async function setStripeCancelAtPeriodEnd(id: string, cancel: boolean): P
  */
 export async function cancelStripeNow(id: string): Promise<void> {
 	await cancelSubscriptionNow(requireStripe(), id);
+}
+
+/** Whether Stripe has the subscription as cancelled. */
+export async function stripeSubscriptionCancelled(id: string): Promise<boolean> {
+	return (await requireStripe().subscriptions.retrieve(id)).status === 'canceled';
 }
 
 /**

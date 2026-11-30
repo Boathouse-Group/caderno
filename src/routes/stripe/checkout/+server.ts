@@ -6,7 +6,8 @@ import { completeCheckout } from '#lib/server/billing/stripe-sync.ts';
 /**
  * Where Stripe Checkout returns after a payment. The subscription starts here when its
  * webhook has not arrived yet (both paths do the same, once), then the person goes on to the
- * page of what they bought. Anything else lands on the plan page.
+ * page of what they bought. Anything else lands on the plan page, a session id that Stripe
+ * does not know included.
  */
 export const GET: RequestHandler = async ({ url }) => {
 	const sessionId = url.searchParams.get('session_id') ?? '';

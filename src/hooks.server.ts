@@ -25,7 +25,7 @@ import { closePostHog, postHogEnabled } from '#lib/server/posthog.ts';
 import { PUBLIC_SENTRY_DSN } from '$app/env/public';
 import { logOnlyMail } from '#lib/server/mail.ts';
 import { warnTeamsWithoutCheckout } from '#lib/server/teams/checkout-warning.ts';
-import { checkStripeConfig } from '#lib/server/billing/stripe-sync.ts';
+import { checkStripeConfig, checkStripeKeys } from '#lib/server/billing/stripe-sync.ts';
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
@@ -60,6 +60,8 @@ const sentry = PUBLIC_SENTRY_DSN && !building ? await import('#lib/server/sentry
 
 export const init: ServerInit = async () => {
 	if (building) return;
+	// Half a Stripe configuration stops the start before anything is applied.
+	checkStripeKeys();
 	await runMigrations();
 	logger.info('database migrations applied');
 	const renamed = await normalizeStoredMountNames();

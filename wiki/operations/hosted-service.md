@@ -44,12 +44,14 @@ Not set on the hosted service yet: live payments and open sign-ups are the secon
 - `STRIPE_SECRET_KEY` (a restricted key is enough) and `STRIPE_WEBHOOK_SECRET` from the secret store, both or neither. Each plan sold has `stripeProduct` in the pricing file, next to its amounts, and `checkout` on in the plans file.
 - **Webhook endpoint** `https://caderno.io/stripe/webhook`, on API version `2026-11-18.endive`, with the events `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` and `invoice.payment_action_required`. Its signing secret is `STRIPE_WEBHOOK_SECRET`.
 
-Dashboard settings the owner sets, which the app cannot check:
+Dashboard settings the owner sets, which the app cannot check. The sandbox has them since 2026-11-30, and live mode needs the same ones before it takes a payment:
 
-- **Payment retries** (Billing, revenue recovery): a schedule whose last retry falls before day 14 of the first failure, for example days 3, 7 and 13, or Smart Retries with a window of one week. The app keeps the plan for 14 days and cancels the subscription itself on day 14.
-- **After all retries fail:** leave the subscription past due (neither cancel it nor mark it unpaid), so the app's day 14 decides. If Stripe cancels earlier, the webhook ends the plan at that moment.
-- **Customer emails off:** successful payments, refunds, failed payments, payments that need the customer's confirmation (no Stripe-hosted confirmation link by email), upcoming renewals, expiring cards, and finalized invoices and credit notes. Flow D sends every billing email ([emails](../features/emails.md)).
-- **Tax:** Stripe Tax not activated; the app sends automatic tax off. The legal invoices are issued outside Stripe.
+- **Card payment retries** (Billing, revenue recovery): on days 3, 8 and 13, the last one before day 14. The app keeps the plan for 14 days and cancels the subscription itself on day 14.
+- **If all retries fail:** leave the subscription past due (neither cancel it nor mark it unpaid), so the app's day 14 decides. If Stripe cancels earlier, the webhook ends the plan at that moment.
+- **A payment that needs the customer's confirmation for 15 days:** leave the subscription past due. The app's day 14 comes first.
+- **Disputes:** leave the subscription past due.
+- **Customer emails off:** all the emails about subscriptions (failed payments, payments that need the customer's confirmation, upcoming renewals, expiring cards, finalized invoices and credit notes), receipts of successful payments, and refunds. Flow D sends every billing email ([emails](../features/emails.md)).
+- **Tax:** Stripe Tax off; the app sends automatic tax off. The legal invoices are issued outside Stripe.
 - **Payment methods:** nothing to set. The app allows only cards on Checkout and on each subscription's invoices, whatever the dashboard enables; Stripe still shows Apple Pay and Link, which pay by card.
 - **Branding:** the business name and icon that Checkout and the invoice page show.
 

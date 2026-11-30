@@ -55,6 +55,8 @@ export const actions: Actions = {
 		if (!locals.user) error(401, 'not_signed_in');
 		await ownSubscription(locals.user.id);
 		const { reason } = await choices(request);
+		// False: nothing was left to switch or charge (another tab did it); the plan page shows
+		// the plan as it is either way.
 		await switchToAnnual(locals.user.id, reason ?? null);
 		redirect(303, '/settings/plan');
 	}

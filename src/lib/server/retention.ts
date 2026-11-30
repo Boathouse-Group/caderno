@@ -7,6 +7,7 @@ import {
 	emailFailure,
 	rateLimit,
 	session,
+	stripeEvent,
 	verification
 } from '#lib/server/db/schema.ts';
 import { expiredEmailFailures } from '#lib/server/emails/failures.ts';
@@ -21,6 +22,7 @@ export interface Pruned {
 	connectionUsage: number;
 	connectionChanges: number;
 	deletedAccounts: number;
+	stripeEvents: number;
 }
 
 /**
@@ -28,6 +30,12 @@ export interface Pruned {
  * (the hosted service's backups are replaced within 30 days).
  */
 export const DELETED_ACCOUNT_DAYS = 30;
+
+/**
+ * How long the id of a handled Stripe event stays (decision 0129): well past the days in which
+ * Stripe retries a delivery and the 30 days for which it keeps an event that can be resent.
+ */
+export const STRIPE_EVENT_DAYS = 90;
 
 /** Runs a delete and returns how many rows it removed, without sending the rows back. */
 async function countDeleted(remove: SQLWrapper): Promise<number> {
@@ -45,8 +53,9 @@ async function countDeleted(remove: SQLWrapper): Promise<number> {
  * reads it, so a row nobody reads again would stay. A counter whose window ended starts from
  * zero on its next request, so deleting it changes no limit. Email send failures go after
  * their retention window too, and a connection's daily counts and access changes once they are
- * older than the activity view shows (`ACTIVITY_DAYS`), and the hash of a deleted account's id
- * once no backup can bring the account back (`DELETED_ACCOUNT_DAYS`).
+ * older than the activity view shows (`ACTIVITY_DAYS`), the hash of a deleted account's id
+ * once no backup can bring the account back (`DELETED_ACCOUNT_DAYS`), and the ids of handled
+ * Stripe events once Stripe can no longer send them again (`STRIPE_EVENT_DAYS`).
  *
  * Sessions, verifications and email failures compare with `now`, the app's clock that wrote
  * them. Counters compare with the database's clock, which the limiter sets and reads them
@@ -81,8 +90,16 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 				)
 			)
 	);
+	const stripeEvents = await countDeleted(
+		db
+			.delete(stripeEvent)
+			.where(
+				lt(stripeEvent.processedAt, new Date(now.getTime() - STRIPE_EVENT_DAYS * 24 * 3600 * 1000))
+			)
+	);
 	return {
 		deletedAccounts,
+		stripeEvents,
 		sessions,
 		verifications,
 		rateLimits,

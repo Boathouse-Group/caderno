@@ -9,9 +9,41 @@ const client = postgres(DATABASE_URL, { onnotice: () => {} });
 
 export const db = drizzle(client, { schema });
 
-/** Closes the pool, letting running queries finish for up to two seconds. */
+/**
+ * A small pool of its own for advisory locks held across slow work, such as calls to Stripe.
+ * The work inside queries through `db`, so a held lock never takes a connection that the work
+ * needs, and many locks at once cannot exhaust the app's pool. Nothing connects until the
+ * first lock.
+ */
+const lockClient = postgres(DATABASE_URL, { max: 4, onnotice: () => {} });
+
+/**
+ * Runs `fn` while this process holds the session advisory lock (`first`, `second`), on a
+ * connection of the lock pool. No transaction stays open meanwhile. The lock is released when
+ * `fn` ends, and by the server if the connection breaks. Never nest these calls: a lock taken
+ * inside another one can wait for a connection that only the outer one would free.
+ */
+export async function withAdvisoryLock<T>(
+	first: number,
+	second: number,
+	fn: () => Promise<T>
+): Promise<T> {
+	const conn = await lockClient.reserve();
+	try {
+		await conn`select pg_advisory_lock(${first}::int, ${second}::int)`;
+		try {
+			return await fn();
+		} finally {
+			await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
+		}
+	} finally {
+		conn.release();
+	}
+}
+
+/** Closes the pools, letting running queries finish for up to two seconds. */
 export async function closeDatabase(): Promise<void> {
-	await client.end({ timeout: 2 });
+	await Promise.all([client.end({ timeout: 2 }), lockClient.end({ timeout: 2 })]);
 }
 
 /** The migrations' `lock_timeout` in milliseconds: how long one waits for a lock. */
