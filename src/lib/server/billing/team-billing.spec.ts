@@ -129,7 +129,7 @@ describe('simulated billing of a paid team', () => {
 		expect(await sent(t.admin)).toEqual(['D1T', 'D2T']);
 		expect(await sent(t.member)).toEqual([]);
 		const mail = sentMails.find((m) => m.to === `${t.admin}@example.test`)!;
-		expect(mail.subject).toMatch(/^O plano de equipa de Equipa \w+ renova a /);
+		expect(mail.subject).toMatch(/^O plano de equipa de Equipa \w+ renova-se a /);
 		expect(mail.text).toContain('/settings/team');
 
 		await runBillingTick(new Date(end + HOUR));

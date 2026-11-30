@@ -42,10 +42,11 @@ export function adminChangeEmail(change: AdminChange, locale: Locale) {
 		label: m.email_admin_action(params, options),
 		url: absoluteUrl('/settings/admin')
 	};
+	const signature = m.email_signature(params, options);
 	return {
 		subject,
-		text: `${subject}\n\n${lines.join('\n\n')}\n\n${action.url}\n`,
-		html: layout(subject, lines, action)
+		text: `${subject}\n\n${lines.join('\n\n')}\n\n${action.label}: ${action.url}\n\n${signature}\n`,
+		html: layout(subject, lines, action, { locale, signature })
 	};
 }
 
@@ -70,10 +71,11 @@ export function adminCodeEmail(code: string, locale: Locale, place: CodePlace = 
 						: m.email_admin_code_intro({}, options);
 	const expiry = m.email_admin_code_expiry({ minutes: SIGN_IN_MINUTES }, options);
 	const ignore = m.email_magic_link_ignore({}, options);
+	const signature = m.email_signature({ app }, options);
 	return {
 		subject,
-		text: `${title}\n\n${intro}\n\n${code}\n\n${expiry}\n\n${ignore}\n`,
-		html: layout(title, [intro, { code }, expiry], null, { note: ignore })
+		text: `${title}\n\n${intro}\n\n${code}\n\n${expiry}\n\n${ignore}\n\n${signature}\n`,
+		html: layout(title, [intro, { code }, expiry], null, { locale, note: ignore, signature })
 	};
 }
 

@@ -199,6 +199,8 @@ export interface WrittenContent {
 	text: string;
 	/** Sanitised HTML body. */
 	html: string;
+	/** The hidden preview line: the first line of the text, without markdown. */
+	preheader?: string;
 	action: Link;
 }
 
@@ -277,7 +279,12 @@ export async function sendFlowEmailResult(
 		const c = opts.content(locale);
 		subject = c.subject;
 		plain = [c.text, '', `${c.action.label}: ${c.action.url}`].join('\n');
-		html = layout(c.subject, { html: c.html }, c.action, { signature, unsubscribe });
+		html = layout(c.subject, { html: c.html }, c.action, {
+			locale,
+			preheader: c.preheader,
+			signature,
+			unsubscribe
+		});
 	} else {
 		const lower = id.toLowerCase();
 		const title = text(`email_${lower}_title`, params, locale);
@@ -293,9 +300,9 @@ export async function sendFlowEmailResult(
 			...lines,
 			...(opts.links?.length ? ['', ...opts.links.map((l) => `${l.label}: ${l.url}`)] : []),
 			'',
-			action.url
+			`${action.label}: ${action.url}`
 		].join('\n');
-		html = layout(title, lines, action, { links: opts.links, signature, unsubscribe });
+		html = layout(title, lines, action, { locale, links: opts.links, signature, unsubscribe });
 	}
 	try {
 		await sendMail({

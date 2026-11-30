@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Plans and limits
@@ -83,7 +83,7 @@ Built 2026-11-26 for the free and personal plans (`src/lib/server/plans/`, `/set
 - See [teams](teams.md).
 
 - Where `teams.checkout` is on, a team starts with the configured trial (`teams.trial`: its days and seats), once per account, or with the simulated checkout for at least `teams.minSeats` seats. With it off, neither.
-- When the trial ends without payment, or a paid team's payment has failed for 14 days, the team space becomes read-only and members' personal notebooks return to the free limits. Everything can still be read, and admins export the team space ([export and import](export-import.md)). A checkout makes the space writable again.
+- When the trial ends without payment, or a paid team's payment has failed for 14 days, the team space becomes read-only and members' personal notebooks go back to each person's own plan. Everything can still be read, and admins export the team space ([export and import](export-import.md)). A checkout makes the space writable again.
 
 ### Payments
 

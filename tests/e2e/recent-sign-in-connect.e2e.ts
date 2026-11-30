@@ -308,7 +308,7 @@ test('a new passkey sends the account a service email with its name and no sign-
 	expect(mail.text).toContain('(Lisbon time)');
 	expect(mail.text).toContain('remove it now in the Sign-in tab');
 	expect(mail.text).toContain('choose "End other sessions"');
-	expect(mail.text).toContain('Also check that nobody else has access to your email.');
+	expect(mail.text).toContain('and check that nobody else has access to your email.');
 	expect(firstLink(mail.text, '/settings/sign-in')).toBeTruthy();
 	expect(mail.text).not.toContain('/magic-link/verify');
 	expect(mail.text).not.toMatch(/^\d{6}$/m);

@@ -235,7 +235,7 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 		await expect(adminPage.getByTestId('team-billing-retry')).toBeVisible();
 		await tick();
 		const reminder = await waitForEmail(adminEmail, 30_000, new Set(), (s) =>
-			s.includes(`The payment of the team ${renamed} did not go through`)
+			s.includes(`The payment for the team ${renamed} did not go through`)
 		);
 		expect(firstLink(reminder.text, '/settings/team')).toBeTruthy();
 
@@ -246,7 +246,7 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 		);
 		await tick();
 		const notice = await waitForEmail(adminEmail, 30_000, new Set(), (s) =>
-			s.includes(`The team space of ${renamed} is read-only`)
+			s.includes(`${renamed}'s team space is read-only`)
 		);
 		expect(notice.text).toContain('Nothing was deleted');
 		await adminPage.goto('/settings/team', { waitUntil: 'networkidle' });

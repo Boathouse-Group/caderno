@@ -297,7 +297,7 @@ export const variables = defineEnvVars({
 	},
 	SUPPORT_EMAIL: {
 		description:
-			'Address people write to for help, shown in the connector documentation, e.g. `support@example.com`. Unset or empty: the documentation has no support line.',
+			'Address people write to for help, shown in the connector documentation and the Reply-To of every email the app sends to people, e.g. `support@example.com`. Unset or empty: the documentation has no support line, and replies go to MAIL_FROM.',
 		schema: supportEmail
 	},
 	BODY_SIZE_LIMIT: {

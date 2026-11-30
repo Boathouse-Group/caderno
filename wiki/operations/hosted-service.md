@@ -21,7 +21,7 @@ Boathouse Group runs the hosted service at https://caderno.io from the published
 - `DEV_TOOLS=off`. A build already has them off when unset; the explicit value documents it, and the app warns at start if they are on.
 - `REVIEW_ACCOUNT_EMAIL` and `REVIEW_ACCOUNT_PASSWORD` unset: no account signs in with a password ([sign-in](../features/sign-in.md)).
 - `CONTACT_EMAIL` receives the business contact form, where the pricing page's team card leads while the team checkout is off; without it the form is hidden.
-- `SUPPORT_EMAIL` is the support address the connector documentation names; without it the page has no support section.
+- `SUPPORT_EMAIL` is the support address the connector documentation names and the Reply-To of every email to people; without it the page has no support section and replies go to `MAIL_FROM`.
 - `EMAIL_SCHEDULER` stays unset (on) in at least one instance (see the tick below).
 - `BODY_SIZE_LIMIT` keeps the image's value, enough for the zip import ([decision 0048](../decisions/0048-self-hosted-port-and-body-size.md)).
 - `PUBLIC_SENTRY_DSN` is the DSN of the Sentry project, in Sentry's EU region (see "Error reports" below).

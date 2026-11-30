@@ -5,7 +5,8 @@ import {
 	SMTP_SECURE,
 	SMTP_USER,
 	SMTP_PASS,
-	MAIL_FROM
+	MAIL_FROM,
+	SUPPORT_EMAIL
 } from '$app/env/private';
 import { recordEmailFailure } from './emails/failures';
 import { logger } from './logger';
@@ -34,10 +35,12 @@ export interface OutgoingMail {
 	subject: string;
 	text: string;
 	html: string;
+	/** Where replies go. SUPPORT_EMAIL by default, so a reply reaches people, not MAIL_FROM. */
+	replyTo?: string;
 	headers?: Record<string, string>;
 }
 
-export async function sendMail({ kind, ...mail }: OutgoingMail): Promise<void> {
+export async function sendMail({ kind, replyTo, ...mail }: OutgoingMail): Promise<void> {
 	if (logOnlyMail) {
 		logger.warn(
 			{ to: mail.to, subject: mail.subject, text: mail.text },
@@ -46,7 +49,11 @@ export async function sendMail({ kind, ...mail }: OutgoingMail): Promise<void> {
 		return;
 	}
 	try {
-		const info = await transport.sendMail({ from: MAIL_FROM, ...mail });
+		const info = await transport.sendMail({
+			from: MAIL_FROM,
+			replyTo: replyTo ?? SUPPORT_EMAIL,
+			...mail
+		});
 		logger.info({ messageId: info.messageId, subject: mail.subject }, 'mail sent');
 	} catch (err) {
 		await recordEmailFailure(kind, err).catch((recordErr: unknown) =>

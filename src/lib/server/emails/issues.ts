@@ -10,6 +10,7 @@ import { ORIGIN } from '$app/env/private';
 import { db } from '#lib/server/db/index.ts';
 import { emailIssue, emailLog, type EmailIssueText } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
+import { plainText } from '#lib/markdown/plain.ts';
 import { renderNote } from '#lib/markdown/render.ts';
 import { isSafeButtonUrl } from '../../../../scripts/issue-file.ts';
 import { flowSettings, type EmailId } from './flows';
@@ -56,6 +57,7 @@ function written(issue: EmailIssueText, locale: Locale): WrittenContent {
 		text: issue.body.trim(),
 		// The company writes the issues; an email has no Content-Security-Policy to keep.
 		html: renderNote(issue.body, { resolveLink: () => null, images: 'keep' }),
+		preheader: plainText(issue.body).split('\n')[0] || undefined,
 		action: { label: button.label || fallback.label, url: absoluteUrl(button.url) }
 	};
 }

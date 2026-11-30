@@ -131,7 +131,7 @@ export function accountDeletedEmail(at: Date, locale: Locale) {
 	return {
 		subject,
 		text: `${title}\n\n${lines.join('\n\n')}\n\n${signature}\n`,
-		html: layout(title, lines, null, { signature })
+		html: layout(title, lines, null, { locale, signature })
 	};
 }
 

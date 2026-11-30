@@ -1506,3 +1506,12 @@ Part of #34. Three end-to-end tests failed after the email field's autofill came
 Tests: `tests/e2e/passkey-autofill.e2e.ts`, `tests/e2e/passkeys.e2e.ts`, `tests/e2e/helpers/virtual-authenticator.ts` (new).
 
 Pages: [testing](operations/testing.md).
+
+## [2026-11-30] feature | The language and design of the emails
+
+Issue #20, the owner's review. Texts: the share invitation to an address without an account reads like S1 ("{owner} wants to share the folder…", S1's access line, "Sign in to {app}"); flow F no longer names a length a short trial makes false (F7, F14, F28, decision 0082); F23 has a singular for one day; C4 states the count; D3T says members' notebooks go back to each person's own plan, as D6T and the code (`getPlan`) do; pt-PT grammar ("renova-se", "aquilo de que", "Ensina ao"); clearer subjects for A3, A6 and E2; the app's tab names in E4; P1 in two lines; the English possessives of the team emails. The sign-in, invitation and Admin tab emails are signed. Design: one table-based `layout()` with a head (charset, viewport, title, `lang`), a hidden preheader, light only, a 520 px table and a sky button cell for Outlook for Windows, and a decorative logo (`alt=""`). Plain text writes the button as "Label: url". `sendMail` sets `Reply-To: SUPPORT_EMAIL` for every email to people. The keys `email_logo_alt` and `email_share_body_read|write` are gone. The issue said `src/routes/email` holds previews; it holds only the unsubscribe page, and the wiki never said otherwise.
+Then approved by the owner: A9 says the person has not opened a note the assistant wrote (it goes to everyone not activated, so "has not saved anything" could be false; the condition stays), the team invitation names the Plan tab, where invitations are answered, E4 says "check your connections in the Assistants and tokens tab", and D5T adds "by then" as D5.
+
+Tests: `src/lib/server/emails.spec.ts`, `src/lib/server/mail.spec.ts` (new), `src/lib/server/sign-in/passkey-email.spec.ts`, `src/lib/server/billing/subscription.spec.ts`, `src/lib/server/billing/team-billing.spec.ts`, `tests/e2e/teams.e2e.ts`, `tests/e2e/recent-sign-in-connect.e2e.ts`.
+
+Pages: [emails](features/emails.md), [teams](features/teams.md), [plans and limits](features/plans-and-limits.md), [design system](features/design-system.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md).

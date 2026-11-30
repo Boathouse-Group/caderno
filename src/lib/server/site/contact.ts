@@ -42,6 +42,6 @@ export async function sendContactMessage(input: ContactInput, locale: string): P
 		subject: `[${PUBLIC_APP_NAME}] ${oneLine(input.company)}: talk to us`,
 		text,
 		html,
-		headers: { 'Reply-To': input.email }
+		replyTo: input.email
 	});
 }

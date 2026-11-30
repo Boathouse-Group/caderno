@@ -93,7 +93,7 @@ describe('simulated billing and flow D', () => {
 		await runBillingTick(new Date(end - 30 * DAY + 2 * HOUR));
 		await runBillingTick(new Date(end - 7 * DAY + HOUR));
 		expect(await emails(userId)).toEqual(['D1', 'D2']);
-		expect(sentMails[0].subject).toContain('O teu plano anual renova a');
+		expect(sentMails[0].subject).toContain('O teu plano anual renova-se a');
 		// A monthly plan gets no notice.
 		const monthly = await paidUser('month');
 		const mEnd = (await getSubscription(monthly))!.periodEnd.getTime();

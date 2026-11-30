@@ -1,7 +1,7 @@
 ---
 status: in-progress
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Design system
@@ -115,11 +115,11 @@ WCAG 2.1 AA, checked by axe on every page ([decision 0038](../decisions/0038-acc
 - **Live regions.** One polite region in the root layout (`live.svelte.ts`) reads out what appears after a page has loaded: a success Alert announces its text there. An error Alert has `role="alert"`, an info Alert is plain text. Messages that change in place (the search result count, a saved setting) sit in a `role="status"` element that stays on the page.
 - **Phone layout.** Nothing scrolls sideways at 390 px: long words in notes wrap, and wide tables, code blocks and diagrams scroll inside their own box, which takes keyboard focus when it overflows. A wide diagram or table also gets a line below it saying it scrolls ([visuals](visuals.md)). A narrow table fills the text column at every width.
 - **Language.** `<html lang>` is `pt-PT` or `en`; the language switch in the footer is a disclosure of links whose button is named by the visible label and its own text (WCAG 2.5.3), each language named in its own with its own `lang` and `hreflang`, the current one marked by `aria-current` and a check mark, and works without JavaScript.
-- **Icons** are `aria-hidden`; an icon-only control has an `aria-label`, and the note's actions a tooltip with the same words. The email logo has alt text.
+- **Icons** are `aria-hidden`; an icon-only control has an `aria-label`, and the note's actions a tooltip with the same words. The email logo is decorative, with `alt=""`: the name sits next to it as text ([emails](emails.md)).
 
 ### Implementation
 
-`src/routes/theme.css` holds the Tailwind v4 `@theme` tokens, the tokens of the ui-sdk parts, the base layer and the part styles, found by `data-slot`. ui-sdk's own `web.css` is not used. `layout.css` declares the cascade layers first (`ui-sdk, theme, base, components, utilities`), imports Tailwind and the theme, and keeps the reading style. A utility class on a ui-sdk part still wins over the theme. The ui-sdk packages are pinned exactly to `0.1.0-beta.17` ([decision 0059](../decisions/0059-ui-sdk-components-with-our-own-theme.md)). The same system styles the reader and editor, the settings, the consent screen, Mermaid diagrams (`mermaid.ts`) and the emails (`emails.ts`, with the colours written out, since emails cannot read CSS variables). The name beside the logo comes from configuration ([decision 0011](../decisions/0011-brand-from-configuration.md)).
+`src/routes/theme.css` holds the Tailwind v4 `@theme` tokens, the tokens of the ui-sdk parts, the base layer and the part styles, found by `data-slot`. ui-sdk's own `web.css` is not used. `layout.css` declares the cascade layers first (`ui-sdk, theme, base, components, utilities`), imports Tailwind and the theme, and keeps the reading style. A utility class on a ui-sdk part still wins over the theme. The ui-sdk packages are pinned exactly to `0.1.0-beta.17` ([decision 0059](../decisions/0059-ui-sdk-components-with-our-own-theme.md)). The same system styles the reader and editor, the settings, the consent screen, Mermaid diagrams (`mermaid.ts`) and the emails (`emails.ts`, with the colours and sizes written out, since emails cannot read CSS variables: paper, ink, muted ink, navy links, a sky button cell with the `text-button` size, light only; see the layout in [emails](emails.md)). The name beside the logo comes from configuration ([decision 0011](../decisions/0011-brand-from-configuration.md)).
 
 ## Open questions
 
