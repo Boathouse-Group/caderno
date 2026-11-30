@@ -26,7 +26,7 @@ OKF defines a `description` key in the front matter of a concept: one sentence a
 
 - The front matter is already stored as structured data on every write, so the search reads the description with no migration and no new index. The words of a description are searchable, as all front matter already was.
 - Notes written before this have no description until the person or the assistant adds one; their hits look as before.
-- People who edited `note-conventions` keep their copy, which still replaces the built-in skill; their skills page says that a newer default exists, and nothing merges ([decision 0124](0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md)). Everyone else gets the new text at once.
+- People who edited `note-conventions` keep their copy, which still replaces the built-in skill; their skills page says that a newer default exists, and nothing merges ([decision 0106](0106-a-built-in-skill-edited-as-the-persons-own-copy.md)). Everyone else gets the new text at once.
 - A later OKF version may change `description`. Before 1.0 that is allowed, so a new version is read before following it.
 - Exporting a folder as an OKF bundle is a separate issue ([#48](https://github.com/Boathouse-Group/caderno/issues/48)).
 

@@ -2,6 +2,7 @@ import { and, eq, inArray, isNull, notExists } from 'drizzle-orm';
 import { splitFrontmatter } from '#lib/markdown/extract.ts';
 import { db } from '#lib/server/db/index.ts';
 import { note, operationRun, team } from '#lib/server/db/schema.ts';
+import { logger } from '#lib/server/logger.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import { deleteNote } from '#lib/server/notes/service.ts';
 import { baseCopyPath, baseSkills, DEFAULT_VERSION_KEY, sameAsDefault } from './skills';
@@ -13,7 +14,8 @@ export const UNCHANGED_COPIES_RUN = 'skill_copies_returned';
  * Sends copies of built-in skills that say nothing the shipped text does not (`sameAsDefault`)
  * back to the built-in skill: each goes to the recycle bin, as "Back to the default" does. Only
  * a copy with a `default-version` line counts, and a team account's notes are left alone. With
- * `owners`, only their notebooks. Returns how many copies went.
+ * `owners`, only their notebooks. Logs each copy that went, by owner and path. Returns how
+ * many copies went.
  */
 export async function returnUnchangedCopies(owners?: string[]): Promise<number> {
 	const byPath = new Map(baseSkills.map((s) => [baseCopyPath(s.name), s.name]));
@@ -42,6 +44,11 @@ export async function returnUnchangedCopies(owners?: string[]): Promise<number> 
 			// The version check leaves a copy the person changed since it was read.
 			await deleteNote(siteScope(row.ownerId), row.path, { expectedVersion: row.version });
 			returned++;
+			// The note's history names the person as the one who deleted it; this line says why.
+			logger.info(
+				{ ownerId: row.ownerId, path: row.path },
+				'unchanged copy of a built-in skill sent to the bin'
+			);
 		} catch (err) {
 			if (!(err instanceof NoteError)) throw err;
 		}

@@ -1,8 +1,9 @@
 import { createHash } from 'node:crypto';
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
+import { logger } from '#lib/server/logger.ts';
 import { operationRun } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/service.ts';
@@ -130,6 +131,28 @@ describe('returning unchanged copies to the built-in skill', () => {
 
 		// Running again changes nothing.
 		expect(await returnUnchangedCopies([userId])).toBe(0);
+	});
+
+	it('logs each copy it bins, by owner and path, without its text', async () => {
+		const info = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+		try {
+			const copy = baseCopyContent('note-conventions')!;
+			await notes.writeNote(site, baseCopyPath('note-conventions'), copy);
+			await notes.writeNote(site, baseCopyPath('save-session-decisions'), olderCopy());
+			expect(await returnUnchangedCopies([userId])).toBe(2);
+			const logged = info.mock.calls
+				.filter(([, msg]) => msg === 'unchanged copy of a built-in skill sent to the bin')
+				.map(([fields]) => fields);
+			expect(logged).toHaveLength(2);
+			expect(logged).toEqual(
+				expect.arrayContaining([
+					{ ownerId: userId, path: 'Skills/note-conventions.md' },
+					{ ownerId: userId, path: 'Skills/save-session-decisions.md' }
+				])
+			);
+		} finally {
+			info.mockRestore();
+		}
 	});
 
 	it('runs once per installation', async () => {

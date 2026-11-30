@@ -1761,3 +1761,11 @@ Issue #14, follow-up to an independent review. The image copies `scripts/stripe-
 Tests, each failing before its fix: `scripts/image-scripts.spec.ts` (every module the copied scripts import is copied or a production dependency), `src/lib/server/billing/stripe-sync.spec.ts` (twelve syncs at once within 15 s; a second checkout of a person and of a lapsed team refunded and cancelled; a past-due cancellation with Stripe's deletion event meanwhile and with a failed void; the reason of a cancellation and of the switch to yearly when Stripe's event comes first; the two texts), `src/routes/stripe/checkout/checkout.spec.ts`, `src/lib/server/retention.spec.ts` and `src/hooks.server.spec.ts`.
 
 Pages: [decision 0129](decisions/0129-payments-through-stripe-billing.md), [plans and limits](features/plans-and-limits.md), [emails](features/emails.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md).
+
+## [2026-11-30] fix | The start-up cleanup of skill copies names each copy
+
+Issue #56, follow-up to an independent review. The start-up cleanup of unchanged built-in skill copies logged only a count. It now logs each copy it sends to the bin at info level, with the owner's id and the path and never the text, because the copy's history shows the person as the one who deleted it. [Decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md) and the skills page say so. [Decision 0114](decisions/0114-note-descriptions-from-the-open-knowledge-format.md), already published, is back to its published text: this batch had pointed one of its links from 0106 to 0124. No text people see changed.
+
+Tests: `src/lib/server/skills/copies.spec.ts` (two copies binned, two log lines with the owner and the path), failing before the change.
+
+Pages: [decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [skills](features/skills.md), [decision 0114](decisions/0114-note-descriptions-from-the-open-knowledge-format.md).
