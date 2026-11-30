@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Private folders and protected notes
@@ -25,7 +25,7 @@ Progress (2026-11-26): the notes service enforces both flags for agents (covered
 
 - A person marks a folder as private. The folder and everything under it stay visible and editable in the web app.
 - No connection and no API token can see a private folder, whatever its scope says. `list_folders`, `list_notes`, `search_notes`, `read_note` and every other tool behave as if the content did not exist. A write, move, folder creation or folder rename into it answers `not_found` with the same message as a read of a missing note or folder, so a write agent or a write recipient cannot tell that it exists ([decision 0044](../decisions/0044-hidden-folders-answer-writes-as-not-found.md)).
-- Backlinks and link lists returned to agents leave out notes in private folders.
+- Backlinks returned to agents leave out notes in private folders. A wikilink to a note in a private folder behaves for an agent exactly like a link to a missing note ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md)): `get_note_metadata` puts its target, as written, in `links.unresolved` together with the targets that match no note, and never in `links.resolved`; a bare name resolves to a note the agent can open, or to none. `read_note` returns the note's text as it is, link included. On the site the person sees their own private notes, so their links resolve there.
 
 ### Protected notes
 
@@ -44,7 +44,6 @@ Private folders are invisible to agents of every user, so a share never exposes 
 ## Open questions
 
 - Whether private is a folder property that children inherit, or a flag that can be set per child.
-- How wikilinks from a visible note to a private note appear to an agent: [#25](https://github.com/Boathouse-Group/caderno/issues/25).
 - Whether protection can apply to a whole folder.
 
 ## Related

@@ -21,7 +21,6 @@ export type {
 	FolderRenameResult,
 	FolderSummary,
 	ListFilters,
-	NoteMetadata,
 	NoteSummary,
 	NoteWithContent,
 	ReadResult,
@@ -218,8 +217,71 @@ export async function deleteFolder(
 	);
 }
 
-export async function getNoteMetadata(scope: Scope, path: string): Promise<service.NoteMetadata> {
-	return inMount(
+/**
+ * Where each wikilink target of the note at `notePath` leads for this reader, as the path the
+ * reader opens, or null. A target resolves in the notebook its note belongs to: the reader's
+ * own, or for a note under `@mount/` the owner's notebook limited to what the reader can open
+ * there, so a bare name never opens a note of another notebook. A target that starts with `@`
+ * names one of the reader's mounts. A note the reader cannot open (a private folder for an
+ * agent, outside a connection's folders, outside a share or team space) counts as missing.
+ */
+export async function resolveLinks(
+	scope: Scope,
+	notePath: string,
+	targets: string[]
+): Promise<Map<string, string | null>> {
+	const resolved = new Map<string, string | null>();
+	const mounted = targets.filter((t) => isSharedPath(t));
+	const plain = targets.filter((t) => !isSharedPath(t));
+	const home = await resolveMount(scope, notePath);
+	const inNotebook = home
+		? await service.resolveLinkTargets(home.scope, plain)
+		: await service.resolveLinkTargets(scope, plain);
+	for (const [target, path] of inNotebook) {
+		resolved.set(target, path && home ? mountPath(home.mount, path) : path);
+	}
+	for (const target of mounted) resolved.set(target, await mountedLink(scope, target));
+	return resolved;
+}
+
+/** An `@mount/path` link target, when the reader can open a note there. */
+async function mountedLink(scope: Scope, target: string): Promise<string | null> {
+	try {
+		const t = await resolveMount(scope, target);
+		if (!t || t.ownerPath === t.mount.folderPath) return null;
+		const path = (await service.resolveLinkTargets(t.scope, [t.ownerPath])).get(t.ownerPath);
+		return path ? mountPath(t.mount, path) : null;
+	} catch (err) {
+		if (err instanceof NoteError) return null;
+		throw err;
+	}
+}
+
+/** A note's wikilinks for the reader: `resolved` are the paths they open, `unresolved` the rest. */
+export interface NoteLinks {
+	resolved: string[];
+	/** Targets as written that lead to no note the reader can open, missing or hidden alike. */
+	unresolved: string[];
+}
+
+export interface NoteMetadata extends Omit<service.NoteMetadata, 'links'> {
+	links: NoteLinks;
+}
+
+/** Splits wikilink targets into the paths the reader opens and the targets that lead nowhere. */
+export function splitLinks(targets: string[], resolved: Map<string, string | null>): NoteLinks {
+	const paths = new Set<string>();
+	const unresolved: string[] = [];
+	for (const t of targets) {
+		const path = resolved.get(t);
+		if (path) paths.add(path);
+		else unresolved.push(t);
+	}
+	return { resolved: [...paths], unresolved };
+}
+
+export async function getNoteMetadata(scope: Scope, path: string): Promise<NoteMetadata> {
+	const meta = await inMount(
 		scope,
 		path,
 		() => service.getNoteMetadata(scope, path),
@@ -232,6 +294,8 @@ export async function getNoteMetadata(scope: Scope, path: string): Promise<servi
 			};
 		}
 	);
+	const resolved = await resolveLinks(scope, meta.path, meta.links);
+	return { ...meta, links: splitLinks(meta.links, resolved) };
 }
 
 /** Mounts a listing may cover, and the folder filter translated into each owner's notebook. */

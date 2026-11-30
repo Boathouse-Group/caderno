@@ -16,7 +16,9 @@ Built 2026-11-26: storage, folders created on write, tags and wikilinks extracte
 
 - A note is markdown text plus optional YAML front matter. The front matter is stored as structured data so it can be queried and returned by `get_note_metadata`.
 - **A description** is the front matter's `description`, the Open Knowledge Format's key: one sentence that says what the note holds ([decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)). Only a text value counts, on one line. `search_notes` returns it with each hit, and the site shows it in muted text under the note's title, on the note page (where Properties leaves it out, as it leaves out the title) and in the site's search results, with no label. A note without one shows nothing in its place. The built-in skill `note-conventions` asks the assistant to write one ([skills](skills.md)).
-- Notes link to each other with `[[wikilinks]]`. The server records outgoing links and derives backlinks, and `get_note_metadata` returns both.
+- Notes link to each other with `[[wikilinks]]`. The server records outgoing links and derives backlinks, and `get_note_metadata` returns both, the outgoing links split into `resolved` and `unresolved` ([MCP connector](mcp-connector.md)).
+- **How a wikilink resolves** ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md)): among the notes the reader can open, the exact path (without `.md`, ignoring case) first, then for a target without `/` the note name, the first path in order when several notes share it. A link resolves in the notebook its note belongs to: one's own, or for a note of a share or a team space the owner's notebook limited to what the reader can open there (shown as `@mount/…`), so a bare name in a shared note never opens the reader's own note of that name. A target that starts with `@` names one of the reader's mounts. The site and the connector use the same resolver (`resolveLinks`), which reads only the notes a target can name, so there is no cap on the notebook's size.
+- **A link to a note the reader cannot open looks exactly like a link to a missing note**, everywhere: in a private folder (for an agent), outside a connection's folders, outside a share or a team space. In the reader its text stays, muted with a dashed underline, and its tooltip says "No note you can open matches this link." It offers no action.
 - `move_note` rewrites the wikilinks that pointed at the old location, so renaming and moving never leaves dead links.
 - Folders form a tree and each folder has one owner. Notes live in exactly one folder.
 - Tags come from the note front matter and are listed by `list_tags`. `list_notes` can filter by tag.
@@ -47,7 +49,7 @@ A move rewrites links only in the notes the caller may change ([decision 0020](.
 
 ## Open questions
 
-- How a wikilink resolves when two folders hold notes with the same name.
+- Decided: a wikilink to a name that two folders hold opens the first path in order among the notes the reader can open ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md)).
 - Whether inline `#tags` in the body count as tags, or only the front matter list.
 - Limits on folder depth. Decided: note size, 256 KB ([decision 0042](../decisions/0042-a-byte-cap-per-note.md)).
 - Moving a folder to another parent: the service supports it, the site only renames in place. Tracked in [#27](https://github.com/Boathouse-Group/caderno/issues/27).

@@ -146,6 +146,31 @@ export function noteNameFromPath(path: string): string {
 	return file.replace(/\.md$/i, '');
 }
 
+/** What a wikilink target is matched by: the path without `.md`, in lower case. */
+export function linkKey(target: string): string {
+	return target.trim().replace(/\.md$/i, '').toLowerCase();
+}
+
+/**
+ * Picks the note a wikilink target points to among `paths`: the exact path (without `.md`,
+ * ignoring case) first, then, for a target without `/`, the note name. When several notes have
+ * that name, the first of `paths` wins.
+ */
+export function linkResolver(paths: string[]): (target: string) => string | null {
+	const byPath = new Map<string, string>();
+	const byName = new Map<string, string>();
+	for (const path of paths) {
+		const key = linkKey(path);
+		if (!byPath.has(key)) byPath.set(key, path);
+		const name = key.split('/').pop() ?? key;
+		if (!byName.has(name)) byName.set(name, path);
+	}
+	return (target) => {
+		const key = linkKey(target);
+		return byPath.get(key) ?? (key.includes('/') ? null : (byName.get(key) ?? null));
+	};
+}
+
 /** Finds a heading by its text (case-insensitive). Throws on no or several matches. */
 export function findSection(content: string, heading: string): Heading {
 	const wanted = heading

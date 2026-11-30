@@ -566,7 +566,7 @@
 	"notes_save_error": "Não conseguimos guardar a nota. Tenta outra vez.",
 	"notes_conflict_title": "Esta nota mudou entretanto",
 	"notes_conflict_body": "O teu assistente mudou esta nota enquanto editavas. Recarrega para veres a versão nova. Se quiseres manter o teu texto, copia-o antes.",
-	"notes_missing_link": "Esta nota ainda não existe",
+	"notes_missing_link": "Nenhuma nota que possas abrir corresponde a este link.",
 	"notes_diagram_error": "Não foi possível desenhar este diagrama.",
 	"notes_diagram_wide": "Este diagrama não cabe na página: desliza para o lado para o veres todo.",
 	"notes_table_wide": "Esta tabela não cabe na página: desliza para o lado para a veres toda.",

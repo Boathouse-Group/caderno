@@ -1406,3 +1406,13 @@ Pages: [MCP connector](features/mcp-connector.md), [skills](features/skills.md),
 Every note of the Demo folder and of the starter vaults (Personal project and LLM Wiki), in both languages, now carries a one-line `description` in its front matter, and the Demo MOC adds it to each line of its notes list ([#42](https://github.com/Boathouse-Group/caderno/issues/42)). Only new accounts get them: existing Demo folders are not changed.
 
 Pages: [onboarding](features/onboarding.md).
+
+## [2026-11-30] feature | Links to notes the reader cannot open look missing
+
+A wikilink to a note the reader cannot open (a private folder for an agent, outside a connection's folders, outside a share or a team space) now behaves exactly like a link to a missing note, on the site and in the connector ([#25](https://github.com/Boathouse-Group/caderno/issues/25)). One resolver (`resolveLinks`) serves the note page and `get_note_metadata`: it resolves in the note's own notebook, the owner's limited to the mount for a shared or team note, and reads only the notes a target can name. Three bugs go with it: links to notes beyond the first 500 showed as missing, a bare-name link in a shared note could open the reader's own note of that name, and an owner-path link in a shared note never resolved. `get_note_metadata` returns `links` as `resolved` and `unresolved`; the tool's description and the connector instructions say so. The missing link's tooltip is now "No note you can open matches this link." (pt-PT "Nenhuma nota que possas abrir corresponde a este link."); it had no action and still has none. The private folders page now says what agents get for such links.
+
+Decisions: [0115](decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md).
+
+Tests: `src/lib/server/notes/links.spec.ts` (new), `src/lib/server/onboarding/demo.spec.ts`.
+
+Pages: [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [MCP connector](features/mcp-connector.md), [teams](features/teams.md), [architecture overview](architecture/overview.md).

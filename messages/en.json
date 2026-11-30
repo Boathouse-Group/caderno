@@ -566,7 +566,7 @@
 	"notes_save_error": "We could not save the note. Please try again.",
 	"notes_conflict_title": "This note changed meanwhile",
 	"notes_conflict_body": "Your assistant changed this note while you were editing. Reload to see the new version. Copy your text first if you want to keep it.",
-	"notes_missing_link": "This note does not exist yet",
+	"notes_missing_link": "No note you can open matches this link.",
 	"notes_diagram_error": "This diagram could not be drawn.",
 	"notes_diagram_wide": "This diagram is wider than the page: scroll sideways to see all of it.",
 	"notes_table_wide": "This table is wider than the page: scroll sideways to see all of it.",

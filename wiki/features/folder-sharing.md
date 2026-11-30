@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Folder sharing
@@ -28,6 +28,7 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
 - **No nesting:** a folder above or below one already shared with the same person cannot be shared with them too.
 - **Mount names are short and safe** ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md)): the folder name reduced to letters, digits, spaces, hyphens, underscores and inner dots, at most 60 characters with the `(<owner> <n>)` suffix, for shares, team spaces and team renames alike; older names are brought to that form when the app starts. Assistants see them only as quoted labels.
 - Mount names are compared without regard to case or Unicode form, so two shares can never answer to the same name. The team space is a mount too ([teams](teams.md)), and shares never take its name.
+- **Wikilinks in a shared note** resolve in the owner's notebook, limited to what the recipient can open in the share, and open as `@<name>/…` paths: `[[Projects/Plan]]` (the owner's path) opens `@Projects/Plan.md`, and a bare `[[Plan]]` never opens the recipient's own note of that name. A link to a note of the owner outside the share, or in a private sub-folder, looks exactly like a link to a missing note, on the site and in `get_note_metadata` ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md), [notes and folders](notes-and-folders.md)).
 - A recipient never learns the owner's folders above the shared one: name filters and path matches in search only see the part below it, and the activity view lists only changes to one's own notes.
 - Ending a share (revoke or remove) also removes it from the recipient's connections and tokens; sharing again later does not bring back access they did not choose again. It also deletes the recipient's favourites of notes in that folder.
 - **Favourites** in a shared folder belong to each person: the owner and each recipient mark their own and never see the others'. A recipient sees a favourite only while they can read the note ([home and favourites](home-and-favourites.md)).
@@ -50,7 +51,6 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
 ## Open questions
 
 - Re-sharing: whether it ever arrives and under which rules: [#24](https://github.com/Boathouse-Group/caderno/issues/24).
-- Wikilinks from a shared note to a note the recipient cannot see: how they render and what an agent receives: [#25](https://github.com/Boathouse-Group/caderno/issues/25).
 - Sharing a single note instead of a folder: whether it is a one-note folder or a new kind of share, and its rules: [#28](https://github.com/Boathouse-Group/caderno/issues/28).
 - Decided: shares disappear with the folder or the owner's account (database cascade); the recipient keeps nothing.
 - Account deletion on request: what happens to folders other people accepted when their owner asks to be deleted. The deletion script refuses such an account for now ([decision 0081](../decisions/0081-account-deletion-by-an-operator-script.md), [hosted service](../operations/hosted-service.md)). Tracked in [#26](https://github.com/Boathouse-Group/caderno/issues/26).

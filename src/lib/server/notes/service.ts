@@ -25,6 +25,8 @@ import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
 	analyzeNote,
 	findSection,
+	linkKey,
+	linkResolver,
 	noteDescription,
 	noteNameFromPath,
 	sliceLines,
@@ -527,6 +529,42 @@ export interface NoteMetadata {
 /** Targets a wikilink to `path` may use: the bare name, or the path with or without `.md`. */
 function linkTargetsFor(path: string): string[] {
 	return [...new Set([noteNameFromPath(path), path.replace(/\.md$/i, ''), path])];
+}
+
+/**
+ * The note each wikilink target points to, among the notes the scope can open (`linkResolver`
+ * decides between them). A target whose note the scope cannot open maps to null, like a
+ * target with no note at all. Only the notes the targets can name are read.
+ */
+export async function resolveLinkTargets(
+	scope: Scope,
+	targets: string[]
+): Promise<Map<string, string | null>> {
+	const keys = [...new Set(targets.map(linkKey).filter(Boolean))];
+	const resolved = new Map<string, string | null>();
+	if (keys.length === 0) {
+		for (const t of targets) resolved.set(t, null);
+		return resolved;
+	}
+	const names = keys.filter((k) => !k.includes('/'));
+	const list = (values: string[]) =>
+		sql.join(
+			values.map((v) => sql`${v}`),
+			sql`, `
+		);
+	const byPath = sql`lower(regexp_replace(${note.path}, ${'\\.md$'}, '', 'i')) in (${list(keys)})`;
+	const byName = names.length
+		? sql`lower(regexp_replace(${note.path}, ${'^.*/|\\.md$'}, '', 'gi')) in (${list(names)})`
+		: sql`false`;
+	const flags = await folderFlags(scope.userId);
+	const rows = await db
+		.select({ path: note.path })
+		.from(note)
+		.where(and(visibleWhere(scope, flags), or(byPath, byName)))
+		.orderBy(asc(note.path));
+	const pick = linkResolver(rows.map((r) => r.path));
+	for (const t of targets) resolved.set(t, pick(t));
+	return resolved;
 }
 
 export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<NoteMetadata> {

@@ -2,8 +2,7 @@ import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { createUser } from '../../../../tests/helpers/users';
-import { analyzeNote } from '#lib/markdown/extract.ts';
-import { linkResolver } from '#lib/markdown/render.ts';
+import { analyzeNote, linkResolver } from '#lib/markdown/extract.ts';
 import { db } from '#lib/server/db/index.ts';
 import { note } from '#lib/server/db/schema.ts';
 import { listTrash, listVersions } from '#lib/server/notes/history.ts';
@@ -56,10 +55,7 @@ describe('the Demo folder', () => {
 	it('uses the configured brand, links only to its own notes, and shows tags and diagrams', () => {
 		for (const locale of LOCALES) {
 			const notes = demoNotes(locale);
-			const resolve = linkResolver(
-				notes.map((n) => n.path),
-				(p) => p
-			);
+			const resolve = linkResolver(notes.map((n) => n.path));
 			for (const n of notes) {
 				expect(n.content).not.toContain('{{');
 				expect(n.content).not.toContain('—');

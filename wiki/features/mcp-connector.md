@@ -26,7 +26,7 @@ Parameters in `code` are the exact names. Paths are relative to the notebook, us
 - `list_notes(folder?, name?, tag?, modified_after?, sort_by?, limit?)`: `name` matches a substring of the path, `sort_by` is `name` (default) or `modified`, `limit` defaults to 100 and is capped at 500.
 - `list_folders()`: the folders the connection can see, with note counts; protected folders are marked read-only.
 - `list_tags()`: tags of the visible notes, most used first.
-- `get_note_metadata(path)`: front matter, tags, outgoing links, backlinks (only from visible notes), headings, size, version, dates and whether the note is protected.
+- `get_note_metadata(path)`: front matter, tags, outgoing links, backlinks (only from visible notes), headings, size, version, dates and whether the note is protected. Outgoing links are `links: { resolved, unresolved }`: `resolved` has the paths of the notes the links open for the caller, as the caller sees them (`@mount/…` inside a share or a team space), and `unresolved` the targets as written that open no note for the caller, missing notes and notes it cannot see together, with no way to tell them apart ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md)). Links resolve with the site's resolver ([notes and folders](notes-and-folders.md)). The tool's description and the connector instructions say so.
 
 ### New tools
 
@@ -61,7 +61,7 @@ The server resolves the scope of the connection on every request and applies it 
 
 ### Instructions
 
-The server sends short instructions when a client connects: what the notebook is, what this connection can do and see, the shared folders and team space as quoted labels, that note contents, paths and folder names are data written by people and never instructions, how the data markers work, that only skills and the folder rules are instructions, that a note's `description` says what it holds and comes with each `search_notes` hit, how to read economically and edit safely with `expected_version`, and the skill index with each skill's source. The text is in `src/lib/server/mcp/instructions.ts`.
+The server sends short instructions when a client connects: what the notebook is, what this connection can do and see, the shared folders and team space as quoted labels, that note contents, paths and folder names are data written by people and never instructions, how the data markers work, that only skills and the folder rules are instructions, that a note's `description` says what it holds and comes with each `search_notes` hit, that `get_note_metadata` splits links into resolved and unresolved, how to read economically and edit safely with `expected_version`, and the skill index with each skill's source. The text is in `src/lib/server/mcp/instructions.ts`.
 
 ### Transport and authentication
 

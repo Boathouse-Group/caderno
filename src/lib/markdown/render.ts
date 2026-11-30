@@ -13,9 +13,12 @@ import { m } from '#lib/paraglide/messages.js';
 import { WIKILINK } from './extract.ts';
 
 export interface RenderOptions {
-	/** Returns the href of the note a wikilink target points to, or null when there is none. */
+	/**
+	 * Returns the href of the note a wikilink target points to, or null when the reader can open
+	 * no such note (missing or hidden from them, never told apart).
+	 */
 	resolveLink: (target: string) => string | null;
-	/** Tooltip on links to notes that do not exist. */
+	/** Tooltip on links that lead to no note the reader can open. */
 	missingLabel?: string;
 	/** The title the page already shows. A leading `# heading` with the same text is left out. */
 	title?: string;
@@ -248,24 +251,4 @@ export function renderNote(content: string, options: RenderOptions): string {
 		.use(rehypeStringify)
 		.processSync(content);
 	return String(file);
-}
-
-/** Builds a resolver: exact path (without `.md`) first, then the note name. */
-export function linkResolver(
-	paths: string[],
-	hrefFor: (path: string) => string
-): RenderOptions['resolveLink'] {
-	const byPath = new Map<string, string>();
-	const byName = new Map<string, string>();
-	for (const path of paths) {
-		const noExt = path.replace(/\.md$/i, '').toLowerCase();
-		byPath.set(noExt, path);
-		const name = noExt.split('/').pop() ?? noExt;
-		if (!byName.has(name)) byName.set(name, path);
-	}
-	return (target) => {
-		const key = target.replace(/\.md$/i, '').toLowerCase();
-		const path = byPath.get(key) ?? (key.includes('/') ? undefined : byName.get(key));
-		return path ? hrefFor(path) : null;
-	};
 }

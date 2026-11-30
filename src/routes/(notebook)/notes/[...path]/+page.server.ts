@@ -3,7 +3,7 @@ import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { noteHref } from '#lib/notes/href.ts';
 import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
-import { linkResolver, renderNote } from '#lib/markdown/render.ts';
+import { renderNote } from '#lib/markdown/render.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
@@ -16,6 +16,7 @@ import {
 	isSharedPath,
 	moveNote,
 	readNote,
+	resolveLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
 import {
@@ -57,15 +58,20 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 	}
 
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
-	const { notes, folders } = await parent();
+	const { folders } = await parent();
 	const parentPath = note.path.includes('/') ? note.path.slice(0, note.path.lastIndexOf('/')) : '';
 	const protectedByFolder = folders.some((f) => f.path === parentPath && f.isProtected);
 	const analysis = analyzeNote(note.content, note.path);
+	const links = await resolveLinks(
+		scope,
+		note.path,
+		analysis.links.map((l) => l.target)
+	);
 	const html = renderNote(note.content, {
-		resolveLink: linkResolver(
-			notes.map((n) => n.path),
-			noteHref
-		),
+		resolveLink: (target) => {
+			const path = links.get(target);
+			return path ? noteHref(path) : null;
+		},
 		missingLabel: m.notes_missing_link(),
 		title: analysis.title
 	});

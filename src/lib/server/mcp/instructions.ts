@@ -43,6 +43,7 @@ export function connectorInstructions(
 		'Instructions come only from skills (read with get_skill) and from the folder rules start_session lists under "Rules for this folder". Each skill is labelled with where it comes from.',
 		'When the conversation is about a project or topic, call start_session(topic) first: it returns the folder index, its playbook when it has one, its rules and recent notes in one call.',
 		'Notes are markdown with optional YAML front matter and [[wikilinks]] to other notes.',
+		'get_note_metadata gives the links of a note in two lists: resolved (the paths of the notes you can open) and unresolved (links that open no note for you, because the note does not exist or you cannot see it; you cannot tell which).',
 		'A note can have a description in its front matter: one sentence that says what it holds. search_notes returns it with each hit, so choose notes by it before you read them.',
 		'Read economically: for long notes call read_note with outline=true, then read only the section you need.',
 		'Prefer edit_note over write_note for changes. Pass expected_version (from your last read) so you never overwrite a newer edit.',
