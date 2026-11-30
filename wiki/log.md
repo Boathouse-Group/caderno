@@ -1416,3 +1416,11 @@ Decisions: [0115](decisions/0115-links-to-notes-the-reader-cannot-open-look-miss
 Tests: `src/lib/server/notes/links.spec.ts` (new), `src/lib/server/onboarding/demo.spec.ts`.
 
 Pages: [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [MCP connector](features/mcp-connector.md), [teams](features/teams.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] decision | What a share recipient can learn about paths
+
+The owner accepted that a recipient who may write in a share can learn the path of the shared folder in the owner's notebook, through owner-path links that resolve, and nothing else. The folder sharing page now says so in place of the promise that a recipient never learns the folders above the shared one.
+
+Decisions: [0115](decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md).
+
+Pages: [folder sharing](features/folder-sharing.md).

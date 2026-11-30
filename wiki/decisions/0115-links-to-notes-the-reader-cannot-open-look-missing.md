@@ -23,6 +23,7 @@ A note that a reader can open may link to a note that the reader cannot open: a 
 - A reader learns nothing about notes they cannot open from a link: missing and hidden targets give the same view and the same list.
 - The same link can lead to different notes for different readers: a bare `[[Plan]]` opens the first note named Plan that each reader can open.
 - Links in large notebooks resolve on the site, and owner-path links inside a share or a team space open the note in the mount.
+- A recipient who may write in a share can test whether an owner-path link opens, and so learn the path of the shared folder in the owner's notebook. The owner accepted this (2026-11-30): a recipient learns that path and nothing else ([folder sharing](../features/folder-sharing.md)).
 - [#36](https://github.com/Boathouse-Group/caderno/issues/36) (links broken by a limited agent's move) builds on the same resolver: a target that maps to null for the person on the site is a broken link.
 
 ## Alternatives considered
