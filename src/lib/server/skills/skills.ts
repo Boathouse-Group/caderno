@@ -139,7 +139,10 @@ export function baseCopyContent(name: string): string | null {
 }
 
 /** Whether the built-in default changed since a person's copy was made from it. */
-export function newerDefault(copy: Skill, base: Skill): boolean {
+export function newerDefault(
+	copy: Pick<Skill, 'defaultVersion'>,
+	base: Pick<Skill, 'defaultVersion'>
+): boolean {
 	return copy.defaultVersion !== null && copy.defaultVersion !== base.defaultVersion;
 }
 
@@ -330,6 +333,42 @@ export async function listSkills(scope: Scope, shared?: SharedSkills[]): Promise
 		.flatMap((s) => s.skills);
 	const base = baseSkills.filter((b) => !own.some((s) => s.replacesBase && s.name === b.name));
 	return [...base, ...own, ...accepted];
+}
+
+/** A person's note that replaces a built-in skill: the built-in skill's name, and whether its default changed since. */
+export interface BuiltInCopy {
+	name: string;
+	newerDefault: boolean;
+}
+
+/**
+ * The built-in skill a note replaces, as `listSkills` decides it: a general skill
+ * (`Skills/<file>.md`) whose name is a built-in skill's. Null for any other note.
+ */
+export function builtInCopyOf(path: string, content: string): BuiltInCopy | null {
+	if (skillFolderOf(path) !== '') return null;
+	const skill = fromContent(content, noteNameFromPath(path));
+	const base = baseSkills.find((b) => b.name === skill.name);
+	return base ? { name: base.name, newerDefault: newerDefault(skill, base) } : null;
+}
+
+/**
+ * The root "Skills" folder of the person's own notebook, as the site shows it: one entry per
+ * name. `builtIn` holds the built-in skills the person has no copy of; `copies` the notes that
+ * replace one, by path. The built-in skills are never written as notes.
+ */
+export async function skillsFolder(
+	scope: Scope
+): Promise<{ builtIn: Skill[]; copies: (BuiltInCopy & { path: string })[] }> {
+	const notes = await notesWithContent(scope, { folder: SKILLS_FOLDER, limit: 500 });
+	const copies = notes.flatMap((n) => {
+		const copy = builtInCopyOf(n.path, n.content);
+		return copy ? [{ ...copy, path: n.path }] : [];
+	});
+	return {
+		builtIn: baseSkills.filter((b) => !copies.some((c) => c.name === b.name)),
+		copies
+	};
 }
 
 /** Finds a skill by name or by note path. A name shared by several skills needs the path. */

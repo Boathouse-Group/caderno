@@ -87,27 +87,33 @@ test('skills reach the assistant by tools, instructions and the skills extension
 		await client.close();
 	});
 
-	await test.step('the person creates a folder skill on the site and the assistant sees it', async () => {
+	await test.step("the Skills folder lists the built-in skills beside the person's own", async () => {
+		// The old settings address opens the folder.
 		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
-		// The assistant's two skills, and the playbook skill of the Demo folder.
-		await expect(page.getByTestId('skill-card')).toHaveCount(3);
-		await expect(page.getByTestId('skill-card').filter({ hasText: 'Rules for Demo' })).toHaveText(
-			/playbook/
-		);
+		await expect(page).toHaveURL(/\/folder\/Skills$/);
+		const contents = page.getByTestId('folder-contents');
+		await expect(contents.getByTestId('note-link')).toHaveText([/tom/]);
+		await expect(contents.getByTestId('built-in-skill-link')).toHaveCount(5);
+		// The tree shows them too, in the root Skills folder.
+		await expect(
+			page.getByTestId('notes-aside').getByTestId('built-in-skill-link').first()
+		).toBeAttached();
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
-			// A skill's name is a 44 px target on a phone too.
-			const name = page.getByTestId('skill-card').first().getByRole('link');
-			expect((await name.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+			const entry = contents.getByTestId('built-in-skill-link').first();
+			expect((await entry.boundingBox())!.height).toBeGreaterThanOrEqual(44);
 			await page.screenshot({
 				path: test.info().outputPath(`skills-${width}.png`),
 				fullPage: true
 			});
 		}
+	});
+
+	await test.step('the person creates a folder skill on the site and the assistant sees it', async () => {
+		await page.goto('/folder/Projetos/Restaurante/Skills', { waitUntil: 'networkidle' });
 		await page.locator('input[name="title"]').fill('Orçamentos');
 		await page.locator('input[name="description"]').fill('Como apresentar orçamentos.');
-		await page.locator('select[name="folder"]').selectOption('Projetos/Restaurante');
-		await page.locator('form[action="?/create"] button[type="submit"]').click();
+		await page.locator('form[action="?/createSkill"] button[type="submit"]').click();
 		await expect(page).toHaveURL(/\/notes\/Projetos\/Restaurante\/Skills\/Or%C3%A7amentos\.md$/);
 
 		const client = await connect(serverUrl, provider);
@@ -135,45 +141,53 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 		folders: 'all'
 	});
 	await finishAuthorization(serverUrl, provider, cb);
-	const card = page.getByTestId('base-skill').filter({ hasText: 'note-conventions' });
 	const label = '- note-conventions [yours, replaces the built-in one; Skills/note-conventions.md]';
+	const COPY = '/notes/Skills/note-conventions.md';
+	const contents = page.getByTestId('folder-contents');
+	const builtIn = contents
+		.getByTestId('built-in-skill-link')
+		.filter({ hasText: 'note-conventions' });
+	const edit = page.getByTestId('built-in-skill-edit');
 
 	await test.step('"Edit" opens the text, and only a save that changes it makes the copy', async () => {
-		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
-		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+		await page.goto('/folder/Skills', { waitUntil: 'networkidle' });
+		await builtIn.click();
+		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
+		await expect(page.getByTestId('built-in-skill')).toContainText('One primary note per topic');
 		const editor = page.getByRole('textbox', { name: 'Note text' });
 
 		// Leaving without saving makes no copy.
-		await card.getByRole('link', { name: 'Edit' }).click();
-		await expect(page).toHaveURL(/\/settings\/skills\/note-conventions$/);
+		await edit.click();
+		await expect(page).toHaveURL(/\/skills\/note-conventions\/edit$/);
 		await expect(editor).toContainText('One primary note per topic');
 		await page.getByRole('link', { name: 'Cancel' }).click();
-		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
+		await expect(edit).toBeVisible();
 
 		// Saving the text as it is makes no copy either.
-		await card.getByRole('link', { name: 'Edit' }).click();
+		await edit.click();
 		await expect(editor).toContainText('One primary note per topic');
 		await page.getByRole('button', { name: 'Save' }).click();
-		await expect(page).toHaveURL(/\/settings\/skills$/);
-		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
+		await expect(edit).toBeVisible();
 
 		// A change makes the copy and opens it.
-		await card.getByRole('link', { name: 'Edit' }).click();
+		await edit.click();
 		await editor.click();
 		await page.keyboard.press('ControlOrMeta+End');
 		await page.keyboard.type('\nWrite dates in full.');
 		await page.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/notes\/Skills\/note-conventions\.md$/);
 		await expect(page.getByTestId('note-content')).toContainText('Write dates in full.');
+		await expect(page.getByTestId('built-in-copy')).toContainText('Your copy');
+		await expect(page.getByTestId('base-skill-newer')).toHaveCount(0);
 
-		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
-		await expect(card.getByTestId('base-skill-state')).toHaveText('Your copy');
-		await expect(card.getByRole('link', { name: 'Open your copy' })).toBeVisible();
-		// The copy is listed with the built-in skills only.
+		// One entry per name: the folder lists the copy, and no longer the built-in skill.
+		await page.goto('/folder/Skills', { waitUntil: 'networkidle' });
+		await expect(builtIn).toHaveCount(0);
 		await expect(
-			page.getByTestId('skill-card').filter({ hasText: 'note-conventions' })
-		).toHaveCount(0);
-		await expect(card.getByTestId('base-skill-newer')).toHaveCount(0);
+			contents.getByTestId('note-link').filter({ hasText: 'note-conventions' })
+		).toContainText('Your copy');
 	});
 
 	await test.step('the assistant gets one skill under the name: the copy, labelled as yours', async () => {
@@ -210,23 +224,30 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 			}
 		});
 		await client.close();
-		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
-		await expect(card.getByTestId('base-skill-newer')).toBeVisible();
+		await page.goto(COPY, { waitUntil: 'networkidle' });
+		await expect(page.getByTestId('base-skill-newer')).toBeVisible();
+		await page.getByRole('link', { name: 'Read the default' }).click();
+		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
+		await expect(page.getByRole('heading', { name: 'The default text' })).toBeVisible();
+		await page.getByRole('link', { name: 'Open your copy' }).click();
+		await expect(page).toHaveURL(/\/notes\/Skills\/note-conventions\.md$/);
 	});
 
 	await test.step('"Back to the default" asks first, then moves the copy to the recycle bin', async () => {
-		await card.getByRole('button', { name: 'Back to the default' }).click();
+		const reset = page.getByTestId('built-in-copy-reset');
+		await reset.click();
 		const dialog = page.getByRole('alertdialog');
 		await expect(dialog).toHaveAccessibleName('Go back to the built-in note-conventions?');
 		await dialog.getByRole('button', { name: 'Cancel' }).click();
-		await expect(card.getByTestId('base-skill-state')).toHaveText('Your copy');
+		await expect(page).toHaveURL(/\/notes\/Skills\/note-conventions\.md$/);
 
-		await card.getByRole('button', { name: 'Back to the default' }).click();
+		await reset.click();
 		await dialog.getByRole('button', { name: 'Back to the default' }).click();
+		await expect(page).toHaveURL(/\/skills\/note-conventions$/);
 		await expect(
 			page.getByText('note-conventions is back to the default. Your copy is in the recycle bin.')
 		).toBeVisible();
-		await expect(card.getByTestId('base-skill-state')).toHaveText('Default');
+		await expect(edit).toBeVisible();
 
 		const client = await connect(serverUrl, provider);
 		expect(client.getInstructions()).toContain('- note-conventions [built in]');

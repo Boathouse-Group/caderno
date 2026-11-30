@@ -79,6 +79,8 @@ export const ROUTE_IDS = [
 	'/setup',
 	'/setup/done',
 	'/shared',
+	'/skills/[name]',
+	'/skills/[name]/edit',
 	'/sitemap.xml',
 	'/suspended',
 	'/termos',

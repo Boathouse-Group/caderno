@@ -41,10 +41,14 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	const tree = $derived(buildTree(data.folders, data.notes));
-	// The note on screen, or the folder on screen: the tree opens its folders and marks it.
+	const tree = $derived(buildTree(data.folders, data.notes, data.builtInSkills));
+	// The note on screen, the built-in skill on screen or the folder on screen: the tree opens
+	// its folders and marks it.
 	const note = $derived(
 		page.route.id === '/(notebook)/notes/[...path]' ? page.params.path : undefined
+	);
+	const skill = $derived(
+		page.route.id?.startsWith('/(notebook)/skills/') ? page.params.name : undefined
 	);
 	const folder = $derived(
 		page.route.id === '/(notebook)/folder/[...path]'
@@ -317,9 +321,10 @@
 					</ul>
 					{#if data.notes.length === 0 && data.folders.length === 0}
 						<p class="px-2 py-1.5 text-ink-muted">{m.notes_sidebar_empty()}</p>
-					{:else}
-						<NoteTree root={tree} current={note} {folder} />
 					{/if}
+					<!-- Never empty: the Skills folder is always there, with the built-in skills. -->
+					<NoteTree root={tree} current={note} {skill} {folder} />
+
 					<ul class="flex flex-col gap-0.5" data-testid="notes-places">
 						<li>
 							<a
@@ -352,7 +357,7 @@
 	<!-- Moving inside the view, only this column rises into place (layout.css); the sidebar stays. -->
 	<div class="min-w-0" data-page-transition-inner>
 		<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
-		{#key note ?? folder}
+		{#key note ?? skill ?? folder}
 			{@render children()}
 		{/key}
 	</div>

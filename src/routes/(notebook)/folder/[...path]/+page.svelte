@@ -70,6 +70,8 @@
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import PencilLine from '@lucide/svelte/icons/pencil-line';
 	import Share2 from '@lucide/svelte/icons/share-2';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import NewSkillForm from '#lib/components/skills/NewSkillForm.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -134,6 +136,8 @@
 	let deleting = $state(false);
 	const deleteForm = $state<DialogFormState>({ pending: false, error: null });
 	const isEmpty = $derived(data.notes.length === 0 && data.subfolders.length === 0);
+	/** The root Skills folder always lists the built-in skills the person has no copy of. */
+	const builtIn = $derived(data.skills?.builtIn ?? []);
 
 	/** A move posted without scripts that came back refused or with warnings to confirm. */
 	const moveFailure = $derived(form && 'move' in form ? (form as MoveFailure) : null);
@@ -437,6 +441,9 @@
 			<FolderClosed aria-hidden="true" class="size-10 shrink-0 text-navy" />
 			{name}
 		</h1>
+		{#if data.skills || data.newSkill}
+			<p class="max-w-[68ch] text-lg text-ink-soft">{m.skills_intro()}</p>
+		{/if}
 		{#if data.shared}
 			<div class="flex flex-wrap gap-2">
 				<Badge tone="outline">{m.shared_by({ owner: data.shared.ownerName })}</Badge>
@@ -554,7 +561,7 @@
 		</Alert>
 	{/if}
 
-	{#if data.subfolders.length === 0 && data.notes.length === 0}
+	{#if isEmpty && builtIn.length === 0}
 		<EmptyState
 			title={m.folder_empty()}
 			description={data.canCreate ? m.folder_empty_body() : m.folder_empty_body_read()}
@@ -586,15 +593,38 @@
 						class="flex flex-wrap items-center justify-between gap-3 rounded-control border border-line bg-surface p-4 hover:bg-wash sm:p-5"
 						data-testid="note-link"
 					>
-						<span class="flex items-center gap-3 text-xl font-semibold">
+						<span class="flex flex-wrap items-center gap-3 text-xl font-semibold">
 							<FileText aria-hidden="true" class="size-6 text-navy" />
 							{noteName(note.path)}
+							{#if data.skills?.copies[note.path]}
+								<Badge tone="navy">{m.skills_base_edited()}</Badge>
+							{/if}
 						</span>
 						<span class="text-ink-muted">{formatDateTime(note.updatedAt)}</span>
 					</a>
 				</li>
 			{/each}
+			{#each builtIn as skill (skill.name)}
+				<li>
+					<a
+						href={resolve('/(notebook)/skills/[name]', { name: skill.name })}
+						class="flex flex-col gap-1 rounded-control border border-line bg-surface p-4 hover:bg-wash sm:p-5"
+						data-testid="built-in-skill-link"
+					>
+						<span class="flex flex-wrap items-center gap-3 text-xl font-semibold">
+							<Sparkles aria-hidden="true" class="size-6 text-navy" />
+							{skill.name}
+							<Badge tone="outline">{m.skills_built_in()}</Badge>
+						</span>
+						<span class="text-ink-soft">{skill.description}</span>
+					</a>
+				</li>
+			{/each}
 		</ul>
+	{/if}
+
+	{#if data.newSkill}
+		<NewSkillForm data={data.newSkill.form} />
 	{/if}
 </div>
 

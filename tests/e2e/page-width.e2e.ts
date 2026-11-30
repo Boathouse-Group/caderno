@@ -17,7 +17,6 @@ const SETTINGS = [
 	'/settings/connections',
 	'/settings/folders',
 	'/settings/sharing',
-	'/settings/skills',
 	'/settings/activity',
 	'/settings/sign-in',
 	'/settings/data',
@@ -29,6 +28,8 @@ const OTHERS = [
 	'/notes',
 	`/notes/${NOTE}`,
 	'/folder/Casa',
+	'/folder/Skills',
+	'/skills/note-conventions',
 	'/search?q=obras',
 	'/trash',
 	'/shared',
@@ -98,22 +99,20 @@ test('every signed-in page has the same width, and settings fields keep theirs',
 			.evaluate((input) => input.closest('.grid')!.getBoundingClientRect().width);
 		expect(access).toBeLessThanOrEqual(768);
 
-		await page.goto('/settings/skills', { waitUntil: 'networkidle' });
+		// The new skill form of the Skills folder.
+		await page.goto('/folder/Skills', { waitUntil: 'networkidle' });
 		expect((await page.locator('input[name="title"]').boundingBox())!.width).toBeLessThanOrEqual(
 			448
 		);
 		const description = page.locator('input[name="description"]');
 		expect((await description.boundingBox())!.width).toBeLessThanOrEqual(672);
-		expect((await page.locator('select[name="folder"]').boundingBox())!.width).toBeLessThanOrEqual(
-			448
-		);
 	});
 
 	const found: AxeFinding[] = [];
-	await test.step('axe on two settings tabs at 390 and 1440 px', async () => {
+	await test.step('axe on a settings tab and the Skills folder at 390 and 1440 px', async () => {
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: width > 600 ? 900 : 844 });
-			for (const path of ['/settings/connections', '/settings/skills']) {
+			for (const path of ['/settings/connections', '/folder/Skills']) {
 				await page.goto(path, { waitUntil: 'networkidle' });
 				// On a phone nothing scrolls sideways, and the fields take the column.
 				if (width === 390) {

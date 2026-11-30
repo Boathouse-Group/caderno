@@ -136,8 +136,9 @@ test('the arrow and the open state of a folder are the same at every level', asy
 					.evaluate((el) => getComputedStyle(el).fontSize)
 			);
 
-		// Home, three folders, their three notes, Shared with me and the recycle bin.
-		expect(await rows.count()).toBe(9);
+		// Home, three folders, their three notes, the Skills folder that is always there (closed),
+		// Shared with me and the recycle bin.
+		expect(await rows.count()).toBe(10);
 		const note = await body();
 		expect(note).toBe(15);
 		for (const row of await sizes()) {

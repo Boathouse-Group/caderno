@@ -6,22 +6,30 @@
 	import Folder from '@lucide/svelte/icons/folder';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import Lock from '@lucide/svelte/icons/lock';
+	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import { m } from '#lib/paraglide/messages.js';
-	import type { TreeFolder } from '#lib/notes/tree.ts';
+	import { SKILLS_FOLDER } from '#lib/notes/skills.ts';
+	import type { TreeFolder, TreeNote } from '#lib/notes/tree.ts';
 
 	interface Props {
 		root: TreeFolder;
 		/** Path of the note on screen, to highlight it and open its folders. */
 		current?: string;
+		/** Name of the built-in skill on screen, to highlight it and open the Skills folder. */
+		skill?: string;
 		/** Path of the folder on screen, to highlight it and open it with its parents. */
 		folder?: string;
 	}
 
-	let { root, current, folder: shown }: Props = $props();
+	let { root, current, skill, folder: shown }: Props = $props();
 
 	const isOpen = (folder: TreeFolder) =>
 		[current, shown].some((path) => path !== undefined && path.startsWith(`${folder.path}/`)) ||
-		shown === folder.path;
+		shown === folder.path ||
+		(skill !== undefined && folder.path === SKILLS_FOLDER);
+
+	const isCurrent = (note: TreeNote) =>
+		note.builtIn ? note.name === skill : note.path === current;
 </script>
 
 {#snippet list(folder: TreeFolder)}
@@ -64,19 +72,28 @@
 				</details>
 			</li>
 		{/each}
-		{#each folder.notes as note (note.path)}
+		{#each folder.notes as note (note.builtIn ? `built-in:${note.name}` : note.path)}
 			<li>
 				<a
-					href={resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(note.path) })}
-					data-testid="note-link"
-					aria-current={note.path === current ? 'page' : undefined}
+					href={note.builtIn
+						? resolve('/(notebook)/skills/[name]', { name: note.name })
+						: resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(note.path) })}
+					data-testid={note.builtIn ? 'built-in-skill-link' : 'note-link'}
+					aria-current={isCurrent(note) ? 'page' : undefined}
 					class={[
 						'flex min-h-11 items-center gap-2 rounded-control px-2 py-1.5 lg:min-h-9',
-						note.path === current ? 'bg-selection font-semibold' : 'hover:bg-wash'
+						isCurrent(note) ? 'bg-selection font-semibold' : 'hover:bg-wash'
 					]}
 				>
-					<FileText aria-hidden="true" class="size-4 shrink-0 text-ink-muted" />
-					<span class="truncate">{note.name}</span>
+					{#if note.builtIn}
+						<Sparkles aria-hidden="true" class="size-4 shrink-0 text-ink-muted" />
+						<span class="truncate">
+							{note.name}<span class="sr-only">, {m.skills_built_in()}</span>
+						</span>
+					{:else}
+						<FileText aria-hidden="true" class="size-4 shrink-0 text-ink-muted" />
+						<span class="truncate">{note.name}</span>
+					{/if}
 				</a>
 			</li>
 		{/each}

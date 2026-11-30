@@ -1,6 +1,6 @@
 import { isRedirect } from '@sveltejs/kit';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createUser } from '../../../../../tests/helpers/users';
+import { createUser } from '../../../../../../tests/helpers/users';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
@@ -29,7 +29,7 @@ function open() {
 }
 
 function save(content: string) {
-	const request = new Request(`http://localhost/settings/skills/${NAME}?/save`, {
+	const request = new Request(`http://localhost/skills/${NAME}/edit?/save`, {
 		method: 'POST',
 		headers: { 'content-type': 'application/x-www-form-urlencoded' },
 		body: new URLSearchParams({ content })
@@ -69,8 +69,8 @@ describe('editing a built-in skill', () => {
 
 	it('writes nothing when the text is saved with no change', async () => {
 		const content = baseCopyContent(NAME)!;
-		expect(await save(content)).toEqual({ to: '/settings/skills' });
-		expect(await save(content.replace(/\n/g, '\r\n') + '\n')).toEqual({ to: '/settings/skills' });
+		expect(await save(content)).toEqual({ to: `/skills/${NAME}` });
+		expect(await save(content.replace(/\n/g, '\r\n') + '\n')).toEqual({ to: `/skills/${NAME}` });
 		expect(await copyExists()).toBe(false);
 		expect((await getSkill(site, NAME)).source).toBe('base');
 	});

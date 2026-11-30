@@ -2,6 +2,7 @@ import { redirect } from '@sveltejs/kit';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { creatableFolders } from '#lib/server/notes/site.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
+import { skillsFolder } from '#lib/server/skills/skills.ts';
 import { listFolders, listNotes } from '#lib/server/notes/workspace.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { SIDEBAR_COOKIE, sidebarState } from '#lib/notes/sidebar.ts';
@@ -15,9 +16,10 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 	const scope = siteScope(locals.user.id);
 	// Taken before the lists: a change between the two shows at the next check.
 	const stamp = await requestStamp(locals, locals.user.id);
-	const [folders, notes] = await Promise.all([
+	const [folders, notes, skills] = await Promise.all([
 		listFolders(scope),
-		listNotes(scope, { limit: 500 })
+		listNotes(scope, { limit: 500 }),
+		skillsFolder(scope)
 	]);
 	return {
 		folders: folders.map(({ path, isPrivate, isProtected, shared }) => ({
@@ -27,6 +29,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 			kind: shared?.kind ?? null
 		})),
 		notes: notes.map(({ path, updatedAt }) => ({ path, updatedAt })),
+		/** The built-in skills the tree shows in the root Skills folder: those without a copy. */
+		builtInSkills: skills.builtIn.map((s) => s.name),
 		/** Folders where new notes and folders can go, besides the top of the notebook. */
 		targets: creatableFolders(folders),
 		/** The sidebar as the browser last left it, or null when it has no choice stored. */

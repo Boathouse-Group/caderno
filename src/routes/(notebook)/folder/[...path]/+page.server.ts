@@ -2,19 +2,21 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
-import { folderHref } from '#lib/notes/href.ts';
+import { folderHref, noteHref } from '#lib/notes/href.ts';
 import { moveWarningKey } from '#lib/notes/folder-move.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
+import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 import { moveFolderSchema } from '#lib/schemas/notes.ts';
-import { folderFlagSchema, newShareSchema } from '#lib/schemas/settings.ts';
+import { folderFlagSchema, folderSkillSchema, newShareSchema } from '#lib/schemas/settings.ts';
+import { skillsFolder, skillTemplate } from '#lib/server/skills/skills.ts';
 import { sendShareInvitationEmail } from '#lib/server/emails.ts';
 import { logger } from '#lib/server/logger.ts';
-import { setFolderFlagsById } from '#lib/server/notes/service.ts';
+import { setFolderFlagsById, writeNote } from '#lib/server/notes/service.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { enforce, RateLimitError } from '#lib/server/rate-limit/limiter.ts';
 import { sendSharePendingEmail } from '#lib/server/sharing/emails.ts';
 import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';
-import { isWithin, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
+import { isWithin, NoteError, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { absolute, childPath, creatableFolders, siteFailure } from '#lib/server/notes/site.ts';
 import {
@@ -58,14 +60,19 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	await requestStamp(locals, locals.user.id);
 	const folders = await listFolders(scope);
 	const here = folders.find((f) => f.path === path);
-	if (!here) error(404, 'not_found');
-	const notes = await listNotes(scope, { folder: path, sortBy: 'modified', limit: 500 });
+	// The root Skills folder is always there, with the built-in skills, before it holds a note.
+	const skillsRoot = path === SKILLS_FOLDER;
+	if (!here && !skillsRoot) error(404, 'not_found');
+	const notes = here
+		? await listNotes(scope, { folder: path, sortBy: 'modified', limit: 500 })
+		: [];
 	const targets = creatableFolders(folders);
 	const canCreate = targets.includes(path);
+	const skills = skillsRoot ? await skillsFolder(scope) : null;
 	/** The folder can be renamed, moved and deleted: never the root of a share or of a team space. */
-	const canChange = canCreate && !(here.shared && !path.includes('/'));
+	const canChange = canCreate && !(here?.shared && !path.includes('/'));
 	// A folder moves inside its own notebook, or inside its mount, and never into itself.
-	const mountRoot = here.shared ? path.split('/')[0] : null;
+	const mountRoot = here?.shared ? path.split('/')[0] : null;
 	const moveParents = canChange
 		? [
 				...(mountRoot ? [] : ['']),
@@ -76,28 +83,49 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		: [];
 	return {
 		path,
-		shared: here.shared ?? null,
+		shared: here?.shared ?? null,
 		/** One's own folder: its marks and its sharing are changed here. */
-		own: here.shared
-			? null
-			: {
-					id: here.id,
-					ownPrivate: here.ownPrivate,
-					ownProtected: here.ownProtected,
-					isPrivate: here.isPrivate,
-					isProtected: here.isProtected
-				},
+		own:
+			!here || here.shared
+				? null
+				: {
+						id: here.id,
+						ownPrivate: here.ownPrivate,
+						ownProtected: here.ownProtected,
+						isPrivate: here.isPrivate,
+						isProtected: here.isProtected
+					},
 		/** Only one's own folders are shared, never a private one, and never a share again. */
-		canShare: !here.shared && !here.isPrivate,
+		canShare: !!here && !here.shared && !here.isPrivate,
 		/*
 		 * Not at the top of the data: superForm rebinds a form it finds there whenever the page
 		 * updates, and the view's refresh would clear an address being typed.
 		 */
 		share: {
 			form: await superValidate(
-				{ folderId: here.shared ? '' : here.id, email: '', access: 'read' },
+				{ folderId: here && !here.shared ? here.id : '', email: '', access: 'read' },
 				zod4(newShareSchema),
 				{ errors: false }
+			)
+		},
+		/** A skills folder of one's own notebook: a new skill is created here from its form. */
+		newSkill:
+			isSkillsFolder(path) && !isSharedPath(path) && (skillsRoot || canCreate)
+				? {
+						form: await superValidate({ title: '', description: '' }, zod4(folderSkillSchema), {
+							id: NEW_SKILL_FORM,
+							errors: false
+						})
+					}
+				: null,
+		/**
+		 * The root Skills folder: the built-in skills without a copy, listed with the notes, and
+		 * which notes are copies of a built-in skill. Built-in skills are never notes.
+		 */
+		skills: skills && {
+			builtIn: skills.builtIn.map(({ name, description }) => ({ name, description })),
+			copies: Object.fromEntries(
+				skills.copies.map(({ path, name, newerDefault }) => [path, { name, newerDefault }])
 			)
 		},
 		/** `?share` opens the share form in the page, for browsers without scripts. */
@@ -121,6 +149,37 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 };
 
 export const actions: Actions = {
+	/**
+	 * Creates a skill in this skills folder of one's own notebook, as a note from the template,
+	 * and opens it. The root Skills folder takes it before it exists: the write creates it.
+	 */
+	createSkill: async ({ request, params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const path = folderPath(params.path);
+		if (!isSkillsFolder(path) || isSharedPath(path)) error(404, 'not_found');
+		const form = await superValidate(request, zod4(folderSkillSchema), { id: NEW_SKILL_FORM });
+		if (!form.valid) return fail(400, { form });
+		const { title, description } = form.data;
+		const notePath = `${path}/${title}.md`;
+		try {
+			await writeNote(siteScope(locals.user.id), notePath, skillTemplate(title, description), {
+				expectedVersion: 0
+			});
+		} catch (err) {
+			if (
+				err instanceof NoteError &&
+				(err.code === 'conflict' ||
+					err.code === 'invalid_path' ||
+					err.code === 'limit' ||
+					err.code === 'storage_full')
+			) {
+				return setError(form, 'title', err.code);
+			}
+			throw err;
+		}
+		redirect(303, noteHref(notePath));
+	},
+
 	/** Marks one's own folder private or protected, or removes the mark. */
 	flag: async ({ request, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');

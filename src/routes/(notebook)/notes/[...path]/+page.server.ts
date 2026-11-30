@@ -1,7 +1,8 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
-import { noteHref } from '#lib/notes/href.ts';
+import { builtInSkillHref, noteHref } from '#lib/notes/href.ts';
+import { builtInCopyOf } from '#lib/server/skills/skills.ts';
 import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
 import { renderNote } from '#lib/markdown/render.ts';
@@ -123,7 +124,9 @@ export const load: PageServerLoad = async ({ params, locals, depends }) => {
 			tags: analysis.tags,
 			properties,
 			html,
-			movedLinks: moved
+			movedLinks: moved,
+			/** A copy of a built-in skill: "Back to the default", and whether the default changed since. */
+			builtInCopy: isSharedPath(note.path) ? null : builtInCopyOf(note.path, note.content)
 		},
 		/*
 		 * Not at the top of the data: superForm rebinds a form it finds there whenever the page
@@ -189,6 +192,27 @@ export const actions: Actions = {
 			return fail(failure.status, { fixLinksError: failure.data.error });
 		}
 		return { linksFixed: fixed > 0 };
+	},
+
+	/**
+	 * Back to the default: a copy of a built-in skill goes to the recycle bin, where it can be
+	 * restored, and the built-in skill is served again at once.
+	 */
+	resetDefault: async ({ params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const scope = siteScope(locals.user.id);
+		let name: string;
+		try {
+			const note = await readNote(scope, params.path);
+			const copy = isSharedPath(note.path) ? null : builtInCopyOf(note.path, note.content);
+			if (!copy) error(404, 'not_found');
+			name = copy.name;
+			await deleteNote(scope, note.path);
+		} catch (err) {
+			if (!(err instanceof NoteError)) throw err;
+			return siteFailure(err, params.path, 'returning a skill to its default');
+		}
+		redirect(303, `${builtInSkillHref(name)}?reset`);
 	},
 
 	delete: async ({ params, locals }) => {

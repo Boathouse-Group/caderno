@@ -1,7 +1,7 @@
 import { noteNameFromPath } from '#lib/markdown/extract.ts';
+import { SKILLS_FOLDER } from '#lib/notes/skills.ts';
 
-/** A note is a skill when it sits directly inside a folder with this name. */
-export const SKILLS_FOLDER = 'Skills';
+export { SKILLS_FOLDER };
 
 /**
  * Whether a normalised note path lies inside a skills folder at any depth. Wider than the

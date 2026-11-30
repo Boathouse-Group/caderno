@@ -155,7 +155,7 @@ function actionPath(id: EmailId, params: Params): string {
 		A4: '/notes',
 		A5: typeof params.path === 'string' ? `/notes/${encodeURI(params.path)}` : '/notes',
 		A6: '/notes',
-		A7: '/settings/skills',
+		A7: '/folder/Skills',
 		A8: '/settings/sharing',
 		A9: '/notes',
 		B1: '/notes',

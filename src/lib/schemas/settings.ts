@@ -17,6 +17,9 @@ export const newSkillSchema = z.object({
 	folder: z.string().default('')
 });
 
+/** A new skill in the skills folder on screen: its name and when to use it. */
+export const folderSkillSchema = newSkillSchema.omit({ folder: true });
+
 /** A built-in skill, by name: to edit it as the person's own copy, or to go back to it. */
 export const baseSkillSchema = z.object({ name: z.string().trim().min(1).max(64) });
 

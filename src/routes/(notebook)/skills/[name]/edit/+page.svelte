@@ -32,9 +32,9 @@
 </svelte:head>
 
 <form method="POST" action="?/save" use:enhance class="flex flex-col gap-6">
-	<div class="flex flex-col gap-2">
-		<h2 class="text-3xl">{data.name}</h2>
-		<p class="text-lg text-ink-soft">{data.description}</p>
+	<div class="flex flex-col gap-4">
+		<h1 class="max-w-full font-note-title text-4xl wrap-anywhere sm:text-5xl">{data.name}</h1>
+		<p class="font-note text-lg text-ink-muted">{data.description}</p>
 	</div>
 	<input type="hidden" name="content" value={$form.content} />
 
@@ -70,7 +70,13 @@
 		</Button>
 		<Button data-variant="secondary">
 			{#snippet render({ props })}
-				<a {...props} type={undefined} href={resolve('/settings/skills')}>{m.common_cancel()}</a>
+				<a
+					{...props}
+					type={undefined}
+					href={resolve('/(notebook)/skills/[name]', { name: data.name })}
+				>
+					{m.common_cancel()}
+				</a>
 			{/snippet}
 		</Button>
 	</div>

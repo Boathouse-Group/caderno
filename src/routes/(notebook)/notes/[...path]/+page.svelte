@@ -66,6 +66,7 @@
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import BuiltInCopy from '#lib/components/skills/BuiltInCopy.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -471,6 +472,14 @@
 			</details>
 		{/if}
 	</header>
+
+	{#if note.builtInCopy && !editing}
+		<BuiltInCopy
+			name={note.builtInCopy.name}
+			newerDefault={note.builtInCopy.newerDefault}
+			canChange={note.canChange}
+		/>
+	{/if}
 
 	{#if gone}
 		<Alert class="max-w-[68ch] print:hidden" data-testid="note-gone">

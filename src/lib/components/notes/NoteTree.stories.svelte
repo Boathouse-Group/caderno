@@ -19,8 +19,10 @@
 			{ path: 'Projetos/Restaurante/Orçamento.md' },
 			{ path: 'Projetos/Restaurante/Fornecedores/Peixe.md' },
 			{ path: 'Pessoal/Saúde.md' },
-			{ path: 'Receitas/Arroz de pato.md' }
-		]
+			{ path: 'Receitas/Arroz de pato.md' },
+			{ path: 'Skills/tom.md' }
+		],
+		['note-conventions', 'using-the-notebook']
 	);
 
 	const LONG_FOLDER = 'Uma pasta com um nome muito comprido que não cabe na barra lateral';
@@ -31,7 +33,7 @@
 </script>
 
 <!-- In the sidebar's width and type, as the notebook view shows it. -->
-{#snippet sidebar(args: { root: TreeFolder; current?: string; folder?: string })}
+{#snippet sidebar(args: { root: TreeFolder; current?: string; skill?: string; folder?: string })}
 	<nav aria-label={m.notes_sidebar_label()} class="w-72 text-note">
 		<NoteTree {...args} />
 	</nav>
@@ -44,6 +46,8 @@
 	template={sidebar}
 />
 <Story name="Current folder" args={{ folder: 'Projetos/Restaurante' }} template={sidebar} />
+<!-- A built-in skill is not a note: it opens its own page, and the tree marks it as built in. -->
+<Story name="Current built-in skill" args={{ skill: 'note-conventions' }} template={sidebar} />
 <Story name="Empty" args={{ root: buildTree([], []) }} template={sidebar} />
 <Story name="Long text" args={{ root: long, current: LONG_NOTE }} template={sidebar} />
 <Story name="English" template={sidebar} globals={{ locale: 'en' }} />

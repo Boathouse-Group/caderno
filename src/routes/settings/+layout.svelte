@@ -10,7 +10,6 @@
 		{ href: resolve('/settings/connections'), label: m.settings_tab_connections() },
 		{ href: resolve('/settings/folders'), label: m.settings_tab_folders() },
 		{ href: resolve('/settings/sharing'), label: m.settings_tab_sharing() },
-		{ href: resolve('/settings/skills'), label: m.settings_tab_skills() },
 		{ href: resolve('/settings/activity'), label: m.settings_tab_activity() },
 		{ href: resolve('/settings/sign-in'), label: m.settings_tab_sign_in() },
 		{ href: resolve('/settings/data'), label: m.settings_tab_data() },
