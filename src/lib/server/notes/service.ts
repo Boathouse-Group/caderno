@@ -35,6 +35,7 @@ import {
 	plainText,
 	type ExcerptPart
 } from '#lib/markdown/plain.ts';
+import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
 	analyzeNote,
@@ -1448,7 +1449,8 @@ export interface FolderRenameResult {
  * `move_note` would move it (a version each, links rewritten where the caller may write),
  * and the folder's notes in the recycle bin follow it, so restoring one brings it back
  * inside the renamed folder. All or nothing. A move to another parent keeps the share rules
- * (`assertMoveKeepsShares`), and no path may grow past the cap.
+ * (`assertMoveKeepsShares`), and no path may grow past the cap. A rename in place takes the
+ * owner's shares lock too: `createShare` compares folder paths it reads one after the other.
  */
 export async function renameFolder(
 	scope: Scope,
@@ -1464,6 +1466,8 @@ export async function renameFolder(
 	const swap = (p: string) => (isWithin(p, from) ? `${to}${p.slice(from.length)}` : p);
 	try {
 		return await db.transaction(async (tx) => {
+			// Before any row lock: a new share of the same owner waits, and so does this move.
+			await lockOwnerShares(tx, scope.userId);
 			let flags = await folderFlags(scope.userId, tx);
 			const folders = await lockFolderTree(tx, scope, flags, from);
 			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);

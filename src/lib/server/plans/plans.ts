@@ -276,16 +276,20 @@ export async function assertCanAddAssistant(userId: string, replacing = 0): Prom
 	}
 }
 
-export async function assertCanShareFolder(ownerId: string, folderId: string): Promise<void> {
-	const plan = await getPlan(ownerId);
+export async function assertCanShareFolder(
+	ownerId: string,
+	folderId: string,
+	q: Q = db
+): Promise<void> {
+	const plan = await getPlan(ownerId, q);
 	const max = plan?.limits.sharedFolders ?? null;
 	if (max === null) return;
-	const [already] = await db
+	const [already] = await q
 		.select({ n: count() })
 		.from(share)
 		.where(and(eq(share.ownerId, ownerId), eq(share.folderId, folderId)));
 	if (already.n > 0) return;
-	if ((await countSharedFolders(ownerId)) >= max) {
+	if ((await countSharedFolders(ownerId, q)) >= max) {
 		throw new LimitError('sharedFolders', max, `The plan allows sharing ${max} folders`);
 	}
 }

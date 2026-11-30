@@ -17,8 +17,10 @@ import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/serve
 import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
 import { isTeamOwnerEmail, teamState } from '#lib/server/teams/state.ts';
 import type { TeamRole } from '#lib/teams.ts';
+import { lockOwnerShares } from './lock.ts';
 
 export type Share = typeof share.$inferSelect;
+type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
 export class ShareError extends Error {
 	constructor(
@@ -221,9 +223,10 @@ const DAY_MS = 24 * 3600 * 1000;
 export async function declinedRecently(
 	folderId: string,
 	email: string,
-	now = new Date()
+	now = new Date(),
+	q: Pick<typeof db, 'select'> = db
 ): Promise<boolean> {
-	const [row] = await db
+	const [row] = await q
 		.select({ at: shareDecline.declinedAt })
 		.from(shareDecline)
 		.where(
@@ -237,7 +240,8 @@ export async function declinedRecently(
  * it reaches their notebook or their assistant until they accept it. Without an account
  * it also waits for someone to sign up with that email. A folder the person declined can
  * be shared with them again; within the quiet period after the decline `notify` is false
- * and no email goes.
+ * and no email goes. It runs under the owner's shares lock, as a folder move does, so the
+ * overlap check never misses a move that has not committed yet.
  */
 export async function createShare(
 	input: NewShare,
@@ -248,17 +252,36 @@ export async function createShare(
 	if (isTeamOwnerEmail(email)) {
 		throw new ShareError('address', 'Nothing can be shared with this address');
 	}
-	const [owner] = await db.select().from(user).where(eq(user.id, input.ownerId));
+	try {
+		return await db.transaction(async (tx) => {
+			await lockOwnerShares(tx, input.ownerId);
+			return await createShareInTx(tx, input, email, now);
+		});
+	} catch (err) {
+		if (uniqueViolation(err) === 'share_folder_email_idx') {
+			throw new ShareError('exists', 'This folder is already shared with this person');
+		}
+		throw err;
+	}
+}
+
+async function createShareInTx(
+	tx: Tx,
+	input: NewShare,
+	email: string,
+	now: Date
+): Promise<{ share: Share; granteeExists: boolean; notify: boolean }> {
+	const [owner] = await tx.select().from(user).where(eq(user.id, input.ownerId));
 	if (!owner) throw new ShareError('not_found', 'Unknown owner');
 	if (normalizeEmail(owner.email) === email)
 		throw new ShareError('self', 'You cannot share with yourself');
 
-	const [target] = await db
+	const [target] = await tx
 		.select()
 		.from(folder)
 		.where(and(eq(folder.id, input.folderId), eq(folder.ownerId, input.ownerId)));
 	if (!target) throw new ShareError('not_found', 'Unknown folder');
-	const privateAbove = await db
+	const privateAbove = await tx
 		.select({ path: folder.path })
 		.from(folder)
 		.where(and(eq(folder.ownerId, input.ownerId), eq(folder.isPrivate, true)));
@@ -268,7 +291,7 @@ export async function createShare(
 
 	// No nested shares with the same person: one folder inside another would appear twice.
 	// A declined share gives nothing, so only the same folder counts among those.
-	const sameGrantee = await db
+	const sameGrantee = await tx
 		.select({ id: share.id, path: folder.path, status: share.status })
 		.from(share)
 		.innerJoin(folder, eq(folder.id, share.folderId))
@@ -289,15 +312,15 @@ export async function createShare(
 		);
 	}
 
-	await assertCanShareFolder(input.ownerId, target.id);
-	const [grantee] = await db
+	await assertCanShareFolder(input.ownerId, target.id, tx);
+	const [grantee] = await tx
 		.select()
 		.from(user)
 		.where(sql`lower(${user.email}) = ${email}`);
-	const notify = !(await declinedRecently(target.id, email, now));
+	const notify = !(await declinedRecently(target.id, email, now, tx));
 	if (same) {
 		// Shared again after a decline: the same share waits for an answer once more.
-		const [row] = await db
+		const [row] = await tx
 			.update(share)
 			.set({
 				access: input.access,
@@ -313,21 +336,19 @@ export async function createShare(
 		if (!row) throw new ShareError('exists', 'This folder is already shared with this person');
 		return { share: row, granteeExists: Boolean(grantee), notify };
 	}
-	const created = await retryOnMountClash(async () => {
-		const [row] = await db
-			.insert(share)
-			.values({
-				folderId: target.id,
-				ownerId: input.ownerId,
-				granteeEmail: email,
-				granteeId: grantee?.id ?? null,
-				access: input.access,
-				status: 'pending',
-				createdAt: now
-			})
-			.returning();
-		return row;
-	});
+	// A pending share has no mount name yet, so no name can clash.
+	const [created] = await tx
+		.insert(share)
+		.values({
+			folderId: target.id,
+			ownerId: input.ownerId,
+			granteeEmail: email,
+			granteeId: grantee?.id ?? null,
+			access: input.access,
+			status: 'pending',
+			createdAt: now
+		})
+		.returning();
 	return { share: created, granteeExists: Boolean(grantee), notify };
 }
 

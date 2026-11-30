@@ -1,13 +1,13 @@
-import { and, eq } from 'drizzle-orm';
+import { and, eq, ne, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
-import { folder, share, user } from '#lib/server/db/schema.ts';
+import { folder, note, share, user } from '#lib/server/db/schema.ts';
 import { noteActionMessage } from '#lib/notes/actions.ts';
 import { moveWarningKey } from '#lib/notes/folder-move.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
-import { createShare } from '#lib/server/sharing/sharing.ts';
+import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';
 import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
 import { listTrash } from './history';
 import { NoteError, siteScope, type NoteErrorReason } from './scope';
@@ -336,5 +336,139 @@ describe('moving a folder inside a mount', () => {
 			code: 'invalid_request',
 			reason: 'across'
 		});
+	});
+});
+
+/*
+ * A folder move and a new share of the same owner at the same moment. Each test stops the
+ * first one after its checks, on a row lock the test holds, starts the second one, and then
+ * lets the first one go on: the second one must see what the first one did.
+ */
+describe('a folder move and a new share at the same moment', () => {
+	let me: string;
+	let rui: string;
+	beforeEach(async () => {
+		me = await createUser('Ana');
+		rui = await emailOf(await createUser('Rui'));
+		const site = siteScope(me);
+		await ws.writeNote(site, 'Obra/Plano.md', 'x');
+		await ws.writeNote(site, 'Indice.md', 'ver [[Obra/Plano]]');
+		await ws.createFolder(site, 'Clientes');
+		await createShare({
+			ownerId: me,
+			folderId: await folderId(me, 'Obra'),
+			email: rui,
+			access: 'read'
+		});
+	});
+
+	/** Locks rows in a transaction of its own and keeps them until `release`. */
+	async function hold(lock: (tx: service.Tx) => Promise<unknown>) {
+		let locked!: () => void;
+		const isLocked = new Promise<void>((resolve) => (locked = resolve));
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		const holder = db.transaction(async (tx) => {
+			await lock(tx);
+			locked();
+			await released;
+		});
+		await isLocked;
+		return async () => {
+			release();
+			await holder;
+		};
+	}
+
+	/** A call that is running, with whether it has ended and how. */
+	function start<T>(run: Promise<T>) {
+		const call = {
+			done: false,
+			result: run.then(
+				(value) => ({ ok: true as const, value }),
+				(error: unknown) => ({ ok: false as const, error })
+			)
+		};
+		void call.result.then(() => (call.done = true));
+		return call;
+	}
+
+	/** How many sessions of the test database wait for a lock. */
+	async function waiting(): Promise<number> {
+		const [row] = await db.execute<{ n: number }>(
+			sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+		);
+		return row.n;
+	}
+
+	async function until(condition: () => Promise<boolean>): Promise<void> {
+		const deadline = Date.now() + 5000;
+		while (!(await condition())) {
+			if (Date.now() > deadline) throw new Error('timed out');
+			await new Promise((resolve) => setTimeout(resolve, 20));
+		}
+	}
+
+	/** The owner's folders shared with someone who also has a folder inside them. */
+	async function nested(): Promise<string[]> {
+		const rows = await db
+			.select({ email: share.granteeEmail, path: folder.path })
+			.from(share)
+			.innerJoin(folder, eq(folder.id, share.folderId))
+			.where(and(eq(share.ownerId, me), ne(share.status, 'declined')));
+		return rows
+			.filter((a) => rows.some((b) => b.email === a.email && b.path.startsWith(`${a.path}/`)))
+			.map((a) => a.path);
+	}
+
+	it('refuses a share made while a move waits to commit', async () => {
+		const clientes = await folderId(me, 'Clientes');
+		// The move rewrites the link in Indice.md, so it waits there, after its checks.
+		const release = await hold((tx) =>
+			tx
+				.select()
+				.from(note)
+				.where(and(eq(note.ownerId, me), eq(note.path, 'Indice.md')))
+				.for('update')
+		);
+		const move = start(ws.renameFolder(siteScope(me), 'Obra', 'Clientes/Obra'));
+		await until(async () => (await waiting()) === 1);
+		const shared = start(
+			createShare({ ownerId: me, folderId: clientes, email: rui, access: 'read' })
+		);
+		await until(async () => shared.done || (await waiting()) === 2);
+		await release();
+
+		expect(await move.result).toMatchObject({ ok: true });
+		const refusal = await shared.result;
+		expect(refusal.ok).toBe(false);
+		expect(!refusal.ok && refusal.error instanceof ShareError && refusal.error.code).toBe(
+			'overlap'
+		);
+		expect(await nested()).toEqual([]);
+	});
+
+	it('refuses a move made while a share waits to commit', async () => {
+		const clientes = await folderId(me, 'Clientes');
+		// The new share refers to the folder row, so it waits there, after its checks.
+		const release = await hold((tx) =>
+			tx.select().from(folder).where(eq(folder.id, clientes)).for('update')
+		);
+		const shared = start(
+			createShare({ ownerId: me, folderId: clientes, email: rui, access: 'read' })
+		);
+		await until(async () => (await waiting()) === 1);
+		const move = start(ws.renameFolder(siteScope(me), 'Obra', 'Clientes/Obra'));
+		await until(async () => move.done || (await waiting()) === 2);
+		await release();
+
+		expect(await shared.result).toMatchObject({ ok: true });
+		const refusal = await move.result;
+		expect(refusal.ok).toBe(false);
+		expect(
+			!refusal.ok &&
+				refusal.error instanceof NoteError && [refusal.error.code, refusal.error.reason]
+		).toEqual(['forbidden', 'share_overlap']);
+		expect(await nested()).toEqual([]);
 	});
 });

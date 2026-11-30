@@ -1713,3 +1713,11 @@ Issue #52. Each gap got a test first, and every one was real. "Allow" on `/conne
 Tests: `src/routes/connect/recent-sign-in.spec.ts`, `src/lib/server/notes/stamp.spec.ts`, `src/routes/(notebook)/notes/[...path]/note-save.spec.ts`, `src/lib/notes/refresh.spec.ts`; `tests/e2e/notes-refresh.e2e.ts` has a new test for the save of a gone note (not run in this session).
 
 Pages: [connections and OAuth](features/connections-and-oauth.md), [notes and folders](features/notes-and-folders.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] fix | A folder move and a new share no longer race
+
+Issue #51. `createShare` ran its checks without a transaction and `renameFolder` checked in its own, so a move and a new share of the same owner could both pass before either committed and nest two shares with the same person. Both now take one transaction-level advisory lock per owner (`lockOwnerShares`) as their first statement, and `createShare` reads everything, the plan limit included, inside its transaction. A rename in place takes it too, since `createShare` compares paths it reads one after the other. The other paths cannot nest shares: `move_note` moves notes only, and accepting, declining or stopping a share never adds one to the set the rule counts. No rule and no text changed.
+
+Tests: `src/lib/server/notes/folder-move.spec.ts` stops the first of the two on a row lock after its checks, starts the second and lets the first go on, in both orders; without the lock both succeeded and the shares nested.
+
+Pages: [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md).
