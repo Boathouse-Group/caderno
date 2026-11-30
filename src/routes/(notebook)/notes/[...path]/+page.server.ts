@@ -15,7 +15,9 @@ import {
 	deleteNote,
 	isSharedPath,
 	moveNote,
+	movedLinks,
 	readNote,
+	repairMovedLinks,
 	resolveLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
@@ -75,6 +77,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 		missingLabel: m.notes_missing_link(),
 		title: analysis.title
 	});
+	// Links to notes that moved, among the ones that open nothing: free when there are none.
+	const moved = await movedLinks(scope, note.path, links);
 
 	// A description shows under the title, so the properties leave it out, like the title.
 	const description = noteDescription(analysis.frontmatter, Infinity);
@@ -113,7 +117,8 @@ export const load: PageServerLoad = async ({ params, locals, parent }) => {
 			description,
 			tags: analysis.tags,
 			properties,
-			html
+			html,
+			movedLinks: moved
 		},
 		form
 	};
@@ -162,6 +167,17 @@ export const actions: Actions = {
 			return siteFailure(err, params.path, 'moving a note');
 		}
 		redirect(303, `${absolute(noteHref(moved.to), url)}?links=${moved.updatedLinks.length}`);
+	},
+
+	fixLinks: async ({ params, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		try {
+			await repairMovedLinks(siteScope(locals.user.id), params.path);
+		} catch (err) {
+			const failure = siteFailure(err, params.path, 'fixing links in a note');
+			return fail(failure.status, { fixLinksError: failure.data.error });
+		}
+		return { linksFixed: true as const };
 	},
 
 	delete: async ({ params, locals }) => {

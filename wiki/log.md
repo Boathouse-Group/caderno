@@ -1424,3 +1424,13 @@ The owner accepted that a recipient who may write in a share can learn the path 
 Decisions: [0115](decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md).
 
 Pages: [folder sharing](features/folder-sharing.md).
+
+## [2026-11-30] feature | Fixing the links a move left behind
+
+A move by a limited agent, a share recipient or a team member leaves the links in notes it cannot change as they were ([#36](https://github.com/Boathouse-Group/caderno/issues/36)). The note page now shows, at the top of a note with such a link, where the moved note is now ("This note links to "{old}", which moved to {new}.", or "{count} links in this note point to notes that moved."), only when the reader can open the moved note at its new place; the history of the reader's visible notes says where it went, looked up in one query and only for the links that open nothing. "Fix the link" (or "Fix the links") rewrites them in that note only, without JavaScript too, and records an update made on the site; it shows only where the person may change the note. Every `move_note` reply ends with "Links in notes this connection cannot change were left as they were. The person can fix them on the site.", and the tool's description says links are updated in the notes this connection can change. The notes and folders page no longer says a move never leaves dead links.
+
+Decisions: [0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md).
+
+Tests: `src/lib/server/notes/moved-links.spec.ts` (new), `src/lib/components/site/highlight.spec.ts` (a `{#link}` markup is allowed in messages), `tests/e2e/moved-links.e2e.ts` (new).
+
+Pages: [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md).

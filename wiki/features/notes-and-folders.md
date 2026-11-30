@@ -19,7 +19,7 @@ Built 2026-11-26: storage, folders created on write, tags and wikilinks extracte
 - Notes link to each other with `[[wikilinks]]`. The server records outgoing links and derives backlinks, and `get_note_metadata` returns both, the outgoing links split into `resolved` and `unresolved` ([MCP connector](mcp-connector.md)).
 - **How a wikilink resolves** ([decision 0115](../decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md)): among the notes the reader can open, the exact path (without `.md`, ignoring case) first, then for a target without `/` the note name, the first path in order when several notes share it. A link resolves in the notebook its note belongs to: one's own, or for a note of a share or a team space the owner's notebook limited to what the reader can open there (shown as `@mount/…`), so a bare name in a shared note never opens the reader's own note of that name. A target that starts with `@` names one of the reader's mounts. The site and the connector use the same resolver (`resolveLinks`), which reads only the notes a target can name, so there is no cap on the notebook's size.
 - **A link to a note the reader cannot open looks exactly like a link to a missing note**, everywhere: in a private folder (for an agent), outside a connection's folders, outside a share or a team space. In the reader its text stays, muted with a dashed underline, and its tooltip says "No note you can open matches this link." It offers no action.
-- `move_note` rewrites the wikilinks that pointed at the old location, so renaming and moving never leaves dead links.
+- `move_note` rewrites the wikilinks that pointed at the old location in the notes the caller can change ([decision 0020](../decisions/0020-move-rewrites-only-writable-notes.md)). Links in other notes keep the old target until someone fixes them on the site (below).
 - Folders form a tree and each folder has one owner. Notes live in exactly one folder.
 - Tags come from the note front matter and are listed by `list_tags`. `list_notes` can filter by tag.
 - Headings give a note its outline. Reading and editing can address a section by its heading (see [MCP connector](mcp-connector.md)).
@@ -43,9 +43,15 @@ The rules are [decision 0035](../decisions/0035-notes-and-folders-on-the-site.md
 - **In a share or team space:** only with write access, never on protected notes or folders, never in skills folders the person may not change, and never on the root of the mount. Deleted notes go to the owner's recycle bin (the team's, for a team space). Read-only places show no buttons to change anything.
 - Buttons appear only where the person may act ("Edit" included); the service refuses anyway.
 
-### Links broken by a limited agent's move (planned)
+### Links left by a move
 
-A move rewrites links only in the notes the caller may change ([decision 0020](../decisions/0020-move-rewrites-only-writable-notes.md)). When an agent limited to some folders moves a note, links to it from notes outside its scope, or from private or protected notes, keep the old target and show as "missing" in the reader. The site will suggest repairing them to the person, without telling the agent anything about notes it cannot see. Who gets the suggestion and whether the repair is one action are still open. Tracked in [#36](https://github.com/Boathouse-Group/caderno/issues/36).
+A move rewrites links only in the notes the caller may change ([decision 0020](../decisions/0020-move-rewrites-only-writable-notes.md)). When an agent limited to some folders, an agent kept out of private or protected notes, or a share recipient or team member moves a note, links to it elsewhere keep the old target and show as missing in the reader. The rules are [decision 0116](../decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md).
+
+- **The notice.** At the top of a note with such a link, the note page says "This note links to "Projects/Plan", which moved to Projects/Goals." (pt-PT "Esta nota tem um link para "…", que passou para …."), the new place a link to the note, or for several links "3 links in this note point to notes that moved." ("3 links desta nota apontam para notas que mudaram de sítio."). A link counts when it opens nothing for the reader now and a note the reader can open had a matching path before, from its version history; links to notes the reader cannot open, to a note in the recycle bin or to a name no note ever had give no notice.
+- **The fix.** "Fix the link" or "Fix the links" ("Corrigir o link", "Corrigir os links") rewrites the moved links in that one note, with the same rewrite as a move, and records a version made on the site; then the page says "Links fixed in this note." ("Links corrigidos nesta nota."). It works without JavaScript. The button shows only where the person may change the note: never in a read-only share or in a protected note of a share or a team space. The notice shows without it.
+- **The agent.** Every `move_note` reply ends with the same line, "Links in notes this connection cannot change were left as they were. The person can fix them on the site.", and never names those notes ([MCP connector](mcp-connector.md)).
+
+Proved by `src/lib/server/notes/moved-links.spec.ts` and `tests/e2e/moved-links.e2e.ts`.
 
 ## Open questions
 

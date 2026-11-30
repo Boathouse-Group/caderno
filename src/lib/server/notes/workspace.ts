@@ -257,6 +257,50 @@ async function mountedLink(scope: Scope, target: string): Promise<string | null>
 	}
 }
 
+/** A link that opens no note now, to a note the reader can open at `path` (as the reader sees it). */
+export interface MovedLink {
+	target: string;
+	path: string;
+}
+
+/**
+ * The links of the note at `notePath` that open nothing for this reader (`resolved`, from
+ * `resolveLinks`) and name an earlier path of a note the reader can open, with that note's place
+ * now. Only notes the reader can open count. Without such targets it reads nothing.
+ */
+export async function movedLinks(
+	scope: Scope,
+	notePath: string,
+	resolved: Map<string, string | null>
+): Promise<MovedLink[]> {
+	const broken = [...resolved]
+		.filter(([target, path]) => path === null && !isSharedPath(target))
+		.map(([target]) => target);
+	if (broken.length === 0) return [];
+	const home = await resolveMount(scope, notePath);
+	const moved = await service.movedLinkTargets(home?.scope ?? scope, broken);
+	return moved.map((m) => ({
+		target: m.target,
+		path: home ? mountPath(home.mount, m.to) : m.to
+	}));
+}
+
+/** Repairs the links to notes that moved, in this one note only (`service.repairMovedLinks`). */
+export async function repairMovedLinks(
+	scope: Scope,
+	path: string
+): Promise<{ path: string; fixed: number; version: number }> {
+	return inMount(
+		scope,
+		path,
+		() => service.repairMovedLinks(scope, path),
+		async (t) => {
+			const r = await service.repairMovedLinks(t.scope, t.ownerPath);
+			return { ...r, path: mountPath(t.mount, r.path) };
+		}
+	);
+}
+
 /** A note's wikilinks for the reader: `resolved` are the paths they open, `unresolved` the rest. */
 export interface NoteLinks {
 	resolved: string[];

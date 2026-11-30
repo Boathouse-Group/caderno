@@ -28,3 +28,4 @@ status: accepted
 
 - [MCP connector](../features/mcp-connector.md)
 - [Private folders and protected notes](../features/private-folders-and-protected-notes.md)
+- [Decision 0116](0116-links-left-by-a-move-are-fixed-on-the-site.md): how the site offers to fix the links left behind

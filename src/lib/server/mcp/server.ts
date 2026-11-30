@@ -78,6 +78,13 @@ export const READ_TOOLS = [
 export const WRITE_TOOLS = ['write_note', 'edit_note', 'move_note', 'delete_note'] as const;
 
 /**
+ * Ends every `move_note` reply, the same every time: it must not depend on which notes exist
+ * outside what the connection can change.
+ */
+export const MOVE_LINKS_LEFT =
+	'Links in notes this connection cannot change were left as they were. The person can fix them on the site.';
+
+/**
  * Annotations of every read tool. Every hint is explicit: some clients (Google's among them)
  * read a missing `destructiveHint` as true, and ChatGPT requires all of them.
  */
@@ -455,7 +462,7 @@ export function buildMcpServer(
 		{
 			title: 'Move or rename a note',
 			description:
-				'Move or rename a note. Creates destination folders. Wikilinks that point to the note are updated in every note.',
+				'Move or rename a note. Creates destination folders. Wikilinks that point to the note are updated in the notes this connection can change.',
 			inputSchema: z.object({
 				from: z.string().min(1).describe("Current path, e.g. 'daily/old-name.md'"),
 				to: z.string().min(1).describe("New path, e.g. 'projects/new-name.md'")
@@ -473,7 +480,7 @@ export function buildMcpServer(
 				const links = r.updatedLinks.length
 					? ` Links updated in: ${r.updatedLinks.join(', ')}.`
 					: '';
-				return text(`Moved ${r.from} to ${r.to}.${links}`, { ...r });
+				return text(`Moved ${r.from} to ${r.to}.${links} ${MOVE_LINKS_LEFT}`, { ...r });
 			})
 	);
 

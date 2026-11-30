@@ -54,6 +54,8 @@
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { enhance as kitEnhance } from '$app/forms';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { MessagePart } from '#lib/paraglide/runtime.js';
+	import type { NoteActionError } from '#lib/notes/actions.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import type { noteEditSchema, NoteSaveMessage } from '#lib/schemas/notes.ts';
 	import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
@@ -241,7 +243,46 @@
 		await invalidateAll();
 		reset({ data: data.form.data });
 	}
+
+	/** The result of the "fix the links" form, from `page.form`. */
+	const fixResult = $derived(
+		page.form as { linksFixed?: true; fixLinksError?: NoteActionError } | null
+	);
+
+	/** A message's text runs, each marked when it sits inside its `{#link}` markup. */
+	function linkRuns(parts: MessagePart[]): { text: string; link: boolean }[] {
+		const runs: { text: string; link: boolean }[] = [];
+		let inLink = false;
+		for (const part of parts) {
+			if (part.type === 'markup-start' && part.name === 'link') inLink = true;
+			else if (part.type === 'markup-end' && part.name === 'link') inLink = false;
+			else if (part.type === 'text') runs.push({ text: part.value, link: inLink });
+		}
+		return runs;
+	}
+
+	/** The notice for a single moved link: its text runs and the note's place now. */
+	const movedOne = $derived.by(() => {
+		if (note.movedLinks.length !== 1) return null;
+		const [moved] = note.movedLinks;
+		const parts = m.notes_link_moved.parts({
+			old: moved.target,
+			new: moved.path.replace(/\.md$/i, '')
+		});
+		return {
+			runs: linkRuns(parts),
+			href: resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(moved.path) })
+		};
+	});
 </script>
+
+{#snippet fixLinks()}
+	<form method="POST" action="?/fixLinks" use:kitEnhance>
+		<Button type="submit" data-variant="secondary" data-testid="fix-moved-links">
+			{note.movedLinks.length === 1 ? m.notes_fix_link() : m.notes_fix_links()}
+		</Button>
+	</form>
+{/snippet}
 
 <svelte:head>
 	<title>{note.title} · {PUBLIC_APP_NAME}</title>
@@ -448,6 +489,31 @@
 		{:else if movedLinks !== null}
 			<Alert kind="success" class="max-w-[68ch]" data-testid="note-moved">
 				{movedLinks === 0 ? m.notes_moved() : m.notes_moved_links({ count: movedLinks })}
+			</Alert>
+		{/if}
+		{#if fixResult?.linksFixed}
+			<Alert kind="success" class="max-w-[68ch]" data-testid="links-fixed">
+				{m.notes_links_fixed()}
+			</Alert>
+		{:else if fixResult?.fixLinksError}
+			<Alert kind="error" class="max-w-[68ch]">
+				{noteActionMessage(fixResult.fixLinksError, 'note')}
+			</Alert>
+		{/if}
+		{#if note.movedLinks.length > 0}
+			<!-- Links to notes that moved; the button only for people who may change this note. -->
+			<Alert
+				class="max-w-[68ch] print:hidden"
+				data-testid="moved-links"
+				actions={note.canChange ? fixLinks : undefined}
+			>
+				{#if movedOne}
+					<!-- On one line: any space between the tags would show around the link. -->
+					<!-- prettier-ignore -->
+					{#each movedOne.runs as run, i (i)}{#if run.link}<a href={movedOne.href} class="font-semibold text-navy underline">{run.text}</a>{:else}{run.text}{/if}{/each}
+				{:else}
+					{m.notes_links_moved({ count: note.movedLinks.length })}
+				{/if}
 			</Alert>
 		{/if}
 		<NoteHtml html={note.html} data-testid="note-content" />

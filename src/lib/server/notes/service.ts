@@ -567,6 +567,93 @@ export async function resolveLinkTargets(
 	return resolved;
 }
 
+/** A link target that names a note's earlier path: where that note was (`from`) and is now (`to`). */
+export interface MovedTarget {
+	target: string;
+	from: string;
+	to: string;
+}
+
+/**
+ * For targets that open no note now, the note the scope can open that had a matching path
+ * before, matched like `linkResolver` matches (the path first, then the name for a target
+ * without `/`), the most recent such path winning. One query; nothing without targets.
+ */
+export async function movedLinkTargets(scope: Scope, targets: string[]): Promise<MovedTarget[]> {
+	const wanted = [...new Set(targets)].filter((t) => linkKey(t));
+	if (wanted.length === 0) return [];
+	const keys = [...new Set(wanted.map(linkKey))];
+	const names = keys.filter((k) => !k.includes('/'));
+	const list = (values: string[]) =>
+		sql.join(
+			values.map((v) => sql`${v}`),
+			sql`, `
+		);
+	const byPath = sql`lower(regexp_replace(${noteVersion.path}, ${'\\.md$'}, '', 'i')) in (${list(keys)})`;
+	const byName = names.length
+		? sql`lower(regexp_replace(${noteVersion.path}, ${'^.*/|\\.md$'}, '', 'gi')) in (${list(names)})`
+		: sql`false`;
+	const flags = await folderFlags(scope.userId);
+	// Only a create, a move or a restore gives a note a path; an update keeps the one it had.
+	const rows = await db
+		.select({ from: noteVersion.path, to: note.path })
+		.from(noteVersion)
+		.innerJoin(note, eq(note.id, noteVersion.noteId))
+		.where(
+			and(
+				visibleWhere(scope, flags),
+				inArray(noteVersion.kind, ['create', 'move', 'restore']),
+				sql`${noteVersion.path} <> ${note.path}`,
+				or(byPath, byName)
+			)
+		)
+		.orderBy(desc(noteVersion.createdAt), desc(noteVersion.version));
+	const moved: MovedTarget[] = [];
+	for (const target of wanted) {
+		const key = linkKey(target);
+		const hit =
+			rows.find((r) => linkKey(r.from) === key) ??
+			(key.includes('/') ? undefined : rows.find((r) => linkKey(noteNameFromPath(r.from)) === key));
+		if (hit) moved.push({ target, from: hit.from, to: hit.to });
+	}
+	return moved;
+}
+
+/** Rewrites each moved target to the note's place now, leaving every other link alone. */
+export function fixMovedLinks(content: string, moved: MovedTarget[]): string {
+	return moved.reduce(
+		(text, m) => rewriteLinks(text, m.from, m.to, { bareName: !linkKey(m.target).includes('/') }),
+		content
+	);
+}
+
+/**
+ * Repairs, in this one note, the links to notes that moved: those that open no note for the
+ * scope now and name an earlier path of a note it can open. Recorded as an update by the scope.
+ */
+export async function repairMovedLinks(
+	scope: Scope,
+	rawPath: string
+): Promise<{ path: string; fixed: number; version: number }> {
+	const path = normalizeNotePath(rawPath);
+	return db.transaction(async (tx) => {
+		const flags = await folderFlags(scope.userId, tx);
+		const row = await loadVisible(scope, flags, path, tx, true);
+		assertWritable(scope, flags, path, row);
+		const targets = [...new Set(analyzeNote(row.content, row.path).links.map((l) => l.target))];
+		const plain = targets.filter((t) => !t.trim().startsWith('@'));
+		const resolved = await resolveLinkTargets(scope, plain);
+		const moved = await movedLinkTargets(
+			scope,
+			plain.filter((t) => resolved.get(t) === null)
+		);
+		const content = fixMovedLinks(row.content, moved);
+		if (content === row.content) return { path, fixed: 0, version: row.version };
+		const updated = await updateContent(tx, scope, row, content);
+		return { path, fixed: moved.length, version: updated.version };
+	});
+}
+
 export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<NoteMetadata> {
 	const path = normalizeNotePath(rawPath);
 	const flags = await folderFlags(scope.userId);

@@ -109,14 +109,16 @@ describe('highlight tilts', () => {
 });
 
 describe('highlight markup in the messages', () => {
-	// The homepage's titles mark their words; both languages mark the same titles alike.
+	// The homepage's titles mark their words, and a few messages mark a link; both languages
+	// mark the same messages alike.
 	const marked = (value: string) => [...value.matchAll(/\{#(\w+)\}/g)].map((match) => match[1]);
+	const allowed = new Set(['sun', 'sky', 'link']);
 	const other = ptPt as Record<string, unknown>;
 	for (const [key, value] of Object.entries(en as Record<string, unknown>)) {
 		if (typeof value !== 'string' || !value.includes('{#')) continue;
-		it(`${key}: only sun and sky, closed, the same in both languages`, () => {
+		it(`${key}: only sun, sky and link, closed, the same in both languages`, () => {
 			const translated = String(other[key]);
-			expect(marked(value).every((name) => name === 'sun' || name === 'sky')).toBe(true);
+			expect(marked(value).every((name) => allowed.has(name))).toBe(true);
 			expect(marked(translated)).toEqual(marked(value));
 			for (const source of [value, translated]) {
 				for (const name of marked(source)) {
