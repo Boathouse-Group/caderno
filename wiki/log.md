@@ -1571,3 +1571,11 @@ Pages: [self-hosting](features/self-hosting.md).
 Issue #20, after a review. `color-scheme: light only` is respected by some clients (Apple Mail) and ignored by the Gmail apps and Outlook, which may invert the colours of an email in dark mode. The emails page now says so.
 
 Pages: [emails](features/emails.md).
+
+## [2026-11-30] fix | The test databases refuse the production namespace
+
+Issue #39, after a review. Besides the `_test` and `_e2e` name suffix, the reset of the test databases (`tests/setup/database.ts`) and `e2eDatabaseUrl` (`tests/e2e/helpers/database.ts`) refuse a URL whose host is `caderno-ns` or has it as a label, with a message that names the namespace. The README says that `pnpm test:e2e` starts its own apps on their own database, not the dev server, and the development page describes the PostgreSQL service as one in the development namespace, without its internal hostname.
+
+Tests: `tests/e2e/helpers/database.spec.ts`.
+
+Pages: [testing](operations/testing.md), [development](operations/development.md).

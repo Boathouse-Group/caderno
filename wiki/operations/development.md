@@ -33,7 +33,7 @@ createdb cais_dev
 createdb cais_test
 ```
 
-In the shared development environment, the databases run in their own PostgreSQL 16 service, `postgres.caderno-dev.svc.cluster.local:5432`, with the data on a persistent volume, so they survive a replaced dev container (its manifests live outside the repository). It holds `cais_dev`, `cais_test` and `cais_e2e`. `DATABASE_URL` in `.env` points at it. The service and the dev MailPit stay stopped when nobody develops: start both before `pnpm dev` or the tests.
+In the shared development environment, the databases run in a PostgreSQL 16 service in the development namespace, with the data on a persistent volume, so they survive a replaced dev container (its manifests live outside the repository). It holds `cais_dev`, `cais_test` and `cais_e2e`. `DATABASE_URL` in `.env` points at it. The service and the dev MailPit stay stopped when nobody develops: start both before `pnpm dev` or the tests.
 
 The app applies the SQL migrations in `drizzle/` when it starts. After changing `src/lib/server/db/schema.ts`, generate a migration with `pnpm db:generate` and commit it. After changing the Better Auth plugins, regenerate their tables with `pnpm auth:schema`, then `pnpm db:generate`.
 

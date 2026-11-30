@@ -3,12 +3,26 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
 
+/** A host in the production namespace: `caderno-ns` as a name, or as a label of a longer one. */
+const PRODUCTION_HOST = /(^|\.)caderno-ns(\.|$)/;
+
+/** Throws when the URL names a server in the production namespace, whatever its database. */
+export function refuseProductionHost(url: string): void {
+	const host = new URL(url).hostname.toLowerCase();
+	if (PRODUCTION_HOST.test(host)) {
+		throw new Error(
+			`Refusing a database on ${host}: it is in the production namespace (caderno-ns). Point DATABASE_URL at the development server.`
+		);
+	}
+}
+
 /**
  * Empties a test database and applies the migrations, creating the database first when the
- * server has none of that name. Refuses any database whose name does not end in `suffix`, so
- * a wrong URL can never reach the development data.
+ * server has none of that name. Refuses any database whose name does not end in `suffix` and
+ * any server in the production namespace, so a wrong URL can never reach real data.
  */
 export async function resetDatabase(url: string | undefined, suffix: '_test' | '_e2e') {
+	if (url) refuseProductionHost(url);
 	const name = url ? decodeURIComponent(new URL(url).pathname.slice(1)) : '';
 	if (!url || !/^\w+$/.test(name) || !name.endsWith(suffix)) {
 		throw new Error(`Refusing to reset a database whose name does not end in ${suffix}`);

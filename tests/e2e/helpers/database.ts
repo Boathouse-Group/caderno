@@ -1,5 +1,6 @@
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
+import { refuseProductionHost } from '../../setup/database';
 
 /** The database of the end-to-end apps. Each run empties it before the apps start. */
 const E2E_DATABASE = 'cais_e2e';
@@ -7,11 +8,12 @@ const E2E_DATABASE = 'cais_e2e';
 /**
  * The URL of the end-to-end database: the development `DATABASE_URL` (from the environment or
  * `.env`) with its database name replaced, so the run reaches the same server with the same
- * role and never the development data.
+ * role and never the development data. A server in the production namespace is refused.
  */
 export function e2eDatabaseUrl(): string {
 	const url = loadEnv('development', process.cwd(), '').DATABASE_URL;
 	if (!url) throw new Error('DATABASE_URL is not set for the end-to-end tests');
+	refuseProductionHost(url);
 	const e2e = new URL(url);
 	e2e.pathname = `/${E2E_DATABASE}`;
 	return e2e.toString();

@@ -59,7 +59,7 @@ pnpm lint                     # prettier + eslint
 pnpm check                    # svelte-check / TypeScript
 pnpm test:unit --run          # Vitest against the cais_test database, plus the wiki lint
 pnpm test:storybook           # every Storybook story as a browser test, with axe
-pnpm test:e2e                 # Playwright end-to-end test against the dev server and MailPit
+pnpm test:e2e                 # Playwright end-to-end tests: start their own apps on their own database, with MailPit
 ```
 
 `pnpm storybook` shows every component in its states at http://127.0.0.1:6190.
