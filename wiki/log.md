@@ -1827,3 +1827,9 @@ Pages: [decision 0131](decisions/0131-obsidian-syntax-in-the-reader.md), [decisi
 Issue #64. An assistant could not read or edit one of two sections with the same heading, such as a `### Details` under each day of a log. `section` in `read_note` and `edit_note` now also takes a heading path separated by `>` with a space on each side (`2026-11-29 > Details`), each part inside the section of the part before it at any depth, with an exact heading text first. A value that matches several headings lists the value that chooses each one and its line, and sends a heading no value can choose to `old_text`. The outline gives each heading the value to pass. The tool descriptions, the connector instructions and three built-in skills say so ([decision 0133](decisions/0133-a-heading-path-chooses-a-repeated-section.md)).
 
 Pages: [MCP connector](features/mcp-connector.md), [skills](features/skills.md), [architecture overview](architecture/overview.md), [decision 0133](decisions/0133-a-heading-path-chooses-a-repeated-section.md), [index](index.md).
+
+## [2026-11-30] decision | The full suite runs in CI before main
+
+The local gates before a push are now `pnpm lint`, `pnpm check`, the wiki lint and the tests of the areas that changed. The full suite, end-to-end included, runs in CI on a branch's pull request, and `main`, the release tag and the deploy come only after that CI is green ([decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md)). AGENTS.md and the README say so too.
+
+Pages: [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md), [development](operations/development.md), [testing](operations/testing.md), [index](index.md).

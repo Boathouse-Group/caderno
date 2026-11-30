@@ -150,7 +150,7 @@ Options: `--base <url>` (default `ORIGIN`, else `http://localhost:5190`; over th
 
 ## Quality gates
 
-Before every push, all at zero: `pnpm lint`, `pnpm check`, `pnpm test:unit --run`, `pnpm test:storybook` and `pnpm test:e2e` ([testing](testing.md)). CI runs the same steps on every push to `main` (`.github/workflows/ci.yml`): the `checks` job, with PostgreSQL and MailPit as services, and the `storybook` job beside it.
+Before every push, locally, all at zero: `pnpm lint`, `pnpm check`, the wiki lint and the tests of the areas that changed: `pnpm test:unit --run --project server` for the server code, and the `client` project or `pnpm test:storybook` only for the components that changed ([testing](testing.md)). The full suite, `pnpm test:e2e` included, runs in CI (`.github/workflows/ci.yml`) on a pull request from a branch: the `checks` job, with PostgreSQL and MailPit as services, and the `storybook` job beside it. Fast-forward `main` to the branch, push the release tag and deploy only after that CI is green ([decision 0134](../decisions/0134-the-full-suite-runs-in-ci-before-main.md)). CI runs again on the push to `main`, which publishes the image.
 
 ## Working with the wiki
 

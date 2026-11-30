@@ -52,7 +52,7 @@ createdb cais_dev && createdb cais_test
 pnpm dev                      # http://localhost:5190, migrations run on start
 ```
 
-Quality gates, all required before every push:
+Quality gates. Before a push, run `pnpm lint`, `pnpm check` and the tests of the areas you changed. The full set below runs in CI on every pull request, and a change reaches `main` only when it is green:
 
 ```sh
 pnpm lint                     # prettier + eslint

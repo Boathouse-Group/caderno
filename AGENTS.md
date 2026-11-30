@@ -102,7 +102,7 @@ For code agents.
 
 1. Read [wiki/index.md](wiki/index.md) first. Then read the feature and architecture pages that cover the area you will change, and the decisions they link to.
 2. Change code and wiki together. When a rule in the code and a rule in the wiki disagree, stop and find out which one is right before editing either.
-3. Quality gates before every push: `pnpm lint`, `pnpm check` and `pnpm test`, all at zero.
+3. Quality gates ([decision 0134](wiki/decisions/0134-the-full-suite-runs-in-ci-before-main.md)). Before every push, locally, all at zero: `pnpm lint`, `pnpm check`, the wiki lint and the tests of the areas that changed (the server tests, and the client or Storybook tests only of the components that changed). The full suite, end-to-end included, runs in CI on a pull request from a branch. Merge to `main`, the release tag and the deploy come only after that CI is green.
 4. Dev emails go to the dedicated MailPit and never leave it. See [operations/development.md](wiki/operations/development.md).
 5. Commit messages and PR descriptions follow the same rules as the wiki: English, nothing commercial, no personal names beyond the maintainers.
 6. Improvements we want to make are GitHub issues in the repository, with the same rules. The wiki links to the issue when it names work not done yet ([decision 0102](wiki/decisions/0102-improvements-are-tracked-as-github-issues.md)). Vulnerabilities follow `SECURITY.md` and never go in a public issue.
