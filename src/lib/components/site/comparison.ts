@@ -1,6 +1,6 @@
 /**
  * The sources of the comparison page (`/comparar`), as recorded in
- * `raw/2026-11-30-comparison-research.md`. Titles are the pages' own, in their language; a page
+ * `raw/2026-11-30-comparison-research.md` and its addendum (N12, O7). Titles are the pages' own, in their language; a page
  * the research names without a title shows its address. The app's own facts link to the public
  * wiki pages they come from.
  */
@@ -141,7 +141,8 @@ export const SOURCES: Record<Compared, Source[]> = {
 					title: 'Security best practices'
 				}
 			]
-		}
+		},
+		{ id: 'N12', links: [NOTION_MCP] }
 	],
 	onenote: [
 		{
@@ -250,7 +251,8 @@ export const SOURCES: Record<Compared, Source[]> = {
 				}
 			]
 		},
-		{ id: 'O6', links: [OBSIDIAN_CONNECTORS] }
+		{ id: 'O6', links: [OBSIDIAN_CONNECTORS] },
+		{ id: 'O7', links: [{ url: 'https://obsidian.md/pricing', title: 'Pricing - Obsidian' }] }
 	]
 };
 

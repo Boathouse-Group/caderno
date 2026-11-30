@@ -96,14 +96,14 @@ for (const language of LANGUAGES) {
 			await expect(entry).toContainText(language.read);
 			await expect(entry.getByRole('link').first()).toHaveAttribute('href', /^https:\/\//);
 		}
-		// The app's own facts point at the public wiki; the Obsidian list names the six pages read.
+		// The app's own facts point at the public wiki; the Obsidian list names the seven sources read.
 		for (const link of await page.getByTestId('compare-sources-app').getByRole('link').all()) {
 			await expect(link).toHaveAttribute(
 				'href',
 				/^https:\/\/github\.com\/Boathouse-Group\/caderno\/blob\/main\/wiki\/features\/[a-z-]+\.md$/
 			);
 		}
-		await expect(page.getByTestId('compare-sources-obsidian').locator('li')).toHaveCount(6);
+		await expect(page.getByTestId('compare-sources-obsidian').locator('li')).toHaveCount(7);
 
 		// No prices and no images of other products.
 		await expect(page.getByRole('main')).not.toContainText(/€|\$/);

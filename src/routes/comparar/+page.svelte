@@ -81,7 +81,7 @@
 					label: m.compare_ai_signin_label(),
 					cells: {
 						app: { text: m.compare_ai_signin_app(), cites: ['C2'] },
-						notion: { text: m.compare_ai_signin_notion(), cites: ['N1'] },
+						notion: { text: m.compare_ai_signin_notion(), cites: ['N1', 'N12'] },
 						onenote: { text: m.compare_ai_signin_onenote(), cites: ['M3'] },
 						obsidian: { text: m.compare_ai_signin_obsidian(), cites: ['O2'] }
 					}
@@ -108,7 +108,7 @@
 						app: { text: m.compare_same_versions_app(), cites: ['C3'] },
 						notion: { text: m.compare_same_versions_notion(), cites: ['N3', 'N4'] },
 						onenote: { text: m.compare_same_versions_onenote(), cites: ['M5', 'M6', 'M7'] },
-						obsidian: { text: m.compare_same_versions_obsidian(), cites: ['O3', 'O4'] }
+						obsidian: { text: m.compare_same_versions_obsidian(), cites: ['O3', 'O4', 'O7'] }
 					}
 				},
 				{

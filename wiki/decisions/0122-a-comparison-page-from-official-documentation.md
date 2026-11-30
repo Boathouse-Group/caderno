@@ -6,7 +6,7 @@ status: accepted
 
 # 0122 A comparison page from official documentation
 
-Answers [#41](https://github.com/Boathouse-Group/caderno/issues/41). The sources, read on 2026-11-30, are in [the research file](../../raw/2026-11-30-comparison-research.md).
+Answers [#41](https://github.com/Boathouse-Group/caderno/issues/41). The sources, read on 2026-11-30, are in [the research file](../../raw/2026-11-30-comparison-research.md) and, for two claims checked later (sources N12 and O7), in [its addendum](../../raw/2026-11-30-comparison-research-addendum.md).
 
 ## Context
 

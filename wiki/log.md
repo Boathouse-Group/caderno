@@ -1579,3 +1579,11 @@ Issue #39, after a review. Besides the `_test` and `_e2e` name suffix, the reset
 Tests: `tests/e2e/helpers/database.spec.ts`.
 
 Pages: [testing](operations/testing.md), [development](operations/development.md).
+
+## [2026-11-30] ingest | Two comparison claims checked against official pages
+
+Issue #41, after a review. Two cells had no quote in the research file: Obsidian Sync as "a paid add-on" and Notion's token "for workspace owners". Both are confirmed by the products' own pages (Obsidian's pricing page and Notion's "Connect to Notion MCP"), recorded in the new `raw/2026-11-30-comparison-research-addendum.md` as N12 and O7 and added to the sources list as footnotes of those cells. The page texts do not change.
+
+Tests: `tests/e2e/comparison.e2e.ts` (the Obsidian list has seven sources).
+
+Pages: [decision 0122](decisions/0122-a-comparison-page-from-official-documentation.md).
