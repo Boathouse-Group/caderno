@@ -1,7 +1,8 @@
-# Image built from the repository's Dockerfile and pushed to a registry the cluster can pull
-# from, e.g. `docker build -t registry.example.com/notebook:0.1.0 .`. Required.
+# The published image. An empty tag is the chart's appVersion, the newest release when the
+# chart was written; set a release (`X.Y.Z`) to pin another one. For an image of your own,
+# built from the repository's Dockerfile, set the repository and tag of your registry.
 image:
-  repository: ''
+  repository: ghcr.io/boathouse-group/caderno
   tag: ''
   pullPolicy: IfNotPresent
 imagePullSecrets: []

@@ -1380,3 +1380,13 @@ Decisions: [0112](decisions/0112-starter-notes-written-in-one-transaction.md).
 Tests: `src/lib/server/onboarding/demo.spec.ts`, `src/lib/server/plans/storage.spec.ts`; `scripts/demo-signup-timing.spec.ts` (new, the measurement, skipped in the suite).
 
 Pages: [onboarding](features/onboarding.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] decision | The Compose install pulls the published image
+
+`compose.yaml` runs `ghcr.io/boathouse-group/caderno` at the release `CADERNO_VERSION` names instead of building the image ([#38](https://github.com/Boathouse-Group/caderno/issues/38)). A git tag `vX.Y.Z` runs the whole CI and publishes the image `X.Y.Z`; `main` and `sha-<commit>` come from `main` only, and there is no `latest` or `X.Y` tag. The Helm chart's default image is the same repository at its `appVersion`. `compose.build.yaml` builds the image from source, and the clean-install test uses it, so it still tests its copy's code; it now also runs the documented backup and restore of both volumes. The self-hosting page says how to upgrade, back up and restore, and the Kubernetes page has the same through `kubectl`. The first release number is not chosen: `compose.yaml`, `.env.example` and the chart's `appVersion` hold `0.0.0` until it is.
+
+Decisions: [0113](decisions/0113-release-tags-and-backups-of-the-compose-install.md).
+
+Tests: `tests/selfhost/install.selfhost.ts`; `scripts/release-version.spec.ts` (new).
+
+Pages: [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [testing](operations/testing.md), [hosted service](operations/hosted-service.md), [architecture overview](architecture/overview.md).

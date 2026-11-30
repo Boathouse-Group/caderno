@@ -15,7 +15,11 @@ async function expectAccessible(page: Page, label: string): Promise<void> {
 /**
  * From a clean copy of the repository, the documented single command brings up the app and
  * its database, and the setup wizard leads to a signed-in admin. Nothing else answers before
- * that, and afterwards a stranger cannot sign up on the invite-only instance.
+ * that, and afterwards a stranger cannot sign up on the invite-only instance. Last, the
+ * documented backup of both volumes restores into an empty install.
+ *
+ * The image is built from the copy with the override compose.build.yaml, the documented build
+ * from source, so the test runs the code under test and never the published image.
  *
  * The browser opens the app at http://localhost, as on the machine that runs it: plain http
  * works only on loopback addresses. The wizard moves the public address to 127.0.0.1, which
@@ -72,6 +76,7 @@ function run(command: string, args: string[], timeout = 60_000): string {
 			// (CI sets PUBLIC_APP_NAME, SMTP_HOST and others for the other jobs).
 			...hostEnvironment(),
 			COMPOSE_PROJECT_NAME: project,
+			COMPOSE_FILE: 'compose.yaml:compose.build.yaml',
 			APP_PORT: String(port),
 			// Docker on another machine: its loopback is not ours, so publish on every interface.
 			...(process.env.SELFHOST_DOCKER_HOST ? { APP_BIND: '0.0.0.0' } : {}),
@@ -140,8 +145,8 @@ test.beforeAll(async () => {
 	test.setTimeout(20 * 60_000);
 	copySource();
 	if (process.env.SELFHOST_DOCKER_HOST) await forwardLoopback(process.env.SELFHOST_DOCKER_HOST);
-	// The documented install command, run in the fresh copy.
-	run('docker', ['compose', 'up', '-d'], 15 * 60_000);
+	// The documented install command from source, run in the fresh copy.
+	run('docker', ['compose', 'up', '-d', '--build'], 15 * 60_000);
 	await expect
 		.poll(() => status(`${firstURL}/healthz`), { timeout: 180_000, intervals: [1000] })
 		.toBe(200);
@@ -324,4 +329,36 @@ test('the install serves none of the company texts and links to none', async ({ 
 	await expect(page.getByRole('heading', { level: 2, name: 'Support' })).toHaveCount(0);
 	await expect(page.getByRole('main')).not.toContainText('caderno.io');
 	await expect(page.getByRole('main')).not.toContainText('privacy policy');
+});
+
+/** The backup and restore commands of wiki/features/self-hosting.md, as written there. */
+const BACKUP = [
+	'docker compose exec -T db pg_dump -U notebook -d notebook --format=custom > caderno-db.dump',
+	'docker compose exec -T app tar -c -f - -C /data . > caderno-data.tar'
+];
+const RESTORE = [
+	'docker compose up -d --wait db',
+	'docker compose exec -T db pg_restore -U notebook -d notebook < caderno-db.dump',
+	'docker compose run --rm --no-deps -T app tar -x -f - -C /data < caderno-data.tar',
+	'docker compose up -d'
+];
+
+test('the backup of both volumes restores into an empty install', async ({ page }) => {
+	test.setTimeout(5 * 60_000);
+	for (const command of BACKUP) run('sh', ['-c', command], 120_000);
+	run('docker', ['compose', 'down', '--volumes'], 120_000);
+	for (const command of RESTORE) run('sh', ['-c', command], 180_000);
+	await expect
+		.poll(() => status(`${publicURL}/healthz`), { timeout: 180_000, intervals: [1000] })
+		.toBe(200);
+
+	// The settings volume: setup stays done, with the saved name and address.
+	await page.goto(`${publicURL}/setup`);
+	await expect(page).toHaveURL(`${publicURL}/login`);
+	await expect(page).toHaveTitle(new RegExp(brand));
+	// The database: the admin still has an account, so the sign-in email goes to the log.
+	await page.getByLabel('Your email').fill(adminEmail);
+	await page.getByRole('button', { name: 'Send me a code' }).click();
+	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+	await expect.poll(appLog).toContain(adminEmail);
 });

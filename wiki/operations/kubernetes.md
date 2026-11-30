@@ -14,12 +14,12 @@ The chart has never been applied to a cluster by the maintainers' tooling. It is
 
 ## Install
 
-CI publishes the image to the GitHub Container Registry of this repository, `ghcr.io/boathouse-group/caderno` (`ghcr.io/${{ github.repository }}` in the workflow, [decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)), after every push to `main` whose checks and clean-install test passed (decided by the PM, 2026-11-26). Tags: `main` (the latest) and `sha-<commit>` (pin this one). The package is private while the repository is private, so the cluster needs a pull secret for `ghcr.io` (a token with `read:packages`) in `imagePullSecrets`. Nothing is deployed by CI.
+CI publishes the image to the GitHub Container Registry of this repository, `ghcr.io/boathouse-group/caderno` (`ghcr.io/${{ github.repository }}` in the workflow, [decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)), after every check and the clean-install test passed (decided by the PM, 2026-11-26). A push to `main` publishes the tags `main` (the latest commit) and `sha-<commit>`; a release tag `vX.Y.Z` publishes `X.Y.Z` ([decision 0113](../decisions/0113-release-tags-and-backups-of-the-compose-install.md)). The package is public, so no pull secret is needed. Nothing is deployed by CI.
+
+The chart runs `ghcr.io/boathouse-group/caderno` by default, with the chart's `appVersion` as the tag: the newest release when the chart was written. `image.tag` pins another release, or a `sha-<commit>`; an image of your own sets `image.repository` and `image.tag`.
 
 ```sh
 helm install notes deploy/helm/notebook \
-  --set image.repository=ghcr.io/boathouse-group/caderno --set image.tag=sha-<commit> \
-  --set imagePullSecrets[0].name=ghcr-pull \
   --set ingress.enabled=true --set ingress.host=notes.example.com --set ingress.tlsSecretName=notes-tls
 kubectl logs deployment/notes-notebook | grep "SETUP REQUIRED"
 ```
@@ -28,7 +28,7 @@ Then open `https://notes.example.com/setup` and enter the setup code ([decision 
 
 ## Upgrades
 
-A new image tag and a restart: the app applies the migrations when it starts. With `strategy: Recreate` the old pod has stopped before the new one starts, so only a session from outside the app (a `psql` session left inside a transaction, a backup) can hold a lock a migration needs. A migration waits for it at most 5 s; then none is applied, the log shows `Database migrations gave up: one waited more than 5s for a lock another session holds`, the container ends with code 1, and Kubernetes restarts it with a growing back-off (`CrashLoopBackOff`) until an attempt gets its locks ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)).
+A new image tag and a restart (`helm upgrade` with the new chart, or `--set image.tag=X.Y.Z`): the app applies the migrations when it starts. Back up both volumes first (see "Backups"). With `strategy: Recreate` the old pod has stopped before the new one starts, so only a session from outside the app (a `psql` session left inside a transaction, a backup) can hold a lock a migration needs. A migration waits for it at most 5 s; then none is applied, the log shows `Database migrations gave up: one waited more than 5s for a lock another session holds`, the container ends with code 1, and Kubernetes restarts it with a growing back-off (`CrashLoopBackOff`) until an attempt gets its locks ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)).
 
 ## Client addresses and request size
 
@@ -39,21 +39,40 @@ A new image tag and a restart: the app applies the migrations when it starts. Wi
 
 `settings` in the values sets environment variables (`ORIGIN`, `SMTP_HOST`, `SIGNUPS` and the others of the settings file). Pinned settings show read-only in the wizard and on the instance settings page. Secrets such as `SMTP_PASS` and `OIDC_CLIENT_SECRET`, or a fixed `BETTER_AUTH_SECRET`, go in a Secret of your own named by `existingSecret`; an empty key in it counts as not set (the app generates the auth secret and keeps it in the settings volume). The admin account still comes from the wizard.
 
+## Backups
+
+The same two parts as in Compose ([self-hosting](../features/self-hosting.md#backups)): a `pg_dump` of the database and a copy of `/data`, the settings volume with the auth secret. For a release `notes` with the bundled database (never run against a cluster, like the rest of the chart):
+
+```sh
+kubectl exec statefulset/notes-notebook-postgresql -- pg_dump -U notebook -d notebook --format=custom > caderno-db.dump
+kubectl exec deployment/notes-notebook -- tar -c -f - -C /data . > caderno-data.tar
+```
+
+To restore into a new release with the same values, copy `/data` back while the app runs, stop the app, replace the database that its first start migrated, then start the app again:
+
+```sh
+kubectl exec -i deployment/notes-notebook -- tar -x -f - -C /data < caderno-data.tar
+kubectl scale deployment/notes-notebook --replicas=0
+kubectl exec -i statefulset/notes-notebook-postgresql -- pg_restore -U notebook -d notebook --clean --if-exists < caderno-db.dump
+kubectl scale deployment/notes-notebook --replicas=1
+```
+
+With `externalDatabase.url`, back up and restore that database with its own tools.
+
 ## Checks
 
 Offline only, never against a cluster:
 
 ```sh
 helm lint deploy/helm/notebook
-helm template notes deploy/helm/notebook --set image.repository=registry.example.com/notebook \
-  --set postgresql.password=any-password
+helm template notes deploy/helm/notebook --set postgresql.password=any-password
 ```
 
 Without `postgresql.password`, `helm template` fails on purpose (see above); `helm lint` only reports the missing value as information.
 
 ## Open questions
 
-- Backups of the two volumes.
+None.
 
 ## Related
 

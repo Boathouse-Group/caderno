@@ -1,4 +1,4 @@
-# Self-hosted install, one command: `docker compose up -d`.
+# Self-hosted install, one command: `docker compose up -d`. It pulls the published image.
 # Then open http://localhost:3000/setup on this machine (or the https:// address of your
 # reverse proxy: plain http works only on localhost) and enter the setup code printed by
 # `docker compose logs app`. The wizard creates the first account (the admin) and saves the
@@ -25,10 +25,15 @@
 # HTTPS on your own domain (optional): point the domain's DNS at this machine, open ports 80
 # and 443, then `DOMAIN=notes.example.com docker compose --profile https up -d` and run the
 # setup at https://notes.example.com/setup. Caddy gets and renews the certificate by itself.
+#
+# CADERNO_VERSION is the release the install runs; the default is the newest release when
+# this file was written. To upgrade, set it in .env to the new release, then
+# `docker compose pull` and `docker compose up -d`. Back up both volumes first. To build the
+# image from this copy of the source instead, see compose.build.yaml.
 # Guide: wiki/features/self-hosting.md.
 services:
   app:
-    build: .
+    image: ghcr.io/boathouse-group/caderno:${CADERNO_VERSION:-0.0.0}
     restart: unless-stopped
     ports: ['${APP_BIND:-127.0.0.1}:${APP_PORT:-3000}:${APP_PORT:-3000}']
     depends_on:

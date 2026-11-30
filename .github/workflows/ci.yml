@@ -2,8 +2,10 @@ name: CI
 
 on:
   push:
-    # ui-sdk: the component library branch gets CI on every push; only main publishes the image.
+    # ui-sdk: the component library branch gets CI on every push. Only main and the release
+    # tags publish the image.
     branches: [main, ui-sdk]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
 
 concurrency:
@@ -122,10 +124,13 @@ jobs:
           path: test-results/selfhost
           retention-days: 7
 
-  # The image for self-hosted installs (Kubernetes pulls it), only from main and only after
-  # every check passed. The package stays private while the repository is private. No deploy.
+  # The image for self-hosted installs, only from main and from a release tag `vX.Y.Z`, and only
+  # after every check passed. main gets `main` and `sha-<commit>`, a release tag `X.Y.Z` alone.
+  # No deploy.
   publish-image:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      github.event_name == 'push' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
     needs: [checks, storybook, selfhost]
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -144,10 +149,13 @@ jobs:
         uses: docker/metadata-action@v5
         with:
           images: ghcr.io/${{ github.repository }}
+          # No `latest`: an install names its release.
+          flavor: latest=false
           tags: |
-            type=raw,value=main
-            type=sha,format=long
-      # The Sentry release is the commit of the image's `sha-` tag. The build uploads its source
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,format=long,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
+      # The Sentry release is the commit the image is built from (its `sha-` tag on main). The build uploads its source
       # maps for that release with the org token, mounted as a BuildKit secret only in the build
       # step, so it is in no layer, cache entry or log; the maps are deleted before the layer is
       # written. Pull requests build no image and upload nothing.

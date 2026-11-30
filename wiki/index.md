@@ -152,6 +152,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0110 End-to-end tests on their own database](decisions/0110-end-to-end-tests-on-their-own-database.md): both end-to-end apps start on `cais_e2e`, emptied and migrated by the first app's command, the main one on port 5192 beside the dev server; the saved sign-ups' copy and the deletion of test accounts go.
 - [0111 Migrations run with a lock timeout](decisions/0111-migrations-run-with-a-lock-timeout.md): the migrations run on a connection of their own with a 5 s `lock_timeout`, so one that cannot get its lock fails the start, which the platform retries, while the old pod keeps serving; the app's pool has no lock timeout.
 - [0112 Starter notes written in one transaction](decisions/0112-starter-notes-written-in-one-transaction.md): the Demo folder and the starter vaults are written in one transaction with the rules of `writeNote`, which takes the Demo from about 80 ms to 37 ms of the sign-up, still complete on the first page.
+- [0113 Release tags, and backups of the Compose install](decisions/0113-release-tags-and-backups-of-the-compose-install.md): a tag `vX.Y.Z` publishes the image `X.Y.Z` after the whole CI, the Compose install pulls the release `CADERNO_VERSION` names (no `latest`, no `X.Y`), `compose.build.yaml` builds from source, and a backup is a `pg_dump` plus a `tar` of `/data`.
 
 ## Operations
 

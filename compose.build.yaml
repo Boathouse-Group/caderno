@@ -1,0 +1,11 @@
+# Builds the app's image from this copy of the source instead of pulling the published one:
+#
+#   docker compose -f compose.yaml -f compose.build.yaml up -d --build
+#
+# or put COMPOSE_FILE=compose.yaml:compose.build.yaml in .env and run
+# `docker compose up -d --build`. The image takes the Compose project's name, so it never
+# replaces a published one. To upgrade: `git pull`, then the same command.
+services:
+  app:
+    image: !reset null
+    build: .

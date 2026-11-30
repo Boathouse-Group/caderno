@@ -64,6 +64,16 @@ pnpm test:e2e                 # Playwright end-to-end test against the dev serve
 
 `pnpm storybook` shows every component in its states at http://127.0.0.1:6190.
 
-Self-hosting with Docker: see [compose.yaml](compose.yaml).
-
 See [wiki/operations/development.md](wiki/operations/development.md) for what is already decided.
+
+## Self-hosting
+
+With Docker and Docker Compose, the install pulls the published image of one release:
+
+```sh
+git clone https://github.com/Boathouse-Group/caderno.git && cd caderno
+docker compose up -d
+docker compose logs app | grep "SETUP REQUIRED"   # the setup code
+```
+
+Then open http://localhost:3000/setup on that machine and enter the code. To upgrade, back up first, set `CADERNO_VERSION` in `.env` to the new release, then run `docker compose pull` and `docker compose up -d`. To build the image from your copy of the source instead, use the override in [compose.build.yaml](compose.build.yaml). HTTPS, backups and every setting: [wiki/features/self-hosting.md](wiki/features/self-hosting.md). Kubernetes: [wiki/operations/kubernetes.md](wiki/operations/kubernetes.md).
