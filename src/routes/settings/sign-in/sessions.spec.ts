@@ -32,8 +32,9 @@ async function current(of: Headers) {
 }
 
 /** "End other sessions" posted as the page does, with the session the request hook found. */
-async function post(of = headers) {
-	const { session: signedIn, user } = await current(of);
+async function post(of = headers, seenAs?: { createdAt: Date }) {
+	const { session: stored, user } = await current(of);
+	const signedIn = { ...stored, ...seenAs };
 	const request = new Request('http://localhost/settings/sign-in', {
 		method: 'POST',
 		headers: new Headers({
@@ -132,6 +133,17 @@ describe('ending the other sessions in the Sign-in tab', () => {
 		await ageSessions();
 
 		const answer = await post();
+		expect(answer.status).toBe(403);
+		expect(answer.data).toEqual({ reauth: true });
+		expect(await sessions()).toBe(2);
+	});
+
+	it('answers the same when the sign-in ages past the limit after the action checked it', async () => {
+		await sessionHeaders(userId);
+		await ageSessions();
+
+		// The action sees a fresh session; Better Auth's hook reads the stored, old one.
+		const answer = await post(headers, { createdAt: new Date() });
 		expect(answer.status).toBe(403);
 		expect(answer.data).toEqual({ reauth: true });
 		expect(await sessions()).toBe(2);

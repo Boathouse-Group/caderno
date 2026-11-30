@@ -1,7 +1,9 @@
 import { error, fail } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
+import { APIError } from 'better-auth/api';
 import { auth } from '#lib/server/auth.ts';
+import { RECENT_SIGN_IN_REQUIRED } from '#lib/recent-sign-in.ts';
 import {
 	confirmCodeAction,
 	recentSignInState,
@@ -46,8 +48,16 @@ export const actions: Actions = {
 	endOtherSessions: async ({ locals, request }) => {
 		if (!locals.user || !locals.session) error(401, 'not_signed_in');
 		if (!isFreshSignIn(locals.session)) return fail(403, { reauth: true });
-		const ended = await endOtherSessions(request.headers, locals.session);
-		return { sessionsEnded: ended };
+		try {
+			const ended = await endOtherSessions(request.headers, locals.session);
+			return { sessionsEnded: ended };
+		} catch (err) {
+			// The sign-in can age past the limit between the check above and Better Auth's own.
+			if (err instanceof APIError && err.body?.code === RECENT_SIGN_IN_REQUIRED) {
+				return fail(403, { reauth: true });
+			}
+			throw err;
+		}
 	},
 
 	/** The recent sign-in's two steps, for adding a passkey and ending other sessions. */
