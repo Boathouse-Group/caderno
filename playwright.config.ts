@@ -43,6 +43,12 @@ const providerTests = [
  */
 const e2eRateLimits = JSON.stringify({ signin_ip: { max: 2000, window: 15 * 60 } });
 
+/**
+ * Simulated payments for both apps, whatever Stripe keys the developer's `.env` holds: empty
+ * values win over the file, so a local run never reaches the Stripe sandbox.
+ */
+const noStripe = { STRIPE_SECRET_KEY: '', STRIPE_WEBHOOK_SECRET: '' };
+
 export default defineConfig({
 	testDir: 'tests/e2e',
 	testMatch: '**/*.e2e.ts',
@@ -95,6 +101,7 @@ export default defineConfig({
 				PLANS_CONFIG: 'config/plans.e2e.json',
 				// The placeholder amounts, whatever pricing file the developer's environment names.
 				PRICING_CONFIG: 'config/pricing.example.json',
+				...noStripe,
 				VITE_CACHE_DIR: 'node_modules/.vite-e2e'
 			}
 		},
@@ -135,6 +142,7 @@ export default defineConfig({
 				PLANS_CONFIG: 'config/plans.e2e-providers.json',
 				// No pricing file: the comparison shows no prices section.
 				PRICING_CONFIG: '',
+				...noStripe,
 				// The main app sends the timed emails.
 				EMAIL_SCHEDULER: 'off',
 				// PostHog on, to the fake one; the main app has no key, so it loads no PostHog code.

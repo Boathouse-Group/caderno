@@ -1785,3 +1785,9 @@ Issue #14. The text shown for every refunded checkout (seats, missing billing de
 Tests: `src/lib/server/billing/stripe-sync.spec.ts` (another member state's prefix, failing before the fix), `src/lib/billing/refused-text.spec.ts` (the text in both languages, failing before the change) and `tests/e2e/plan-and-team.e2e.ts` (the plan page shows the text for `payment=refused`; not run, as browser tests wait for the dev server to stop).
 
 Pages: [decision 0129](decisions/0129-payments-through-stripe-billing.md), [plans and limits](features/plans-and-limits.md).
+
+## [2026-11-30] fix | End-to-end apps without Stripe
+
+Issue #14. `playwright.config.ts` sets `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` empty for both end-to-end apps, so a local `pnpm test` simulates payments even when `.env` holds the sandbox keys.
+
+Pages: [testing](operations/testing.md).
