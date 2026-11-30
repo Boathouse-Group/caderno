@@ -165,9 +165,16 @@
 		font-weight: 500;
 	}
 
-	& :where(code):not(:where(pre code))::before,
-	& :where(code):not(:where(pre code))::after {
+	&.prose :where(code):not(:where(pre code))::before,
+	&.prose :where(code):not(:where(pre code))::after {
 		content: none;
+	}
+
+	/* The footnotes, apart from the last section by a thin rule. */
+	&.prose :where(section[data-footnotes]) {
+		margin-top: 2.5em;
+		padding-top: 1em;
+		border-top: 1px solid var(--color-line);
 	}
 
 	& :where(pre) {
@@ -441,6 +448,11 @@
 		display: block;
 		margin-block: 1em;
 		overflow-x: auto;
+	}
+
+	/* The browser's math font is small for its size: a formula on its own line gets more. */
+	& :where(.katex-display math) {
+		font-size: 1.2em;
 	}
 
 	& :where(.katex-error) {
