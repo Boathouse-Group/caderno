@@ -141,6 +141,13 @@
       "when": 1795960764951,
       "tag": "0019_demo_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1796012878911,
+      "tag": "0020_note_version_place",
+      "breakpoints": true
     }
   ]
 }

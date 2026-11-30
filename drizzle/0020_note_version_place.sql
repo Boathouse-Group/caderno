@@ -1,0 +1,1 @@
+CREATE INDEX "note_version_place_idx" ON "note_version" USING btree ("note_id",lower("path")) WHERE "note_version"."kind" in ('create', 'move', 'restore');

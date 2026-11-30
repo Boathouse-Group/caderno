@@ -6,6 +6,7 @@ import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { note, noteVersion, user } from '#lib/server/db/schema.ts';
 import { buildMcpServer, MOVE_LINKS_LEFT } from '#lib/server/mcp/server.ts';
+import { restoreFromTrash } from './history';
 import { NoteError, siteScope, type Scope } from './scope';
 import * as service from './service';
 import * as ws from './workspace';
@@ -103,6 +104,27 @@ describe('links left by a limited move', () => {
 		expect(await notice(siteScope(owner), 'Pessoal/Diário.md')).toEqual([]);
 	});
 
+	it('counts the new name a restore from the recycle bin gave', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Pessoal/Lista.md', 'a');
+		const [{ id }] = await db
+			.select({ id: note.id })
+			.from(note)
+			.where(and(eq(note.ownerId, owner), eq(note.path, 'Pessoal/Lista.md')));
+		await service.deleteNote(site, 'Pessoal/Lista.md');
+		await service.writeNote(site, 'Pessoal/Lista.md', 'b');
+		expect(await restoreFromTrash(owner, id)).toEqual({ path: 'Pessoal/Lista (restored).md' });
+		await service.writeNote(site, 'Projetos/Ver.md', '[[Pessoal/Lista (restored)]]');
+		await service.moveNote(
+			agentOf(owner, { folderPaths: ['Pessoal'], sharedFolderIds: [] }),
+			'Pessoal/Lista (restored).md',
+			'Pessoal/Lista antiga.md'
+		);
+		expect(await notice(site, 'Projetos/Ver.md')).toEqual([
+			{ target: 'Pessoal/Lista (restored)', path: 'Pessoal/Lista antiga.md' }
+		]);
+	});
+
 	it('costs nothing for a note whose links all open', async () => {
 		const resolved = await ws.resolveLinks(siteScope(owner), 'Projetos/Resumo.md', ['Plano final']);
 		expect(await ws.movedLinks(siteScope(owner), 'Projetos/Resumo.md', resolved)).toEqual([]);
@@ -195,6 +217,46 @@ describe('in a shared folder', () => {
 		});
 	});
 
+	it('never tells a recipient where a note was outside the share or in a private folder', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Privado/Salários 2027.md', 'números');
+		await service.setFolderFlags(owner, 'Privado', { isPrivate: true });
+		await service.writeNote(site, 'Partilha/Fundo/Plano interno.md', 'interno');
+		await service.setFolderFlags(owner, 'Partilha/Fundo', { isPrivate: true });
+		await service.writeNote(site, 'Fora/Velha.md', 'velha');
+		await service.moveNote(site, 'Privado/Salários 2027.md', 'Partilha/Nota.md');
+		await service.moveNote(site, 'Partilha/Fundo/Plano interno.md', 'Partilha/Plano.md');
+		await service.moveNote(site, 'Fora/Velha.md', 'Partilha/Nova.md');
+		const text =
+			'[[Privado/Salários 2027]] [[Salários 2027]] [[Partilha/Fundo/Plano interno]] [[Plano interno]] [[Fora/Velha]] [[Velha]]';
+		await ws.writeNote(siteScope(friend), '@Partilha/Ligações.md', text);
+
+		expect(await notice(siteScope(friend), '@Partilha/Ligações.md')).toEqual([]);
+		expect(await ws.repairMovedLinks(siteScope(friend), '@Partilha/Ligações.md')).toMatchObject({
+			fixed: 0
+		});
+		expect(await contentOf(owner, 'Partilha/Ligações.md')).toBe(text);
+		// The owner, who could open every earlier place, still gets the notice.
+		expect(await notice(site, 'Partilha/Ligações.md')).toHaveLength(6);
+	});
+
+	it('never offers or rewrites a link inside the share that opens a note of the owner elsewhere', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Fora/Agenda.md', 'a agenda do dono');
+		await service.writeNote(site, 'Partilha/Agenda.md', 'a agenda partilhada');
+		await ws.moveNote(siteScope(friend), '@Partilha/Agenda.md', '@Partilha/Agenda v2.md');
+		await service.writeNote(site, 'Partilha/Ligação.md', '[[Agenda]] [[Partilha/Agenda]]');
+
+		expect((await ws.resolveLinks(site, 'Partilha/Ligação.md', ['Agenda'])).get('Agenda')).toBe(
+			'Fora/Agenda.md'
+		);
+		expect(await notice(siteScope(friend), '@Partilha/Ligação.md')).toEqual([
+			{ target: 'Partilha/Agenda', path: '@Partilha/Agenda v2.md' }
+		]);
+		await ws.repairMovedLinks(siteScope(friend), '@Partilha/Ligação.md');
+		expect(await contentOf(owner, 'Partilha/Ligação.md')).toBe('[[Agenda]] [[Partilha/Agenda v2]]');
+	});
+
 	it('shows the notice without the fix in a protected note or a read-only share', async () => {
 		expect(await notice(siteScope(friend), '@Partilha/Fechada.md')).toHaveLength(1);
 		expect(await ws.canChangeNote(siteScope(friend), '@Partilha/Fechada.md')).toBe(false);
@@ -209,6 +271,48 @@ describe('in a shared folder', () => {
 		).rejects.toMatchObject({ code: 'read_only' });
 		expect(await contentOf(owner, 'Partilha/Fechada.md')).toBe('[[Partilha/Notas/A]]');
 		expect(await contentOf(owner, 'Partilha/Índice.md')).toBe('[[Partilha/Notas/A]] [[Fora/X]]');
+	});
+});
+
+describe('a bare name that would open another note', () => {
+	beforeEach(async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'A/Old.md', 'old');
+		// Sorts before B/New.md, so a bare [[New]] would open it.
+		await service.writeNote(site, 'Archive/New.md', 'another note');
+	});
+
+	it('is fixed to the path of the moved note', async () => {
+		await service.writeNote(
+			siteScope(owner),
+			'Pessoal/Ref.md',
+			'[[Old]] and [[Old#Top|the old one]]'
+		);
+		await service.moveNote(
+			agentOf(owner, { folderPaths: ['A', 'B'], sharedFolderIds: [] }),
+			'A/Old.md',
+			'B/New.md'
+		);
+		expect(await notice(siteScope(owner), 'Pessoal/Ref.md')).toEqual([
+			{ target: 'Old', path: 'B/New.md' }
+		]);
+		await ws.repairMovedLinks(siteScope(owner), 'Pessoal/Ref.md');
+		expect(await contentOf(owner, 'Pessoal/Ref.md')).toBe(
+			'[[B/New]] and [[B/New#Top|the old one]]'
+		);
+	});
+
+	it('is rewritten to the path by a move, and stays a bare name where it opens the note', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Pessoal/Ref.md', '[[Old]] [[A/Old]]');
+		await service.moveNote(site, 'A/Old.md', 'B/New.md');
+		expect(await contentOf(owner, 'Pessoal/Ref.md')).toBe('[[B/New]] [[B/New]]');
+
+		await service.writeNote(site, 'C/Other.md', 'other');
+		await service.writeNote(site, 'Zeta/Final.md', 'a later note of the same name');
+		await service.writeNote(site, 'Pessoal/Ref 2.md', '[[Other]]');
+		await service.moveNote(site, 'C/Other.md', 'C/Final.md');
+		expect(await contentOf(owner, 'Pessoal/Ref 2.md')).toBe('[[Final]]');
 	});
 });
 

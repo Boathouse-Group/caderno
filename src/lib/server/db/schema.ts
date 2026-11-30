@@ -114,7 +114,13 @@ export const noteVersion = pgTable(
 		connectionId: uuid('connection_id').references(() => connection.id, { onDelete: 'set null' }),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
-	(t) => [uniqueIndex('note_version_note_version_idx').on(t.noteId, t.version)]
+	(t) => [
+		uniqueIndex('note_version_note_version_idx').on(t.noteId, t.version),
+		// The versions that put a note at a path, for the look-up of links to notes that moved.
+		index('note_version_place_idx')
+			.on(t.noteId, sql`lower(${t.path})`)
+			.where(sql`${t.kind} in ('create', 'move', 'restore')`)
+	]
 );
 
 /**

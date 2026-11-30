@@ -10,6 +10,7 @@ import {
 	ne,
 	or,
 	sql,
+	type AnyColumn,
 	type SQL
 } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
@@ -100,21 +101,43 @@ function shownPath(scope: Scope): SQL {
 		: sql`${note.path}`;
 }
 
-function startsWith(prefix: string): SQL {
-	return sql`starts_with(${note.path}, ${prefix})`;
+function startsWith(prefix: string, path: SQL | AnyColumn = note.path): SQL {
+	return sql`starts_with(${path}, ${prefix})`;
+}
+
+/** The paths a scope can open, by place alone: inside its folders, outside the private ones it cannot see. */
+function pathWhere(scope: Scope, flags: FolderFlags, path: SQL | AnyColumn): SQL[] {
+	const conds: SQL[] = [];
+	if (scope.agent) {
+		for (const p of flags.privatePaths) conds.push(sql`not ${startsWith(`${p}/`, path)}`);
+	}
+	if (scope.folderPaths) {
+		const within = scope.folderPaths.map((p) => startsWith(`${p}/`, path));
+		conds.push(within.length ? or(...within)! : sql`false`);
+	}
+	return conds;
 }
 
 /** SQL filter for the live notes a scope can see. */
 function visibleWhere(scope: Scope, flags: FolderFlags): SQL {
-	const conds: SQL[] = [eq(note.ownerId, scope.userId), isNull(note.deletedAt)];
-	if (scope.agent) {
-		for (const p of flags.privatePaths) conds.push(sql`not ${startsWith(`${p}/`)}`);
-	}
-	if (scope.folderPaths) {
-		const within = scope.folderPaths.map((p) => startsWith(`${p}/`));
-		conds.push(within.length ? or(...within)! : sql`false`);
-	}
-	return and(...conds)!;
+	return and(
+		eq(note.ownerId, scope.userId),
+		isNull(note.deletedAt),
+		...pathWhere(scope, flags, note.path)
+	)!;
+}
+
+/**
+ * Paths that a wikilink key (`linkKey`) names, the way `linkResolver` matches: the path
+ * without `.md`, or for a key without `/` the note name. Plain comparisons, no expression per row.
+ */
+function linkKeysWhere(path: SQL | AnyColumn, keys: string[]): SQL {
+	const files = keys.map((k) => sql`${`${k}.md`}`);
+	const names = keys.filter((k) => !k.includes('/')).map((k) => sql`${`%/${escapeLike(k)}.md`}`);
+	const byPath = sql`lower(${path}) in (${sql.join(files, sql`, `)})`;
+	return names.length
+		? or(byPath, sql`lower(${path}) like any (array[${sql.join(names, sql`, `)}])`)!
+		: byPath;
 }
 
 function canSeePath(scope: Scope, flags: FolderFlags, path: string): boolean {
@@ -554,7 +577,8 @@ function linkTargetsFor(path: string): string[] {
  */
 export async function resolveLinkTargets(
 	scope: Scope,
-	targets: string[]
+	targets: string[],
+	q: Tx | typeof db = db
 ): Promise<Map<string, string | null>> {
 	const keys = [...new Set(targets.map(linkKey).filter(Boolean))];
 	const resolved = new Map<string, string | null>();
@@ -562,25 +586,26 @@ export async function resolveLinkTargets(
 		for (const t of targets) resolved.set(t, null);
 		return resolved;
 	}
-	const names = keys.filter((k) => !k.includes('/'));
-	const list = (values: string[]) =>
-		sql.join(
-			values.map((v) => sql`${v}`),
-			sql`, `
-		);
-	const byPath = sql`lower(regexp_replace(${note.path}, ${'\\.md$'}, '', 'i')) in (${list(keys)})`;
-	const byName = names.length
-		? sql`lower(regexp_replace(${note.path}, ${'^.*/|\\.md$'}, '', 'gi')) in (${list(names)})`
-		: sql`false`;
-	const flags = await folderFlags(scope.userId);
-	const rows = await db
+	const flags = await folderFlags(scope.userId, q);
+	const rows = await q
 		.select({ path: note.path })
 		.from(note)
-		.where(and(visibleWhere(scope, flags), or(byPath, byName)))
+		.where(and(visibleWhere(scope, flags), linkKeysWhere(note.path, keys)))
 		.orderBy(asc(note.path));
 	const pick = linkResolver(rows.map((r) => r.path));
 	for (const t of targets) resolved.set(t, pick(t));
 	return resolved;
+}
+
+/** Of these note paths, the ones that a link by the bare note name opens for the scope. */
+async function bareNameOpens(
+	scope: Scope,
+	paths: string[],
+	q: Tx | typeof db
+): Promise<Set<string>> {
+	if (paths.length === 0) return new Set();
+	const opens = await resolveLinkTargets(scope, paths.map(noteNameFromPath), q);
+	return new Set(paths.filter((p) => opens.get(noteNameFromPath(p)) === p));
 }
 
 /** A link target that names a note's earlier path: where that note was (`from`) and is now (`to`). */
@@ -593,34 +618,40 @@ export interface MovedTarget {
 /**
  * For targets that open no note now, the note the scope can open that had a matching path
  * before, matched like `linkResolver` matches (the path first, then the name for a target
- * without `/`), the most recent such path winning. One query; nothing without targets.
+ * without `/`), the most recent such path winning. Only a path the scope could open counts,
+ * so an earlier place outside a share or in a private folder never shows. Inside a mounted
+ * folder (`pathBase`), a target that opens a note anywhere in the owner's notebook is left
+ * out: it works for the owner, and rewriting it would break it.
  */
-export async function movedLinkTargets(scope: Scope, targets: string[]): Promise<MovedTarget[]> {
-	const wanted = [...new Set(targets)].filter((t) => linkKey(t));
+export async function movedLinkTargets(
+	scope: Scope,
+	targets: string[],
+	q: Tx | typeof db = db
+): Promise<MovedTarget[]> {
+	let wanted = [...new Set(targets)].filter((t) => linkKey(t));
+	if (wanted.length > 0 && scope.pathBase !== undefined) {
+		const forOwner = await resolveLinkTargets(siteScope(scope.userId), wanted, q);
+		wanted = wanted.filter((t) => forOwner.get(t) === null);
+	}
 	if (wanted.length === 0) return [];
 	const keys = [...new Set(wanted.map(linkKey))];
-	const names = keys.filter((k) => !k.includes('/'));
-	const list = (values: string[]) =>
-		sql.join(
-			values.map((v) => sql`${v}`),
-			sql`, `
-		);
-	const byPath = sql`lower(regexp_replace(${noteVersion.path}, ${'\\.md$'}, '', 'i')) in (${list(keys)})`;
-	const byName = names.length
-		? sql`lower(regexp_replace(${noteVersion.path}, ${'^.*/|\\.md$'}, '', 'gi')) in (${list(names)})`
-		: sql`false`;
-	const flags = await folderFlags(scope.userId);
-	// Only a create, a move or a restore gives a note a path; an update keeps the one it had.
-	const rows = await db
+	const flags = await folderFlags(scope.userId, q);
+	const rows = await q
 		.select({ from: noteVersion.path, to: note.path })
 		.from(noteVersion)
 		.innerJoin(note, eq(note.id, noteVersion.noteId))
 		.where(
 			and(
-				visibleWhere(scope, flags),
-				inArray(noteVersion.kind, ['create', 'move', 'restore']),
+				linkKeysWhere(noteVersion.path, keys),
 				sql`${noteVersion.path} <> ${note.path}`,
-				or(byPath, byName)
+				...pathWhere(scope, flags, noteVersion.path),
+				visibleWhere(scope, flags),
+				// The versions that put the note at a new path: a create, a move, a restore under a new name.
+				inArray(noteVersion.kind, ['create', 'move', 'restore']),
+				or(
+					ne(noteVersion.kind, 'restore'),
+					sql`exists (select 1 from ${noteVersion} as earlier where earlier.note_id = ${noteVersion.noteId} and earlier.version = ${noteVersion.version} - 1 and earlier.path <> ${noteVersion.path})`
+				)
 			)
 		)
 		.orderBy(desc(noteVersion.createdAt), desc(noteVersion.version));
@@ -635,12 +666,19 @@ export async function movedLinkTargets(scope: Scope, targets: string[]): Promise
 	return moved;
 }
 
-/** Rewrites each moved target to the note's place now, leaving every other link alone. */
-export function fixMovedLinks(content: string, moved: MovedTarget[]): string {
-	return moved.reduce(
-		(text, m) => rewriteLinks(text, m.from, m.to, { bareName: !linkKey(m.target).includes('/') }),
-		content
-	);
+/**
+ * Rewrites each moved target to the note's place now, leaving every other link alone. A bare
+ * name stays bare only for a note in `bareOpens`; otherwise it becomes the note's path.
+ */
+export function fixMovedLinks(
+	content: string,
+	moved: MovedTarget[],
+	bareOpens: Set<string>
+): string {
+	return moved.reduce((text, m) => {
+		const bareName = !linkKey(m.target).includes('/');
+		return rewriteLinks(text, m.from, m.to, { bareName, bareAsPath: !bareOpens.has(m.to) });
+	}, content);
 }
 
 /**
@@ -658,12 +696,14 @@ export async function repairMovedLinks(
 		assertWritable(scope, flags, path, row);
 		const targets = [...new Set(analyzeNote(row.content, row.path).links.map((l) => l.target))];
 		const plain = targets.filter((t) => !t.trim().startsWith('@'));
-		const resolved = await resolveLinkTargets(scope, plain);
+		const resolved = await resolveLinkTargets(scope, plain, tx);
 		const moved = await movedLinkTargets(
 			scope,
-			plain.filter((t) => resolved.get(t) === null)
+			plain.filter((t) => resolved.get(t) === null),
+			tx
 		);
-		const content = fixMovedLinks(row.content, moved);
+		const bare = moved.filter((m) => !linkKey(m.target).includes('/')).map((m) => m.to);
+		const content = fixMovedLinks(row.content, moved, await bareNameOpens(scope, bare, tx));
 		if (content === row.content) return { path, fixed: 0, version: row.version };
 		const updated = await updateContent(tx, scope, row, content);
 		return { path, fixed: moved.length, version: updated.version };
@@ -1000,12 +1040,16 @@ async function moveToTrash(tx: Tx, scope: Scope, row: NoteRow): Promise<void> {
 	await recordVersion(tx, scope, deleted, 'delete');
 }
 
-/** Rewrites `[[old]]` style links to `newPath`, keeping headings and aliases. */
+/**
+ * Rewrites `[[old]]` style links to `newPath`, keeping headings and aliases. With `bareName`,
+ * a link by the old note name follows too: as the new name, or with `bareAsPath` as the new
+ * path, for when the new name would open another note.
+ */
 export function rewriteLinks(
 	content: string,
 	oldPath: string,
 	newPath: string,
-	opts: { bareName: boolean } = { bareName: true }
+	opts: { bareName: boolean; bareAsPath?: boolean } = { bareName: true }
 ): string {
 	const oldName = noteNameFromPath(oldPath).toLowerCase();
 	const oldNoExt = oldPath.replace(/\.md$/i, '').toLowerCase();
@@ -1016,7 +1060,8 @@ export function rewriteLinks(
 		let replacement: string | null = null;
 		if (t === oldNoExt || t === oldPath.toLowerCase())
 			replacement = t.endsWith('.md') ? newPath : newNoExt;
-		else if (opts.bareName && t === oldName && !target.includes('/')) replacement = newName;
+		else if (opts.bareName && t === oldName && !target.includes('/'))
+			replacement = opts.bareAsPath ? newNoExt : newName;
 		if (replacement === null) return whole;
 		return `[[${replacement}${heading !== undefined ? `#${heading}` : ''}${alias !== undefined ? `|${alias}` : ''}]]`;
 	});
@@ -1106,11 +1151,13 @@ async function moveInTx(
 				.orderBy(asc(note.id))
 				.for('update')
 		: [];
+	const bareAsPath =
+		bareName && linking.length > 0 && !(await bareNameOpens(scope, [to], tx)).has(to);
 	const updatedLinks: string[] = [];
 	for (const other of linking) {
 		const source = other.id === moved.id ? moved : other;
 		if (!isWritable(scope, flags, source)) continue;
-		const rewritten = rewriteLinks(source.content, from, to, { bareName });
+		const rewritten = rewriteLinks(source.content, from, to, { bareName, bareAsPath });
 		if (rewritten !== source.content) {
 			await updateContent(tx, scope, source, rewritten);
 			updatedLinks.push(source.path);

@@ -1523,3 +1523,11 @@ Issue #41. Source: `raw/2026-11-30-comparison-research.md` (new), the official d
 Tests: `tests/e2e/comparison.e2e.ts` (new), `tests/e2e/accessibility.e2e.ts`, `tests/e2e/phone.e2e.ts`, `src/lib/server/site/sitemap.spec.ts`.
 
 Pages: [decision 0122](decisions/0122-a-comparison-page-from-official-documentation.md) (new), [public site](features/public-site.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-30] fix | Moved links inside a share, bare names after a move, and typed text kept by the refresh
+
+Issue #36, after a review. The moved-link notice counts an earlier path only when the reader could open it, so a recipient never learns where a note was before it moved into the share, outside it or in a private folder. Inside a share or a team space, a link that opens a note anywhere in the owner's notebook is never offered or rewritten, so the fix cannot break the owner's link. A bare-name link that a fix or a move rewrites becomes the note's path when the new name would open another note among the notes the writer can open (`bareAsPath`). The look-up reads only the versions that put a note at a new path (a create, a move, a restore under a new name), compares `lower(path)` with plain values instead of a regular expression per row, and reads them through the new partial index `note_version_place_idx` (migration `0020_note_version_place`). On 5,000 notes with 20 versions each it took 70 to 89 ms before and about 6 ms now, median of 3 runs; without the index the new query still took 85 ms once other accounts filled the table.
+
+Tests: `src/lib/server/notes/moved-links.spec.ts`, `scripts/moved-links-timing.spec.ts` (new, skipped unless `MEASURE_MOVED` is set).
+
+Pages: [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md).
