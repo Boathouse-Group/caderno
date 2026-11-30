@@ -101,18 +101,28 @@ function tokensOf(node: Html, inFlow: boolean): Token[] {
 		.filter((t) => t.kind !== 'text' || t.value !== '');
 }
 
+/**
+ * How deep allowed tags nest. Every later pass walks the tree recursively, and a stack of
+ * thousands of tags would overflow it; a tag below this depth is text, with its end tag.
+ */
+export const MAX_HTML_DEPTH = 50;
+
 /** Each start tag needs its end tag, properly nested; a tag left without one is text. */
 function pair(tokens: Token[]): Token[] {
 	const open: number[] = [];
 	const paired = new Set<number>();
+	const tooDeep = new Set<number>();
 	tokens.forEach((token, index) => {
-		if (token.kind === 'open') open.push(index);
+		if (token.kind === 'open') {
+			if (open.length >= MAX_HTML_DEPTH) tooDeep.add(index);
+			open.push(index);
+		}
 		if (token.kind !== 'close') return;
 		const top = open.at(-1);
 		const start = top === undefined ? undefined : tokens[top];
 		if (top !== undefined && start?.kind === 'open' && start.name === token.name) {
 			open.pop();
-			paired.add(top).add(index);
+			if (!tooDeep.has(top)) paired.add(top).add(index);
 		}
 	});
 	return tokens.map((token, index): Token => {

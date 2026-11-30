@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { noteLinkTargets, renderNote, type EmbeddedNote } from './render';
+import { MAX_EMBED_CHARS, noteLinkTargets, renderNote, type EmbeddedNote } from './render';
 
 const options = { resolveLink: () => null, imageLabel: 'External image not shown' };
 
@@ -291,15 +291,15 @@ describe("Obsidian's syntax in notes (#61)", () => {
 			'## My Heading\n\n[[Note#My Heading]] [[#My Heading]] [[Note#Part#Sub part|alias]] [same](#My%20Heading)',
 			links
 		);
-		expect(html).toContain('<h2 id="user-content-my-heading">My Heading</h2>');
+		expect(html).toContain('<h2 id="user-content-h-my-heading">My Heading</h2>');
 		expect(html).toContain(
-			'<a href="/notes/Note#user-content-my-heading" class="wikilink">Note › My Heading</a>'
+			'<a href="/notes/Note#user-content-h-my-heading" class="wikilink">Note › My Heading</a>'
 		);
-		expect(html).toContain('<a href="#user-content-my-heading" class="wikilink">My Heading</a>');
+		expect(html).toContain('<a href="#user-content-h-my-heading" class="wikilink">My Heading</a>');
 		expect(html).toContain(
-			'<a href="/notes/Note#user-content-sub-part" class="wikilink">alias</a>'
+			'<a href="/notes/Note#user-content-h-sub-part" class="wikilink">alias</a>'
 		);
-		expect(html).toContain('<a href="#user-content-my-heading">same</a>');
+		expect(html).toContain('<a href="#user-content-h-my-heading">same</a>');
 		expectFragmentsResolve(html);
 	});
 
@@ -333,7 +333,7 @@ describe("Obsidian's syntax in notes (#61)", () => {
 			}
 		);
 		expect(html).toContain('<a href="/notes/Work/Other%20note">up</a>');
-		expect(html).toContain('<a href="/notes/Projects/Plan#user-content-goals">top</a>');
+		expect(html).toContain('<a href="/notes/Projects/Plan#user-content-h-goals">top</a>');
 		expect(asked).toContain('Work/Notes/Projects/Plan.md');
 		expect(html).toContain('<span class="wikilink-missing" title="">missing</span>');
 		expect(html).toContain('<a href="https://example.com">site</a>');
@@ -345,12 +345,20 @@ describe("Obsidian's syntax in notes (#61)", () => {
 			'A #tag, a #nested/tag and (#paren) but not a#b, `#code` or [#link](https://x.example)',
 			options
 		);
-		expect(html).toContain('<span class="tag">#tag</span>');
-		expect(html).toContain('<span class="tag">#nested/tag</span>');
-		expect(html).toContain('(<span class="tag">#paren</span>)');
+		expect(html).toContain('<span class="note-tag">#tag</span>');
+		expect(html).toContain('<span class="note-tag">#nested/tag</span>');
+		expect(html).toContain('(<span class="note-tag">#paren</span>)');
 		expect(html).toContain('not a#b');
 		expect(html).toContain('<code>#code</code>');
 		expect(html).toContain('<a href="https://x.example">#link</a>');
+	});
+
+	it('keeps the tag chip class away from the tokens Prism writes for HTML tags', () => {
+		const html = renderNote('```html\n<div class="a">#x</div>\n```\n\nand #real', options);
+		expect(html).toContain('<span class="token tag">');
+		expect(html).not.toMatch(/class="tag"/);
+		expect(html.match(/note-tag/g)).toHaveLength(1);
+		expect(html).toContain('<span class="note-tag">#real</span>');
 	});
 
 	it('shows query and Bases blocks with a line that says their results are not shown', () => {
@@ -489,7 +497,8 @@ describe('note embeds', () => {
 		expect(section).not.toContain('Intro.');
 		expect(section).not.toContain('Not shown.');
 		const block = renderNote('![[Plan#^goal1]]', withNotes);
-		expect(block).toContain('<p id="user-content-^goal1">Grow</p>');
+		// The copy gets an id of its own, so the host's own `^goal1` stays the only one.
+		expect(block).toContain('<p id="user-content-embed-1-^goal1">Grow</p>');
 		expect(block).not.toContain('Deep.');
 	});
 
@@ -545,5 +554,192 @@ describe('documents (legal and docs pages, emails)', () => {
 			flavour: 'document'
 		});
 		expect(html).toBe('<p>Line one\nline two ==x== u #tag</p>');
+	});
+});
+
+/** No two elements of the HTML share an id. */
+function expectUniqueIds(html: string) {
+	const ids = [...html.matchAll(/ id="([^"]+)"/g)].map((m) => m[1]);
+	expect(ids.filter((id, index) => ids.indexOf(id) !== index)).toEqual([]);
+}
+
+/** Embeddable notes by name; `onResolve` hears each link a note's own text asks to resolve. */
+function notesWith(notes: Record<string, string>, onResolve: (note: string) => void = () => {}) {
+	function embed(target: string): EmbeddedNote | null {
+		if (!(target in notes)) return null;
+		return {
+			path: target,
+			href: `/notes/${target}`,
+			content: notes[target],
+			resolveLink: (t) => {
+				onResolve(target);
+				return t in notes ? `/notes/${t}` : null;
+			},
+			embed
+		};
+	}
+	return { ...options, resolveLink: (t: string) => (t in notes ? `/notes/${t}` : null), embed };
+}
+
+describe('time: no input makes a render slow', () => {
+	/** Renders `markdown` and fails when it takes longer than a CI machine ever needs. */
+	function renderFast(markdown: string): string {
+		const start = performance.now();
+		const html = renderNote(markdown, options);
+		expect(performance.now() - start).toBeLessThan(3000);
+		return html;
+	}
+
+	it('reads a paragraph of unclosed dollars once, whatever its length', () => {
+		const html = renderFast('Prices $5 and '.repeat(8600));
+		expect(html).toContain('Prices $5 and Prices $5 and');
+		expect(html).not.toContain('katex');
+	});
+
+	it('still finds math after dollars that never closed, and in the next paragraph', () => {
+		const html = renderNote('Cost $5 and $6 to $7 done\n\nArea $y^2$ here', options);
+		expect(html).toContain('<p>Cost $5 and $6 to $7 done</p>');
+		expect(html).toContain('<msup><mi>y</mi><mn>2</mn></msup>');
+		expect(html.match(/class="katex"/g)).toHaveLength(1);
+	});
+
+	it('walks the tags of a long paragraph once', () => {
+		const html = renderFast('#t '.repeat(80_000));
+		expect(html.match(/class="note-tag"/g)).toHaveLength(80_000);
+	});
+
+	it('keeps tags out of the wikilinks they stand in', () => {
+		const html = renderNote('[[Note #a]] #t [[Other #b]] #u [[ #c]] #v', {
+			...options,
+			resolveLink: (t) => `/notes/${t}`
+		});
+		expect(html.match(/class="note-tag"/g)).toHaveLength(3);
+		expect(html).toContain('<span class="note-tag">#t</span>');
+		expect(html).toContain('<span class="note-tag">#u</span>');
+		expect(html).not.toContain('<span class="note-tag">#a</span>');
+	});
+
+	it('shows allowed HTML nested very deep as text past a depth, and keeps every word', () => {
+		const html = renderFast(`${'<span>'.repeat(2000)}deep${'</span>'.repeat(2000)}`);
+		expect(html).toContain('deep');
+		expect(html).toContain('&#x3C;span>');
+		expect(html).toContain('&#x3C;/span>');
+		expect(html.match(/<span>/g)?.length).toBeLessThanOrEqual(50);
+	});
+});
+
+describe('comments and front matter', () => {
+	it('leaves a %% in the front matter alone', () => {
+		expect(renderNote('---\ntitle: 50%% off\n---\n\nVisible body', options)).toBe(
+			'<p>Visible body</p>'
+		);
+		expect(renderNote('---\ntitle: 50%% off\n---\n\nA %%hidden%% word', options)).toBe(
+			'<p>A  word</p>'
+		);
+	});
+});
+
+describe('embedded notes stay apart from their host', () => {
+	const links = {
+		...options,
+		resolveLink: (t: string) => `/notes/${t}`
+	};
+
+	it('keep their link definitions to themselves', () => {
+		const html = renderNote(
+			'Host [a][x] and [c][onlyembed]\n\n![[Emb]]\n\n[x]: https://host.example',
+			notesWith({
+				Emb: 'Embedded [b][x]\n\n[x]: https://evil.example\n\n[onlyembed]: https://other.example'
+			})
+		);
+		expect(html).toContain('Host <a href="https://host.example">a</a>');
+		expect(html).toContain('Embedded <a href="https://evil.example">b</a>');
+		expect(html).toContain('[c][onlyembed]');
+		expect(html).not.toContain('href="https://other.example"');
+	});
+
+	it('keep their heading ids out of the host: [[#Intro]] opens the host heading', () => {
+		const html = renderNote(
+			'![[Emb]]\n\n## Intro\n\nHost.\n\n[[#Intro]] [same](#Intro)',
+			notesWith({ Emb: '## Intro\n\nEmbedded.\n\n## Intro\n\nAgain.' })
+		);
+		expect(html).toMatch(/<h2 id="user-content-h-intro">Intro<\/h2>\s*<p>Host\./);
+		expect(html.match(/id="user-content-h-intro"/g)).toHaveLength(1);
+		expect(html).toContain('<a href="#user-content-h-intro" class="wikilink">Intro</a>');
+		expect(html).toContain('<a href="#user-content-h-intro">same</a>');
+		expectUniqueIds(html);
+		expectFragmentsResolve(html);
+	});
+
+	it('keep their block ids out of the host, and the host block is the one links open', () => {
+		const html = renderNote(
+			'Host para ^same\n\n![[Emb]]\n\n![[Emb#^same]]\n\n[[#^same]]',
+			notesWith({ Emb: 'Embedded para ^same' })
+		);
+		expect(html).toContain('<p id="user-content-^same">Host para</p>');
+		expect(html.match(/id="user-content-\^same"/g)).toHaveLength(1);
+		expect(html.match(/Embedded para/g)).toHaveLength(2);
+		expectUniqueIds(html);
+		expectFragmentsResolve(html);
+	});
+
+	it('keep unique ids when the same note is shown again and again', () => {
+		const html = renderNote(
+			'![[Emb]]\n\n![[Emb]]\n\n![[Emb]]',
+			notesWith({ Emb: '## Part\n\nText[^1] ^blk\n\n[^1]: Note' })
+		);
+		expect(html.match(/class="note-embed"/g)).toHaveLength(3);
+		expectUniqueIds(html);
+		expectFragmentsResolve(html);
+	});
+
+	it('give headings ids that no footnote can share', () => {
+		const html = renderNote(
+			'# fn-1\n\n## Footnote label\n\nText[^1]\n\n[^1]: Note\n\n[[#fn-1]] [[#Footnote label]]',
+			links
+		);
+		expect(html).toContain('<h1 id="user-content-h-fn-1">fn-1</h1>');
+		expect(html).toContain('id="user-content-h-footnote-label"');
+		expect(html).toContain('id="user-content-fn-1"');
+		expect(html).toContain('id="user-content-footnote-label"');
+		expectUniqueIds(html);
+		expectFragmentsResolve(html);
+	});
+});
+
+describe('embed budget', () => {
+	const big = 'word '.repeat(20_000);
+
+	it('stops embedding past the text budget, as it does past the count limit', () => {
+		const fits = Math.floor(MAX_EMBED_CHARS / big.length);
+		const html = renderNote(
+			Array.from({ length: fits + 2 }, () => '![[Big]]').join('\n\n'),
+			notesWith({ Big: big })
+		);
+		expect(html.match(/class="note-embed"/g)).toHaveLength(fits);
+		expect(html.match(/<p><a href="\/notes\/Big" class="wikilink">Big<\/a><\/p>/g)).toHaveLength(2);
+	});
+
+	it('counts what the embeds inside an embed add, each time the note is shown', () => {
+		const html = renderNote(
+			Array.from({ length: 6 }, () => '![[Wrapper]]').join('\n\n'),
+			notesWith({ Wrapper: 'Wraps ![[Big]]', Big: big })
+		);
+		const fits = Math.floor(MAX_EMBED_CHARS / big.length);
+		expect(html.match(/class="note-embed-title"><a href="\/notes\/Big"/g)).toHaveLength(fits);
+		expect(html.match(/class="note-embed-title"><a href="\/notes\/Wrapper"/g)).toHaveLength(6);
+		expect(html.length).toBeLessThan(MAX_EMBED_CHARS * 2);
+	});
+
+	it('processes an embedded note once per page, however often it is shown', () => {
+		let processed = 0;
+		const html = renderNote(
+			Array.from({ length: 5 }, () => '![[Small]]').join('\n\n'),
+			notesWith({ Small: 'See [[Other]] and a note[^1].\n\n[^1]: Text.' }, () => processed++)
+		);
+		expect(html.match(/class="note-embed"/g)).toHaveLength(5);
+		expect(processed).toBe(1);
+		expectUniqueIds(html);
+		expectFragmentsResolve(html);
 	});
 });

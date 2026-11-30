@@ -105,10 +105,16 @@ function isEmbedBox(node: Nodes): boolean {
 	return Array.isArray(className) && className.includes('note-embed');
 }
 
-/** The anchor of a heading (its slug, as rehype-slug gives it) or of a block (`^id`). */
+/**
+ * In front of every heading id, so that a heading never shares an id with a footnote (`fn-1`,
+ * `footnote-label`) or an embedded note's elements. Block ids start with `^` and cannot clash.
+ */
+export const HEADING_ID_PREFIX = 'h-';
+
+/** The anchor of a heading (its prefixed slug, as rehype-slug gives it) or of a block (`^id`). */
 export function anchorOf(part: string): string {
 	const last = part.split('#').at(-1)?.trim() ?? '';
-	return last.startsWith('^') ? last : slug(last);
+	return last.startsWith('^') ? last : `${HEADING_ID_PREFIX}${slug(last)}`;
 }
 
 function decode(value: string): string {
@@ -157,8 +163,12 @@ function sourceOf(file: SourceFile): string {
 	return typeof file.value === 'string' ? file.value : new TextDecoder().decode(file.value);
 }
 
-/** Nodes whose text is code or math: a `%%` inside them is text. */
-const LITERAL = new Set(['code', 'inlineCode', 'math', 'inlineMath']);
+/**
+ * Nodes whose text is code, math or front matter: a `%%` inside them is text. Raw HTML is not
+ * one of them: a comment inside a `<details>` block hides its words, which is the common case
+ * and worth more than a `%%` in an attribute.
+ */
+const LITERAL = new Set(['yaml', 'code', 'inlineCode', 'math', 'inlineMath']);
 
 /**
  * The note's text without its comments: `%%…%%` hides what stands between the two marks, in a
@@ -420,7 +430,7 @@ function tagChip(tag: string): PhrasingContent {
 	return {
 		type: 'emphasis',
 		children: [{ type: 'text', value: `#${tag}` }],
-		data: { hName: 'span', hProperties: { className: ['tag'] } }
+		data: { hName: 'span', hProperties: { className: ['note-tag'] } }
 	};
 }
 
@@ -436,10 +446,14 @@ function linksAndTags(tree: Root, options: ObsidianOptions): void {
 			const nodes = wikilinkNodes(match, options);
 			if (nodes) found.push({ start: match.index, end: match.index + match[0].length, nodes });
 		}
+		// Both lists come in order of position: the tags walk the links once, in step.
+		const linked = found.length;
+		let next = 0;
 		for (const match of value.matchAll(INLINE_TAG)) {
 			const end = match.index + match[0].length;
 			const start = end - match[1].length - 1;
-			if (found.some((f) => start < f.end && end > f.start)) continue;
+			while (next < linked && found[next].end <= start) next++;
+			if (next < linked && found[next].start < end) continue;
 			found.push({ start, end, nodes: [tagChip(match[1])] });
 		}
 		if (found.length === 0) return;
@@ -452,7 +466,11 @@ function linksAndTags(tree: Root, options: ObsidianOptions): void {
 			last = f.end;
 		}
 		if (last < value.length) parts.push({ type: 'text', value: value.slice(last) });
-		parent.children.splice(index, 1, ...(parts as never[]));
+		// Not `splice(index, 1, ...parts)`: tens of thousands of parts overflow the call stack.
+		const after = parent.children.splice(index + 1);
+		parent.children[index] = parts[0];
+		for (const part of parts.slice(1)) parent.children.push(part as never);
+		for (const child of after) parent.children.push(child as never);
 		return [SKIP, index + parts.length];
 	});
 }
@@ -588,12 +606,33 @@ function embeds(tree: Root, options: ObsidianOptions): void {
 	});
 }
 
-/** Gives the footnotes of an embedded note names of their own, apart from the host's. */
-export function prefixFootnotes(tree: Root, prefix: string): void {
+/**
+ * Gives an embedded note's names of their own, apart from the host's: its footnotes, its link
+ * reference definitions and the references to them (remark-rehype gathers definitions over the
+ * whole page, so a shared name would let one note change the other's links), and the ids of its
+ * elements. Block ids get the prefix. Headings get an id of their own, `<prefix>h-1` and so on:
+ * rehype-slug leaves a heading that has an id alone, so the embedded headings stay out of the
+ * host's slug numbering, and `[[#Heading]]` in the host opens the host's heading.
+ */
+export function scopeEmbedded(tree: Root, prefix: string): void {
+	let headings = 0;
 	visit(tree, (node) => {
 		if (node.type === 'footnoteReference' || node.type === 'footnoteDefinition') {
 			node.identifier = `${prefix}${node.identifier}`;
 			node.label = `${prefix}${node.label ?? node.identifier}`;
+		} else if (
+			node.type === 'definition' ||
+			node.type === 'linkReference' ||
+			node.type === 'imageReference'
+		) {
+			// The label stays: a reference without a definition shows it as text.
+			node.identifier = `${prefix}${node.identifier}`;
+		}
+		const properties = node.data?.hProperties;
+		if (typeof properties?.id === 'string') {
+			properties.id = `${prefix}${properties.id}`;
+		} else if (node.type === 'heading') {
+			node.data = { ...node.data, hProperties: { ...properties, id: `${prefix}h-${++headings}` } };
 		}
 	});
 }

@@ -1,10 +1,10 @@
 import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
-import { renderNote } from '#lib/markdown/render.ts';
+import { MAX_EMBED_CHARS, renderNote } from '#lib/markdown/render.ts';
 import { noteRenderContext } from './note-html';
 import { siteScope, type Scope } from './scope';
 import * as service from './service';
@@ -35,6 +35,10 @@ beforeEach(async () => {
 	await service.setFolderFlags(owner, 'Projetos/Diário', { isPrivate: true });
 });
 
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
 describe('note embeds on the site', () => {
 	it('show the notes the owner can open, and stop at a loop', async () => {
 		const html = await shown(siteScope(owner), 'Projetos/Plano.md');
@@ -63,5 +67,30 @@ describe('note embeds on the site', () => {
 		expect(html).toContain('<span class="wikilink-missing" title="No note">Pessoal/x</span>');
 		expect(html).toContain('<span class="wikilink-missing" title="No note">fora</span>');
 		expect(html).toMatch(/<a href="\/notes\/(@|%40)Projetos\/Menu\.md">menu<\/a>/);
+	});
+
+	it('read a note once, however often it is embedded', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(
+			site,
+			'Projetos/Muitas.md',
+			Array(8).fill('![[Pessoal/x]]').join('\n\n')
+		);
+		const read = vi.spyOn(ws, 'readNote');
+		const html = await shown(site, 'Projetos/Muitas.md');
+		expect(html.match(/class="note-embed"/g)).toHaveLength(8);
+		const reads = read.mock.calls.map((call) => call[1]);
+		expect(reads.filter((path) => path === 'Pessoal/x.md')).toHaveLength(1);
+	});
+
+	it('stop embedding past the text budget, and leave that note as a link', async () => {
+		const site = siteScope(owner);
+		const big = 'word '.repeat(20_000);
+		for (const name of ['A', 'B', 'C']) await service.writeNote(site, `Grandes/${name}.md`, big);
+		await service.writeNote(site, 'Grandes/Todas.md', '![[A]]\n\n![[B]]\n\n![[C]]');
+		const html = await shown(site, 'Grandes/Todas.md');
+		const fits = Math.floor(MAX_EMBED_CHARS / big.length);
+		expect(html.match(/class="note-embed"/g)).toHaveLength(fits);
+		expect(html).toContain('<p><a href="/notes/Grandes/C.md" class="wikilink">C</a></p>');
 	});
 });

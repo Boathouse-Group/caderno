@@ -24,12 +24,24 @@ const mathText: Construct = {
 	previous
 };
 
+/**
+ * Where a single `$` scan ran to the end of the text without finding its closing `$`, per
+ * tokenizer (one text, in practice a paragraph). Every other single `$` inside that stretch
+ * would run the same way from its own position, so it is turned down at once: a paragraph of
+ * unclosed dollars (`$5 and $6 and …`) is read once, not once per dollar.
+ */
+const unclosed = new WeakMap<TokenizeContext, { from: number; to: number }>();
+
 function tokenizeMathText(
 	this: TokenizeContext,
 	effects: Parameters<Construct['tokenize']>[0],
 	ok: State,
 	nok: State
 ): State {
+	// Arrow functions keep `this`, which the states below (function declarations) do not have.
+	const failure = () => unclosed.get(this);
+	const fail = () => unclosed.set(this, { from, to: this.now().offset });
+	const from = this.now().offset;
 	let sizeOpen = 0;
 	let size = 0;
 	let previousCode: Code = null;
@@ -53,11 +65,16 @@ function tokenizeMathText(
 		effects.exit('mathTextSequence');
 		if (code === null) return nok(code);
 		if (sizeOpen === 1 && (markdownSpace(code) || markdownLineEnding(code))) return nok(code);
+		const failed = failure();
+		if (sizeOpen === 1 && failed && from >= failed.from && from < failed.to) return nok(code);
 		return between(code);
 	}
 
 	function between(code: Code): State | undefined {
-		if (code === null) return nok(code);
+		if (code === null) {
+			if (sizeOpen === 1) fail();
+			return nok(code);
+		}
 		if (code === DOLLAR && closes()) {
 			token = effects.enter('mathTextSequence');
 			size = 0;

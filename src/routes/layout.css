@@ -165,13 +165,24 @@
 		font-weight: 500;
 	}
 
-	&.prose :where(code):not(:where(pre code))::before,
-	&.prose :where(code):not(:where(pre code))::after {
+	& :where(code):not(:where(pre code))::before,
+	& :where(code):not(:where(pre code))::after {
+		content: none;
+	}
+
+	/*
+	 * The rules below that change how a note reads (inline code, footnotes, quotes) leave the
+	 * site's own legal and docs pages (`prose-page`) as they were: the first rule above is the
+	 * one they always had, and this one, strong enough to win over the typography plugin, is
+	 * for notes only.
+	 */
+	&.prose:not(.prose-page) :where(code):not(:where(pre code))::before,
+	&.prose:not(.prose-page) :where(code):not(:where(pre code))::after {
 		content: none;
 	}
 
 	/* The footnotes, apart from the last section by a thin rule. */
-	&.prose :where(section[data-footnotes]) {
+	&.prose:not(.prose-page) :where(section[data-footnotes]) {
 		margin-top: 2.5em;
 		padding-top: 1em;
 		border-top: 1px solid var(--color-line);
@@ -242,14 +253,14 @@
 	 * Obsidian's syntax in the reader (decision 0131). A quote is plain text with its border:
 	 * the typography plugin's quote marks, italics and weight are off.
 	 */
-	&.prose :where(blockquote) {
+	&.prose:not(.prose-page) :where(blockquote) {
 		font-style: normal;
 		font-weight: inherit;
 		quotes: none;
 	}
 
-	&.prose :where(blockquote p:first-of-type)::before,
-	&.prose :where(blockquote p:last-of-type)::after {
+	&.prose:not(.prose-page) :where(blockquote p:first-of-type)::before,
+	&.prose:not(.prose-page) :where(blockquote p:last-of-type)::after {
 		content: none;
 	}
 
@@ -262,7 +273,7 @@
 	}
 
 	/* An inline `#tag`, drawn like the note's tag chips (Badge, tone sun), in the text's size. */
-	& :where(.tag) {
+	& :where(.note-tag) {
 		display: inline-block;
 		padding: 0 0.45em;
 		border: 1px solid var(--color-sun);

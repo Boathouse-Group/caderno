@@ -19,11 +19,12 @@ import type { Locale } from '#lib/paraglide/runtime.js';
 import { WIKILINK } from './extract.ts';
 import {
 	CALLOUT_KINDS,
+	HEADING_ID_PREFIX,
 	ID_PREFIX,
-	prefixFootnotes,
 	remarkObsidian,
 	remarkObsidianComments,
 	remarkObsidianSyntax,
+	scopeEmbedded,
 	type Embedded,
 	type ObsidianOptions
 } from './obsidian.ts';
@@ -40,9 +41,13 @@ export interface EmbeddedNote {
 	embed?: (target: string) => EmbeddedNote | null;
 }
 
-/** How deep embeds nest, and how many one page shows; past that an embed is a link. */
+/**
+ * How deep embeds nest, how many one page shows and how much text they hold in all (each embed
+ * counts the whole text of its note, as many times as it is shown); past that an embed is a link.
+ */
 export const MAX_EMBED_DEPTH = 3;
 export const MAX_EMBEDS = 30;
+export const MAX_EMBED_CHARS = 256 * 1024;
 
 export interface RenderOptions {
 	/**
@@ -199,7 +204,7 @@ const noteSchema: SanitizeSchema = {
 				'wikilink-missing',
 				'image-placeholder',
 				'sr-only',
-				'tag',
+				'note-tag',
 				'katex',
 				'katex-display',
 				'katex-error'
@@ -465,7 +470,12 @@ interface EmbedState {
 	depth: number;
 	/** The notes being shown, outermost first: one of them again is a loop. */
 	stack: string[];
-	shown: { count: number };
+	shown: { count: number; chars: number };
+	/**
+	 * Each embedded note's tree, made once per page and place in the stack, and cloned for each
+	 * use, with what the embeds inside it added to `shown`: a use charges that too.
+	 */
+	trees: Map<string, { tree: Root; count: number; chars: number }>;
 }
 
 function obsidianOptions(options: RenderOptions, state: EmbedState): ObsidianOptions {
@@ -481,23 +491,50 @@ function obsidianOptions(options: RenderOptions, state: EmbedState): ObsidianOpt
 				note.content === undefined ||
 				state.stack.includes(note.path) ||
 				state.depth >= MAX_EMBED_DEPTH ||
-				state.shown.count >= MAX_EMBEDS
+				state.shown.count >= MAX_EMBEDS ||
+				state.shown.chars + note.content.length > MAX_EMBED_CHARS
 			) {
 				return { href: note.href };
 			}
-			state.shown.count++;
-			const tree = noteTree(
-				note.content,
-				{
-					...options,
-					title: undefined,
-					path: note.path,
-					resolveLink: note.resolveLink,
-					embed: note.embed
-				},
-				{ ...state, depth: state.depth + 1, stack: [...state.stack, note.path] }
-			);
-			prefixFootnotes(tree, `embed-${state.shown.count}-`);
+			const shown = state.shown;
+			// What a note holds depends on where it stands (its own embeds, loops, depth).
+			const key = JSON.stringify([...state.stack, note.path]);
+			let made = state.trees.get(key);
+			// With the embeds inside it, a copy may no longer fit: the note is made again, and
+			// the embeds that do not fit become links.
+			if (
+				made &&
+				(shown.count + 1 + made.count > MAX_EMBEDS ||
+					shown.chars + note.content.length + made.chars > MAX_EMBED_CHARS)
+			) {
+				made = undefined;
+			}
+			const id = ++shown.count;
+			shown.chars += note.content.length;
+			if (made) {
+				shown.count += made.count;
+				shown.chars += made.chars;
+			} else {
+				const before = { count: shown.count, chars: shown.chars };
+				made = {
+					tree: noteTree(
+						note.content,
+						{
+							...options,
+							title: undefined,
+							path: note.path,
+							resolveLink: note.resolveLink,
+							embed: note.embed
+						},
+						{ ...state, depth: state.depth + 1, stack: [...state.stack, note.path] }
+					),
+					count: shown.count - before.count,
+					chars: shown.chars - before.chars
+				};
+				state.trees.set(key, made);
+			}
+			const tree = structuredClone(made.tree);
+			scopeEmbedded(tree, `embed-${id}-`);
 			return { href: note.href, tree };
 		}
 	};
@@ -523,7 +560,7 @@ function noteTree(content: string, options: RenderOptions, state: EmbedState): R
 }
 
 function firstState(path: string | undefined): EmbedState {
-	return { depth: 0, stack: path ? [path] : [], shown: { count: 0 } };
+	return { depth: 0, stack: path ? [path] : [], shown: { count: 0, chars: 0 }, trees: new Map() };
 }
 
 /**
@@ -551,7 +588,7 @@ export function renderNote(content: string, options: RenderOptions): string {
 		// Ids get their prefix once, from the sanitiser (issue #62).
 		.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.locale) })
 		.use(rehypeKatex, { output: 'mathml', strict: 'ignore' })
-		.use(rehypeSlug)
+		.use(rehypeSlug, { prefix: HEADING_ID_PREFIX })
 		.use(rehypeSanitize, noteSchema)
 		.use(rehypeFragmentLinks)
 		.use(rehypePrism)
