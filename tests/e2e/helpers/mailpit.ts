@@ -25,12 +25,20 @@ export async function existingEmailIds(to: string): Promise<Set<string>> {
 	return new Set((await messagesTo(to)).map((m) => m.ID));
 }
 
-/** Waits for the newest email sent to `to` that is not in `exclude`, and returns its plain-text body. */
+/** The welcome email's subject in both languages. The email tick sends it after the sign-up. */
+export const isWelcomeEmail = (subject: string) =>
+	/^(Your notebook is ready|O teu caderno está pronto)$/.test(subject);
+
+/**
+ * Waits for the newest email sent to `to` that is not in `exclude`, and returns its plain-text
+ * body. Without `subject` it skips the welcome email, which arrives from the email tick at a
+ * moment of its own.
+ */
 export async function waitForEmail(
 	to: string,
 	timeoutMs = 30_000,
 	exclude: Set<string> = new Set(),
-	subject: (s: string) => boolean = () => true
+	subject: (s: string) => boolean = (s) => !isWelcomeEmail(s)
 ): Promise<{ subject: string; text: string }> {
 	const deadline = Date.now() + timeoutMs;
 	while (Date.now() < deadline) {

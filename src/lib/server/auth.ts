@@ -31,9 +31,9 @@ import {
 import { pendingConnectionForSession } from '#lib/server/connections.ts';
 import { appPaths } from '#lib/paths.ts';
 import { attachPendingShares } from '#lib/server/sharing/sharing.ts';
-import { markFirstSignIn } from '#lib/server/onboarding/milestones.ts';
+import { markFirstSignIn, markWelcomeDue } from '#lib/server/onboarding/milestones.ts';
 import { createDemoFolder } from '#lib/server/onboarding/demo.ts';
-import { emailPreferences, sendFlowEmail } from '#lib/server/emails/engine.ts';
+import { emailPreferences } from '#lib/server/emails/engine.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
 import { captureSignInLink } from '#lib/server/instance/sign-in-link.ts';
@@ -204,6 +204,8 @@ export const auth = betterAuth({
 						locale: getLocale(),
 						marketing: event.cookies.get(MARKETING_COOKIE) === '1'
 					});
+					// The email tick sends the welcome email, so SMTP never holds up the sign-up.
+					await markWelcomeDue(created.id);
 					await addDemoFolder(created.id, getLocale());
 					event.cookies.delete(MARKETING_COOKIE, { path: '/' });
 					const owners = await attachPendingShares(created.id, created.email);
@@ -213,7 +215,6 @@ export const auth = betterAuth({
 					for (const id of new Set([...owners, ...(inviter ? [inviter] : [])])) {
 						await recordAcceptedInvite(id, created.id);
 					}
-					await sendFlowEmail(created.id, 'A1');
 				}
 			}
 		},

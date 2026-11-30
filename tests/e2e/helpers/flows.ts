@@ -29,7 +29,10 @@ export async function deleteDemoFolder(page: Page): Promise<void> {
 	await expect(page).toHaveURL(/\/notes$/);
 }
 
-/** Signs up (or in) with a magic link read from MailPit. Ends on the notes page. */
+/**
+ * Signs up (or in) with a magic link read from MailPit. Ends on the notes page, after the email
+ * tick has run for the account, so a new account's welcome email is already in MailPit.
+ */
 export async function signUp(
 	page: Page,
 	email: string,
@@ -43,6 +46,15 @@ export async function signUp(
 	const mail = await waitForEmail(email, 30_000, before);
 	await page.goto(firstLink(mail.text, '/magic-link/verify'));
 	await expect(page).toHaveURL(/\/notes/);
+	await sendDueEmails(page);
+}
+
+/** Runs the email tick now for the signed-in person only, as the development tool allows. */
+export async function sendDueEmails(page: Page): Promise<void> {
+	const res = await page.request.post('/dev/email-tick', {
+		data: { at: new Date().toISOString() }
+	});
+	expect(res.ok()).toBe(true);
 }
 
 export interface ConnectChoices {

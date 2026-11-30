@@ -1729,3 +1729,11 @@ Issue #52, follow-up. `createPendingOAuthConnection` revoked the connections "re
 Tests: `src/routes/connect/recent-sign-in.spec.ts` proves that a sign-in turning old during "Allow", an old sign-in and a failed flow keep the old connection working with "replace" ticked, that a successful "Allow" revokes it and leaves the new one pending, and that an unticked "replace" keeps it.
 
 Pages: [connections and OAuth](features/connections-and-oauth.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-11-30] decision | The welcome email goes from the email tick
+
+Issue #47. The welcome email A1 was sent over SMTP inside the sign-up request. The hosted service's SMTP server was not available for a measurement, so `scripts/welcome-email-timing.spec.ts` measured a sign-up by code in-process on the test database, with the real SMTP transport, against the development MailPit, a local server answering every command after 2 s and a local server refusing every recipient. Median sign-up before and after: MailPit 123.9 ms to 78.9 ms (n = 30), the slow server 12113.1 ms to 76.8 ms (n = 5), the refusing server 98.6 ms to 77.1 ms (n = 15). After the change no email went during the sign-ups, and the next tick delivered all 56 welcome emails to MailPit once. The sign-up now sets `user_milestone.welcome_due_at` (migration `0021`) and the email tick sends A1 ([decision 0128](decisions/0128-the-welcome-email-goes-from-the-email-tick.md)). The end-to-end `signUp` helper runs the tick for the new account, and `waitForEmail` skips the welcome email unless a test asks for it. No text people see changed.
+
+Tests: `src/lib/server/emails/welcome.spec.ts` proves that a sign-up sends nothing and the next tick sends A1 once, that three ticks at once (with and without the lock) send it once, that an SMTP server that never answers does not hold up the sign-up, that a refused send leaves the sign-up as it is and is sent by a later tick, and that an account from before gets no A1 from the tick. The end-to-end tests were not run in this session.
+
+Pages: [emails](features/emails.md), [sign-in](features/sign-in.md), [onboarding](features/onboarding.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [decision 0128](decisions/0128-the-welcome-email-goes-from-the-email-tick.md), [index](index.md).

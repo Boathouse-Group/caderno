@@ -16,7 +16,7 @@ Built 2026-11-26, proved by `tests/e2e/onboarding.e2e.ts` and `src/lib/server/on
 
 ### Milestones
 
-`user_milestone` records, once each: first sign-in, the first call of any assistant, the first note an assistant created (and its path), **activation** (that note opened in the browser) and **habit** (an assistant reads the notebook on a later UTC day than its first note). The lifecycle emails use them ([emails](emails.md)).
+`user_milestone` records, once each: first sign-in, the first call of any assistant, the first note an assistant created (and its path), **activation** (that note opened in the browser) and **habit** (an assistant reads the notebook on a later UTC day than its first note). The lifecycle emails use them ([emails](emails.md)). Two more mark work done once per account: `demo_created_at` (the Demo folder, below) and `welcome_due_at`, set at sign-up for the email tick to send the welcome email ([decision 0128](../decisions/0128-the-welcome-email-goes-from-the-email-tick.md)).
 
 ### The three steps
 

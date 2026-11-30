@@ -91,6 +91,17 @@ async function runFlowA(now: Date, userId?: string): Promise<number> {
 		sql`exists (select 1 from ${emailLog} l where l.user_id = ${userMilestone.userId} and l.key = ${id} and l.sent_at <= ${hoursAgo(now, hours).toISOString()})`;
 
 	const rules: [EmailId, ReturnType<typeof and>][] = [
+		// The welcome email, sent here and not in the sign-up request; only for accounts the
+		// sign-up marked, so an account from before never gets it from the tick.
+		[
+			'A1',
+			and(
+				recent,
+				isNotNull(userMilestone.welcomeDueAt),
+				lte(userMilestone.welcomeDueAt, now),
+				notSent('A1')
+			)
+		],
 		['A2', and(recent, due('A2'), isNull(userMilestone.firstCallAt), notSent('A2'))],
 		['A3', and(recent, due('A3'), isNull(userMilestone.firstCallAt), notSent('A3'))],
 		[

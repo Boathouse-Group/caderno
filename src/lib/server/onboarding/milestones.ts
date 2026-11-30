@@ -48,6 +48,11 @@ export function markDemoCreated(userId: string): Promise<boolean> {
 	return markOnce(userId, 'demoCreatedAt', { demoCreatedAt: new Date() });
 }
 
+/** At sign-up: the email tick sends the welcome email (A1) from now on, once. */
+export function markWelcomeDue(userId: string): Promise<boolean> {
+	return markOnce(userId, 'welcomeDueAt', { welcomeDueAt: new Date() });
+}
+
 /** The person opened a note their assistant wrote: the notebook is shared for real. */
 export async function markActivatedIfAgentNote(userId: string, path: string): Promise<boolean> {
 	const m = await getMilestones(userId);

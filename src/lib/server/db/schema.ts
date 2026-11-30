@@ -296,7 +296,12 @@ export const userMilestone = pgTable('user_milestone', {
 	habitAt: timestamp('habit_at', { withTimezone: true }),
 	templateUsed: text('template_used'),
 	/** The Demo folder was made, once per account. */
-	demoCreatedAt: timestamp('demo_created_at', { withTimezone: true })
+	demoCreatedAt: timestamp('demo_created_at', { withTimezone: true }),
+	/**
+	 * The welcome email (A1) is due from this moment, set at sign-up. The email tick sends it;
+	 * accounts from before the tick sent it have none and never get it from there.
+	 */
+	welcomeDueAt: timestamp('welcome_due_at', { withTimezone: true })
 });
 
 /**

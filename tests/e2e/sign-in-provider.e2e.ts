@@ -2,7 +2,7 @@ import { expect, test, type Page } from './helpers/test';
 import { axeFindings, describeFindings } from './helpers/axe';
 import { CallbackServer } from './helpers/callback-server';
 import { sql } from './helpers/database';
-import { createTokenInUi, shareFolder, signUp } from './helpers/flows';
+import { createTokenInUi, sendDueEmails, shareFolder, signUp } from './helpers/flows';
 import { existingEmailIds, waitForEmail } from './helpers/mailpit';
 import {
 	BrowserOAuthProvider,
@@ -93,6 +93,7 @@ test('sign up and sign in with the provider, by the same rules as a magic link',
 			[created.id]
 		);
 		expect(milestone?.first_sign_in_at).toBeTruthy();
+		await sendDueEmails(page);
 		const welcome = await waitForEmail(member, 30_000, new Set(), (s) =>
 			s.includes('Your notebook is ready')
 		);

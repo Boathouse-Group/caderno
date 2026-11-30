@@ -1,0 +1,1 @@
+ALTER TABLE "user_milestone" ADD COLUMN "welcome_due_at" timestamp with time zone;
