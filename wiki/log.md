@@ -1809,3 +1809,9 @@ Pages: [notes and folders](features/notes-and-folders.md).
 In claude.ai, `read_note` gave the assistant only the path, the version and the date, without the note text. claude.ai gives the model the structured content when a result has one, and the structured content of `read_note`, `get_skill`, `start_session` and `move_note` did not hold all of the text result. The structured content of every tool now has a `text` key equal to the text result, and a test calls every tool and checks it ([decision 0130](decisions/0130-structured-content-repeats-the-text-result.md)).
 
 Pages: [MCP connector](features/mcp-connector.md), [decision 0130](decisions/0130-structured-content-repeats-the-text-result.md).
+
+## [2026-11-30] setup | Release 1.1.1
+
+The patch release 1.1.1 holds the fix of [decision 0130](decisions/0130-structured-content-repeats-the-text-result.md): the structured content of every tool repeats the text result. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.1.1` on this commit makes CI publish the image `1.1.1`. It has no new migrations.
+
+Pages: none.
