@@ -105,6 +105,7 @@ describe('deleting your own account in the settings', () => {
 			notes: 1,
 			folders: 1,
 			connections: 1,
+			sharedFolders: 0,
 			teamEvents: 0,
 			refusals: []
 		});
@@ -171,8 +172,9 @@ describe('deleting your own account in the settings', () => {
 		}
 	});
 
-	it('refuses the only admin of a team, with what to do, and changes nothing', async () => {
+	it('refuses the only admin of a team with other members, with what to do, and changes nothing', async () => {
 		const ana = await person();
+		const rui = await person();
 		const ownerId = `${TEAM_OWNER_ID_PREFIX}${randomUUID()}`;
 		await db.insert(user).values({
 			id: ownerId,
@@ -194,13 +196,41 @@ describe('deleting your own account in the settings', () => {
 			.insert(teamMember)
 			.values({ teamId: t.id, userId: ana.id, role: 'admin', mountName: 'Equipa' });
 
+		// Alone in the team, nothing stops the deletion: the team goes with her.
+		expect((await ownDeletionPreview(ana)).refusals).toEqual([]);
+
+		await db
+			.insert(teamMember)
+			.values({ teamId: t.id, userId: rui.id, role: 'member', mountName: 'Equipa' });
 		expect((await ownDeletionPreview(ana)).refusals).toEqual(['last_admin']);
 		const answer = await post(ana, { email: ana.email, confirmed: 'yes' });
 		expect(answer).toMatchObject({ status: 409, data: { refused: ['last_admin'] } });
 		expect(await exists(ana.id)).toBe(true);
+		expect(await db.select().from(team).where(eq(team.id, t.id))).toHaveLength(1);
 	});
 
-	it('refuses an admin of the installation and an owner of folders others accepted', async () => {
+	it('counts the folders others accepted, and deletes them with the account', async () => {
+		const ana = await person();
+		const rui = await person();
+		const [f] = await db.insert(folder).values({ ownerId: ana.id, path: 'Shared' }).returning();
+		await db.insert(share).values({
+			folderId: f.id,
+			ownerId: ana.id,
+			granteeEmail: rui.email,
+			granteeId: rui.id,
+			access: 'write',
+			status: 'accepted',
+			mountName: 'Shared'
+		});
+		expect(await ownDeletionPreview(ana)).toMatchObject({ sharedFolders: 1, refusals: [] });
+		expect(await post(ana, { email: ana.email, confirmed: 'yes' })).toEqual({
+			location: '/account-deleted'
+		});
+		expect(await db.select().from(share).where(eq(share.folderId, f.id))).toEqual([]);
+		expect(await exists(rui.id)).toBe(true);
+	});
+
+	it('refuses an admin of the installation, and no longer for folders others accepted', async () => {
 		const ana = await person();
 		const rui = await person();
 		await db.insert(admin).values({ userId: ana.id, source: 'admin' });
@@ -218,7 +248,7 @@ describe('deleting your own account in the settings', () => {
 			const answer = await post(ana, { email: ana.email, confirmed: 'yes' });
 			expect(answer).toMatchObject({
 				status: 409,
-				data: { refused: ['instance_admin', 'shared_folders'] }
+				data: { refused: ['instance_admin'] }
 			});
 			expect(await exists(ana.id)).toBe(true);
 		} finally {

@@ -64,7 +64,7 @@
 	/** Each refusal, with what to do and where. */
 	function refusalOf(code: OwnDeletionRefusal): {
 		text: string;
-		link?: { route: '/settings/team' | '/settings/sharing' | '/settings/admin'; label: string };
+		link?: { route: '/settings/team' | '/settings/admin'; label: string };
 	} {
 		switch (code) {
 			case 'last_admin':
@@ -73,14 +73,6 @@
 					link: {
 						route: '/settings/team',
 						label: m.delete_refusal_open({ tab: m.settings_tab_team() })
-					}
-				};
-			case 'shared_folders':
-				return {
-					text: m.delete_refusal_shared_folders(),
-					link: {
-						route: '/settings/sharing',
-						label: m.delete_refusal_open({ tab: m.settings_tab_sharing() })
 					}
 				};
 			case 'instance_admin':
@@ -138,6 +130,13 @@
 		<div class="flex flex-col gap-3">
 			<h2 class="text-2xl">{m.delete_goes_title()}</h2>
 			<p class="text-lg text-ink-soft">{m.delete_goes_body()}</p>
+			{#if data.preview.sharedFolders > 0}
+				<p class="text-lg font-semibold" data-testid="delete-shared">
+					{data.preview.sharedFolders === 1
+						? m.delete_goes_shared_one()
+						: m.delete_goes_shared_many({ count: data.preview.sharedFolders })}
+				</p>
+			{/if}
 			<dl class="grid grid-cols-2 gap-4 sm:max-w-xl sm:grid-cols-3" data-testid="delete-counts">
 				<div class="flex flex-col gap-1">
 					<dt class="text-ink-soft">{m.admin_account_notes()}</dt>

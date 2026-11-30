@@ -13,6 +13,7 @@ import { writeNote } from '#lib/server/notes/workspace.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { enforce, RateLimitError } from '#lib/server/rate-limit/limiter.ts';
 import { sharedSkills, SKILLS_FOLDER, skillTemplate } from '#lib/server/skills/skills.ts';
+import { LEFT_BY_DELETION } from '../../../../scripts/account-deletion.ts';
 import {
 	cancelInvitation,
 	inviteMember,
@@ -117,6 +118,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 				id: e.id,
 				at: e.at,
 				kind: e.kind,
+				accountDeleted: e.details.reason === LEFT_BY_DELETION.reason,
 				actor: e.actorLabel,
 				system: e.actorId === null && e.actorLabel === null,
 				via: e.via,

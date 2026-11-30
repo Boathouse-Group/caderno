@@ -59,7 +59,7 @@ As ligações são cifradas (TLS) entre ti e a Cloudflare e entre a Cloudflare e
 - O endereço IP e o browser de uma sessão ficam guardados enquanto a sessão estiver aberta, e são apagados até 7 dias depois de ela terminar. As contagens de pedidos por endereço IP são apagadas ao fim de uma hora.
 - A atividade das ligações (as contagens diárias e as mudanças ao acesso) é apagada ao fim de 30 dias.
 - Os dados na PostHog: os eventos durante 1 ano e as gravações das sessões durante 30 dias. Se apagares a conta, estes dados ficam na PostHog sob o identificador pseudónimo até esse prazo acabar.
-- Para apagar a conta, usa "Apagar a minha conta" nas Definições, em "Os teus dados": a conta e tudo o que ela contém são apagados de imediato. Também podes escrever para privacy@caderno.io a partir do email da conta, e apagamo-los até 30 dias depois do pedido. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome; o registo de atividade da equipa, que guarda o teu nome e email para os administradores; e os dados na PostHog, até ao fim dos prazos acima. A Brevo guarda só os registos de envio dos emails que te enviámos, durante 1 mês. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois. Durante 30 dias guardamos um identificador irreversível da conta apagada, só para a voltar a apagar se tivermos de repor uma cópia de segurança.
+- Para apagar a conta, usa "Apagar a minha conta" nas Definições, em "Os teus dados": a conta e tudo o que ela contém são apagados de imediato. Também podes escrever para privacy@caderno.io a partir do email da conta, e apagamo-los até 30 dias depois do pedido. As pastas que partilhas desaparecem também para quem as aceitou. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome; o registo de atividade da equipa, que guarda o teu nome e email, e que saíste, para os administradores; e os dados na PostHog, até ao fim dos prazos acima. A Brevo guarda só os registos de envio dos emails que te enviámos, durante 1 mês. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois. Durante 30 dias guardamos um identificador irreversível da conta apagada, só para a voltar a apagar se tivermos de repor uma cópia de segurança.
 
 ## Os teus direitos
 
@@ -69,4 +69,4 @@ Podes pedir acesso, retificação, apagamento, portabilidade e limitação do tr
 
 Se mudarmos esta política de forma importante, avisamos por email antes de a mudança valer.
 
-Última atualização: 29 de novembro de 2026.
+Última atualização: 30 de novembro de 2026.

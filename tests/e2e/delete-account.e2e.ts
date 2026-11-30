@@ -8,7 +8,8 @@ import { ageSessions, confirmWithCode } from './helpers/recent-sign-in';
 /**
  * Deleting one's own account in the settings: the export offered first, what goes and what
  * stays, a recent sign-in, the email typed and a second question, then signed out on the
- * goodbye page with the account, its sessions and its tokens gone. And a case it refuses.
+ * goodbye page with the account, its sessions and its tokens gone. And a folder someone
+ * accepted, which goes with the account.
  */
 
 async function userId(email: string): Promise<string | null> {
@@ -164,7 +165,7 @@ test('without scripts the second question is a step of the page', async ({
 	}
 });
 
-test('a person whose folder someone accepted reads what to do first, and nothing is deleted', async ({
+test('a person whose folder someone accepted reads that it goes for them, and deletes it with the account', async ({
 	page
 }) => {
 	const stamp = Date.now();
@@ -186,12 +187,23 @@ test('a person whose folder someone accepted reads what to do first, and nothing
 	);
 
 	await page.goto('/settings/data/delete', { waitUntil: 'networkidle' });
-	const refused = page.getByTestId('delete-refused');
-	await expect(refused).toContainText('Stop sharing them first.');
-	await expect(refused.getByRole('link', { name: 'Open the Sharing tab' })).toHaveAttribute(
-		'href',
-		'/settings/sharing'
+	await expect(page.getByTestId('delete-what')).toContainText(
+		'Folders you share go for the people who accepted them too, with what they wrote there.'
 	);
-	await expect(page.getByTestId('delete-submit')).toHaveCount(0);
-	expect(await userId(email)).not.toBeNull();
+	await expect(page.getByTestId('delete-shared')).toHaveText(
+		'1 folder you share goes for the people who accepted it.'
+	);
+	await expect(page.getByTestId('delete-refused')).toHaveCount(0);
+
+	await page.getByTestId('delete-email').fill(email);
+	await page.getByTestId('delete-submit').click();
+	await page.getByTestId('confirm-dialog').getByRole('button', { name: 'Delete for good' }).click();
+	await expect(page).toHaveURL(/\/account-deleted$/);
+	expect(await userId(email)).toBeNull();
+	const shares = await sql<{ n: number }>(
+		'select count(*)::int as n from share where grantee_id = $1',
+		[guestId]
+	);
+	expect(shares[0].n).toBe(0);
+	expect(await userId(other)).not.toBeNull();
 });

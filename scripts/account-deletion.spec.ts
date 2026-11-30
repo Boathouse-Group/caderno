@@ -11,6 +11,7 @@ import {
 	adminAction,
 	billingProfile,
 	connection,
+	connectionFolder,
 	connectionUsage,
 	deletedAccount,
 	emailLog,
@@ -53,6 +54,7 @@ import {
 	planAccountDeletion,
 	planRedeletion,
 	redeleteFromHashes,
+	sharedFoldersLine,
 	TEAM_ACCOUNT_PREFIX
 } from './account-deletion.ts';
 
@@ -317,6 +319,9 @@ describe('deleting an account', () => {
 			versions: 2,
 			folders: 1,
 			sharesMade: 1,
+			sharedFolders: 0,
+			sharedPeople: 0,
+			othersFolderChoices: 0,
 			sharesReceived: 1,
 			declines: 1,
 			favourites: 1,
@@ -339,6 +344,10 @@ describe('deleting an account', () => {
 			teamMembership: 1,
 			teamInvitations: 1,
 			teamTrial: 1,
+			soloTeam: 0,
+			soloTeamNotes: 0,
+			soloTeamInvitations: 0,
+			soloTeamSubscription: 0,
 			suspension: 1,
 			signInLinks: 2,
 			requestCounters: 3,
@@ -347,6 +356,7 @@ describe('deleting an account', () => {
 		});
 		expect(plan.keeps).toEqual({
 			teamEvents: 2,
+			teamsLeft: 1,
 			versionsInOthersNotes: 1,
 			adminActions: 0,
 			deletionHash: 1
@@ -410,90 +420,299 @@ describe('deleting an account', () => {
 		expect(
 			await db.select().from(oauthClient).where(eq(oauthClient.clientId, anonymous))
 		).toHaveLength(1);
-		// The team stays, with its audit rows and their copied labels.
+		// The team stays, with its audit rows and their copied labels, and a row that Ana left.
 		const events = await db.select().from(teamEvent).where(eq(teamEvent.teamId, t.id));
-		expect(events).toHaveLength(2);
+		expect(events).toHaveLength(3);
 		expect(events.find((e) => e.kind === 'member_joined')).toMatchObject({
 			actorId: null,
 			actorLabel: `Ana <${email}>`
 		});
+		expect(events.find((e) => e.kind === 'member_left')).toMatchObject({
+			actorId: null,
+			actorLabel: `Ana <${email}>`,
+			subject: email,
+			via: null,
+			details: { reason: 'account deleted' }
+		});
 		expect(await db.select().from(teamMember).where(eq(teamMember.teamId, t.id))).toHaveLength(1);
+		// The second team, which only invited her, logs nothing.
+		expect(await db.select().from(teamEvent).where(eq(teamEvent.teamId, second.team.id))).toEqual(
+			[]
+		);
 	});
 
-	it('lets an admin go when the team keeps another admin', async () => {
-		const id = await createUser();
+	it('lets an admin go when the team keeps another admin, and logs that they left', async () => {
+		const id = await createUser('Ana');
+		const email = await emailOf(id);
 		const other = await createUser();
 		const { team: t } = await addTeam([
 			[id, 'admin'],
 			[other, 'admin']
 		]);
-		await deleteAccount(client, await emailOf(id));
+		await db.insert(teamEvent).values({
+			teamId: t.id,
+			kind: 'note_created',
+			actorId: id,
+			actorLabel: `Ana <${email}>`,
+			subject: 'Plan.md'
+		});
+		const plan = await planAccountDeletion(client, email);
+		expect(plan.refusals).toEqual([]);
+		expect(plan.keeps).toMatchObject({ teamEvents: 1, teamsLeft: 1 });
+		expect(plan.deletes.soloTeam).toBe(0);
+
+		await deleteAccount(client, email);
 		const left = await db.select().from(teamMember).where(eq(teamMember.teamId, t.id));
 		expect(left.map((m) => m.userId)).toEqual([other]);
+		const events = await db.select().from(teamEvent).where(eq(teamEvent.teamId, t.id));
+		// Her name and email stay in every row, with nothing pointing at the account.
+		expect(events.map((e) => [e.kind, e.actorId, e.actorLabel]).sort()).toEqual(
+			[
+				['member_left', null, `Ana <${email}>`],
+				['note_created', null, `Ana <${email}>`]
+			].sort()
+		);
+		expect(events.find((e) => e.kind === 'member_left')).toMatchObject({
+			subject: email,
+			details: { reason: 'account deleted' }
+		});
 	});
 
-	it('refuses the last admin of a team and changes nothing', async () => {
+	it('copies the bare email when the person has no name', async () => {
+		const id = await createUser(' ');
+		const email = await emailOf(id);
+		const { team: t } = await addTeam([
+			[await createUser(), 'admin'],
+			[id, 'member']
+		]);
+		await deleteAccount(client, email);
+		const [row] = await db.select().from(teamEvent).where(eq(teamEvent.teamId, t.id));
+		expect(row).toMatchObject({ kind: 'member_left', actorLabel: email, subject: email });
+	});
+
+	it('refuses the only admin of a team with other members and changes nothing', async () => {
 		const id = await createUser();
 		const other = await createUser();
-		await addTeam([
+		const { team: t, ownerId } = await addTeam([
 			[id, 'admin'],
 			[other, 'member']
 		]);
+		await addNote(ownerId, 'Team/Plan.md', false, id);
 		const email = await emailOf(id);
 		const plan = await planAccountDeletion(client, email);
 		expect(plan.refusals.map((r) => r.code)).toEqual(['last_admin']);
-		expect(plan.refusals[0].message).toContain('2 members');
+		expect(plan.refusals[0].message).toContain('which has 1 other member.');
+		expect(plan.deletes.soloTeam).toBe(0);
 
 		const err = await deleteAccount(client, email).catch((e: unknown) => e);
 		expect(err).toBeInstanceOf(AccountDeletionError);
 		expect((err as AccountDeletionError).code).toBe('refused');
 		expect((err as AccountDeletionError).plan?.refusals.map((r) => r.code)).toEqual(['last_admin']);
 		expect(await rowsOf(id)).toMatchObject({ users: 1, memberships: 1 });
+		expect(await db.select().from(team).where(eq(team.id, t.id))).toHaveLength(1);
+		expect(await db.select().from(teamMember).where(eq(teamMember.teamId, t.id))).toHaveLength(2);
+		expect(await db.select().from(teamEvent).where(eq(teamEvent.teamId, t.id))).toEqual([]);
+		expect((await rowsOf(ownerId)).notes).toBe(1);
 	});
 
-	it('refuses an account whose folder someone accepted, and allows it once declined', async () => {
+	it('deletes a team where the account is the only member, with its space, invitations and subscription', async () => {
 		const id = await createUser();
-		const other = await createUser();
+		const email = await emailOf(id);
+		const { team: t, ownerId, space } = await addTeam([[id, 'admin']]);
+		await addNote(ownerId, 'Team/Plan.md', false, id);
+		await addNote(ownerId, 'Team/Old.md', true, id);
+		await addFolder(ownerId, 'Team/Archive');
+		const invited = `guest-${randomUUID()}@example.test`;
+		await db.insert(teamInvitation).values({ teamId: t.id, email: invited, invitedBy: id });
+		await db.insert(teamEvent).values({ teamId: t.id, kind: 'team_created', actorId: id });
+		await db.insert(teamTrial).values({ userId: id, teamId: t.id });
+		await db.insert(subscription).values({
+			userId: ownerId,
+			plan: 'team',
+			interval: 'year',
+			status: 'active',
+			periodEnd: new Date(Date.now() + 300 * DAY)
+		});
+		await db.insert(billingProfile).values({ userId: ownerId, name: 'Equipa Lda', country: 'PT' });
+		await db.insert(emailLog).values({ userId: ownerId, emailId: 'D1T', key: 'D1T' });
+		// Someone else's team and notes stay.
+		const bystander = await createUser();
+		const theirs = await addTeam([[bystander, 'admin']]);
+		await addNote(theirs.ownerId, 'Team/Theirs.md', false, bystander);
+
+		const plan = await planAccountDeletion(client, email);
+		expect(plan.refusals).toEqual([]);
+		expect(plan.deletes).toMatchObject({
+			teamMembership: 1,
+			soloTeam: 1,
+			soloTeamNotes: 2,
+			soloTeamInvitations: 1,
+			soloTeamSubscription: 1
+		});
+		// The team's own log and the versions in its notes go with it, so nothing of them stays.
+		expect(plan.keeps).toMatchObject({ teamEvents: 0, teamsLeft: 0, versionsInOthersNotes: 0 });
+		expect(formatPlan(plan)).toMatch(/1 {2}team where the account is the only member/);
+
+		await deleteAccount(client, email);
+		expect((await rowsOf(id)).users).toBe(0);
+		expect(await rowsOf(ownerId)).toMatchObject({ users: 0, notes: 0, folders: 0, emails: 0 });
+		expect(await db.select().from(team).where(eq(team.id, t.id))).toEqual([]);
+		expect(await db.select().from(folder).where(eq(folder.id, space.id))).toEqual([]);
+		expect(await db.select().from(teamInvitation).where(eq(teamInvitation.teamId, t.id))).toEqual(
+			[]
+		);
+		expect(await db.select().from(teamEvent).where(eq(teamEvent.teamId, t.id))).toEqual([]);
+		expect(await db.select().from(subscription).where(eq(subscription.userId, ownerId))).toEqual(
+			[]
+		);
+		expect(
+			await db.select().from(billingProfile).where(eq(billingProfile.userId, ownerId))
+		).toEqual([]);
+		expect(await db.select().from(team).where(eq(team.id, theirs.team.id))).toHaveLength(1);
+		expect((await rowsOf(theirs.ownerId)).notes).toBe(1);
+	});
+
+	it('deletes the folders others accepted for them too, with what they wrote there and their folder choices', async () => {
+		const id = await createUser();
+		const email = await emailOf(id);
+		const [rui, bea, eva] = [await createUser(), await createUser(), await createUser()];
+		const shared = await addFolder(id, 'Shared');
+		const other = await addFolder(id, 'Family');
+		const written = await addNote(id, 'Shared/By Rui.md', false, rui);
+		await addNote(id, 'Family/List.md', false, bea);
+		const base = { ownerId: id, access: 'write' as const, status: 'accepted' as const };
+		await db.insert(share).values([
+			{
+				...base,
+				folderId: shared.id,
+				granteeEmail: await emailOf(rui),
+				granteeId: rui,
+				mountName: 'S'
+			},
+			{
+				...base,
+				folderId: shared.id,
+				granteeEmail: await emailOf(bea),
+				granteeId: bea,
+				mountName: 'S'
+			},
+			{
+				...base,
+				folderId: other.id,
+				granteeEmail: await emailOf(bea),
+				granteeId: bea,
+				mountName: 'F'
+			},
+			{
+				folderId: other.id,
+				ownerId: id,
+				access: 'read',
+				granteeEmail: await emailOf(eva),
+				granteeId: eva,
+				status: 'pending'
+			}
+		]);
+		// Rui's token sees only the shared folder and one of his own; he starred a note in it.
+		const ruisOwn = await addFolder(rui, 'Mine');
+		const ruisNote = await addNote(rui, 'Mine/Diary.md');
+		const [token] = await db
+			.insert(connection)
+			.values({
+				userId: rui,
+				name: 'Claude',
+				kind: 'api_token',
+				access: 'write',
+				allFolders: false
+			})
+			.returning();
+		await db.insert(connectionFolder).values([
+			{ connectionId: token.id, folderId: shared.id },
+			{ connectionId: token.id, folderId: ruisOwn.id }
+		]);
+		await db.insert(favourite).values([
+			{ userId: rui, noteId: written.id },
+			{ userId: rui, noteId: ruisNote.id }
+		]);
+
+		const plan = await planAccountDeletion(client, email);
+		expect(plan.refusals).toEqual([]);
+		expect(plan.deletes).toMatchObject({
+			sharedFolders: 2,
+			sharedPeople: 2,
+			sharesMade: 1,
+			othersFolderChoices: 1,
+			notes: 2
+		});
+		expect(formatPlan(plan)).toMatch(/2 {2}folders other people accepted/);
+		expect(formatPlan(plan)).toMatch(/2 {2}people who accepted those folders/);
+		expect(sharedFoldersLine({ folders: 2, people: 2 })).toBe(
+			'Deleting it also deletes 2 folders that 2 other people accepted, with what they wrote there.'
+		);
+		expect(sharedFoldersLine({ folders: 1, people: 1 })).toBe(
+			'Deleting it also deletes 1 folder that 1 other person accepted, with what they wrote there.'
+		);
+		expect(sharedFoldersLine({ folders: 0, people: 0 })).toBeNull();
+
+		await deleteAccount(client, email);
+		expect(await db.select().from(share).where(eq(share.ownerId, id))).toEqual([]);
+		expect(await db.select().from(note).where(eq(note.id, written.id))).toEqual([]);
+		expect(
+			await db.select().from(connectionFolder).where(eq(connectionFolder.connectionId, token.id))
+		).toEqual([{ connectionId: token.id, folderId: ruisOwn.id }]);
+		// Their own notebooks, tokens and favourites of their own notes are untouched.
+		expect(await db.select().from(connection).where(eq(connection.id, token.id))).toHaveLength(1);
+		expect(
+			(await db.select().from(favourite).where(eq(favourite.userId, rui))).map((f) => f.noteId)
+		).toEqual([ruisNote.id]);
+		for (const p of [rui, bea, eva]) expect((await rowsOf(p)).users).toBe(1);
+		expect(await rowsOf(rui)).toMatchObject({ notes: 1, folders: 1, connections: 1 });
+	});
+
+	it('deletes nothing when a later step fails, with a team of one and folders others accepted', async () => {
+		const id = await createUser();
+		const email = await emailOf(id);
+		const guest = await createUser();
 		const f = await addFolder(id, 'Shared');
-		await addNote(id, 'Shared/Note.md', false, other);
 		const [s] = await db
 			.insert(share)
 			.values({
 				folderId: f.id,
 				ownerId: id,
-				granteeEmail: await emailOf(other),
-				granteeId: other,
-				access: 'write',
+				granteeEmail: await emailOf(guest),
+				granteeId: guest,
+				access: 'read',
 				status: 'accepted',
 				mountName: 'Shared'
 			})
 			.returning();
-		const email = await emailOf(id);
-		const plan = await planAccountDeletion(client, email);
-		expect(plan.refusals.map((r) => r.code)).toEqual(['shared_folders']);
-		expect(plan.refusals[0].message).toContain('1 folder that 1 other person has accepted');
-		await expect(deleteAccount(client, email)).rejects.toThrow(AccountDeletionError);
+		const solo = await addTeam([[id, 'admin']]);
+		await addNote(solo.ownerId, 'Team/Plan.md', false, id);
+		const fail = { record: () => Promise.reject(new Error('log refused')) };
+
+		await expect(deleteAccount(client, email, fail)).rejects.toThrow('log refused');
+		expect((await rowsOf(id)).users).toBe(1);
 		expect(await db.select().from(share).where(eq(share.id, s.id))).toHaveLength(1);
+		expect(await db.select().from(folder).where(eq(folder.id, f.id))).toHaveLength(1);
+		expect(await db.select().from(team).where(eq(team.id, solo.team.id))).toHaveLength(1);
+		expect(await rowsOf(solo.ownerId)).toMatchObject({ users: 1, notes: 1 });
+		expect(
+			await db
+				.select()
+				.from(deletedAccount)
+				.where(eq(deletedAccount.idHash, deletedAccountHash(id)))
+		).toEqual([]);
 
-		await db.update(share).set({ status: 'declined', mountName: null }).where(eq(share.id, s.id));
-		await deleteAccount(client, email);
-		expect(await db.select().from(folder).where(eq(folder.id, f.id))).toEqual([]);
-	});
-
-	it('counts only the pending and declined shares as shares made, and still refuses the accepted ones', async () => {
-		const id = await createUser();
-		const [a, b, c] = [await createUser(), await createUser(), await createUser()];
-		const f = await addFolder(id, 'Shared');
-		await addNote(id, 'Shared/Note.md', false, a);
-		const base = { folderId: f.id, ownerId: id, access: 'read' as const };
-		await db.insert(share).values([
-			{ ...base, granteeEmail: await emailOf(a), granteeId: a, status: 'accepted', mountName: 'S' },
-			{ ...base, granteeEmail: await emailOf(b), granteeId: b, status: 'pending' },
-			{ ...base, granteeEmail: await emailOf(c), granteeId: c, status: 'declined' }
+		// A member who leaves a team: no "left" row, and still a member.
+		const member = await createUser();
+		const left = await addTeam([
+			[await createUser(), 'admin'],
+			[member, 'member']
 		]);
-		const plan = await planAccountDeletion(client, await emailOf(id));
-		expect(plan.deletes.sharesMade).toBe(2);
-		expect(plan.refusals.map((r) => r.code)).toEqual(['shared_folders']);
+		await expect(deleteAccount(client, await emailOf(member), fail)).rejects.toThrow('log refused');
+		expect(await db.select().from(teamEvent).where(eq(teamEvent.teamId, left.team.id))).toEqual([]);
+		expect(
+			await db.select().from(teamMember).where(eq(teamMember.teamId, left.team.id))
+		).toHaveLength(2);
 	});
 
 	it("refuses a team space's own account", async () => {

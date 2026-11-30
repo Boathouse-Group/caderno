@@ -5,8 +5,9 @@
  *
  * Without --delete it only shows what would be deleted, what stays and what needs a decision
  * first. With --delete it deletes, in one transaction, unless a case needs a decision (a team
- * space's own account, an admin of the installation, the last admin of a team, folders others
- * accepted): then nothing changes and it exits with code 1. Needs DATABASE_URL, or the
+ * space's own account, an admin of the installation, the only admin of a team with other
+ * members): then nothing changes and it exits with code 1. Folders other people accepted go
+ * with the account, and so does a team where it is the only member. Needs DATABASE_URL, or the
  * DB_HOST variables of the Compose install. See wiki/operations/hosted-service.md.
  *
  * After a backup restore, with the table of deleted accounts loaded back from before it:

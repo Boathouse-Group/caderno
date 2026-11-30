@@ -8,6 +8,8 @@ status: accepted
 
 Follows [decision 0081](0081-account-deletion-by-an-operator-script.md), whose open question "self-service deletion in the settings" it answers. Supersedes in part [decision 0081](0081-account-deletion-by-an-operator-script.md) and [decision 0089](0089-the-admin-tab-shows-counts-and-logs-every-action.md): the admin log no longer keeps the account's id after a deletion. Everything else in both stands.
 
+Partly superseded on 2026-11-30 by [decision 0119](0119-account-deletion-takes-shared-folders-and-a-team-of-one.md): the page no longer refuses folders other people accepted (it counts them), refuses the only admin of a team only while the team has other members, and says that the team's log keeps that the person left.
+
 ## Context
 
 The privacy policy promised deletion on request by email within 30 days, and only an admin (the Admin tab) or an operator (`scripts/delete-account.ts`) could do it. A person should not have to write to anyone to leave. The deletion's logic and its refusals were already decided and tested in `scripts/account-deletion.ts`. Checking that logic against the policy's "What stays" found rows that kept the email or the account's id after a deletion: an unused sign-in code (`verification`, identified by `sign-in-otp-<email>`), the admin log's rows about the account (by `target_user_id`, and the account id can be linked to the PostHog identifier, an HMAC of it), the sign-up allow list saved in the Admin tab, and the setup wizard's address in `instance.admin_email`.

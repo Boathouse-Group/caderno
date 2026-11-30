@@ -432,7 +432,7 @@
 							{#each admin.events as e (e.id)}
 								<li class="flex flex-col gap-1 px-2 py-3">
 									<span class="text-lg">
-										<span class="font-semibold">{teamEventText(e.kind)}</span>
+										<span class="font-semibold">{teamEventText(e.kind, e.accountDeleted)}</span>
 										{#if e.subject}<span class="break-all"> {e.subject}</span>{/if}
 									</span>
 									<span class="text-ink-muted">

@@ -7,6 +7,8 @@ import { TEAM_OWNER_ID_PREFIX } from '#lib/server/teams/state.ts';
 import {
 	AccountDeletionError,
 	deleteAccount,
+	sharedFoldersLine,
+	sharedFoldersOf,
 	type RefusalCode
 } from '../../../../scripts/account-deletion.ts';
 import { isAdmin, lockAdmins } from './admins.ts';
@@ -55,6 +57,11 @@ export interface AccountCard {
 	storageBytes: number;
 	connections: number;
 	sessions: number;
+	/**
+	 * How many folders other people accepted, and how many people, which a deletion takes
+	 * from them: the deletion script's line, operator text in English. Null when there are none.
+	 */
+	sharedFolders: string | null;
 }
 
 export async function accountCard(userId: string, now = new Date()): Promise<AccountCard | null> {
@@ -64,7 +71,7 @@ export async function accountCard(userId: string, now = new Date()): Promise<Acc
 		.from(user)
 		.where(eq(user.id, userId));
 	if (!row) return null;
-	const [plan, notes, bytes, connections, sessions, suspension, admin] = await Promise.all([
+	const [plan, notes, bytes, connections, sessions, suspension, admin, shared] = await Promise.all([
 		getPlan(userId, db, now),
 		countNotes(userId),
 		storedBytes(userId),
@@ -83,7 +90,8 @@ export async function accountCard(userId: string, now = new Date()): Promise<Acc
 			.from(userSuspension)
 			.where(eq(userSuspension.userId, userId))
 			.then(([r]) => r ?? null),
-		isAdmin(userId)
+		isAdmin(userId),
+		sharedFoldersOf(db.$client, userId)
 	]);
 	return {
 		...row,
@@ -101,7 +109,8 @@ export async function accountCard(userId: string, now = new Date()): Promise<Acc
 		notes,
 		storageBytes: bytes,
 		connections,
-		sessions
+		sessions,
+		sharedFolders: sharedFoldersLine(shared)
 	};
 }
 

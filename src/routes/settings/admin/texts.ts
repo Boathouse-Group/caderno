@@ -29,7 +29,6 @@ export function adminErrorText(code: string): string {
 		suspended: m.admin_error_suspended,
 		team_space: m.admin_refusal_team_space,
 		instance_admin: m.admin_refusal_instance_admin,
-		shared_folders: m.admin_refusal_shared_folders,
 		ambiguous: m.admin_refusal_ambiguous
 	};
 	return (texts[code] ?? m.admin_error_invalid)();

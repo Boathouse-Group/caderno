@@ -8,8 +8,10 @@ import {
 	admin,
 	adminAction,
 	connection,
+	folder,
 	note,
 	session,
+	share,
 	user,
 	userPlan,
 	userSuspension
@@ -330,6 +332,29 @@ describe('accounts', () => {
 		);
 		expect(err).toBeInstanceOf(AccountActionRefused);
 		expect((err as AccountActionRefused).codes).toEqual(['instance_admin']);
+	});
+
+	it('says how many folders and people a deletion takes from others, and then deletes them', async () => {
+		const boss = await createUser('Boss');
+		const person = await createUser('Person');
+		const guest = await createUser('Guest');
+		await onlyAdmins(boss);
+		expect((await accountCard(person))!.sharedFolders).toBeNull();
+		const [f] = await db.insert(folder).values({ ownerId: person, path: 'Shared' }).returning();
+		await db.insert(share).values({
+			folderId: f.id,
+			ownerId: person,
+			granteeEmail: await emailOf(guest),
+			granteeId: guest,
+			access: 'read',
+			status: 'accepted',
+			mountName: 'Shared'
+		});
+		expect((await accountCard(person))!.sharedFolders).toBe(
+			'Deleting it also deletes 1 folder that 1 other person accepted, with what they wrote there.'
+		);
+		await deleteAccountByAdmin(boss, person, await emailOf(person));
+		expect(await db.select().from(share).where(eq(share.folderId, f.id))).toEqual([]);
 	});
 });
 

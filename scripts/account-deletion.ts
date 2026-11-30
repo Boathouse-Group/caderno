@@ -18,6 +18,9 @@ export const DELETED = {
 	versions: 'versions of those notes',
 	folders: 'folders',
 	sharesMade: 'folder shares made (pending or declined)',
+	sharedFolders: 'folders other people accepted (they go for them too, with what they wrote there)',
+	sharedPeople: 'people who accepted those folders (no email is sent)',
+	othersFolderChoices: "folders chosen for other people's connections and tokens among those",
 	sharesReceived: 'folder shares received or addressed to the email',
 	declines: 'declines remembered for the email',
 	favourites: 'favourites',
@@ -40,6 +43,10 @@ export const DELETED = {
 	teamMembership: 'team membership',
 	teamInvitations: 'team invitations to the email',
 	teamTrial: 'team trial record',
+	soloTeam: 'team where the account is the only member, with its space',
+	soloTeamNotes: "notes in that team's space (the recycle bin included)",
+	soloTeamInvitations: 'invitations to that team',
+	soloTeamSubscription: "that team's simulated subscription",
 	suspension: 'suspension',
 	signInLinks: 'pending sign-in links and codes',
 	requestCounters: 'request counters with the email, the account id or a connection id in the key',
@@ -50,6 +57,7 @@ export const DELETED = {
 /** What stays, and why it is shown: it still names or came from the person. */
 export const KEPT = {
 	teamEvents: 'team audit log rows that name the person (decision 0028 keeps them)',
+	teamsLeft: 'teams the account leaves, each with a "member_left" row "account deleted" in its log',
 	versionsInOthersNotes: "versions the person wrote in other people's notes (author removed)",
 	adminActions: 'admin log rows about the account (kept without its id, as "a deleted account")',
 	deletionHash: 'a one-way hash of the account id, for 30 days, to delete it again after a restore'
@@ -59,7 +67,10 @@ export const KEPT = {
 export type DeletionActor =
 	{ actorId: string; by?: never } | { actorId: null; by: 'owner' | 'script' };
 
-export type RefusalCode = 'team_space' | 'instance_admin' | 'last_admin' | 'shared_folders';
+export type RefusalCode = 'team_space' | 'instance_admin' | 'last_admin';
+
+/** The detail of the "member_left" row a deletion writes in the log of each team it leaves. */
+export const LEFT_BY_DELETION = { reason: 'account deleted' } as const;
 
 export interface Refusal {
 	code: RefusalCode;
@@ -140,15 +151,55 @@ async function findAccount(
 	return rows[0];
 }
 
+/** The team the account is the only member of, which goes with it; null when there is none. */
+interface SoloTeam {
+	teamId: string;
+	/** The team space's own account, whose deletion takes the team and its space. */
+	ownerId: string;
+}
+
+async function soloTeamOf(sql: Sql, id: string): Promise<SoloTeam | null> {
+	const [row] = await sql<SoloTeam[]>`
+		select t.id as "teamId", t.owner_user_id as "ownerId"
+		from team_member m join team t on t.id = m.team_id
+		where m.user_id = ${id}
+			and (select count(*) from team_member a where a.team_id = t.id) = 1`;
+	return row ?? null;
+}
+
+/** The account's folders that other people accepted, and how many people accepted them. */
+export async function sharedFoldersOf(
+	sql: Sql,
+	id: string
+): Promise<{ folders: number; people: number }> {
+	const [row] = await sql<{ folders: number; people: number }[]>`
+		select count(distinct folder_id)::int as folders,
+			count(distinct coalesce(grantee_id, lower(grantee_email)))::int as people
+		from share where owner_id = ${id} and status = 'accepted'`;
+	return row;
+}
+
+/** One line for an operator about the accepted folders that go with the account, or null. */
+export function sharedFoldersLine({ folders, people }: { folders: number; people: number }) {
+	if (folders === 0) return null;
+	return `Deleting it also deletes ${folders} folder${folders === 1 ? '' : 's'} that ${people} other ${people === 1 ? 'person' : 'people'} accepted, with what they wrote there.`;
+}
+
 async function countsFor(
 	sql: Sql,
 	id: string,
 	email: string
 ): Promise<Pick<AccountDeletionPlan, 'deletes' | 'keeps'>> {
 	const em = normalizeEmail(email);
-	const [row] = await sql<
-		Record<Exclude<keyof typeof DELETED, 'allowList'> | keyof typeof KEPT, number>[]
-	>`
+	const solo = await soloTeamOf(sql, id);
+	const soloTeamId = solo?.teamId ?? null;
+	const soloOwnerId = solo?.ownerId ?? null;
+	const shared = await sharedFoldersOf(sql, id);
+	type Counted = Exclude<
+		keyof typeof DELETED,
+		'allowList' | 'sharedFolders' | 'sharedPeople' | 'soloTeam'
+	>;
+	const [row] = await sql<Record<Counted | keyof typeof KEPT, number>[]>`
 		select
 			(select count(*) from note where owner_id = ${id} and deleted_at is null)::int as "notes",
 			(select count(*) from note where owner_id = ${id} and deleted_at is not null)::int as "notesInBin",
@@ -156,6 +207,10 @@ async function countsFor(
 				where n.owner_id = ${id})::int as "versions",
 			(select count(*) from folder where owner_id = ${id})::int as "folders",
 			(select count(*) from share where owner_id = ${id} and status <> 'accepted')::int as "sharesMade",
+			(select count(*) from connection_folder cf
+				join connection c on c.id = cf.connection_id
+				join folder f on f.id = cf.folder_id
+				where f.owner_id = ${id} and c.user_id <> ${id})::int as "othersFolderChoices",
 			(select count(*) from share where owner_id <> ${id}
 				and (grantee_id = ${id} or lower(grantee_email) = ${em}))::int as "sharesReceived",
 			(select count(*) from share_decline where lower(grantee_email) = ${em})::int as "declines",
@@ -184,18 +239,31 @@ async function countsFor(
 			(select count(*) from team_member where user_id = ${id})::int as "teamMembership",
 			(select count(*) from team_invitation where lower(email) = ${em})::int as "teamInvitations",
 			(select count(*) from team_trial where user_id = ${id})::int as "teamTrial",
+			(select count(*) from note where owner_id = ${soloOwnerId})::int as "soloTeamNotes",
+			(select count(*) from team_invitation where team_id = ${soloTeamId})::int as "soloTeamInvitations",
+			(select count(*) from subscription where user_id = ${soloOwnerId})::int as "soloTeamSubscription",
 			(select count(*) from user_suspension where user_id = ${id})::int as "suspension",
 			(select count(*) from verification
 				where ${signInRowIsTheirs(sql, em)})::int as "signInLinks",
 			(select count(*) from rate_limit where ${counterKeyIsTheirs(sql, id, em)})::int as "requestCounters",
 			(select count(*) from instance where lower(admin_email) = ${em})::int as "setupAdminEmail",
-			(select count(*) from team_event where actor_id = ${id} or lower(subject) = ${em}
-				or position(${`<${em}>`} in lower(actor_label)) > 0)::int as "teamEvents",
+			(select count(*) from team_event where team_id is distinct from ${soloTeamId}
+				and (actor_id = ${id} or lower(subject) = ${em}
+					or position(${`<${em}>`} in lower(actor_label)) > 0))::int as "teamEvents",
+			(select count(*) from team_member where user_id = ${id}
+				and team_id is distinct from ${soloTeamId})::int as "teamsLeft",
 			(select count(*) from note_version v join note n on n.id = v.note_id
-				where v.actor_user_id = ${id} and n.owner_id <> ${id})::int as "versionsInOthersNotes",
+				where v.actor_user_id = ${id} and n.owner_id <> ${id}
+					and n.owner_id is distinct from ${soloOwnerId})::int as "versionsInOthersNotes",
 			(select count(*) from admin_action where target_user_id = ${id})::int as "adminActions",
 			1 as "deletionHash"`;
-	const counts = { ...row, allowList: (await savedAllowList(sql, em))?.has ? 1 : 0 };
+	const counts = {
+		...row,
+		sharedFolders: shared.folders,
+		sharedPeople: shared.people,
+		soloTeam: solo ? 1 : 0,
+		allowList: (await savedAllowList(sql, em))?.has ? 1 : 0
+	};
 	const deletes = {} as AccountDeletionPlan['deletes'];
 	for (const key of Object.keys(DELETED) as (keyof typeof DELETED)[]) deletes[key] = counts[key];
 	const keeps = {} as AccountDeletionPlan['keeps'];
@@ -268,25 +336,17 @@ async function refusalsFor(sql: Sql, id: string): Promise<Refusal[]> {
 				'This account is an admin of the installation. Remove it from the admins in the Admin tab first.'
 		});
 	}
-	const lastAdmin = await sql<{ name: string; members: number }[]>`
-		select t.name, (select count(*) from team_member a where a.team_id = t.id)::int as members
+	// A team of one goes with the account; with other members it keeps an admin.
+	const lastAdmin = await sql<{ name: string; others: number }[]>`
+		select t.name, (select count(*) from team_member a where a.team_id = t.id)::int - 1 as others
 		from team_member m join team t on t.id = m.team_id
 		where m.user_id = ${id} and m.role = 'admin'
-			and (select count(*) from team_member a where a.team_id = t.id and a.role = 'admin') <= 1`;
+			and (select count(*) from team_member a where a.team_id = t.id and a.role = 'admin') <= 1
+			and (select count(*) from team_member a where a.team_id = t.id) > 1`;
 	for (const t of lastAdmin) {
 		refusals.push({
 			code: 'last_admin',
-			message: `The account is the only admin of the team "${t.name}" (${t.members} member${t.members === 1 ? '' : 's'}). A team always keeps one admin.`
-		});
-	}
-	const [shared] = await sql<{ folders: number; people: number }[]>`
-		select count(distinct folder_id)::int as folders,
-			count(distinct coalesce(grantee_id, lower(grantee_email)))::int as people
-		from share where owner_id = ${id} and status = 'accepted'`;
-	if (shared.folders > 0) {
-		refusals.push({
-			code: 'shared_folders',
-			message: `The account owns ${shared.folders} folder${shared.folders === 1 ? '' : 's'} that ${shared.people} other ${shared.people === 1 ? 'person has' : 'people have'} accepted. Deleting it would delete those folders for them too, with the notes they wrote there.`
+			message: `The account is the only admin of the team "${t.name}", which has ${t.others} other member${t.others === 1 ? '' : 's'}. Make one of them an admin first.`
 		});
 	}
 	return refusals;
@@ -302,7 +362,7 @@ export async function planAccountDeletion(sql: Sql, email: string): Promise<Acco
 /**
  * Deletes the account of `email` and everything in it, in one transaction, or throws and
  * changes nothing. The account's row, its team and its shares are locked first, so nobody
- * becomes the last admin or accepts a share between the checks and the delete. `record`
+ * changes the team's members or roles, or accepts a share, between the checks and the delete. `record`
  * runs in the same transaction after the delete (the Admin tab writes its log row there).
  * `actor` is who the admin log names for the allow-list change; this script by default.
  * Every admin log row about the account, `record`'s included, then loses the account's id.
@@ -354,8 +414,22 @@ async function deleteInTransaction(
 	await tx`delete from team_invitation where lower(email) = ${em}`;
 	await tx`delete from verification where ${signInRowIsTheirs(tx, em)}`;
 	await tx`delete from rate_limit where ${counterKeyIsTheirs(tx, id, em)}`;
-	// Everything else references the account and goes with it (on delete cascade); versions
-	// in other people's notes and the team audit log keep their rows without the reference.
+	// A team of one goes with its space's own account: the space, its notes, its invitations,
+	// its audit log and its simulated subscription and billing all reference that account.
+	const solo = await soloTeamOf(tx, id);
+	if (solo) await tx`delete from "user" where id = ${solo.ownerId}`;
+	// Every other team logs that the person left, with the name and email copied in.
+	const [person] = await tx<{ name: string | null }[]>`select name from "user" where id = ${id}`;
+	const label = person.name?.trim() ? `${person.name.trim()} <${account.email}>` : account.email;
+	await tx`
+		insert into team_event (team_id, kind, actor_id, actor_label, subject, details)
+		select team_id, 'member_left', ${id}, ${label}, ${account.email},
+			${JSON.stringify(LEFT_BY_DELETION)}::jsonb
+		from team_member where user_id = ${id}`;
+	// Everything else references the account and goes with it (on delete cascade): the
+	// folders others accepted take their shares, the notes written there and the folder
+	// choices of their connections. Versions in other people's notes and the team audit log
+	// keep their rows without the reference.
 	await tx`delete from "user" where id = ${id}`;
 	await forgetInInstance(tx, em, actor);
 	if (opts.record) await opts.record(tx, plan);

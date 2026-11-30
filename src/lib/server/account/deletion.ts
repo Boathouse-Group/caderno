@@ -27,6 +27,8 @@ export interface OwnDeletionPreview {
 	notes: number;
 	folders: number;
 	connections: number;
+	/** Folders other people accepted, which go for them too. */
+	sharedFolders: number;
 	/** Rows of a team's audit log that name the person, kept for the team's admins. */
 	teamEvents: number;
 	refusals: OwnDeletionRefusal[];
@@ -37,6 +39,7 @@ function preview(plan: AccountDeletionPlan): OwnDeletionPreview {
 		notes: plan.deletes.notes + plan.deletes.notesInBin,
 		folders: plan.deletes.folders,
 		connections: plan.deletes.connections,
+		sharedFolders: plan.deletes.sharedFolders,
 		teamEvents: plan.keeps.teamEvents,
 		refusals: plan.refusals.map((r) => r.code)
 	};
@@ -52,7 +55,14 @@ export async function ownDeletionPreview(person: {
 		return preview(plan);
 	} catch (err) {
 		if (!(err instanceof AccountDeletionError) || err.code !== 'ambiguous') throw err;
-		return { notes: 0, folders: 0, connections: 0, teamEvents: 0, refusals: ['ambiguous'] };
+		return {
+			notes: 0,
+			folders: 0,
+			connections: 0,
+			sharedFolders: 0,
+			teamEvents: 0,
+			refusals: ['ambiguous']
+		};
 	}
 }
 

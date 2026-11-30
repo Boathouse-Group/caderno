@@ -77,8 +77,12 @@ const EVENT_TEXTS: Record<string, () => string> = {
 	audit_exported: m.team_event_audit_exported
 };
 
-/** What an audit event says, in the reader's language. */
-export function teamEventText(kind: string): string {
+/**
+ * What an audit event says, in the reader's language. A member who left because their
+ * account was deleted reads differently.
+ */
+export function teamEventText(kind: string, accountDeleted = false): string {
+	if (kind === 'member_left' && accountDeleted) return m.team_event_member_left_deleted();
 	return EVENT_TEXTS[kind]?.() ?? kind;
 }
 

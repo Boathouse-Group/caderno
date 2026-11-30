@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { prorationText } from './texts';
+import { prorationText, teamEventText } from './texts';
+
+describe('an audit event in words', () => {
+	it('says when a member left because their account was deleted', () => {
+		expect(teamEventText('member_left')).toBe('Left the team');
+		expect(teamEventText('member_left', true)).toBe('Left (account deleted)');
+		expect(teamEventText('member_removed', true)).toBe(teamEventText('member_removed'));
+	});
+});
 
 const base = { remainingDays: 12, periodDays: 30 };
 

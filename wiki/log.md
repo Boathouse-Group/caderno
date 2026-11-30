@@ -1454,3 +1454,13 @@ Decisions: [0118](decisions/0118-the-notes-view-refreshes-itself.md).
 Tests: `src/lib/server/notes/stamp.spec.ts` (new), `src/lib/notes/refresh.spec.ts` (new), `tests/e2e/notes-refresh.e2e.ts` (new).
 
 Pages: [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] decision | Account deletion takes shared folders and a team of one
+
+The owner's answers to [#26](https://github.com/Boathouse-Group/caderno/issues/26). Folders other people accepted go with the owner's account, as "Stop sharing" does, and the delete page counts them first (the Admin tab and the script also count the people); the refusal for them is gone. A team where the person is the only member goes with the account, its space, notes, invitations, log and simulated subscription in the same transaction; the only admin of a team that has other members is still refused, with a new text. Each team the person leaves gets a `member_left` row "account deleted", shown as "Left (account deleted)", and the log keeps the name and email. The privacy policy says both, dated 30 November 2026.
+
+Decisions: [0119](decisions/0119-account-deletion-takes-shared-folders-and-a-team-of-one.md); [0081](decisions/0081-account-deletion-by-an-operator-script.md) and [0104](decisions/0104-a-person-deletes-their-own-account-in-the-settings.md) partly superseded.
+
+Tests: `scripts/account-deletion.spec.ts`, `src/routes/settings/data/delete/delete-account.spec.ts`, `src/lib/server/admin/admin.spec.ts`, `src/routes/settings/team/texts.spec.ts`, `tests/e2e/delete-account.e2e.ts`.
+
+Pages: [teams](features/teams.md), [folder sharing](features/folder-sharing.md), [export and import](features/export-import.md), [admin tab](features/admin.md), [hosted service](operations/hosted-service.md).
