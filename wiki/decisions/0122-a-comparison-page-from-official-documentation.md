@@ -6,6 +6,8 @@ status: accepted
 
 # 0122 A comparison page from official documentation
 
+Partly superseded on 2026-11-30 by [decision 0123](0123-the-comparison-for-people-who-use-claude-or-chatgpt.md): the page is for people who use Claude or ChatGPT, "In Claude" and "In ChatGPT" replace the connector row, the sign-in row goes, the other products' cells carry marks, and a prices section comes from the hosted pricing file. The rest stands as decided here.
+
 Answers [#41](https://github.com/Boathouse-Group/caderno/issues/41). The sources, read on 2026-11-30, are in [the research file](../../raw/2026-11-30-comparison-research.md) and, for two claims checked later (sources N12 and O7), in [its addendum](../../raw/2026-11-30-comparison-research-addendum.md).
 
 ## Context

@@ -54,6 +54,13 @@
 	--color-danger: #b42318;
 	--color-danger-hover: #962015;
 	--color-danger-soft: #fdecea;
+	/*
+	 * The comparison's marks (`/comparar`): a tick, a bar and a cross, each with hidden text, so the
+	 * colour only adds to the shape. Each is at least 4.2:1 on white and on selection.
+	 */
+	--color-mark-same: #1a7f37;
+	--color-mark-partly: #9a6700;
+	--color-mark-no: #b42318;
 
 	--font-display: 'Fraunces Variable', ui-serif, Georgia, serif;
 	--font-sans: 'DM Sans Variable', ui-sans-serif, system-ui, sans-serif;

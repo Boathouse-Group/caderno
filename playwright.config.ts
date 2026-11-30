@@ -29,7 +29,12 @@ const providersURL = `http://localhost:${testProvider.appPort}`;
  * PostHog, which only the second app has, sending to a fake PostHog (fake-posthog.ts).
  */
 const analyticsTests = '**/analytics-on.e2e.ts';
-const providerTests = ['**/sign-in-provider.e2e.ts', '**/team-checkout-off.e2e.ts', analyticsTests];
+const providerTests = [
+	'**/sign-in-provider.e2e.ts',
+	'**/team-checkout-off.e2e.ts',
+	'**/comparison-without-prices.e2e.ts',
+	analyticsTests
+];
 
 /**
  * Both apps share the database, so the rate limits too, and every test signs in from the same
@@ -88,6 +93,8 @@ export default defineConfig({
 				ORIGIN: baseURL,
 				RATE_LIMITS: e2eRateLimits,
 				PLANS_CONFIG: 'config/plans.e2e.json',
+				// The placeholder amounts, whatever pricing file the developer's environment names.
+				PRICING_CONFIG: 'config/pricing.example.json',
 				VITE_CACHE_DIR: 'node_modules/.vite-e2e'
 			}
 		},
@@ -126,6 +133,8 @@ export default defineConfig({
 				RATE_LIMITS: e2eRateLimits,
 				// The hosted service before it opens: the team plan cannot be bought, so no trial either.
 				PLANS_CONFIG: 'config/plans.e2e-providers.json',
+				// No pricing file: the comparison shows no prices section.
+				PRICING_CONFIG: '',
 				// The main app sends the timed emails.
 				EMAIL_SCHEDULER: 'off',
 				// PostHog on, to the fake one; the main app has no key, so it loads no PostHog code.

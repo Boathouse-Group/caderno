@@ -107,7 +107,10 @@
 		{ token: 'line-strong', swatch: 'bg-line-strong' },
 		{ token: 'danger', swatch: 'bg-danger' },
 		{ token: 'danger-hover', swatch: 'bg-danger-hover' },
-		{ token: 'danger-soft', swatch: 'bg-danger-soft' }
+		{ token: 'danger-soft', swatch: 'bg-danger-soft' },
+		{ token: 'mark-same', swatch: 'bg-mark-same' },
+		{ token: 'mark-partly', swatch: 'bg-mark-partly' },
+		{ token: 'mark-no', swatch: 'bg-mark-no' }
 	];
 
 	let access = $state('write');

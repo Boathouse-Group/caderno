@@ -287,7 +287,7 @@ export const variables = defineEnvVars({
 	},
 	PRICING_CONFIG: {
 		description:
-			'Optional JSON file with the public prices: a currency and, per plan, the amounts of a month and a year and whether they include VAT (see config/pricing.example.json). Without it the pricing page shows the plans without prices.',
+			"Optional JSON file with the public prices: a currency and, per plan, the amounts of a month and a year and whether they include VAT, and optionally the other products' prices for the comparison page under `comparison` (see config/pricing.example.json). Without it the pricing page shows the plans without prices, and the comparison page has no prices section.",
 		schema: optionalString
 	},
 	CONTACT_EMAIL: {

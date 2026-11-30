@@ -1,8 +1,28 @@
 {
-	"$comment": "Structure only: the amounts are placeholders (0), not prices. The hosted service keeps its real prices outside this repository and points PRICING_CONFIG at them. month and year are the amounts of one month and one year; for team, of one person (one seat). vatIncluded is optional. The team minimum of seats and the trial live under teams in PLANS_CONFIG.",
+	"$comment": "Structure only: the amounts are placeholders (0), not prices, and checkedOn is a placeholder date. The hosted service keeps its real prices outside this repository and points PRICING_CONFIG at them. month and year are the amounts of one month and one year; for team, of one person (one seat). vatIncluded is optional. The team minimum of seats and the trial live under teams in PLANS_CONFIG. comparison is optional and holds the other products' public prices for /comparar, as read on checkedOn; each product keeps the currency its own pricing page showed. Leave vatIncluded out when the product's page does not state it. Without comparison, /comparar shows no prices.",
 	"currency": "EUR",
 	"plans": {
 		"personal": { "month": 0, "year": 0, "vatIncluded": true },
 		"team": { "month": 0, "year": 0, "vatIncluded": false }
+	},
+	"comparison": {
+		"checkedOn": "2026-01-01",
+		"products": {
+			"notion": {
+				"currency": "EUR",
+				"entry": { "plan": "Plus", "month": 0, "year": 0 },
+				"free": { "blocks": 0, "uploadMb": 0, "historyDays": 0 }
+			},
+			"onenote": {
+				"currency": "EUR",
+				"entry": { "plan": "Microsoft 365 Basic", "month": 0, "year": 0 },
+				"free": { "storageGb": 0 }
+			},
+			"obsidian": {
+				"currency": "USD",
+				"entry": { "plan": "Sync Standard", "month": 0, "year": 0, "addOn": true },
+				"free": { "historyDays": 0 }
+			}
+		}
 	}
 }

@@ -1,8 +1,9 @@
 /**
  * The sources of the comparison page (`/comparar`), as recorded in
- * `raw/2026-11-30-comparison-research.md` and its addendum (N12, O7). Titles are the pages' own, in their language; a page
- * the research names without a title shows its address. The app's own facts link to the public
- * wiki pages they come from.
+ * `raw/2026-11-30-comparison-research.md`, its addendum and
+ * `raw/2026-11-30-comparison-research-rework.md`. Titles are the pages' own, in their language; a
+ * page the research names without a title shows its address. The app's own facts link to the
+ * public wiki pages they come from. The page lists only the sources its cells cite.
  */
 
 /** The day every source was read, as `YYYY-MM-DD`. */
@@ -12,12 +13,27 @@ export const COMPARISON_CHECKED = '2026-11-30';
 export const COMPARED = ['app', 'notion', 'onenote', 'obsidian'] as const;
 export type Compared = (typeof COMPARED)[number];
 
-/** The other products' names, shown in text only. */
-export const PRODUCT_NAMES: Record<Exclude<Compared, 'app'>, string> = {
+/** The sources of the prices section's figures: they show the date the prices were read. */
+export const PRICE_SOURCES: ReadonlySet<string> = new Set(['N18', 'M14', 'M15', 'O7', 'O8']);
+
+/** The groups of the sources list: the products, then the assistants the page names. */
+export const SOURCE_GROUPS = [...COMPARED, 'claude', 'chatgpt'] as const;
+export type SourceGroup = (typeof SOURCE_GROUPS)[number];
+
+/** The other products' and the assistants' names, shown in text only. */
+export const PRODUCT_NAMES: Record<Exclude<SourceGroup, 'app'>, string> = {
 	notion: 'Notion',
 	onenote: 'OneNote',
-	obsidian: 'Obsidian'
+	obsidian: 'Obsidian',
+	claude: 'Claude',
+	chatgpt: 'ChatGPT'
 };
+
+/**
+ * How a product's cell compares with the app's on its row: the same, partly, or not at all (or
+ * not in the product's official documentation). The app's own cells have none.
+ */
+export type Mark = 'same' | 'partly' | 'no';
 
 export interface SourceLink {
 	url: string;
@@ -34,225 +50,280 @@ const WIKI = 'https://github.com/Boathouse-Group/caderno/blob/main/wiki/features
 
 const wiki = (page: string, title: string): SourceLink => ({ url: `${WIKI}/${page}.md`, title });
 
-const NOTION_MCP: SourceLink = {
-	url: 'https://developers.notion.com/guides/mcp/get-started-with-mcp',
-	title: 'Connect to Notion MCP'
-};
+const link = (url: string, title: string | null): SourceLink => ({ url, title });
 
-const OBSIDIAN_CONNECTORS: SourceLink = {
-	url: 'https://obsidian.md/help/connectors',
-	title: 'Connectors'
-};
+const NOTION_MCP = link(
+	'https://developers.notion.com/guides/mcp/get-started-with-mcp',
+	'Connect to Notion MCP'
+);
 
-/** Every footnote of the page, grouped by product in the order of the columns. */
-export const SOURCES: Record<Compared, Source[]> = {
+const OBSIDIAN_CONNECTORS = link('https://obsidian.md/help/connectors', 'Connectors');
+
+/** Every footnote the page can show, grouped in the order of SOURCE_GROUPS. */
+export const SOURCES: Record<SourceGroup, Source[]> = {
 	app: [
 		{ id: 'C1', links: [wiki('mcp-connector', 'MCP connector')] },
-		{
-			id: 'C2',
-			links: [
-				wiki('connections-and-oauth', 'Connections and OAuth'),
-				wiki('api-tokens', 'API tokens')
-			]
-		},
 		{ id: 'C3', links: [wiki('versions-and-activity', 'Versions and activity')] },
 		{ id: 'C4', links: [wiki('connections-and-oauth', 'Connections and OAuth')] },
 		{
 			id: 'C5',
 			links: [wiki('private-folders-and-protected-notes', 'Private folders and protected notes')]
 		},
-		{ id: 'C6', links: [wiki('skills', 'Skills')] }
+		{ id: 'C6', links: [wiki('skills', 'Skills')] },
+		{ id: 'C7', links: [wiki('onboarding', 'Onboarding')] },
+		{ id: 'C8', links: [wiki('skills', 'Skills'), wiki('mcp-connector', 'MCP connector')] }
 	],
 	notion: [
-		{ id: 'N1', links: [NOTION_MCP] },
 		{
 			id: 'N2',
 			links: [
-				{
-					url: 'https://www.notion.com/help/notion-mcp',
-					title: 'Connect AI tools to your workspace with Notion MCP'
-				}
+				link(
+					'https://www.notion.com/help/notion-mcp',
+					'Connect AI tools to your workspace with Notion MCP'
+				)
 			]
 		},
 		{
 			id: 'N3',
 			links: [
-				{
-					url: 'https://www.notion.com/help/duplicate-delete-and-restore-content',
-					title: 'Delete & restore content in Notion'
-				}
+				link(
+					'https://www.notion.com/help/duplicate-delete-and-restore-content',
+					'Delete & restore content in Notion'
+				)
 			]
 		},
 		{
 			id: 'N4',
 			links: [
-				{
-					url: 'https://developers.notion.com/guides/mcp/tools-faqs.md',
-					title: 'Notion MCP tool FAQs'
-				}
-			]
-		},
-		{
-			id: 'N5',
-			links: [
-				{
-					url: 'https://developers.notion.com/guides/mcp/tools-search-reference.md',
-					title: 'Search and read information, technical reference'
-				}
+				link('https://developers.notion.com/guides/mcp/tools-faqs.md', 'Notion MCP tool FAQs')
 			]
 		},
 		{ id: 'N6', links: [NOTION_MCP] },
 		{
 			id: 'N7',
 			links: [
-				{
-					url: 'https://www.notion.com/help/use-notion-pages-in-chatgpt',
-					title: 'Use Notion pages in ChatGPT & Claude'
-				}
+				link(
+					'https://www.notion.com/help/use-notion-pages-in-chatgpt',
+					'Use Notion pages in ChatGPT & Claude'
+				)
 			]
 		},
 		{
 			id: 'N8',
-			links: [{ url: 'https://developers.notion.com/reference/patch-page', title: 'Update page' }]
-		},
-		{
-			id: 'N9',
-			links: [
-				{
-					url: 'https://developers.notion.com/guides/mcp/notion-skills.md',
-					title: 'Use Notion Skills with MCP'
-				}
-			]
-		},
-		{
-			id: 'N10',
-			links: [
-				{
-					url: 'https://developers.notion.com/prompts/setup.md',
-					title: 'Set up Notion for your agent'
-				}
-			]
+			links: [link('https://developers.notion.com/reference/patch-page', 'Update page')]
 		},
 		{
 			id: 'N11',
 			links: [
-				{
-					url: 'https://developers.notion.com/guides/mcp/mcp-security-best-practices.md',
-					title: 'Security best practices'
-				}
+				link(
+					'https://developers.notion.com/guides/mcp/mcp-security-best-practices.md',
+					'Security best practices'
+				)
 			]
 		},
-		{ id: 'N12', links: [NOTION_MCP] }
+		{
+			id: 'N13',
+			links: [link('https://claude.com/marketplace/connectors/notion', 'Notion connector')]
+		},
+		{ id: 'N14', links: [NOTION_MCP] },
+		{
+			id: 'N15',
+			links: [
+				link(
+					'https://help.openai.com/en/articles/12532955-notion-app-and-setup-in-chatgpt',
+					'Notion app and setup in ChatGPT'
+				)
+			]
+		},
+		{
+			id: 'N16',
+			links: [
+				link('https://www.notion.com/help/skills-for-notion-agent', 'Skills for Notion Agent')
+			]
+		},
+		{
+			id: 'N17',
+			links: [link('https://claude.com/plugins/notion', 'Notion | Claude by Anthropic')]
+		},
+		{
+			id: 'N18',
+			links: [
+				link(
+					'https://www.notion.com/pricing',
+					'Notion Pricing Plans: Free, Plus, Business, & Enterprise.'
+				)
+			]
+		},
+		{
+			id: 'N19',
+			links: [
+				link(
+					'https://www.notion.com/help/understanding-block-usage',
+					'Understanding block usage in Notion'
+				)
+			]
+		}
 	],
 	onenote: [
 		{
-			id: 'M1',
-			links: [
-				{
-					url: 'https://learn.microsoft.com/en-us/microsoft-agent-365/tooling-servers-overview',
-					title: 'Understand MCP server options in Agent 365'
-				}
-			]
-		},
-		{
-			id: 'M3',
-			links: [
-				{
-					url: 'https://learn.microsoft.com/en-us/graph/api/resources/onenote-api-overview',
-					title: 'Use the OneNote REST API'
-				}
-			]
-		},
-		{
-			id: 'M4',
-			links: [
-				{
-					url: 'https://learn.microsoft.com/en-us/graph/permissions-reference',
-					title: 'Microsoft Graph permissions reference'
-				}
-			]
-		},
-		{
 			id: 'M5',
 			links: [
-				{
-					url: 'https://support.microsoft.com/en-us/onenote/onenote-for-web-help-and-learning/differences-between-using-a-notebook-in-the-browser-and-in-onenote',
-					title: 'Differences between using a notebook in the browser and in OneNote'
-				}
+				link(
+					'https://support.microsoft.com/en-us/onenote/onenote-for-web-help-and-learning/differences-between-using-a-notebook-in-the-browser-and-in-onenote',
+					'Differences between using a notebook in the browser and in OneNote'
+				)
 			]
 		},
 		{
 			id: 'M6',
 			links: [
-				{
-					url: 'https://support.microsoft.com/en-us/office/show-authors-in-a-shared-notebook-in-onenote-for-windows-b6a043bd-e46b-4d50-9e96-b6df1b0ce569',
-					title: 'Show authors in a shared notebook in OneNote for Windows'
-				}
-			]
-		},
-		{
-			id: 'M7',
-			links: [
-				{
-					url: 'https://learn.microsoft.com/en-us/graph/api/resources/onenotepage',
-					title: 'onenotePage resource type'
-				}
+				link(
+					'https://support.microsoft.com/en-us/office/show-authors-in-a-shared-notebook-in-onenote-for-windows-b6a043bd-e46b-4d50-9e96-b6df1b0ce569',
+					'Show authors in a shared notebook in OneNote for Windows'
+				)
 			]
 		},
 		{
 			id: 'M8',
 			links: [
-				{
-					url: 'https://support.microsoft.com/en-us/onenote/onenote-help-and-learning/protect-your-notes-with-a-password',
-					title: 'Protect your notes with a password'
-				}
+				link(
+					'https://support.microsoft.com/en-us/onenote/onenote-help-and-learning/protect-your-notes-with-a-password',
+					'Protect your notes with a password'
+				)
 			]
 		},
 		{
 			id: 'M9',
 			links: [
-				{
-					url: 'https://support.microsoft.com/en-us/onenote/onenote-help-and-learning/how-to-share-a-onenote-notebook',
-					title: 'How to share a OneNote notebook'
-				}
+				link(
+					'https://support.microsoft.com/en-us/onenote/onenote-help-and-learning/how-to-share-a-onenote-notebook',
+					'How to share a OneNote notebook'
+				)
 			]
 		},
 		{
 			id: 'M10',
 			links: [
-				{
-					url: 'https://support.microsoft.com/en-us/microsoft-365-copilot/provide-custom-instructions-for-your-microsoft-365-copilot-notebook',
-					title: 'Provide custom instructions for your Microsoft Copilot Notebook'
-				},
-				{
-					url: 'https://support.microsoft.com/en-us/microsoft-365-copilot/compare-microsoft-365-copilot-notebooks-and-microsoft-onenote-notebooks',
-					title: null
-				}
+				link(
+					'https://support.microsoft.com/en-us/microsoft-365-copilot/provide-custom-instructions-for-your-microsoft-365-copilot-notebook',
+					'Provide custom instructions for your Microsoft Copilot Notebook'
+				),
+				link(
+					'https://support.microsoft.com/en-us/microsoft-365-copilot/compare-microsoft-365-copilot-notebooks-and-microsoft-onenote-notebooks',
+					null
+				)
+			]
+		},
+		{
+			id: 'M11',
+			links: [link('https://support.claude.com/en/articles/15183774', 'Connect to Microsoft 365')]
+		},
+		{
+			id: 'M12',
+			links: [
+				link(
+					'https://help.openai.com/en/articles/20001511-using-onenote-in-chatgpt-and-codex',
+					'Using OneNote in ChatGPT and Codex'
+				)
+			]
+		},
+		{
+			id: 'M13',
+			links: [
+				link(
+					'https://support.microsoft.com/en-us/topic/a624e692-b78b-4c09-b07f-46181958118f',
+					"What's the difference between the OneNote versions?"
+				)
+			]
+		},
+		{
+			id: 'M14',
+			links: [
+				link(
+					'https://www.microsoft.com/pt-pt/microsoft-365/buy/compare-all-microsoft-365-products',
+					'Comparar Todos os Planos e Preços do Microsoft 365 (anteriormente, Office 365)'
+				),
+				link(
+					'https://www.microsoft.com/en-us/microsoft-365/buy/compare-all-microsoft-365-products',
+					'Compare Microsoft 365 Plans & Pricing (Formerly Office 365)'
+				)
+			]
+		},
+		{
+			id: 'M15',
+			links: [
+				link(
+					'https://www.microsoft.com/pt-pt/microsoft-365/basic',
+					'Guia de Utilizador do Microsoft 365 para Utilizadores Individuais'
+				),
+				link('https://www.microsoft.com/en-us/microsoft-365/basic', null)
 			]
 		}
 	],
 	obsidian: [
 		{ id: 'O1', links: [OBSIDIAN_CONNECTORS] },
-		{ id: 'O2', links: [{ url: 'https://obsidian.md/help/cli', title: 'Obsidian CLI' }] },
+		{ id: 'O2', links: [link('https://obsidian.md/help/cli', 'Obsidian CLI')] },
 		{
 			id: 'O3',
-			links: [{ url: 'https://obsidian.md/help/sync/version-history', title: 'Version history' }]
+			links: [link('https://obsidian.md/help/sync/version-history', 'Version history')]
 		},
 		{
 			id: 'O4',
-			links: [{ url: 'https://obsidian.md/help/plugins/file-recovery', title: 'File recovery' }]
-		},
-		{
-			id: 'O5',
-			links: [
-				{
-					url: 'https://obsidian.md/help/sync/collaborate',
-					title: 'Collaborate on a shared vault'
-				}
-			]
+			links: [link('https://obsidian.md/help/plugins/file-recovery', 'File recovery')]
 		},
 		{ id: 'O6', links: [OBSIDIAN_CONNECTORS] },
-		{ id: 'O7', links: [{ url: 'https://obsidian.md/pricing', title: 'Pricing - Obsidian' }] }
+		{ id: 'O7', links: [link('https://obsidian.md/pricing', 'Pricing - Obsidian')] },
+		{ id: 'O8', links: [link('https://obsidian.md/sync', 'Obsidian Sync')] }
+	],
+	claude: [
+		{
+			id: 'A1',
+			links: [
+				link(
+					'https://support.claude.com/en/articles/11176164-use-connectors',
+					"Use connectors to extend Claude's capabilities"
+				)
+			]
+		},
+		{
+			id: 'A2',
+			links: [
+				link(
+					'https://support.claude.com/en/articles/11175166',
+					'Get started with custom connectors using remote MCP'
+				)
+			]
+		},
+		{ id: 'A3', links: [link('https://claude.com/docs/plugins/overview', 'Plugins')] },
+		{
+			id: 'A4',
+			links: [
+				link(
+					'https://support.claude.com/en/articles/13837440-use-plugins-in-claude-cowork',
+					'Use plugins in Claude'
+				)
+			]
+		}
+	],
+	chatgpt: [
+		{
+			id: 'G2',
+			links: [
+				link(
+					'https://help.openai.com/en/articles/20001256-plugins-in-chatgpt-and-codex',
+					'Plugins in ChatGPT'
+				)
+			]
+		},
+		{
+			id: 'G3',
+			links: [
+				link(
+					'https://help.openai.com/en/articles/12584461-developer-mode-and-full-mcp-apps-in-chatgpt',
+					'Connecting custom MCP servers in ChatGPT'
+				)
+			]
+		}
 	]
 };
 

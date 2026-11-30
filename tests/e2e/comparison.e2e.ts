@@ -5,8 +5,10 @@ import { usableWidth } from './helpers/layout';
 
 /**
  * The comparison page (`/comparar`) on the hosted service: both languages, the footer link and
- * the sitemap, the cards on a phone and the table from 1024 px, every footnote marker pointing
- * at its source, and axe. See wiki/features/public-site.md.
+ * the sitemap, the cards on a phone and the table from 1024 px, the marks and their legend, the
+ * prices section from the placeholder pricing file (config/pricing.example.json, set in
+ * playwright.config.ts), every footnote marker pointing at its source, and axe. The page without
+ * a pricing file is in comparison-without-prices.e2e.ts. See wiki/features/public-site.md.
  */
 
 const LANGUAGES = [
@@ -19,10 +21,20 @@ const LANGUAGES = [
 			'You and your assistant on the same notes',
 			'Built-in skills'
 		],
+		prices: 'Prices and free plans',
 		sources: 'Sources',
 		link: 'Comparison',
-		marker: /^Source [CNMO]\d+$/,
-		read: 'Read on 30 November 2026.'
+		marker: /^Source [CNMOAG]\d+$/,
+		read: 'Read on 30 November 2026.',
+		readPrices: 'Read on 1 January 2026.',
+		vatApp: 'VAT included',
+		storageApp: 'Up to 30 notes. 5 more notes for each friend who joins, up to 40',
+		rows: ['In Claude', 'In ChatGPT', 'What the assistant can do'],
+		marks: { same: /^Same as .+\.$/, partly: 'Partly.', no: 'No.' },
+		legend: /^\s*Works like .+ for this line\.$/,
+		checkedOn: '1 January 2026',
+		month: ['€0 a month', '€0 a month', '€0 a month', '$0 a month'],
+		vatUnstated: 'The page does not say whether VAT is included.'
 	},
 	{
 		locale: 'pt-pt',
@@ -33,11 +45,34 @@ const LANGUAGES = [
 			'Tu e o teu assistente nas mesmas notas',
 			'Skills incluídas'
 		],
+		prices: 'Preços e planos gratuitos',
 		sources: 'Fontes',
 		link: 'Comparação',
-		marker: /^Fonte [CNMO]\d+$/,
-		read: 'Lido a 30 de novembro de 2026.'
+		marker: /^Fonte [CNMOAG]\d+$/,
+		read: 'Lido a 30 de novembro de 2026.',
+		readPrices: 'Lido a 1 de janeiro de 2026.',
+		vatApp: 'IVA incluído',
+		storageApp: 'Até 30 notas. Mais 5 notas por cada amigo que entra, até 40',
+		rows: ['No Claude', 'No ChatGPT', 'O que o assistente pode fazer'],
+		marks: { same: /^Igual ao .+\.$/, partly: 'Em parte.', no: 'Não.' },
+		legend: /^\s*Funciona como o .+ nesta linha\.$/,
+		checkedOn: '1 de janeiro de 2026',
+		month: ['0 € por mês', '0 € por mês', '0 € por mês', '0 US$ por mês'],
+		vatUnstated: 'A página não diz se o IVA está incluído.'
 	}
+] as const;
+
+/** The marks of the other products' cells, row by row, in the order of the page. */
+const MARKS = [
+	['same', 'no', 'no'],
+	['same', 'same', 'no'],
+	['same', 'partly', 'partly'],
+	['same', 'partly', 'partly'],
+	['no', 'no', 'no'],
+	['no', 'partly', 'no'],
+	['no', 'no', 'no'],
+	['partly', 'no', 'partly'],
+	['same', 'no', 'no']
 ] as const;
 
 const OTHERS = ['Notion', 'OneNote', 'Obsidian'];
@@ -46,6 +81,12 @@ const WIDTHS = [
 	{ width: 390, height: 844 },
 	{ width: 1440, height: 900 }
 ];
+
+/** A cell's text at its start, before its footnote markers; any space matches a no-break one. */
+function markerless(text: string): RegExp {
+	const escaped = text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+	return new RegExp(`^\\s*${escaped}`);
+}
 
 async function inLanguage(page: Page, locale: string, baseURL: string): Promise<void> {
 	await page.context().addCookies([{ name: 'PARAGLIDE_LOCALE', value: locale, url: baseURL }]);
@@ -64,17 +105,61 @@ for (const language of LANGUAGES) {
 		// The page's own sections; the footer's column titles are headings too.
 		await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText([
 			...language.topics,
+			language.prices,
 			language.sources
 		]);
 		await expect(page.getByTestId('compare-row')).toHaveCount(9);
-
 		// Each card lists the four products, the app first.
 		const rows = page.getByTestId('compare-row');
+		for (const [i, label] of language.rows.entries()) {
+			await expect(rows.nth(i).getByRole('heading', { level: 3 })).toHaveText(label);
+		}
 		const appName = (await rows.first().locator('dt').first().textContent())!.trim();
 		expect(OTHERS).not.toContain(appName);
 		for (let i = 0; i < 9; i++) {
 			await expect(rows.nth(i).locator('dt')).toHaveText([appName, ...OTHERS]);
 		}
+
+		// The legend, above the first table, shows the three marks with their meaning.
+		const legend = page.getByTestId('compare-legend');
+		await expect(legend.locator('li')).toHaveCount(3);
+		await expect(legend.locator('li').first()).toHaveText(language.legend);
+		await expect(legend.locator('svg[aria-hidden="true"]')).toHaveCount(3);
+		const legendBox = await legend.boundingBox();
+		const firstRow = await rows.first().boundingBox();
+		expect(legendBox!.y).toBeLessThan(firstRow!.y);
+
+		// Every other product's cell starts with its mark, a hidden shape and its text for screen
+		// readers; the app's cells have none.
+		for (let i = 0; i < 9; i++) {
+			const cells = rows.nth(i).locator('dd');
+			await expect(cells.first().getByTestId('compare-mark')).toHaveCount(0);
+			for (let j = 0; j < 3; j++) {
+				const mark = cells.nth(j + 1).getByTestId('compare-mark');
+				const kind = MARKS[i][j];
+				await expect(mark, `row ${i + 1}, ${OTHERS[j]}`).toHaveCount(1);
+				await expect(mark.locator(`svg[aria-hidden="true"][data-mark="${kind}"]`)).toHaveCount(1);
+				await expect(mark.locator('.sr-only')).toHaveText(language.marks[kind]);
+			}
+		}
+
+		// The prices section: the date the prices were read, seven rows of four products, the
+		// amounts formatted for the language, and no marks.
+		const prices = page.getByTestId('compare-prices');
+		await expect(prices).toContainText(language.checkedOn);
+		const priceRows = prices.getByTestId('compare-price-row');
+		await expect(priceRows).toHaveCount(7);
+		for (const row of await priceRows.all()) {
+			await expect(row.locator('dt')).toHaveText([appName, ...OTHERS]);
+		}
+		await expect(priceRows.nth(1).locator('dd')).toHaveText(language.month.map(markerless));
+		await expect(priceRows.nth(3).locator('dd').first()).toHaveText(language.vatApp);
+		await expect(priceRows.nth(3).locator('dd').nth(1)).toHaveText(
+			markerless(language.vatUnstated)
+		);
+		// The app's storage cell says what the pricing page says, extra notes per invitation included.
+		await expect(priceRows.nth(4).locator('dd').first()).toHaveText(language.storageApp);
+		await expect(prices.getByTestId('compare-mark')).toHaveCount(0);
 
 		// The lead links the list of sources, and every marker the entry of its source.
 		await expect(page.locator('h1 + p a[href="#sources"]')).toHaveCount(1);
@@ -85,18 +170,22 @@ for (const language of LANGUAGES) {
 		for (const marker of await markers.all()) {
 			await expect(marker).toHaveAccessibleName(language.marker);
 			const href = (await marker.getAttribute('href'))!;
-			expect(href).toMatch(/^#source-[cnmo]\d+$/);
+			expect(href).toMatch(/^#source-[cnmoag]\d+$/);
 			await expect(page.locator(`#sources ${href}`), href).toHaveCount(1);
 			targets.add(href);
 		}
 		// Every source in the list is cited at least once.
+		// The price sources show the date the prices were read; the others, the day of the check.
 		const entries = page.locator('#sources li[id^="source-"]');
 		expect(await entries.count()).toBe(targets.size);
 		for (const entry of await entries.all()) {
-			await expect(entry).toContainText(language.read);
+			const id = (await entry.getAttribute('id'))!;
+			const priced = ['n18', 'm14', 'm15', 'o7', 'o8'].includes(id.replace('source-', ''));
+			await expect(entry, id).toContainText(priced ? language.readPrices : language.read);
 			await expect(entry.getByRole('link').first()).toHaveAttribute('href', /^https:\/\//);
 		}
-		// The app's own facts point at the public wiki; the Obsidian list names the seven sources read.
+		// The app's own facts point at the public wiki; the Obsidian list names the seven sources
+		// cited with the prices section (O8 only there); Claude and ChatGPT have their own groups.
 		for (const link of await page.getByTestId('compare-sources-app').getByRole('link').all()) {
 			await expect(link).toHaveAttribute(
 				'href',
@@ -104,9 +193,10 @@ for (const language of LANGUAGES) {
 			);
 		}
 		await expect(page.getByTestId('compare-sources-obsidian').locator('li')).toHaveCount(7);
+		await expect(page.getByTestId('compare-sources-claude').locator('li')).toHaveCount(4);
+		await expect(page.getByTestId('compare-sources-chatgpt').locator('li')).toHaveCount(2);
 
-		// No prices and no images of other products.
-		await expect(page.getByRole('main')).not.toContainText(/€|\$/);
+		// No images of other products: every drawing on the page is a hidden mark.
 		await expect(page.getByRole('main').locator('img, svg:not([aria-hidden="true"])')).toHaveCount(
 			0
 		);
