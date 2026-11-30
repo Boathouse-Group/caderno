@@ -158,9 +158,15 @@ export default defineConfig({
 	ssr: { noExternal: ['@lucide/svelte', 'sveltekit-superforms', '@ui-sdk/svelte'] },
 	// Each ui-sdk entry the app imports, so the dev server optimises them at start and never
 	// reloads the page halfway through a session when a route first imports one. Add new ones here.
-	// The PostHog SDK too: the browser loads it only with PUBLIC_POSTHOG_KEY.
+	// The PostHog SDK too: the browser loads it only with PUBLIC_POSTHOG_KEY. And CodeMirror, which
+	// the note editor imports only when it opens.
 	optimizeDeps: {
 		include: [
+			'@codemirror/commands',
+			'@codemirror/lang-markdown',
+			'@codemirror/language',
+			'@codemirror/state',
+			'@codemirror/view',
 			'posthog-js/dist/module.slim.no-external',
 			'posthog-js/dist/extension-bundles',
 			'posthog-js/dist/posthog-recorder',
