@@ -72,7 +72,7 @@ test('create, rename with link update, folder rename, delete and restore', async
 	await test.step('renaming a folder moves its notes and updates the links', async () => {
 		await page.goto('/folder/Projects', { waitUntil: 'networkidle' });
 		await page.getByTestId('folder-rename').click();
-		const dialog = page.getByRole('dialog', { name: 'Rename this folder' });
+		const dialog = page.getByRole('dialog', { name: 'Rename or move this folder' });
 		await dialog.getByLabel('Name').fill('Work');
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/folder\/Work$/);

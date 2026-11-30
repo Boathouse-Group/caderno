@@ -13,6 +13,7 @@ import {
 	splitMountPath,
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
+import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
 import { NoteError, isWithin, type Scope } from './scope';
 import * as service from './service';
 
@@ -199,6 +200,19 @@ export async function renameFolder(
 		to: mountPath(source.mount, r.to),
 		updatedLinks: r.updatedLinks.map((p) => mountPath(source.mount, p))
 	};
+}
+
+/**
+ * What moving the folder at `from` into each of `parents` changes for others. Only one's own
+ * folders get warnings: inside a mount the owner's marks and other shares stay unknown.
+ */
+export async function folderMoveWarnings(
+	scope: Scope,
+	from: string,
+	parents: string[]
+): Promise<Record<string, FolderMoveWarnings>> {
+	if (isSharedPath(from)) return {};
+	return service.folderMoveWarnings(scope, from, parents);
 }
 
 export async function deleteFolder(

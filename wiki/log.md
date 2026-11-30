@@ -1434,3 +1434,13 @@ Decisions: [0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md).
 Tests: `src/lib/server/notes/moved-links.spec.ts` (new), `src/lib/components/site/highlight.spec.ts` (a `{#link}` markup is allowed in messages), `tests/e2e/moved-links.e2e.ts` (new).
 
 Pages: [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | Moving a folder into another folder on the site
+
+The folder page's "Rename or move" ([#27](https://github.com/Boathouse-Group/caderno/issues/27)) asks for a name and the folder it goes in, as a form post that works without JavaScript (`?move` shows the form in the page). The notes service refuses a shared folder under a private one and a move that nests two shares with the same person, and a move that takes a path past 512 characters; there is no other depth limit. The dialog warns before saving when the folder leaves a private folder or enters a shared one, and without JavaScript the first save shows the warnings and the second moves the folder. The issue said the connector could move a folder; it cannot, and the notes and folders page now says so. The owner review no longer lists folder moves as a later phase.
+
+Decisions: [0117](decisions/0117-folders-move-on-the-site.md).
+
+Tests: `src/lib/server/notes/folder-move.spec.ts` (new), `tests/e2e/folder-move.e2e.ts` (new), `tests/e2e/notes-manage.e2e.ts` (the dialog's new title).
+
+Pages: [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [owner review](operations/owner-review.md), [architecture overview](architecture/overview.md).

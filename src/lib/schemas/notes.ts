@@ -22,8 +22,15 @@ export const favouriteSchema = z.object({
 	path: z.string().max(600).default('')
 });
 
-/** A folder's new name; it stays in the same parent. */
-export const renameFolderSchema = z.object({ name: itemName });
+/**
+ * A folder's new name and the folder it goes in ('' for the top), with the warnings the
+ * person saw for that place (`moveWarningKey`).
+ */
+export const moveFolderSchema = z.object({
+	name: itemName,
+	parent: z.string().max(600).default(''),
+	confirm: z.string().max(1000).default('')
+});
 
 export type NoteSaveMessage =
 	| { kind: 'saved' }

@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { enhance } from '$app/forms';
-	import { afterNavigate, replaceState } from '$app/navigation';
+	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
+	import { afterNavigate, invalidateAll, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
@@ -12,8 +12,10 @@
 	import FileText from '@lucide/svelte/icons/file-text';
 	import FilePlus from '@lucide/svelte/icons/file-plus';
 	import FolderClosed from '@lucide/svelte/icons/folder-closed';
-	import FolderPen from '@lucide/svelte/icons/folder-pen';
+	import FolderInput from '@lucide/svelte/icons/folder-input';
 	import FolderPlus from '@lucide/svelte/icons/folder-plus';
+	import Check from '@lucide/svelte/icons/check';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
 	import Trash2 from '@lucide/svelte/icons/trash-2';
 	import X from '@lucide/svelte/icons/x';
 	import {
@@ -35,9 +37,11 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
+	import { folderItems } from '#lib/notes/folder-items.ts';
+	import { moveWarningKey } from '#lib/notes/folder-move.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { formatDateTime } from '#lib/format.ts';
-	import { noteName } from '#lib/notes/tree.ts';
+	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -45,6 +49,7 @@
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import {
 		Field,
+		FieldControl,
 		FieldDescription,
 		FieldError,
 		FieldLabel,
@@ -52,6 +57,14 @@
 		FieldSet
 	} from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
+	import {
+		Select,
+		SelectContent,
+		SelectItem,
+		SelectItemIndicator,
+		SelectTrigger,
+		SelectValue
+	} from '@ui-sdk/svelte/select';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 	import RadioCard from '#lib/components/ui/RadioCard.svelte';
 	import BookOpen from '@lucide/svelte/icons/book-open';
@@ -63,9 +76,9 @@
 	import { newShareSchema } from '#lib/schemas/settings.ts';
 	import Card from '#lib/components/ui/Card.svelte';
 	import type { PageProps } from './$types';
-	import type { ShareMessage } from './+page.server';
+	import type { MoveFailure, ShareMessage } from './+page.server';
 
-	let { data }: PageProps = $props();
+	let { data, form }: PageProps = $props();
 	const name = $derived(data.path.split('/').at(-1) ?? data.path);
 
 	let sharing = $state(false);
@@ -117,20 +130,78 @@
 
 	let newNote = $state(false);
 	let newFolder = $state(false);
-	let renaming = $state(false);
+	let moving = $state(false);
 	let deleting = $state(false);
-	let newName = $state('');
-	const renameForm = $state<DialogFormState>({ pending: false, error: null });
 	const deleteForm = $state<DialogFormState>({ pending: false, error: null });
-	/** Set after a rename: notes that moved with the folder, and notes whose links changed. */
-	let renamed = $state<{ moved: number; links: number } | null>(null);
 	const isEmpty = $derived(data.notes.length === 0 && data.subfolders.length === 0);
 
-	function openRename() {
-		newName = name;
-		renameForm.error = null;
-		renaming = true;
+	/** A move posted without scripts that came back refused or with warnings to confirm. */
+	const moveFailure = $derived(form && 'move' in form ? (form as MoveFailure) : null);
+	const currentParent = $derived(folderOf(data.path));
+	let moveName = $state(untrack(() => moveFailure?.move.name ?? name));
+	let moveParent = $state<string | null>(untrack(() => moveFailure?.move.parent ?? currentParent));
+	const moveForm = $state<DialogFormState>({
+		pending: false,
+		error: untrack(() => moveFailure?.error ?? null)
+	});
+	const moveChoices = $derived(
+		folderItems(
+			data.moveParents.filter((p) => p !== ''),
+			data.moveParents.includes('')
+		)
+	);
+	/** What the chosen place changes for others, said before the person saves. */
+	const moveWarnings = $derived(
+		(moveParent ?? '') === currentParent ? undefined : data.moveWarnings[moveParent ?? '']
+	);
+	/** The form in the page: asked for by `?move`, or after a refusal or warnings without scripts. */
+	const moveInPage = $derived(
+		data.canChange && (data.moveInPage || (!hydrated && moveFailure !== null))
+	);
+
+	/** Set after a rename or move: notes that moved with the folder, notes whose links changed. */
+	type Renamed = { moved: number; links: number; place: boolean };
+	const readRenamed = (params: Pick<URLSearchParams, 'has' | 'get'>): Renamed | null =>
+		params.has('moved')
+			? {
+					moved: Number(params.get('moved')) || 0,
+					links: Number(params.get('links')) || 0,
+					place: params.has('place')
+				}
+			: null;
+	let renamed = $state<Renamed | null>(readRenamed(page.url.searchParams));
+
+	function openMove(event: MouseEvent) {
+		event.preventDefault();
+		moveName = name;
+		moveParent = currentParent;
+		moveForm.error = null;
+		moving = true;
 	}
+
+	/**
+	 * Posts the move. A refusal stays in the form; warnings that changed since the page loaded
+	 * reload its data, so the form shows them before the person saves again.
+	 */
+	const moveSubmit: SubmitFunction = () => {
+		moveForm.pending = true;
+		moveForm.error = null;
+		return async ({ result }) => {
+			moveForm.pending = false;
+			if (result.type === 'failure') {
+				const failure = result.data as MoveFailure | undefined;
+				if (failure?.move.confirm !== undefined && !failure.error) await invalidateAll();
+				else moveForm.error = failure?.error ?? { code: 'error' };
+				return;
+			}
+			if (result.type === 'error') {
+				moveForm.error = { code: 'error' };
+				return;
+			}
+			moving = false;
+			await applyAction(result);
+		};
+	};
 
 	function openDelete() {
 		deleteForm.error = null;
@@ -159,18 +230,16 @@
 
 	// The page stays mounted from one folder to the next, so this runs after every navigation.
 	afterNavigate(({ from, to }) => {
-		const params = page.url.searchParams;
-		renamed = null;
 		// Another folder: its own share form, with nothing said about the last one.
 		if (from && from.url.pathname !== to?.url.pathname) {
 			sharing = false;
 			shareReset({ data: data.shareForm.data });
+			moveName = name;
+			moveParent = currentParent;
+			moveForm.error = null;
 		}
-		if (!params.has('moved')) return;
-		renamed = {
-			moved: Number(params.get('moved')) || 0,
-			links: Number(params.get('links')) || 0
-		};
+		renamed = readRenamed(page.url.searchParams);
+		if (!renamed) return;
 		void replaceState(
 			resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(data.path) }),
 			page.state
@@ -245,6 +314,83 @@
 			<Button data-variant="primary" type="submit" disabled={$shareSubmitting}>
 				{#if $shareSubmitting}<Spinner size="sm" decorative />{/if}
 				{m.sharing_submit()}
+			</Button>
+			{#if inDialog}
+				<DialogClose data-variant="secondary">{m.common_cancel()}</DialogClose>
+			{/if}
+		</div>
+	</form>
+{/snippet}
+
+<!-- Renaming or moving this folder: a name and the folder it goes in. In the dialog the choice
+     is a ui-sdk Select; in the page a native select, so the form posts before scripts load. -->
+{#snippet moveFields(inDialog: boolean)}
+	<form
+		method="POST"
+		action="?/rename"
+		use:enhance={moveSubmit}
+		class="flex flex-col gap-5"
+		data-testid="move-folder-form"
+	>
+		{#if moveForm.error}
+			<Alert kind="error">{noteActionMessage(moveForm.error, 'folder')}</Alert>
+		{/if}
+		<Field>
+			<FieldLabel>{m.notes_item_name()}</FieldLabel>
+			<FieldDescription>{m.notes_item_name_hint()}</FieldDescription>
+			<Input
+				name="name"
+				required
+				maxlength={200}
+				autocomplete="off"
+				class={inDialog ? undefined : 'max-w-field'}
+				data-autofocus
+				bind:value={moveName}
+			/>
+		</Field>
+		<Field>
+			<FieldLabel>{m.notes_item_parent()}</FieldLabel>
+			{#if inDialog}
+				<Select name="parent" items={moveChoices} bind:value={moveParent}>
+					<SelectTrigger>
+						<SelectValue />
+						<ChevronDown aria-hidden="true" />
+					</SelectTrigger>
+					<SelectContent>
+						{#each moveChoices as choice (choice.value)}
+							<SelectItem value={choice.value}>
+								{choice.label}
+								<SelectItemIndicator><Check aria-hidden="true" /></SelectItemIndicator>
+							</SelectItem>
+						{/each}
+					</SelectContent>
+				</Select>
+			{:else}
+				<FieldControl>
+					{#snippet render({ props })}
+						<select {...props} name="parent" class="max-w-field" bind:value={moveParent}>
+							{#each moveChoices as choice (choice.value)}
+								<option value={choice.value}>{choice.label}</option>
+							{/each}
+						</select>
+					{/snippet}
+				</FieldControl>
+			{/if}
+		</Field>
+		{#if moveWarnings?.leavesPrivate}
+			<Alert data-testid="move-warning-private">{m.notes_move_folder_leaves_private()}</Alert>
+		{/if}
+		{#if moveWarnings?.intoShare}
+			<Alert data-testid="move-warning-share">
+				{m.notes_move_folder_into_share({ folder: moveWarnings.intoShare })}
+			</Alert>
+		{/if}
+		<!-- The warnings shown here; the server moves the folder only when they still hold. -->
+		<input type="hidden" name="confirm" value={moveWarningKey(moveWarnings)} />
+		<div class="flex flex-wrap gap-3">
+			<Button data-variant="primary" type="submit" disabled={moveForm.pending}>
+				{#if moveForm.pending}<Spinner size="sm" decorative />{/if}
+				{m.common_save()}
 			</Button>
 			{#if inDialog}
 				<DialogClose data-variant="secondary">{m.common_cancel()}</DialogClose>
@@ -340,9 +486,21 @@
 					</div>
 				{/if}
 				{#if data.canChange}
-					<Button data-variant="ghost" onclick={openRename} data-testid="folder-rename">
-						<FolderPen aria-hidden="true" class="size-5" />
-						{m.notes_rename_folder()}
+					<!-- A link to the form in the page without scripts; with them, a dialog. -->
+					<Button data-variant="ghost" data-testid="folder-rename">
+						{#snippet render({ props })}
+							<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() -->
+							<a
+								{...props}
+								type={undefined}
+								href={`${resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(data.path) })}?move`}
+								onclick={openMove}
+							>
+								<FolderInput aria-hidden="true" class="size-5" />
+								{m.notes_rename()}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						{/snippet}
 					</Button>
 					<Button data-variant="ghost" onclick={openDelete} data-testid="folder-delete">
 						<Trash2 aria-hidden="true" class="size-5" />
@@ -378,9 +536,20 @@
 		</Card>
 	{/if}
 
+	{#if moveInPage && !moving}
+		<Card padding="lg" class="flex flex-col gap-6" data-testid="move-in-page">
+			<h2 class="flex items-center gap-3 text-2xl">
+				<FolderInput aria-hidden="true" class="size-6 text-navy" />
+				{m.notes_move_folder_title()}
+			</h2>
+			<p class="text-ink-soft">{m.notes_rename_folder_body()}</p>
+			{@render moveFields(false)}
+		</Card>
+	{/if}
+
 	{#if renamed}
 		<Alert kind="success" data-testid="folder-renamed">
-			{m.notes_folder_renamed()}
+			{renamed.place ? m.notes_folder_moved() : m.notes_folder_renamed()}
 			{#if renamed.links > 0}{m.notes_folder_renamed_links({ count: renamed.links })}{/if}
 		</Alert>
 	{/if}
@@ -449,40 +618,12 @@
 {/if}
 
 {#if data.canChange}
-	<Dialog bind:open={renaming}>
+	<Dialog bind:open={moving}>
 		<DialogBackdrop />
 		<DialogContent initialFocus="[data-autofocus]" data-testid="rename-folder-dialog">
-			<DialogTitle>{m.notes_rename_folder_title()}</DialogTitle>
+			<DialogTitle>{m.notes_move_folder_title()}</DialogTitle>
 			<DialogDescription>{m.notes_rename_folder_body()}</DialogDescription>
-			<form
-				method="POST"
-				action="?/rename"
-				use:enhance={dialogSubmit(renameForm, () => (renaming = false))}
-				class="flex flex-col gap-5"
-			>
-				{#if renameForm.error}
-					<Alert kind="error">{noteActionMessage(renameForm.error, 'folder')}</Alert>
-				{/if}
-				<Field>
-					<FieldLabel>{m.notes_item_name()}</FieldLabel>
-					<FieldDescription>{m.notes_item_name_hint()}</FieldDescription>
-					<Input
-						name="name"
-						required
-						maxlength={200}
-						autocomplete="off"
-						data-autofocus
-						bind:value={newName}
-					/>
-				</Field>
-				<div class="flex flex-wrap gap-3">
-					<Button data-variant="primary" type="submit" disabled={renameForm.pending}>
-						{#if renameForm.pending}<Spinner size="sm" decorative />{/if}
-						{m.common_save()}
-					</Button>
-					<DialogClose data-variant="secondary">{m.common_cancel()}</DialogClose>
-				</div>
-			</form>
+			{@render moveFields(true)}
 			<DialogClose data-variant="icon" aria-label={m.common_close()}>
 				<X aria-hidden="true" />
 			</DialogClose>

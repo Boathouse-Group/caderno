@@ -1,4 +1,17 @@
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm';
+import {
+	and,
+	asc,
+	desc,
+	eq,
+	gt,
+	inArray,
+	isNotNull,
+	isNull,
+	ne,
+	or,
+	sql,
+	type SQL
+} from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import {
 	assertCanCreateNote,
@@ -36,12 +49,15 @@ import {
 	WIKILINK,
 	type Heading
 } from '#lib/markdown/extract.ts';
+import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
 import {
+	MAX_PATH_LENGTH,
 	NoteError,
 	ancestorFolders,
 	isWithin,
 	normalizeFolderPath,
 	normalizeNotePath,
+	parentFolder,
 	siteScope,
 	type Scope
 } from './scope';
@@ -1189,6 +1205,109 @@ function assertTreeWritable(
 	}
 }
 
+/** Refuses a folder move that takes any path inside the folder over the cap. */
+async function assertFitsPathCap(
+	tx: Tx,
+	userId: string,
+	from: string,
+	to: string,
+	folders: (typeof folder.$inferSelect)[],
+	notes: NoteRow[]
+): Promise<void> {
+	const [binned] = await tx
+		.select({ longest: sql<number | null>`max(char_length(${note.path}))`.mapWith(Number) })
+		.from(note)
+		.where(and(eq(note.ownerId, userId), isNotNull(note.deletedAt), startsWith(`${from}/`)));
+	// Note paths count without their `.md`, as `normalizeNotePath` counts them.
+	const longest = Math.max(
+		...folders.map((f) => f.path.length),
+		...notes.map((n) => n.path.length - 3),
+		(binned?.longest ?? 0) - 3
+	);
+	if (to.length - from.length + longest > MAX_PATH_LENGTH) {
+		throw new NoteError('invalid_path', 'In that place a path gets too long', 'too_long');
+	}
+}
+
+/**
+ * Refuses a move that puts a shared folder under a private one, whose content no assistant
+ * may see, or that nests two shares with the same person, which `createShare` refuses too.
+ * Declined shares give nothing and do not count. Inside a mount the refusal names nothing:
+ * the owner's other shares stay unknown to the caller.
+ */
+async function assertMoveKeepsShares(
+	tx: Tx,
+	scope: Scope,
+	flags: FolderFlags,
+	folders: (typeof folder.$inferSelect)[],
+	to: string
+): Promise<void> {
+	const shares = await tx
+		.select({ folderId: share.folderId, email: share.granteeEmail, path: folder.path })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.where(and(eq(share.ownerId, scope.userId), ne(share.status, 'declined')));
+	const moving = new Set(folders.map((f) => f.id));
+	const inside = shares.filter((s) => moving.has(s.folderId));
+	if (inside.length === 0) return;
+	const refuse = (message: string, reason: 'private_share' | 'share_overlap') =>
+		scope.agent
+			? new NoteError('read_only', 'Part of this folder cannot be changed', 'hidden')
+			: new NoteError('forbidden', message, reason);
+	if (flags.privatePaths.some((p) => isWithin(to, p))) {
+		throw refuse('A shared folder cannot go inside a private folder', 'private_share');
+	}
+	const above = new Set(
+		shares.filter((s) => !moving.has(s.folderId) && isWithin(to, s.path)).map((s) => s.email)
+	);
+	if (inside.some((s) => above.has(s.email))) {
+		throw refuse(
+			'This folder and the folder it goes into are shared with the same person',
+			'share_overlap'
+		);
+	}
+}
+
+/**
+ * For each place a folder could move to (`parents`, '' for the top of the notebook), what the
+ * move changes for others: whether it leaves a private folder, and the shared folder it enters.
+ * Only for the person in their own notebook; other scopes get nothing.
+ */
+export async function folderMoveWarnings(
+	scope: Scope,
+	rawFrom: string,
+	parents: string[]
+): Promise<Record<string, FolderMoveWarnings>> {
+	const from = requiredFolderPath(rawFrom);
+	if (scope.agent) return {};
+	const flags = await folderFlags(scope.userId);
+	const shared = (
+		await db
+			.selectDistinct({ path: folder.path })
+			.from(share)
+			.innerJoin(folder, eq(folder.id, share.folderId))
+			.where(and(eq(share.ownerId, scope.userId), ne(share.status, 'declined')))
+	).map((s) => s.path);
+	const privateNow =
+		!flags.privatePaths.includes(from) &&
+		flags.privatePaths.some((p) => p !== from && isWithin(from, p));
+	const sharedNow = new Set(shared.filter((p) => p !== from && isWithin(from, p)));
+	const out: Record<string, FolderMoveWarnings> = {};
+	for (const parent of parents) {
+		const around = (paths: string[]) =>
+			parent === '' ? [] : paths.filter((p) => isWithin(parent, p));
+		// The innermost shared folder it enters names the people who will see it.
+		const entered = around(shared)
+			.filter((p) => !sharedNow.has(p))
+			.sort((a, b) => b.length - a.length);
+		out[parent] = {
+			leavesPrivate: privateNow && around(flags.privatePaths).length === 0,
+			intoShare: entered.length > 0 ? (entered[0].split('/').at(-1) ?? entered[0]) : null
+		};
+	}
+	return out;
+}
+
 export interface FolderRenameResult {
 	from: string;
 	to: string;
@@ -1203,7 +1322,8 @@ export interface FolderRenameResult {
  * and protected marks, shares and connection scopes follow the folder. Each note moves as
  * `move_note` would move it (a version each, links rewritten where the caller may write),
  * and the folder's notes in the recycle bin follow it, so restoring one brings it back
- * inside the renamed folder. All or nothing.
+ * inside the renamed folder. All or nothing. A move to another parent keeps the share rules
+ * (`assertMoveKeepsShares`), and no path may grow past the cap.
  */
 export async function renameFolder(
 	scope: Scope,
@@ -1231,6 +1351,10 @@ export async function renameFolder(
 			if (clash) throw new NoteError('exists', `A folder already exists at "${to}"`);
 			const notes = await lockNotesWithin(tx, scope.userId, from);
 			assertTreeWritable(scope, flags, folders, notes);
+			await assertFitsPathCap(tx, scope.userId, from, to, folders, notes);
+			if (parentFolder(from) !== parentFolder(to)) {
+				await assertMoveKeepsShares(tx, scope, flags, folders, to);
+			}
 
 			// Longest paths first, so no row ever takes a path another still holds.
 			for (const f of [...folders].reverse()) {

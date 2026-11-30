@@ -40,7 +40,9 @@ export function siteScope(userId: string): Scope {
  * `skills_share` a skill or playbook the caller may not change, `marked` a folder that is or
  * holds a private or protected folder, `shared` a folder that is or holds a shared folder,
  * `hidden` a folder that holds content the caller cannot see or change, `mount_root` the
- * root of a mounted folder, `across` a move between two notebooks.
+ * root of a mounted folder, `across` a move between two notebooks, `private_share` a shared
+ * folder moved under a private one, `share_overlap` a move that nests two shares with the
+ * same person, `too_long` a path over the cap.
  */
 export type NoteErrorReason =
 	| 'access'
@@ -51,7 +53,13 @@ export type NoteErrorReason =
 	| 'shared'
 	| 'hidden'
 	| 'mount_root'
-	| 'across';
+	| 'across'
+	| 'private_share'
+	| 'share_overlap'
+	| 'too_long';
+
+/** The longest folder path, and the longest note path without its `.md`. */
+export const MAX_PATH_LENGTH = 512;
 
 export class NoteError extends Error {
 	constructor(
@@ -100,7 +108,9 @@ export function normalizeFolderPath(input: string): string {
 		}
 	}
 	const path = segments.join('/');
-	if (path.length > 512) throw new NoteError('invalid_path', 'Path is too long');
+	if (path.length > MAX_PATH_LENGTH) {
+		throw new NoteError('invalid_path', 'Path is too long', 'too_long');
+	}
 	return path;
 }
 

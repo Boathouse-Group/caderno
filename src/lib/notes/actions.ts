@@ -16,6 +16,9 @@ export type NoteActionCode =
 	| 'hidden'
 	| 'mount_root'
 	| 'across'
+	| 'private_share'
+	| 'share_overlap'
+	| 'too_long'
 	| 'limit'
 	| 'limit_shared'
 	| 'storage_full'
@@ -58,6 +61,13 @@ export function noteActionMessage(error: NoteActionError, kind: 'note' | 'folder
 			return m.notes_action_mount_root();
 		case 'across':
 			return m.notes_action_across();
+		case 'private_share':
+			return m.notes_action_private_share();
+		case 'share_overlap':
+			return m.notes_action_share_overlap();
+		case 'too_long':
+			// A long note name keeps the name's message; for a folder the place is the cause.
+			return kind === 'note' ? m.notes_action_name() : m.notes_action_too_long();
 		case 'limit':
 			return m.limit_notes({ max: error.max ?? 0 });
 		case 'limit_shared':

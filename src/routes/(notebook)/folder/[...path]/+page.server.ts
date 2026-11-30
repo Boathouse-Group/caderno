@@ -3,7 +3,8 @@ import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
 import { folderHref } from '#lib/notes/href.ts';
-import { renameFolderSchema } from '#lib/schemas/notes.ts';
+import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { moveFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, newShareSchema } from '#lib/schemas/settings.ts';
 import { sendShareInvitationEmail } from '#lib/server/emails.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -12,21 +13,18 @@ import { LimitError } from '#lib/server/plans/plans.ts';
 import { enforce, RateLimitError } from '#lib/server/rate-limit/limiter.ts';
 import { sendSharePendingEmail } from '#lib/server/sharing/emails.ts';
 import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';
-import { parentFolder, siteScope } from '#lib/server/notes/scope.ts';
-import {
-	absolute,
-	childPath,
-	creatableFolders,
-	invalidName,
-	siteFailure
-} from '#lib/server/notes/site.ts';
+import { isWithin, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
+import { absolute, childPath, creatableFolders, siteFailure } from '#lib/server/notes/site.ts';
 import {
 	binOf,
 	deleteFolder,
+	folderMoveWarnings,
+	isSharedPath,
 	listFolders,
 	listNotes,
 	renameFolder
 } from '#lib/server/notes/workspace.ts';
+import type { NoteActionError } from '#lib/notes/actions.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -39,6 +37,15 @@ export type ShareMessage =
 	| { kind: 'limit'; max: number }
 	| { kind: 'limited' };
 
+/**
+ * What a refused or unconfirmed move gives back, so the form shows the same choice again: a
+ * refusal (`error`), or warnings to confirm for that place (`confirm`, see `moveWarningKey`).
+ */
+export interface MoveFailure {
+	error?: NoteActionError;
+	move: { name: string; parent: string; confirm?: string };
+}
+
 /** A folder of the workspace: its sub-folders and its notes, newest first. */
 export const load: PageServerLoad = async ({ params, locals, url }) => {
 	if (!locals.user) redirect(303, appPaths.login);
@@ -50,6 +57,18 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 	const notes = await listNotes(scope, { folder: path, sortBy: 'modified', limit: 500 });
 	const targets = creatableFolders(folders);
 	const canCreate = targets.includes(path);
+	/** The folder can be renamed, moved and deleted: never the root of a share or of a team space. */
+	const canChange = canCreate && !(here.shared && !path.includes('/'));
+	// A folder moves inside its own notebook, or inside its mount, and never into itself.
+	const mountRoot = here.shared ? path.split('/')[0] : null;
+	const moveParents = canChange
+		? [
+				...(mountRoot ? [] : ['']),
+				...targets.filter(
+					(t) => (mountRoot ? isWithin(t, mountRoot) : !isSharedPath(t)) && !isWithin(t, path)
+				)
+			]
+		: [];
 	return {
 		path,
 		shared: here.shared ?? null,
@@ -74,9 +93,13 @@ export const load: PageServerLoad = async ({ params, locals, url }) => {
 		shareInPage: url.searchParams.has('share'),
 		/** Notes and folders can be added here. */
 		canCreate,
-		/** The folder can be renamed and deleted: never the root of a share or of a team space. */
-		canChange: canCreate && !(here.shared && !path.includes('/')),
+		canChange,
 		targets,
+		/** Where the folder can move ('' is the top of the notebook), and what each place changes for others. */
+		moveParents,
+		moveWarnings: canChange ? await folderMoveWarnings(scope, path, moveParents) : {},
+		/** `?move` opens the rename or move form in the page, for browsers without scripts. */
+		moveInPage: url.searchParams.has('move'),
 		subfolders: folders
 			.filter((f) => f.path.startsWith(`${path}/`) && !f.path.slice(path.length + 1).includes('/'))
 			.map((f) => f.path),
@@ -165,25 +188,38 @@ export const actions: Actions = {
 		}
 	},
 
+	/**
+	 * Renames the folder or moves it into another folder. A move that changes who sees the
+	 * folder goes through only once the person confirmed the warnings for that place: the
+	 * form posts the warnings it showed, and a mismatch shows them again.
+	 */
 	rename: async ({ request, params, locals, url }) => {
 		if (!locals.user) error(401, 'not_signed_in');
-		const form = await superValidate(request, zod4(renameFolderSchema));
-		if (!form.valid) return invalidName();
+		const form = await superValidate(request, zod4(moveFolderSchema));
+		const move = { name: form.data.name, parent: form.data.parent };
+		if (!form.valid) return fail(400, { error: { code: 'name' }, move } satisfies MoveFailure);
+		const scope = siteScope(locals.user.id);
 		const path = folderPath(params.path);
 		let renamed;
 		try {
-			renamed = await renameFolder(
-				siteScope(locals.user.id),
-				path,
-				childPath(parentFolder(path), form.data.name)
-			);
+			const to = childPath(form.data.parent, form.data.name);
+			if (parentFolder(path) !== form.data.parent) {
+				const warnings = await folderMoveWarnings(scope, path, [form.data.parent]);
+				const confirm = moveWarningKey(warnings[form.data.parent]);
+				if (confirm !== '' && confirm !== form.data.confirm) {
+					return fail(409, { move: { ...move, confirm } } satisfies MoveFailure);
+				}
+			}
+			renamed = await renameFolder(scope, path, to);
 		} catch (err) {
-			return siteFailure(err, path, 'renaming a folder');
+			const failure = siteFailure(err, path, 'moving a folder');
+			return fail(failure.status, { ...failure.data, move } satisfies MoveFailure);
 		}
 		const query = new URLSearchParams({
 			moved: String(renamed.moved),
 			links: String(renamed.updatedLinks.length)
 		});
+		if (parentFolder(renamed.from) !== parentFolder(renamed.to)) query.set('place', '1');
 		redirect(303, `${absolute(folderHref(renamed.to), url)}?${query}`);
 	},
 

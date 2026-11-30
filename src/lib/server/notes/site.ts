@@ -50,7 +50,7 @@ export function actionError(err: unknown, shared: boolean): NoteActionError | nu
 	if (!(err instanceof NoteError)) return null;
 	switch (err.code) {
 		case 'invalid_path':
-			return { code: 'name' };
+			return { code: err.reason === 'too_long' ? 'too_long' : 'name' };
 		case 'exists':
 		case 'conflict':
 			return { code: 'exists' };

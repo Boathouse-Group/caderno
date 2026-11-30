@@ -11,7 +11,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 
 ## Features
 
-- [Notes and folders](features/notes-and-folders.md): markdown notes with front matter, wikilinks, folders and tags, created, renamed and deleted on the site too.
+- [Notes and folders](features/notes-and-folders.md): markdown notes with front matter, wikilinks, folders and tags, created, renamed, moved and deleted on the site too.
 - [Home and favourites](features/home-and-favourites.md): "Home" at the top of the sidebar, the start page with Favourites and Recent, and a star that marks a note for each person.
 - [MCP connector](features/mcp-connector.md): the tools, economical reads, optimistic concurrency and scope enforcement.
 - [Connections and OAuth](features/connections-and-oauth.md): OAuth 2.1, consent with scope, the connection record, settings, editing a connection's access and folders, and manual OAuth clients.
@@ -156,6 +156,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0114 Note descriptions from the Open Knowledge Format](decisions/0114-note-descriptions-from-the-open-knowledge-format.md): only OKF's `description` (spec 0.3 at `527e81aff5`, read 2026-11-29), returned by `search_notes` under the connection's scope and nothing for a note without one, shown under the title on the note page and in the site's search, and asked for by `note-conventions`; no `type`, OKF `status`, OKF links or `index.md`/`log.md`.
 - [0115 Links to notes the reader cannot open look like links to missing notes](decisions/0115-links-to-notes-the-reader-cannot-open-look-missing.md): one rule for private folders, connection folders, shares and team spaces; one resolver for the site and the connector, in the note's own notebook (the owner's, limited to the mount, as `@mount/…`), with no 500-note cap; `get_note_metadata` splits links into `resolved` and `unresolved`; a new tooltip and no action on the missing link.
 - [0116 Links left by a move are fixed on the site](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md): a notice at the top of a note whose link opens nothing and names an earlier path of a note the reader can open, from the version history in one query; "Fix the link" rewrites that one note as a site change, only where the person may change it; the same fixed line in every `move_note` reply.
+- [0117 Folders move on the site](decisions/0117-folders-move-on-the-site.md): "Rename or move" on the folder page, a form post that works without JavaScript; no shared folder under a private one and no nested shares with the same person, refused in the service; warnings for leaving a private folder and entering a shared one, confirmed before the move; the path cap as the only depth bound.
 
 ## Operations
 

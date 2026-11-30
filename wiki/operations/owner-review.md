@@ -45,7 +45,7 @@ Each page says "PM, to be reviewed by the owner" in its origin.
 - **Directory submissions.** Ready but not submitted; they need the public deploy, the legal texts and the owner's accounts ([directory listing](directory-listing.md)). Tracked in [#15](https://github.com/Boathouse-Group/caderno/issues/15).
 - **Repository.** It moved to `Boathouse-Group/caderno` ([decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)) and stays private until the owner makes it public. The contribution, security and conduct files are at its root ([README](../../README.md)).
 - **A valid certificate for the review address.** The development server uses a self-signed certificate, so passkeys and MCP clients that do not trust it do not work there; a review address with a real certificate is the owner's decision.
-- **Later phases.** Excalidraw ([#29](https://github.com/Boathouse-Group/caderno/issues/29)), real Google credentials ([#17](https://github.com/Boathouse-Group/caderno/issues/17)), moving folders on the site ([#27](https://github.com/Boathouse-Group/caderno/issues/27)), and several providers at once ([#31](https://github.com/Boathouse-Group/caderno/issues/31)) are not in v1.
+- **Later phases.** Excalidraw ([#29](https://github.com/Boathouse-Group/caderno/issues/29)), real Google credentials ([#17](https://github.com/Boathouse-Group/caderno/issues/17)), and several providers at once ([#31](https://github.com/Boathouse-Group/caderno/issues/31)) are not in v1.
 
 ## Related
 
