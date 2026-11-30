@@ -12,6 +12,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_dev
   ORIGIN: http://localhost:5190
@@ -31,118 +34,39 @@ env:
   # As the image sets it: the zip import takes 50 MB.
   BODY_SIZE_LIMIT: 52M
 
+# The jobs (wiki/decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md):
+# `gate` decides whether this run publishes an image and whether the commit already passed
+# every check in an earlier run; the test jobs run only when it did not; `image` builds the
+# image beside them and pushes it at once only for a commit that already passed; otherwise
+# `publish-image` pushes it from the build cache after every test job passed.
+#
+# A pull request's jobs check out its head commit, not the merge with the base branch, so a
+# green run tested exactly the commit whose SHA it reports, which `gate` relies on. A head that
+# does not contain the base cannot be fast-forwarded into it.
 jobs:
-  checks:
+  gate:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-    services:
-      postgres:
-        image: postgres:16
-        env:
-          POSTGRES_USER: cais
-          POSTGRES_PASSWORD: cais_dev
-          POSTGRES_DB: cais_dev
-        ports: ['5432:5432']
-        options: >-
-          --health-cmd "pg_isready -U cais" --health-interval 5s --health-timeout 5s --health-retries 10
-      mailpit:
-        image: axllent/mailpit:v1.31
-        ports: ['1025:1025', '8025:8025']
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      publish: ${{ steps.publish.outputs.publish }}
+      tested: ${{ steps.tested.outputs.tested }}
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Test database
-        run: PGPASSWORD=cais_dev psql -h localhost -U cais -d cais_dev -c 'create database cais_test'
-      - name: Auth secret for this run
-        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Generate code (SvelteKit types, Paraglide messages)
-        run: pnpm exec svelte-kit sync && pnpm i18n:compile
-      # Type-aware linting of the whole repository needs more than Node's default heap.
-      - run: pnpm lint
+      # Only a push to main and a release tag `vX.Y.Z` publish the image.
+      - name: Does this run publish the image
+        id: publish
         env:
-          NODE_OPTIONS: --max-old-space-size=6144
-      - run: pnpm check
-      - run: pnpm test:unit --run
-        env:
-          DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_test
-      # Both end-to-end apps (the main one and the one with the test sign-in provider) run this build.
-      - run: pnpm build
-      # No source map in the output, and no Sentry debug-ID snippet in the client's chunks.
-      - run: node scripts/check-build.ts build
-      - run: pnpm test:e2e
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: playwright-traces
-          path: test-results
-          retention-days: 7
-
-  # Every Storybook story renders, passes its interactions and axe, in Chromium through Vitest's
-  # browser mode (wiki/operations/testing.md). No database: it runs beside `checks`.
-  storybook:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
+          PUBLISH: >-
+            ${{ github.event_name == 'push' &&
+            (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
+        run: echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
+      # A release tag needs the history to tell whether its commit is on main.
       - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Generate code (SvelteKit types, Paraglide messages)
-        run: pnpm exec svelte-kit sync && pnpm i18n:compile
-      - run: pnpm test:storybook
-
-  # The one-command install from a clean clone, through the setup wizard (wiki/operations/testing.md).
-  selfhost:
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v5
+        if: startsWith(github.ref, 'refs/tags/v')
         with:
           fetch-depth: 0
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
-        with:
-          node-version: 22
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - run: pnpm test:selfhost
-      - uses: actions/upload-artifact@v4
-        if: failure()
-        with:
-          name: selfhost-traces
-          path: test-results/selfhost
-          retention-days: 7
-
-  # The image for self-hosted installs, only from main and from a release tag `vX.Y.Z`, and only
-  # after every check passed. main gets `main` and `sha-<commit>`, a release tag `X.Y.Z` alone.
-  # No deploy.
-  publish-image:
-    if: >-
-      github.event_name == 'push' &&
-      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: [checks, storybook, selfhost]
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v5
-        with:
-          # A release tag needs the history to tell whether its commit is on main.
-          # A string: the number 0 is falsy in expressions and would always give 1.
-          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}
       # A release image is built only from a commit of main that names the tag's version.
       - name: Check the release tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -159,7 +83,231 @@ jobs:
             echo "::error::The tagged commit is not on main"
             exit 1
           fi
+      # The same commit passed every check before when a finished run of this workflow, from this
+      # repository, on a pull request or a push, has the same commit and concluded with success.
+      # main is fast-forwarded to a tested branch head, so its commit is the pull request's head.
+      # Pull requests and other branches always run every check.
+      - name: A green run of this commit
+        id: tested
+        if: steps.publish.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          query="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100"
+          filter="[.workflow_runs[]
+            | select(.id != $GITHUB_RUN_ID
+              and .head_repository.full_name == \"$GITHUB_REPOSITORY\"
+              and (.event == \"pull_request\" or .event == \"push\"))][0].html_url // empty"
+          # A failed lookup counts as no green run: every check runs.
+          if ! run="$(gh api "$query" --jq "$filter")"; then
+            echo "::warning::The lookup of an earlier green run failed: every check runs."
+            run=''
+          fi
+          if [ -n "$run" ]; then
+            echo "::notice::$GITHUB_SHA passed every check in $run: the tests do not run again."
+            echo "tested=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "tested=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  lint:
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup
+      # Type-aware linting of the whole repository needs more than Node's default heap.
+      - run: pnpm lint
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
+      - run: pnpm check
+
+  # Vitest's server and client projects, in two shards of test files, each with its own database.
+  unit:
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    services: &services
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: cais
+          POSTGRES_PASSWORD: cais_dev
+          POSTGRES_DB: cais_dev
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U cais" --health-interval 5s --health-timeout 5s --health-retries 10
+      mailpit:
+        image: axllent/mailpit:v1.31
+        ports: ['1025:1025', '8025:8025']
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+      - name: Test database
+        run: PGPASSWORD=cais_dev psql -h localhost -U cais -d cais_dev -c 'create database cais_test'
+      - name: Auth secret for this run
+        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: >-
+          pnpm test:unit --run --shard=${{ matrix.shard }}/2
+          --reporter=default --reporter=json --outputFile.json=test-results/unit-${{ matrix.shard }}.json
+        env:
+          DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_test
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-report-${{ matrix.shard }}
+          path: test-results/unit-${{ matrix.shard }}.json
+          retention-days: 7
+
+  # The end-to-end suite in four shards, each with its own database and MailPit. Playwright splits
+  # the test files by their number of tests; a project another one depends on (`providers`) runs
+  # whole in the shard of the project that needs it (`analytics`).
+  e2e:
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    services: *services
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+      - name: Auth secret for this run
+        run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      # Both end-to-end apps (the main one and the one with the test sign-in provider) run this build.
+      - run: pnpm build
+      # No source map in the output, and no Sentry debug-ID snippet in the client's chunks.
+      - run: node scripts/check-build.ts build
+      - run: pnpm test:e2e --shard=${{ matrix.shard }}/4 --reporter=list,json
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/e2e-${{ matrix.shard }}.json
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: playwright-traces-${{ matrix.shard }}
+          path: test-results/e2e
+          retention-days: 7
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: test-results/e2e-${{ matrix.shard }}.json
+          retention-days: 7
+
+  # Every Storybook story renders, passes its interactions and axe, in Chromium through Vitest's
+  # browser mode (wiki/operations/testing.md). No database.
+  storybook:
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+      - run: >-
+          pnpm test:storybook
+          --reporter=default --reporter=json --outputFile.json=test-results/storybook.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: storybook-report
+          path: test-results/storybook.json
+          retention-days: 7
+
+  # The one-command install from a clean clone, through the setup wizard (wiki/operations/testing.md).
+  selfhost:
+    needs: gate
+    if: needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+      - run: pnpm test:selfhost
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: selfhost-traces
+          path: test-results/selfhost
+          retention-days: 7
+
+  # The status that the rules of main require, under the name of the job that once ran every
+  # check: it fails unless the test jobs that have no required status of their own all passed.
+  # It runs whatever they concluded, since a skipped required status would count as passed.
+  checks:
+    needs: [gate, lint, unit, e2e]
+    if: ${{ !cancelled() && needs.gate.outputs.tested != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Lint, Vitest and the end-to-end shards passed
+        env:
+          RESULTS: ${{ needs.lint.result }} ${{ needs.unit.result }} ${{ needs.e2e.result }}
+        run: |
+          echo "lint, unit, e2e: $RESULTS"
+          test "$RESULTS" = 'success success success'
+
+  # A push to main whose tests were skipped still fills main's pnpm and Chromium caches, which
+  # pull requests read.
+  caches:
+    needs: gate
+    if: needs.gate.outputs.tested == 'true' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: ./.github/actions/setup
+        with:
+          browsers: 'true'
+
+  # The image for self-hosted installs, built beside the tests on a push to main or a release
+  # tag. It is pushed here only when the commit already passed every check; otherwise it stays in
+  # the build cache, which `publish-image` pushes from once the tests pass. Pull requests and
+  # other branches build no image: `selfhost` builds the same Dockerfile.
+  # main gets `main` and `sha-<commit>`, a release tag `X.Y.Z` alone. No deploy.
+  image:
+    needs: gate
+    if: needs.gate.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      # The runner is thrown away after the job: no need to remove the builder.
       - uses: docker/setup-buildx-action@v3
+        with:
+          cleanup: false
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
@@ -175,10 +323,56 @@ jobs:
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,format=long,enable={{is_default_branch}}
             type=semver,pattern={{version}}
-      # The Sentry release is the commit the image is built from (its `sha-` tag on main). The build uploads its source
-      # maps for that release with the org token, mounted as a BuildKit secret only in the build
-      # step, so it is in no layer, cache entry or log; the maps are deleted before the layer is
-      # written. Pull requests build no image and upload nothing.
+      # The Sentry release is the commit the image is built from (its `sha-` tag on main). The build
+      # uploads its source maps for that release with the org token, mounted as a BuildKit secret
+      # only in the build step, so it is in no layer, cache entry or log; the maps are deleted
+      # before the layer is written. A layer cached from this build keeps its upload:
+      # `publish-image` reuses it with the same arguments. A failed cache write fails nothing.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: ${{ needs.gate.outputs.tested == 'true' }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            SENTRY_RELEASE=${{ github.sha }}
+            SENTRY_ORG=boathousegroup
+            SENTRY_PROJECT=caderno
+          secrets: |
+            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max,ignore-error=true
+
+  # After every test job passed, the image of `image` from the build cache: the same Dockerfile,
+  # context and arguments, so every layer is found in the cache and only the push is left. A
+  # missing cache entry only makes it build that layer again.
+  publish-image:
+    needs: [gate, image, lint, unit, e2e, storybook, selfhost]
+    if: needs.gate.outputs.publish == 'true' && needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+        with:
+          cleanup: false
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ghcr.io/${{ github.repository }}
+          flavor: latest=false
+          tags: |
+            type=raw,value=main,enable={{is_default_branch}}
+            type=sha,format=long,enable={{is_default_branch}}
+            type=semver,pattern={{version}}
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -192,4 +386,3 @@ jobs:
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
           cache-from: type=gha
-          cache-to: type=gha,mode=max

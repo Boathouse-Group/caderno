@@ -1,0 +1,41 @@
+name: Set up the repository
+description: >-
+  pnpm, Node 22 and the dependencies from the pnpm store cache, Chromium from its own cache when
+  `browsers` is true, and the generated code (SvelteKit types, Paraglide messages). Runs after
+  actions/checkout.
+
+inputs:
+  browsers:
+    description: Install Chromium and its system packages for Playwright.
+    default: 'false'
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v4
+    - uses: actions/setup-node@v5
+      with:
+        node-version: 22
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash
+    - name: Playwright version
+      id: playwright
+      if: inputs.browsers == 'true'
+      run: |
+        version="$(pnpm exec playwright --version | awk '{print $2}')"
+        test -n "$version"
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+      shell: bash
+    # The browsers are keyed by Playwright's version; the system packages are installed each time.
+    - uses: actions/cache@v4
+      if: inputs.browsers == 'true'
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+    - if: inputs.browsers == 'true'
+      run: pnpm exec playwright install --with-deps chromium
+      shell: bash
+    - name: Generate code (SvelteKit types, Paraglide messages)
+      run: pnpm exec svelte-kit sync && pnpm i18n:compile
+      shell: bash
