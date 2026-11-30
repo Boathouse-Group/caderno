@@ -1,4 +1,5 @@
 ---
+description: 'The skills every assistant gets and what each one does.'
 tags: [demo, skills]
 ---
 

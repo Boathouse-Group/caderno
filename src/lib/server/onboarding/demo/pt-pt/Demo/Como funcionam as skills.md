@@ -1,4 +1,5 @@
 ---
+description: 'Onde fica uma skill, a quem se aplica e como escreves uma.'
 tags: [demo, skills]
 ---
 

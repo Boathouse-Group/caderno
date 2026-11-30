@@ -1,4 +1,5 @@
 ---
+description: 'Como transformar umas linhas de texto num diagrama, com exemplos.'
 tags: [demo, diagramas]
 ---
 

@@ -1,4 +1,5 @@
 ---
+description: 'O índice do projeto: o objetivo, as notas e as ideias soltas.'
 tags: [moc]
 ---
 

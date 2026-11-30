@@ -1,4 +1,5 @@
 ---
+description: 'What {{app}} is, what it is for and how you work in it with your assistant.'
 tags: [demo, start-here]
 status: example
 ---

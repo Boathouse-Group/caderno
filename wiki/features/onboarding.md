@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-11-30
 ---
 
 # Onboarding
@@ -46,6 +46,7 @@ On an empty notebook the person can start from a template, in their language: **
 - **When.** At sign-up, in the `user.create.after` hook, by any sign-up method; the review account gets it in English. Never on an existing account. Once per account (the `demo_created_at` milestone): after the person deletes the folder, its notes are in the recycle bin and nothing writes them again. A failure is logged and the sign-up goes on. The notes are written in one transaction, inside the sign-up request, so the folder is complete on the first page; it adds about 37 ms to the sign-up ([decision 0112](../decisions/0112-starter-notes-written-in-one-transaction.md)).
 - **Limits.** The notes never count toward the note limit and are ignored by the lifecycle emails, like starter-vault notes (`is_template`); they count toward the reasonable-use storage cap like every note ([plans and limits](plans-and-limits.md)). Notes added to the folder count as usual.
 - **Onboarding.** They are marked `is_demo` and do not make the notebook "have notes": the three steps and the templates still show. They appear in Recent and in the sidebar.
+- **Descriptions.** Each note of the Demo folder and of the starter vaults carries a `description` in its front matter (the Skills notes already had one), and the Demo MOC adds it to each line of its notes list. This applies to new accounts only: existing Demo folders are not changed.
 - **Self-hosted.** The same folder, with the install's brand.
 
 Proved by `src/lib/server/onboarding/demo.spec.ts` and `tests/e2e/demo-folder.e2e.ts`. `scripts/demo-signup-timing.spec.ts` measures what it adds to the sign-up.

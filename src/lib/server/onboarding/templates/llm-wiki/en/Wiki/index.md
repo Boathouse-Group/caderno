@@ -1,4 +1,5 @@
 ---
+description: "The wiki's index: one line per page, with its link and description."
 tags: [moc]
 ---
 

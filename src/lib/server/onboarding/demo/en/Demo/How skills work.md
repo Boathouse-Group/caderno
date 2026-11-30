@@ -1,4 +1,5 @@
 ---
+description: 'Where a skill lives, what it applies to and how you write one.'
 tags: [demo, skills]
 ---
 

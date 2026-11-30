@@ -1400,3 +1400,9 @@ Decisions: [0114](decisions/0114-note-descriptions-from-the-open-knowledge-forma
 Tests: `src/lib/server/mcp/search-notes.spec.ts` (new), `src/lib/server/skills/skills.spec.ts`, `tests/e2e/data.e2e.ts`.
 
 Pages: [MCP connector](features/mcp-connector.md), [skills](features/skills.md), [notes and folders](features/notes-and-folders.md), [export and import](features/export-import.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | Descriptions in the Demo and starter notes
+
+Every note of the Demo folder and of the starter vaults (Personal project and LLM Wiki), in both languages, now carries a one-line `description` in its front matter, and the Demo MOC adds it to each line of its notes list ([#42](https://github.com/Boathouse-Group/caderno/issues/42)). Only new accounts get them: existing Demo folders are not changed.
+
+Pages: [onboarding](features/onboarding.md).

@@ -1,4 +1,5 @@
 ---
+description: 'As skills que todos os assistentes recebem e o que cada uma faz.'
 tags: [demo, skills]
 ---
 

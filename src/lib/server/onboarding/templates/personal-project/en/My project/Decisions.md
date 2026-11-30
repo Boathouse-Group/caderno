@@ -1,3 +1,7 @@
+---
+description: 'What the project decided, why and when.'
+---
+
 # Decisions
 
 Each decision has the date, what was decided, why, and what was left out.

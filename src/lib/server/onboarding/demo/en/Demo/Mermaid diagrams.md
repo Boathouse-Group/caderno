@@ -1,4 +1,5 @@
 ---
+description: 'How a few lines of text become a diagram, with examples.'
 tags: [demo, diagrams]
 ---
 

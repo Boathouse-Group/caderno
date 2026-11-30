@@ -1,3 +1,7 @@
+---
+description: 'O que ficou decidido no projeto, porquê e quando.'
+---
+
 # Decisões
 
 Cada decisão tem a data, o que ficou decidido, porquê, e o que ficou de fora.

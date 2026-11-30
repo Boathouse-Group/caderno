@@ -1,4 +1,5 @@
 ---
+description: "The project's index: its goal, its notes and loose ideas."
 tags: [moc]
 ---
 

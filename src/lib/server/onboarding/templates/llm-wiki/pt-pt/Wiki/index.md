@@ -1,4 +1,5 @@
 ---
+description: 'O índice da wiki: uma linha por página, com o link e a descrição.'
 tags: [moc]
 ---
 
