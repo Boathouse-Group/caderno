@@ -1464,3 +1464,9 @@ Decisions: [0119](decisions/0119-account-deletion-takes-shared-folders-and-a-tea
 Tests: `scripts/account-deletion.spec.ts`, `src/routes/settings/data/delete/delete-account.spec.ts`, `src/lib/server/admin/admin.spec.ts`, `src/routes/settings/team/texts.spec.ts`, `tests/e2e/delete-account.e2e.ts`.
 
 Pages: [teams](features/teams.md), [folder sharing](features/folder-sharing.md), [export and import](features/export-import.md), [admin tab](features/admin.md), [hosted service](operations/hosted-service.md).
+
+## [2026-11-30] feature | Admin tab texts for account deletion
+
+The Admin tab's delete section shows how many shared folders go with an account and how many people accepted them, in the admin's language, in place of the script's English line. The refusal for the only admin of a team now says that the team has other members and what to do first.
+
+Pages: [admin](features/admin.md).

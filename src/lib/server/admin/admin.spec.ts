@@ -350,9 +350,7 @@ describe('accounts', () => {
 			status: 'accepted',
 			mountName: 'Shared'
 		});
-		expect((await accountCard(person))!.sharedFolders).toBe(
-			'Deleting it also deletes 1 folder that 1 other person accepted, with what they wrote there.'
-		);
+		expect((await accountCard(person))!.sharedFolders).toEqual({ folders: 1, people: 1 });
 		await deleteAccountByAdmin(boss, person, await emailOf(person));
 		expect(await db.select().from(share).where(eq(share.folderId, f.id))).toEqual([]);
 	});

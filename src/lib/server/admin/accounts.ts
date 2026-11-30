@@ -7,7 +7,6 @@ import { TEAM_OWNER_ID_PREFIX } from '#lib/server/teams/state.ts';
 import {
 	AccountDeletionError,
 	deleteAccount,
-	sharedFoldersLine,
 	sharedFoldersOf,
 	type RefusalCode
 } from '../../../../scripts/account-deletion.ts';
@@ -57,11 +56,8 @@ export interface AccountCard {
 	storageBytes: number;
 	connections: number;
 	sessions: number;
-	/**
-	 * How many folders other people accepted, and how many people, which a deletion takes
-	 * from them: the deletion script's line, operator text in English. Null when there are none.
-	 */
-	sharedFolders: string | null;
+	/** Folders other people accepted, and how many people, which a deletion takes from them. Null when there are none. */
+	sharedFolders: { folders: number; people: number } | null;
 }
 
 export async function accountCard(userId: string, now = new Date()): Promise<AccountCard | null> {
@@ -110,7 +106,7 @@ export async function accountCard(userId: string, now = new Date()): Promise<Acc
 		storageBytes: bytes,
 		connections,
 		sessions,
-		sharedFolders: sharedFoldersLine(shared)
+		sharedFolders: shared.folders > 0 ? shared : null
 	};
 }
 

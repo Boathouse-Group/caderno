@@ -208,10 +208,9 @@
 			{m.admin_delete_title()}
 		</h4>
 		<p class="text-ink-soft">{m.admin_delete_body()}</p>
-		<!-- The deletion script's own line, in English like the script. -->
 		{#if account.sharedFolders}
-			<p class="font-semibold" lang="en" data-testid="admin-delete-shared">
-				{account.sharedFolders}
+			<p class="font-semibold" data-testid="admin-delete-shared">
+				{m.admin_delete_shared(account.sharedFolders)}
 			</p>
 		{/if}
 		<input type="hidden" name="userId" value={account.id} />
