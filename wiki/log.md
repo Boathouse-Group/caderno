@@ -1553,3 +1553,9 @@ Issue #38, after a review. The Kubernetes restore ran `pg_restore --clean --if-e
 Tests: `tests/selfhost/install.selfhost.ts`.
 
 Pages: [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md).
+
+## [2026-11-30] fix | Release tags are checked before publishing
+
+Issue #38, same review. The `publish-image` job fails a release tag whose version differs from the Helm chart's `appVersion`, or whose commit is not an ancestor of `origin/main`; it fetches the full history for tags only. The chart's `version` goes to 0.1.1 since its defaults changed. The self-hosting page says `compose.build.yaml` needs Docker Compose 2.24 or later, links [#50](https://github.com/Boathouse-Group/caderno/issues/50) from the open question about the first release, and the README gives the build-from-source command for when the pinned image is not published yet.
+
+Pages: [decision 0113](decisions/0113-release-tags-and-backups-of-the-compose-install.md), [self-hosting](features/self-hosting.md).

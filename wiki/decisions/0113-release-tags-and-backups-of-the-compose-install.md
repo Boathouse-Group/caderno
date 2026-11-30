@@ -25,6 +25,7 @@ status: accepted
 - A new install downloads the image instead of building it, and needs only `compose.yaml` and Docker.
 - Until the first release replaces `0.0.0` and its tag is published, the default Compose install and the chart's default image name a tag that does not exist. Between the push of a release commit to `main` and the end of the tag's CI run, the same is true of `main`'s `compose.yaml`.
 - An install that built its image moves to the published one on its next `git pull` and `docker compose up -d`, with its volumes.
+- The `publish-image` job refuses a release tag whose version (the tag without its `v`) differs from `appVersion` in `deploy/helm/notebook/Chart.yaml`, or whose commit is not an ancestor of `origin/main`. It checks out the full history for tags only and runs before the login and the build, so a tag on a branch commit or on a commit that does not name its version publishes nothing. The chart's `appVersion` stands for the three places that `scripts/release-version.spec.ts` keeps equal. The chart's `version` is bumped when its defaults change.
 - The release image and the `sha-<commit>` image of the same commit are two builds of the same source. Both carry the commit as `APP_VERSION` and as the Sentry release.
 - A backup is two files and `.env`. A database restored without its settings file loses every session and MCP connection, as the self-hosting page says of a new auth secret.
 

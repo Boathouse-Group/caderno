@@ -139,6 +139,24 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
+        with:
+          # A release tag needs the history to tell whether its commit is on main.
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && 0 || 1 }}
+      # A release image is built only from a commit of main that names the tag's version.
+      - name: Check the release tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          chart="$(sed -nE "s/^appVersion:[[:space:]]*['\"]?([^'\"]*)['\"]?[[:space:]]*$/\1/p" deploy/helm/notebook/Chart.yaml)"
+          if [ "$version" != "$chart" ]; then
+            echo "::error::The tag $GITHUB_REF_NAME does not match appVersion $chart in the Helm chart"
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::error::The tagged commit is not on main"
+            exit 1
+          fi
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
