@@ -606,6 +606,11 @@ export async function resolveLinkTargets(
 	return resolved;
 }
 
+/** An agent acts, and not the person on the site (whose scope in a team space is an agent's). */
+function agentActs(scope: Scope): boolean {
+	return scope.teamSpace ? scope.teamSpace === 'agent' : scope.agent;
+}
+
 /**
  * Of these note paths, the ones that a link by the bare note name opens for the scope. For an
  * agent, none: its owner's bare names resolve across notes the agent cannot see, and checking
@@ -616,7 +621,7 @@ async function bareNameOpens(
 	paths: string[],
 	q: Tx | typeof db
 ): Promise<Set<string>> {
-	if (paths.length === 0 || scope.agent) return new Set();
+	if (paths.length === 0 || agentActs(scope)) return new Set();
 	const opens = await resolveLinkTargets(scope, paths.map(noteNameFromPath), q);
 	return new Set(paths.filter((p) => opens.get(noteNameFromPath(p)) === p));
 }
@@ -629,17 +634,20 @@ export interface MovedTarget {
 }
 
 /**
- * The person on the site in their own notebook: the only scope with moved-link notices. Inside
- * a share or a team space the earlier paths and the names belong to the owner.
+ * The person on the site in their own notebook or in a team space: the scopes with moved-link
+ * notices. A team space hides nothing from its members; inside a share the earlier paths and
+ * the names belong to the owner.
  */
-function isOwnNotebook(scope: Scope): boolean {
+function hasMovedLinkNotices(scope: Scope): boolean {
+	if (scope.teamSpace) return scope.teamSpace === 'site';
 	return !scope.agent && scope.pathBase === undefined && scope.folderPaths === null;
 }
 
 /**
  * For targets that open no note now, the note that had a matching path before, matched like
  * `linkResolver` matches (the path first, then the name for a target without `/`), the most
- * recent such path winning. Only in the person's own notebook (`isOwnNotebook`); none elsewhere.
+ * recent such path winning, and inside a team space only earlier paths in the space. Only in
+ * the person's own notebook and in a team space (`hasMovedLinkNotices`); none elsewhere.
  */
 export async function movedLinkTargets(
 	scope: Scope,
@@ -647,7 +655,7 @@ export async function movedLinkTargets(
 	q: Tx | typeof db = db
 ): Promise<MovedTarget[]> {
 	const wanted = [...new Set(targets)].filter((t) => linkKey(t));
-	if (wanted.length === 0 || !isOwnNotebook(scope)) return [];
+	if (wanted.length === 0 || !hasMovedLinkNotices(scope)) return [];
 	const keys = [...new Set(wanted.map(linkKey))];
 	const flags = await folderFlags(scope.userId, q);
 	const rows = await q
@@ -658,6 +666,7 @@ export async function movedLinkTargets(
 			and(
 				linkKeysWhere(noteVersion.path, keys),
 				sql`${noteVersion.path} <> ${note.path}`,
+				...pathWhere(scope, flags, noteVersion.path),
 				visibleWhere(scope, flags),
 				// The versions that put the note at a new path: a create, a move, a restore under a new name.
 				inArray(noteVersion.kind, ['create', 'move', 'restore']),
@@ -696,16 +705,20 @@ export function fixMovedLinks(
 
 /**
  * Repairs, in this one note, the links to notes that moved: those that open no note now and name
- * an earlier path of a note. Only in the person's own notebook; refused inside a share or a team
- * space. Recorded as an update on the site.
+ * an earlier path of a note. Only in the person's own notebook and in a team space, for whoever
+ * may change the note; refused inside a share. Recorded as an update on the site.
  */
 export async function repairMovedLinks(
 	scope: Scope,
 	rawPath: string
 ): Promise<{ path: string; fixed: number; version: number }> {
 	const path = normalizeNotePath(rawPath);
-	if (!isOwnNotebook(scope)) {
-		throw new NoteError('forbidden', 'Links are fixed only in your own notebook', 'access');
+	if (!hasMovedLinkNotices(scope)) {
+		throw new NoteError(
+			'forbidden',
+			'Links are fixed only on the site, outside shared folders',
+			'access'
+		);
 	}
 	return db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
@@ -1150,9 +1163,11 @@ async function moveInTx(
 	await recordVersion(tx, scope, moved, 'move', from);
 
 	// A bare-name link only points here if no other live note has the same name. Inside a share
-	// or a team space bare names stay: they resolve for the owner among notes the actor cannot see.
+	// bare names stay: they resolve for the owner among notes the actor cannot see. A team space
+	// hides nothing from its members.
 	const oldName = noteNameFromPath(from);
-	const bareNames = opts.bareNames && scope.pathBase === undefined;
+	const bareNames =
+		opts.bareNames && (scope.pathBase === undefined || scope.teamSpace !== undefined);
 	const sameName = bareNames
 		? await tx
 				.select({ id: note.id })

@@ -61,6 +61,21 @@ describe('saving from an edit form', () => {
 		expect((await service.readNote(site, 'Plano.md')).content).toBe('o meu texto');
 	});
 
+	it('saves a form that carries no id, as before, checking the version only', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Plano.md', 'o plano');
+
+		expect(await save('Plano.md', { content: 'o meu texto', version: '1' })).toMatchObject({
+			message: { kind: 'saved' }
+		});
+		expect((await service.readNote(site, 'Plano.md')).content).toBe('o meu texto');
+		expect(await save('Plano.md', { content: 'outro', version: '1' })).toEqual({
+			status: 409,
+			message: { kind: 'conflict' }
+		});
+		expect((await service.readNote(site, 'Plano.md')).content).toBe('o meu texto');
+	});
+
 	it('leaves assistants’ writes, which carry no id, as they were', async () => {
 		await service.writeNote(agent(), 'Plano.md', 'o plano');
 		await expect(

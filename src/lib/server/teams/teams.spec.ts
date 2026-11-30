@@ -1,17 +1,22 @@
 import { unzipSync, strFromU8 } from 'fflate';
-import { and, eq, inArray } from 'drizzle-orm';
+import { and, eq, inArray, isNull } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import {
 	admin as adminTable,
+	folder,
 	note,
 	team,
 	teamEvent,
 	teamMember,
 	user
 } from '#lib/server/db/schema.ts';
-import { folderIdsByPath } from '#lib/server/notes/service.ts';
+import {
+	folderIdsByPath,
+	setFolderFlagsById,
+	setNoteProtected
+} from '#lib/server/notes/service.ts';
 import { listTrash } from '#lib/server/notes/history.ts';
 import {
 	createApiToken,
@@ -513,25 +518,138 @@ describe('team skills', () => {
 	});
 });
 
+describe('what the team space hides from a member who may write', () => {
+	it('is nothing: the member lists every note of the team account, and nobody marks one', async () => {
+		const { admin, members, mount, teamId } = await teamWith(1);
+		const [ana] = members;
+		await ws.writeNote(siteScope(ana), `${mount}/Notas/Plano.md`, 'plano');
+		await ws.writeNote(siteScope(ana), `${mount}/Notas/Fundo/Ata.md`, 'ata');
+		await ws.writeNote(siteScope(admin), `${mount}/Skills/regra.md`, 'regra');
+		await ws.writeNote(siteScope(admin), `${mount}/Obra/Playbook.md`, 'ler');
+		const [{ ownerUserId }] = await db.select().from(team).where(eq(team.id, teamId));
+
+		// Private and protected marks are set only by the owner on the site, and nobody signs in
+		// as the team account.
+		const spaceFolders = await db.select().from(folder).where(eq(folder.ownerId, ownerUserId));
+		for (const person of [ana, admin]) {
+			for (const f of spaceFolders) {
+				expect(await setFolderFlagsById(person, f.id, { isPrivate: true })).toBe(false);
+				expect(await setFolderFlagsById(person, f.id, { isProtected: true })).toBe(false);
+			}
+			for (const path of [`${mount}/Notas/Plano.md`, 'Team/Notas/Plano.md']) {
+				await expect(setNoteProtected(person, path, true)).rejects.toBeInstanceOf(NoteError);
+			}
+		}
+		expect(spaceFolders.filter((f) => f.isPrivate || f.isProtected)).toEqual([]);
+
+		const owned = await db
+			.select({ path: note.path, isProtected: note.isProtected })
+			.from(note)
+			.where(and(eq(note.ownerId, ownerUserId), isNull(note.deletedAt)));
+		expect(owned.every((n) => n.path.startsWith('Team/') && !n.isProtected)).toBe(true);
+		const listed = (await ws.listNotes(siteScope(ana))).map((n) => n.path).sort();
+		expect(listed).toEqual(owned.map((n) => `${mount}/${n.path.slice('Team/'.length)}`).sort());
+		expect(listed).toHaveLength(4);
+		// A team skill is open to the member, and changed by admins only.
+		expect(await ws.canChangeNote(siteScope(ana), `${mount}/Notas/Plano.md`)).toBe(true);
+		expect(await ws.canChangeNote(siteScope(ana), `${mount}/Skills/regra.md`)).toBe(false);
+	});
+});
+
 describe('links left by a move in the team space', () => {
-	it('give a member no notice and no fix, for bare and path links', async () => {
+	it('follow a member’s move by bare name, as in their own notebook', async () => {
 		const { members, mount } = await teamWith(1);
+		const [ana] = members;
+		const as = siteScope(ana);
+		await ws.writeNote(as, `${mount}/Notas/Plano.md`, 'plano');
+		await ws.writeNote(as, `${mount}/Notas/ref.md`, 'Ver [[Plano]] e [[Plano.md]].');
+		const moved = await ws.moveNote(as, `${mount}/Notas/Plano.md`, `${mount}/Notas/Meta.md`);
+		expect(moved.updatedLinks).toEqual([`${mount}/Notas/ref.md`]);
+		expect((await ws.readNote(as, `${mount}/Notas/ref.md`)).content).toBe(
+			'Ver [[Meta]] e [[Meta.md]].'
+		);
+
+		// When the new name would open another note, the link takes the path.
+		await ws.writeNote(as, `${mount}/A/Fim.md`, 'outra');
+		await ws.moveNote(as, `${mount}/Notas/Meta.md`, `${mount}/Outra/Fim.md`);
+		expect((await ws.readNote(as, `${mount}/Notas/ref.md`)).content).toBe(
+			'Ver [[Team/Outra/Fim]] e [[Team/Outra/Fim.md]].'
+		);
+
+		// An agent's move writes the path, as in the person's own notebook.
+		const { token } = await createApiToken({
+			userId: ana,
+			name: 'script',
+			access: 'write',
+			folderIds: 'all'
+		});
+		const agent = (await scopeForApiToken(token))!;
+		await ws.writeNote(as, `${mount}/Notas/Ideia.md`, 'ideia');
+		await ws.writeNote(as, `${mount}/Notas/outra-ref.md`, '[[Ideia]]');
+		await ws.moveNote(agent, `${mount}/Notas/Ideia.md`, `${mount}/Notas/Proposta.md`);
+		expect((await ws.readNote(as, `${mount}/Notas/outra-ref.md`)).content).toBe(
+			'[[Team/Notas/Proposta]]'
+		);
+	});
+
+	it('show a notice to members, with the fix for those who may change the note', async () => {
+		const { admin, members, mount, teamId } = await teamWith(1);
 		const as = siteScope(members[0]);
 		await ws.writeNote(as, `${mount}/Notas/Velha.md`, 'velha');
 		await ws.moveNote(as, `${mount}/Notas/Velha.md`, `${mount}/Outra/Nova.md`);
 		const text = '[[Velha]] [[Team/Notas/Velha]]';
 		await ws.writeNote(as, `${mount}/Notas/ref.md`, text);
+		await ws.writeNote(siteScope(admin), `${mount}/Skills/ref.md`, text);
+		const notice = async (scope: Scope, path: string) =>
+			ws.movedLinks(scope, path, await ws.resolveLinks(scope, path, ['Velha', 'Team/Notas/Velha']));
+		const expected = [
+			{ target: 'Velha', path: `${mount}/Outra/Nova.md` },
+			{ target: 'Team/Notas/Velha', path: `${mount}/Outra/Nova.md` }
+		];
+		expect(await notice(as, `${mount}/Notas/ref.md`)).toEqual(expected);
 
-		const resolved = await ws.resolveLinks(as, `${mount}/Notas/ref.md`, [
-			'Velha',
-			'Team/Notas/Velha'
-		]);
-		expect([...resolved.values()]).toEqual([null, null]);
-		expect(await ws.movedLinks(as, `${mount}/Notas/ref.md`, resolved)).toEqual([]);
-		await expect(ws.repairMovedLinks(as, `${mount}/Notas/ref.md`)).rejects.toMatchObject({
+		// A team skill: a member sees the notice and cannot fix it.
+		expect(await notice(as, `${mount}/Skills/ref.md`)).toEqual(expected);
+		expect(await ws.canChangeNote(as, `${mount}/Skills/ref.md`)).toBe(false);
+		await expect(ws.repairMovedLinks(as, `${mount}/Skills/ref.md`)).rejects.toMatchObject({
+			code: 'read_only'
+		});
+		expect((await ws.readNote(as, `${mount}/Skills/ref.md`)).content).toBe(text);
+
+		// An agent gets no notice and no fix.
+		const { token } = await createApiToken({
+			userId: members[0],
+			name: 'script',
+			access: 'write',
+			folderIds: 'all'
+		});
+		const agent = (await scopeForApiToken(token))!;
+		expect(await notice(agent, `${mount}/Notas/ref.md`)).toEqual([]);
+		await expect(ws.repairMovedLinks(agent, `${mount}/Notas/ref.md`)).rejects.toMatchObject({
 			code: 'forbidden'
 		});
-		expect((await ws.readNote(as, `${mount}/Notas/ref.md`)).content).toBe(text);
+
+		expect(await ws.repairMovedLinks(as, `${mount}/Notas/ref.md`)).toMatchObject({
+			path: `${mount}/Notas/ref.md`,
+			fixed: 2
+		});
+		expect((await ws.readNote(as, `${mount}/Notas/ref.md`)).content).toBe(
+			'[[Nova]] [[Team/Outra/Nova]]'
+		);
+
+		// Once the trial ends the space is read-only: the notice stays, the fix is refused.
+		await db
+			.update(team)
+			.set({ trialEndsAt: new Date(Date.now() - 1000) })
+			.where(eq(team.id, teamId));
+		await closeEndedTrials();
+		const adminScope = siteScope(admin);
+		expect(await notice(adminScope, `${mount}/Skills/ref.md`)).toEqual(expected);
+		expect(await ws.canChangeNote(adminScope, `${mount}/Skills/ref.md`)).toBe(false);
+		await expect(ws.repairMovedLinks(adminScope, `${mount}/Skills/ref.md`)).rejects.toMatchObject({
+			code: 'read_only'
+		});
+		expect((await ws.readNote(adminScope, `${mount}/Skills/ref.md`)).content).toBe(text);
 	});
 });
 

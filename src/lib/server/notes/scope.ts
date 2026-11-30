@@ -26,6 +26,11 @@ export interface Scope {
 	 * the assistants of the owner (`share`) or of every member (`team`).
 	 */
 	skillsLocked?: 'share' | 'team';
+	/**
+	 * Inside a team space: who acts there, the person on the site or an agent. The space hides
+	 * nothing from its members, so links left by a move follow the rules of one's own notebook.
+	 */
+	teamSpace?: 'site' | 'agent';
 	/** Agents never see private folders and never write protected notes. */
 	agent: boolean;
 }

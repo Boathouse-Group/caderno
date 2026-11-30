@@ -575,6 +575,9 @@ export function scopeInMount(caller: Scope, m: Mount): Scope {
 		pathBase: m.folderPath,
 		// Only the owner changes a shared folder's skills and playbooks, only admins a team's.
 		skillsLocked: m.kind === 'team' ? (m.teamRole === 'admin' ? undefined : 'team') : 'share',
+		...(m.kind === 'team'
+			? { teamSpace: caller.agent ? ('agent' as const) : ('site' as const) }
+			: {}),
 		agent: true
 	};
 }

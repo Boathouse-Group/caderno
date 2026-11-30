@@ -3,8 +3,11 @@ import { z } from 'zod';
 export const noteEditSchema = z.object({
 	content: z.string().max(1_000_000),
 	version: z.int().min(0),
-	/** The note the form was loaded with: a save to another note at the same path is a conflict. */
-	noteId: z.uuid()
+	/**
+	 * The note the form was loaded with: a save to another note at the same path is a conflict.
+	 * A page loaded before the form carried it posts none, and then only the version is checked.
+	 */
+	noteId: z.uuid().optional()
 });
 
 const itemName = z.string().trim().min(1).max(200);

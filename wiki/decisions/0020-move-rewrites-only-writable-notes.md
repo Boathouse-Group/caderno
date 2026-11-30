@@ -14,6 +14,8 @@ status: accepted
 
 `move_note` rewrites links only in notes the caller can change: for an agent, notes inside its scope that are not private or protected; for the person on the site, every note. Links elsewhere keep the old target and show as "missing" in the reader. A later site feature will offer the person to fix them.
 
+Inside a shared folder a move also leaves links by the bare note name as they were, in the notes the caller can change too ([decision 0116](0116-links-left-by-a-move-are-fixed-on-the-site.md)).
+
 ## Consequences
 
 - An agent never changes or learns about notes outside its scope through a move.
@@ -28,4 +30,4 @@ status: accepted
 
 - [MCP connector](../features/mcp-connector.md)
 - [Private folders and protected notes](../features/private-folders-and-protected-notes.md)
-- [Decision 0116](0116-links-left-by-a-move-are-fixed-on-the-site.md): how the site offers to fix the links left behind
+- [Decision 0116](0116-links-left-by-a-move-are-fixed-on-the-site.md): how the site offers to fix the links left behind, in the person's own notebook and the team space but never in a share, and why a move in a share leaves bare names alone

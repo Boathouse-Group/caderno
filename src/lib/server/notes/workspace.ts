@@ -280,26 +280,30 @@ export interface MovedLink {
 /**
  * The links of the note at `notePath` that open nothing for this reader (`resolved`, from
  * `resolveLinks`) and name an earlier path of a note, with that note's place now. Only in the
- * person's own notebook: a note of a share or a team space has none. Without such targets it
- * reads nothing.
+ * person's own notebook and in a team space: a note of a share has none. Without such targets
+ * it reads nothing.
  */
 export async function movedLinks(
 	scope: Scope,
 	notePath: string,
 	resolved: Map<string, string | null>
 ): Promise<MovedLink[]> {
-	if (isSharedPath(notePath)) return [];
 	const broken = [...resolved]
 		.filter(([target, path]) => path === null && !isSharedPath(target))
 		.map(([target]) => target);
 	if (broken.length === 0) return [];
-	const moved = await service.movedLinkTargets(scope, broken);
-	return moved.map((m) => ({ target: m.target, path: m.to }));
+	const home = await resolveMount(scope, notePath);
+	if (home && home.mount.kind !== 'team') return [];
+	const moved = await service.movedLinkTargets(home?.scope ?? scope, broken);
+	return moved.map((m) => ({
+		target: m.target,
+		path: home ? mountPath(home.mount, m.to) : m.to
+	}));
 }
 
 /**
  * Repairs the links to notes that moved, in this one note only (`service.repairMovedLinks`),
- * which refuses a note of a share or a team space.
+ * which refuses a note of a share.
  */
 export async function repairMovedLinks(
 	scope: Scope,
