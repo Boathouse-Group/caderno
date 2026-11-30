@@ -409,7 +409,7 @@ describe('move_note', () => {
 		const alone = await moveByAgent(agentOf(owner), 'Pessoal/Outro.md', 'Pessoal/Outra.md');
 		expect(alone.text).toBe(`Moved Pessoal/Outro.md to Pessoal/Outra.md. ${MOVE_LINKS_LEFT}`);
 		expect(MOVE_LINKS_LEFT).toBe(
-			'Links in notes this connection cannot change were left as they were. In a shared folder (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, but not in a shared folder.'
+			'Links in notes this connection cannot change were left as they were. In a folder others shared with the user (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, except in such a folder or where only team admins may change the note.'
 		);
 		expect(alone.description).toContain('updated in the notes this connection can change');
 		expect(alone.description).toContain(

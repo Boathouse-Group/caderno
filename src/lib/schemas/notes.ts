@@ -1,14 +1,22 @@
 import { z } from 'zod';
 
+const noteIdSchema = z.uuid();
+
 export const noteEditSchema = z.object({
 	content: z.string().max(1_000_000),
 	version: z.int().min(0),
 	/**
 	 * The note the form was loaded with: a save to another note at the same path is a conflict.
-	 * A page loaded before the form carried it posts none, and then only the version is checked.
+	 * A page loaded before the form carried it posts no field, and then only the version is checked.
+	 * A field that is present but empty or invalid is a stale form (`isStaleNoteId`).
 	 */
-	noteId: z.uuid().optional()
+	noteId: noteIdSchema.optional()
 });
+
+/** True when the form carries a `noteId` field that is not a valid id. */
+export function isStaleNoteId(data: FormData): boolean {
+	return data.has('noteId') && !noteIdSchema.safeParse(data.get('noteId')).success;
+}
 
 const itemName = z.string().trim().min(1).max(200);
 

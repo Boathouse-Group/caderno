@@ -82,7 +82,7 @@ export const WRITE_TOOLS = ['write_note', 'edit_note', 'move_note', 'delete_note
  * outside what the connection can change.
  */
 export const MOVE_LINKS_LEFT =
-	'Links in notes this connection cannot change were left as they were. In a shared folder (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, but not in a shared folder.';
+	'Links in notes this connection cannot change were left as they were. In a folder others shared with the user (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, except in such a folder or where only team admins may change the note.';
 
 /**
  * Annotations of every read tool. Every hint is explicit: some clients (Google's among them)

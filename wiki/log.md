@@ -1611,3 +1611,11 @@ Owner-approved follow-up on issues #36 and #45. A check of the code found nothin
 Tests: `src/lib/server/teams/teams.spec.ts`, `src/lib/server/notes/moved-links.spec.ts`, `src/routes/(notebook)/notes/[...path]/note-save.spec.ts`, `tests/e2e/moved-links.e2e.ts`.
 
 Pages: [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [decision 0020](decisions/0020-move-rewrites-only-writable-notes.md), [teams](features/teams.md), [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-11-30] fix | An empty note id is a stale form, and the move_note line says whose folder
+
+Owner-approved follow-ups on issues #36 and #45. Only a missing `noteId` field is an old tab, checked by version alone. A `noteId` that is present but empty or invalid used to be read by Superforms as missing (or refused with a 400) and could overwrite another note at the same path; the save action now answers it with the same conflict and notice as a stale version (`isStaleNoteId`, read from the raw form data). The `move_note` reply line now says "a folder others shared with the user" for the bare-name case and that the person can fix links on the site except in such a folder or where only team admins may change the note. Decision 0116 no longer says a note of a share costs nothing extra: a share note with broken links pays for one mounts query (`resolveMount` in `workspace.movedLinks`).
+
+Tests: `src/routes/(notebook)/notes/[...path]/note-save.spec.ts`, `src/lib/server/notes/moved-links.spec.ts`, `tests/e2e/moved-links.e2e.ts`.
+
+Pages: [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md).

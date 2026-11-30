@@ -61,6 +61,24 @@ describe('saving from an edit form', () => {
 		expect((await service.readNote(site, 'Plano.md')).content).toBe('o meu texto');
 	});
 
+	it('gets the conflict for an empty or invalid id, and overwrites nothing', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Plano.md', 'o plano');
+		const open = await ws.readNote(site, 'Plano.md');
+		await service.moveNote(agent(), 'Plano.md', 'Arquivo/Plano.md');
+		await service.writeNote(agent(), 'Plano.md', 'o plano novo');
+		expect(await ws.noteVersionAt(site, 'Plano.md')).toMatchObject({ version: open.version });
+
+		for (const noteId of ['', 'not-an-id']) {
+			expect(await save('Plano.md', { content: 'o meu texto', version: '1', noteId })).toEqual({
+				status: 409,
+				message: { kind: 'conflict' }
+			});
+		}
+		expect((await service.readNote(site, 'Plano.md')).content).toBe('o plano novo');
+		expect((await service.readNote(site, 'Arquivo/Plano.md')).content).toBe('o plano');
+	});
+
 	it('saves a form that carries no id, as before, checking the version only', async () => {
 		const site = siteScope(owner);
 		await service.writeNote(site, 'Plano.md', 'o plano');

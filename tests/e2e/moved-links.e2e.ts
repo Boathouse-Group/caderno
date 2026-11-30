@@ -35,7 +35,7 @@ test('a note with a link to a moved note offers to fix it', async ({ page, brows
 		});
 		const [first] = result.content as { type: string; text: string }[];
 		expect(first.text).toContain(
-			'Links in notes this connection cannot change were left as they were. In a shared folder (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, but not in a shared folder.'
+			'Links in notes this connection cannot change were left as they were. In a folder others shared with the user (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, except in such a folder or where only team admins may change the note.'
 		);
 		await client.close();
 	});

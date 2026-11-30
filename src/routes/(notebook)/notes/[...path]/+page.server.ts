@@ -24,6 +24,7 @@ import {
 } from '#lib/server/notes/workspace.ts';
 import {
 	favouriteSchema,
+	isStaleNoteId,
 	moveNoteSchema,
 	noteEditSchema,
 	type NoteSaveMessage
@@ -206,7 +207,11 @@ export const actions: Actions = {
 
 	save: async ({ request, params, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
-		const form = await superValidate(request, zod4(noteEditSchema));
+		const data = await request.formData();
+		const form = await superValidate(data, zod4(noteEditSchema));
+		if (isStaleNoteId(data)) {
+			return message<NoteSaveMessage>(form, { kind: 'conflict' }, { status: 409 });
+		}
 		if (!form.valid) return fail(400, { form });
 
 		try {
