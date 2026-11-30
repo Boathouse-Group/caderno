@@ -32,7 +32,11 @@ const GUIDES: [name: string, client: string][] = [
 	['ChatGPT', 'chatgpt'],
 	['Cursor', 'cursor'],
 	['Gemini', 'gemini'],
-	['Antigravity', 'antigravity']
+	['Antigravity', 'antigravity'],
+	['VS Code', 'vscode'],
+	['Codex', 'codex'],
+	['Perplexity', 'perplexity'],
+	['Le Chat', 'le-chat']
 ];
 
 test('the homepage speaks pt-PT with the validated title and the footer', async ({

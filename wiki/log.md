@@ -1490,3 +1490,11 @@ Decisions: [0121](decisions/0121-passkeys-in-the-email-fields-autofill.md); [003
 Tests: `src/lib/passkey-autofill.spec.ts` (new), `src/lib/server/passkey-autofill.spec.ts` (new), `tests/e2e/passkey-autofill.e2e.ts` (new).
 
 Pages: [sign-in](features/sign-in.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).
+
+## [2026-11-30] feature | Connection guides for VS Code, Codex, Perplexity and Le Chat
+
+Issue #21. Four guides at `/ligar/vscode`, `/ligar/codex`, `/ligar/perplexity` and `/ligar/le-chat`, in the settings and as cards on the homepage, all with OAuth; Codex also has its editor extension and a token in `config.toml`. The steps come from each product's documentation, read on 2026-11-30, with the sources on the onboarding page. The real sign-in of each product was not tested from here. The assistants left for later are in #49. The message `guide_antigravity_token_title` is now `guide_token_title`, with the same text, as Codex shares it.
+
+Tests: `src/lib/onboarding/guides.spec.ts`, `tests/e2e/settings-guide.e2e.ts`, `tests/e2e/site.e2e.ts`, `tests/e2e/accessibility.e2e.ts`.
+
+Pages: [onboarding](features/onboarding.md), [public site](features/public-site.md), [connections and OAuth](features/connections-and-oauth.md).

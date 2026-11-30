@@ -6,6 +6,10 @@ export const GUIDE_CLIENTS = [
 	'claude-code',
 	'gemini',
 	'antigravity',
+	'vscode',
+	'codex',
+	'perplexity',
+	'le-chat',
 	'gemini-enterprise'
 ] as const;
 export type GuideClient = (typeof GUIDE_CLIENTS)[number];

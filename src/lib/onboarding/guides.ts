@@ -62,11 +62,18 @@ export const GUIDE_NAMES: Record<GuideClient, string> = {
 	'claude-code': 'Claude Code',
 	gemini: 'Gemini',
 	antigravity: 'Antigravity',
+	vscode: 'VS Code',
+	codex: 'Codex',
+	perplexity: 'Perplexity',
+	'le-chat': 'Le Chat',
 	'gemini-enterprise': 'Gemini Enterprise'
 };
 
 /** The name the configuration snippets give the server: the app's name, as a slug. */
 export const guideServerName = () => PUBLIC_APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+
+/** The server's name for forms that accept no spaces or special characters (Le Chat). */
+const plainServerName = () => PUBLIC_APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 const step = (text: string, create?: GuideCreate): GuideStep =>
 	create ? { text, create } : { text };
@@ -179,7 +186,7 @@ export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: Gu
 						after: [step(m.guide_antigravity_3({ app }))]
 					},
 					{
-						title: m.guide_antigravity_token_title(),
+						title: m.guide_token_title(),
 						steps: [
 							step(m.guide_token_create({ app }), 'token'),
 							step(m.guide_antigravity_token_1())
@@ -194,6 +201,97 @@ export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: Gu
 						intro: m.guide_gemini_cli_note(),
 						steps: [step(m.guide_token_create({ app }), 'token'), step(m.guide_gemini_cli_1())],
 						command: `gemini mcp add --transport http --header "Authorization: Bearer <token>" ${serverName} ${connectorUrl}`
+					}
+				]
+			};
+		case 'vscode':
+			return {
+				client,
+				name,
+				intro,
+				notice: m.guide_vscode_notice(),
+				sections: [
+					{
+						steps: [
+							step(m.guide_vscode_1()),
+							step(m.guide_vscode_2({ name: serverName })),
+							step(m.guide_vscode_3()),
+							step(m.guide_common_signin({ app }))
+						]
+					}
+				]
+			};
+		case 'codex': {
+			const tokenVariable = `${serverName.toUpperCase().replaceAll('-', '_')}_TOKEN`;
+			return {
+				client,
+				name,
+				intro,
+				sections: [
+					{
+						title: 'Codex CLI',
+						steps: [step(m.guide_codex_1())],
+						command: `codex mcp add ${serverName} --url ${connectorUrl}`,
+						after: [
+							step(m.guide_codex_2({ name: serverName })),
+							step(m.guide_common_signin({ app }))
+						]
+					},
+					{
+						title: m.guide_codex_ide_title(),
+						intro: m.guide_codex_ide_note(),
+						steps: [
+							step(m.guide_codex_ide_1()),
+							step(m.guide_codex_ide_2({ name: serverName })),
+							step(m.guide_codex_ide_3({ app }))
+						]
+					},
+					{
+						title: m.guide_token_title(),
+						steps: [
+							step(m.guide_token_create({ app }), 'token'),
+							step(m.guide_codex_token_1({ variable: tokenVariable }))
+						],
+						command: [
+							`[mcp_servers.${serverName}]`,
+							`url = "${connectorUrl}"`,
+							`bearer_token_env_var = "${tokenVariable}"`
+						].join('\n')
+					}
+				]
+			};
+		}
+		case 'perplexity':
+			return {
+				client,
+				name,
+				intro,
+				notice: m.guide_perplexity_notice(),
+				sections: [
+					{
+						steps: [
+							step(m.guide_perplexity_1()),
+							step(m.guide_perplexity_2({ app })),
+							step(m.guide_perplexity_3()),
+							step(m.guide_common_signin({ app }))
+						]
+					}
+				]
+			};
+		case 'le-chat':
+			return {
+				client,
+				name,
+				intro,
+				notice: m.guide_lechat_notice(),
+				sections: [
+					{
+						steps: [
+							step(m.guide_lechat_1()),
+							step(m.guide_lechat_2({ name: plainServerName() })),
+							step(m.guide_lechat_3()),
+							step(m.guide_common_signin({ app }))
+						]
 					}
 				]
 			};

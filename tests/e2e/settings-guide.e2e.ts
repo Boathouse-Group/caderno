@@ -19,6 +19,10 @@ const ASSISTANTS = [
 	{ client: 'claude-code', name: 'Claude Code' },
 	{ client: 'gemini', name: 'Gemini' },
 	{ client: 'antigravity', name: 'Antigravity' },
+	{ client: 'vscode', name: 'VS Code' },
+	{ client: 'codex', name: 'Codex' },
+	{ client: 'perplexity', name: 'Perplexity' },
+	{ client: 'le-chat', name: 'Le Chat' },
 	{ client: 'gemini-enterprise', name: 'Gemini Enterprise' }
 ] as const;
 

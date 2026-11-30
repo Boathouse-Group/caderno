@@ -13,5 +13,9 @@ export const SITE_GUIDES = [
 	{ client: 'chatgpt', name: 'ChatGPT' },
 	{ client: 'cursor', name: 'Cursor' },
 	{ client: 'gemini', name: 'Gemini' },
-	{ client: 'antigravity', name: 'Antigravity' }
+	{ client: 'antigravity', name: 'Antigravity' },
+	{ client: 'vscode', name: 'VS Code' },
+	{ client: 'codex', name: 'Codex' },
+	{ client: 'perplexity', name: 'Perplexity' },
+	{ client: 'le-chat', name: 'Le Chat' }
 ] as const;
