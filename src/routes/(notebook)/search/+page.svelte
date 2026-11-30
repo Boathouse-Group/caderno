@@ -11,7 +11,9 @@
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
-	let query = $derived(data.q);
+	// A string changes only with a new search, so a refresh of the page data keeps the typed text.
+	const searched = $derived(data.q);
+	let query = $derived(searched);
 </script>
 
 <svelte:head>

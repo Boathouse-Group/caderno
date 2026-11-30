@@ -180,3 +180,59 @@ test('an edit in progress keeps its text and shows the conflict at once', async 
 
 	await client.close();
 });
+
+test('a refresh keeps the text typed in the search box and in the share form', async ({
+	page,
+	baseURL
+}) => {
+	test.setTimeout(120_000);
+	await signUp(page, `e2e-refresh-typed-${Date.now()}@example.test`);
+	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
+	await client.callTool({
+		name: 'write_note',
+		arguments: { path: 'Casa/Plan.md', content: 'The zebracorn plan for the house.' }
+	});
+
+	await test.step('the search box', async () => {
+		await page.goto('/search?q=zebracorn', { waitUntil: 'networkidle' });
+		await markPage(page);
+		const results = page.getByTestId('search-results');
+		await expect(results.getByRole('link')).toHaveCount(1);
+		const box = page.getByTestId('search-input');
+		await box.fill('zebracorn garden');
+		await leaveTab(page);
+		await client.callTool({
+			name: 'write_note',
+			arguments: { path: 'Casa/Plan B.md', content: 'Another zebracorn.' }
+		});
+		await comeBackUntil(page, () =>
+			expect(results.getByRole('link')).toHaveCount(2, { timeout: 2_000 })
+		);
+		await expect(box).toHaveValue('zebracorn garden');
+		await samePage(page);
+	});
+
+	await test.step('the share form in the folder page', async () => {
+		await page.goto('/folder/Casa?share', { waitUntil: 'networkidle' });
+		await markPage(page);
+		const form = page.getByTestId('share-in-page');
+		const email = form.locator('input[name="email"]');
+		await email.fill('someone@example.test');
+		await form.locator('input[name="access"][value="write"]').check({ force: true });
+		await leaveTab(page);
+		await client.callTool({
+			name: 'write_note',
+			arguments: { path: 'Casa/From the assistant.md', content: 'Written meanwhile.' }
+		});
+		await comeBackUntil(page, () =>
+			expect(
+				page.getByTestId('folder-contents').getByRole('link', { name: /From the assistant/ })
+			).toBeVisible({ timeout: 2_000 })
+		);
+		await expect(email).toHaveValue('someone@example.test');
+		await expect(form.locator('input[name="access"][value="write"]')).toBeChecked();
+		await samePage(page);
+	});
+
+	await client.close();
+});

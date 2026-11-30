@@ -1531,3 +1531,9 @@ Issue #36, after a review. The moved-link notice counts an earlier path only whe
 Tests: `src/lib/server/notes/moved-links.spec.ts`, `scripts/moved-links-timing.spec.ts` (new, skipped unless `MEASURE_MOVED` is set).
 
 Pages: [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md).
+
+Issue #45, same review. A refresh of the notes view erased text being typed: the search box went back to the last search, and the folder page's share form, at the top of the page data, was rebound by superForm. The search box now follows the search only when the search changes, and the share form sits below the top of the data (`share.form`), like the note page's edit form. A sweep of the pages that reload with `app:notebook` found no other field fed by the page data (`/notes`, the recycle bin and the layout's create dialogs keep their own state).
+
+Tests: `tests/e2e/notes-refresh.e2e.ts`.
+
+Pages: [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md).

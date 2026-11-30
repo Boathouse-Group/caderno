@@ -93,8 +93,8 @@
 		submitting: shareSubmitting,
 		message: shareMessage,
 		reset: shareReset
-	} = superForm<typeof data.shareForm.data, ShareMessage>(
-		untrack(() => data.shareForm),
+	} = superForm<typeof data.share.form.data, ShareMessage>(
+		untrack(() => data.share.form),
 		{
 			validators: zod4Client(newShareSchema),
 			resetForm: true,
@@ -233,7 +233,7 @@
 		// Another folder: its own share form, with nothing said about the last one.
 		if (from && from.url.pathname !== to?.url.pathname) {
 			sharing = false;
-			shareReset({ data: data.shareForm.data });
+			shareReset({ data: data.share.form.data });
 			moveName = name;
 			moveParent = currentParent;
 			moveForm.error = null;
@@ -267,7 +267,7 @@
 		</Alert>
 	{/if}
 	<form method="POST" action="?/share" use:shareEnhance class="flex flex-col gap-6">
-		<input type="hidden" name="folderId" value={data.shareForm.data.folderId} />
+		<input type="hidden" name="folderId" value={data.share.form.data.folderId} />
 		<Field invalid={!!$shareErrors.email}>
 			<FieldLabel>{m.sharing_email()}</FieldLabel>
 			<FieldDescription>{m.sharing_email_hint()}</FieldDescription>

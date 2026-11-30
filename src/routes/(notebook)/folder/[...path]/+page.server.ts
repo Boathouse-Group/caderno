@@ -86,11 +86,17 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 				},
 		/** Only one's own folders are shared, never a private one, and never a share again. */
 		canShare: !here.shared && !here.isPrivate,
-		shareForm: await superValidate(
-			{ folderId: here.shared ? '' : here.id, email: '', access: 'read' },
-			zod4(newShareSchema),
-			{ errors: false }
-		),
+		/*
+		 * Not at the top of the data: superForm rebinds a form it finds there whenever the page
+		 * updates, and the view's refresh would clear an address being typed.
+		 */
+		share: {
+			form: await superValidate(
+				{ folderId: here.shared ? '' : here.id, email: '', access: 'read' },
+				zod4(newShareSchema),
+				{ errors: false }
+			)
+		},
 		/** `?share` opens the share form in the page, for browsers without scripts. */
 		shareInPage: url.searchParams.has('share'),
 		/** Notes and folders can be added here. */
