@@ -1673,3 +1673,11 @@ Issue #55, after the owner tried it on the dev server: the motion was choppy, be
 Tests: the step with motion in `tests/e2e/notebook-view.e2e.ts`.
 
 Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] feature | Skills folders have a folder icon with a puzzle piece
+
+Issue #58, with the owner's design. In the notes tree every folder that holds skills (by `isSkillsFolder`, the rule the folder page already used: the root Skills folder, a `<folder>/Skills` and the team space's `@<team>/Skills`) keeps the normal navy folder outline and gets one puzzle piece inside it, filled `sky` with a thin `navy` edge in the folder's own stroke, a child path of the Lucide folder icon. The piece is our own path (the owner chose our own drawing over copying an icon set's path, so no third-party notice is needed): a square with a round knob out of its top and right sides and a round socket into its bottom and left sides, its body scaled 0.47 and centred at (12, 12.85) of the 24 × 24 view box. The icon is decorative, so the tree's accessible names do not change, and the private lock stays after the name. No new text.
+
+Tests: `src/lib/notes/skills.spec.ts` (new), a check of the marked rows in `tests/e2e/skills.e2e.ts`, the "Skills folders" story in `NoteTree.stories.svelte`.
+
+Pages: [design system](features/design-system.md), [skills](features/skills.md), [notes and folders](features/notes-and-folders.md).

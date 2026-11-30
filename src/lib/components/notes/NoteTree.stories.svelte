@@ -9,8 +9,11 @@
 			{ path: 'Projetos', isPrivate: false },
 			{ path: 'Projetos/Restaurante', isPrivate: false },
 			{ path: 'Projetos/Restaurante/Fornecedores', isPrivate: false },
+			{ path: 'Projetos/Restaurante/Skills', isPrivate: false },
 			{ path: 'Pessoal', isPrivate: true },
-			{ path: 'Receitas', isPrivate: false }
+			{ path: 'Receitas', isPrivate: false },
+			{ path: '@Equipa', isPrivate: false },
+			{ path: '@Equipa/Skills', isPrivate: false }
 		],
 		[
 			{ path: 'Plano da semana.md' },
@@ -20,6 +23,8 @@
 			{ path: 'Projetos/Restaurante/Fornecedores/Peixe.md' },
 			{ path: 'Pessoal/Saúde.md' },
 			{ path: 'Receitas/Arroz de pato.md' },
+			{ path: 'Projetos/Restaurante/Skills/Orçamentos.md' },
+			{ path: '@Equipa/Skills/Revisão.md' },
 			{ path: 'Skills/tom.md' }
 		],
 		['note-conventions', 'using-the-notebook']
@@ -46,6 +51,12 @@
 	template={sidebar}
 />
 <Story name="Current folder" args={{ folder: 'Projetos/Restaurante' }} template={sidebar} />
+<!-- Every skills folder, at the top, inside a folder and in the team space, has the puzzle piece. -->
+<Story
+	name="Skills folders"
+	args={{ current: 'Projetos/Restaurante/Skills/Orçamentos.md', folder: '@Equipa/Skills' }}
+	template={sidebar}
+/>
 <!-- A built-in skill is not a note: it opens its own page, and the tree marks it as built in. -->
 <Story name="Current built-in skill" args={{ skill: 'note-conventions' }} template={sidebar} />
 <Story name="Empty" args={{ root: buildTree([], []) }} template={sidebar} />

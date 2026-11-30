@@ -8,8 +8,16 @@
 	import Lock from '@lucide/svelte/icons/lock';
 	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import { m } from '#lib/paraglide/messages.js';
-	import { SKILLS_FOLDER } from '#lib/notes/skills.ts';
+	import { isSkillsFolder, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 	import type { TreeFolder, TreeNote } from '#lib/notes/tree.ts';
+
+	/**
+	 * An upright puzzle piece: a 14-unit square (3 to 17 by 7 to 21) with corners of 1.5, a round
+	 * knob out of its top and right sides and a round socket into its bottom and left sides. Each
+	 * knob and socket is a circle of radius √5 whose 2-unit neck sits on the side's middle.
+	 */
+	const PUZZLE =
+		'M4.5 7H9A2.236 2.236 0 1 1 11 7H15.5A1.5 1.5 0 0 1 17 8.5V13A2.236 2.236 0 1 1 17 15V19.5A1.5 1.5 0 0 1 15.5 21H11A2.236 2.236 0 1 0 9 21H4.5A1.5 1.5 0 0 1 3 19.5V15A2.236 2.236 0 1 0 3 13V8.5A1.5 1.5 0 0 1 4.5 7Z';
 
 	interface Props {
 		root: TreeFolder;
@@ -60,7 +68,20 @@
 							aria-hidden="true"
 							class="size-3.5 shrink-0 transition-transform [details[open]>summary>&]:rotate-90"
 						/>
-						<Folder aria-hidden="true" class="size-4 shrink-0 text-navy" />
+						<Folder aria-hidden="true" class="size-4 shrink-0 text-navy">
+							{#if isSkillsFolder(child.path)}
+								<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 12.85): as far from
+								the folder's top line as from its bottom one, with the top knob clear of the line. Its
+								edge is the folder's navy stroke, thin enough to leave the knobs open. -->
+								<path
+									d={PUZZLE}
+									transform="translate(12 12.85) scale(0.47) translate(-10 -14)"
+									stroke-width="1.5"
+									class="fill-sky"
+									data-testid="skills-folder-mark"
+								/>
+							{/if}
+						</Folder>
 						<span class="truncate">{child.name}</span>
 						{#if child.isPrivate}
 							<Lock aria-hidden="true" class="size-3.5 shrink-0 text-ink-muted" />

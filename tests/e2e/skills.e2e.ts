@@ -98,6 +98,18 @@ test('skills reach the assistant by tools, instructions and the skills extension
 		await expect(
 			page.getByTestId('notes-aside').getByTestId('built-in-skill-link').first()
 		).toBeAttached();
+		// Every skills folder of the tree (at the top, in Demo and in Projetos/Restaurante), and only
+		// they, has the puzzle piece in its folder icon.
+		const rows = await page
+			.locator('#notes-sidebar summary')
+			.evaluateAll((els) =>
+				els.map((el) => [
+					el.textContent?.trim(),
+					el.querySelector('[data-testid="skills-folder-mark"]') !== null
+				])
+			);
+		expect(rows.filter(([, marked]) => marked)).toHaveLength(3);
+		for (const [name, marked] of rows) expect(marked, String(name)).toBe(name === 'Skills');
 		for (const width of [390, 1440]) {
 			await page.setViewportSize({ width, height: 900 });
 			const entry = contents.getByTestId('built-in-skill-link').first();
