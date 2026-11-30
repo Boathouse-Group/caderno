@@ -1,5 +1,6 @@
 import { expect, test, type Page } from './helpers/test';
 import { signUp } from './helpers/flows';
+import { addVirtualAuthenticator } from './helpers/virtual-authenticator';
 
 /**
  * Passkeys in the email field's autofill (conditional mediation) on the sign-in page, with
@@ -43,21 +44,6 @@ function countOptions(page: Page): () => number {
 	return () => count;
 }
 
-async function addVirtualAuthenticator(page: Page): Promise<void> {
-	const cdp = await page.context().newCDPSession(page);
-	await cdp.send('WebAuthn.enable');
-	await cdp.send('WebAuthn.addVirtualAuthenticator', {
-		options: {
-			protocol: 'ctap2',
-			transport: 'internal',
-			hasResidentKey: true,
-			hasUserVerification: true,
-			isUserVerified: true,
-			automaticPresenceSimulation: true
-		}
-	});
-}
-
 const conditional = (calls: { mediation: string; aborted: boolean }[]) =>
 	calls.filter((c) => c.mediation === 'conditional');
 
@@ -65,13 +51,15 @@ test('the email field offers passkeys once per view, and steps aside for the but
 	page
 }) => {
 	const email = `e2e-passkey-autofill-${Date.now()}@example.test`;
-	await addVirtualAuthenticator(page);
+	const authenticator = await addVirtualAuthenticator(page);
 	await signUp(page, email);
 	await page.goto('/settings/sign-in', { waitUntil: 'networkidle' });
 	await page.getByLabel('Name of the passkey').fill('E2E autofill');
 	await page.getByTestId('passkey-add').click();
 	await expect(page.getByTestId('passkey-item')).toHaveCount(1);
 	await page.context().clearCookies();
+	// The request waits for the person, as in a browser, instead of taking the passkey at once.
+	await authenticator.presence(false);
 
 	await watchWebAuthn(page);
 	const options = countOptions(page);
@@ -91,7 +79,7 @@ test('the email field offers passkeys once per view, and steps aside for the but
 	});
 
 	await test.step('the button aborts it first and signs in, to the notes', async () => {
-		await page.getByTestId('passkey-sign-in').click();
+		await authenticator.press(page.getByTestId('passkey-sign-in'));
 		await expect(page).toHaveURL(/\/notes/);
 	});
 });
@@ -99,6 +87,10 @@ test('the email field offers passkeys once per view, and steps aside for the but
 test('the email post and the code step abort the request, and the email field starts it again', async ({
 	page
 }) => {
+	// Without an authenticator Chrome ends a conditional request at once; with one and no
+	// presence it waits, as in a browser that offers passkeys.
+	const authenticator = await addVirtualAuthenticator(page);
+	await authenticator.presence(false);
 	await watchWebAuthn(page);
 	const options = countOptions(page);
 	await page.goto('/login', { waitUntil: 'networkidle' });

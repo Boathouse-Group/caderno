@@ -1498,3 +1498,11 @@ Issue #21. Four guides at `/ligar/vscode`, `/ligar/codex`, `/ligar/perplexity` a
 Tests: `src/lib/onboarding/guides.spec.ts`, `tests/e2e/settings-guide.e2e.ts`, `tests/e2e/site.e2e.ts`, `tests/e2e/accessibility.e2e.ts`.
 
 Pages: [onboarding](features/onboarding.md), [public site](features/public-site.md), [connections and OAuth](features/connections-and-oauth.md).
+
+## [2026-11-30] fix | Passkey end-to-end tests with the authenticator's presence off on the sign-in page
+
+Part of #34. Three end-to-end tests failed after the email field's autofill came in, and the page was right in each. Chrome's virtual authenticator, with its presence simulated, answers a conditional request at once with a passkey it holds, so the page signed in on its own as soon as `/login` loaded, and the passkey button was never there. Without an authenticator, Chrome ends a conditional request at once (`NotSupportedError`), so the email post had nothing to abort. The tests now open the sign-in page with the presence off, where the request waits as in a browser, and turn it on only for the button. No product change.
+
+Tests: `tests/e2e/passkey-autofill.e2e.ts`, `tests/e2e/passkeys.e2e.ts`, `tests/e2e/helpers/virtual-authenticator.ts` (new).
+
+Pages: [testing](operations/testing.md).
