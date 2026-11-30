@@ -1,10 +1,13 @@
 /**
  * The sources of the comparison page (`/comparar`), as recorded in
- * `raw/2026-11-30-comparison-research.md`, its addendum and
- * `raw/2026-11-30-comparison-research-rework.md`. Titles are the pages' own, in their language; a
- * page the research names without a title shows its address. The app's own facts link to the
- * public wiki pages they come from. The page lists only the sources its cells cite.
+ * `raw/2026-11-30-comparison-research.md`, its addendum,
+ * `raw/2026-11-30-comparison-research-rework.md` and `raw/2026-11-30-chatgpt-test.md`. Titles are
+ * the pages' own, in their language; a page the research names without a title shows its address.
+ * The app's own facts link to the public wiki pages they come from. The page lists only the
+ * sources its cells cite.
  */
+
+import { m } from '#lib/paraglide/messages.js';
 
 /** The day every source was read, as `YYYY-MM-DD`. */
 export const COMPARISON_CHECKED = '2026-11-30';
@@ -37,8 +40,11 @@ export type Mark = 'same' | 'partly' | 'no';
 
 export interface SourceLink {
 	url: string;
-	/** The page's title, or null when the research names none: the address is shown instead. */
-	title: string | null;
+	/**
+	 * The page's title, or null when the research names none: the address is shown instead. Our
+	 * own records have a title in each language, as a message.
+	 */
+	title: string | null | (() => string);
 }
 
 export interface Source {
@@ -71,7 +77,11 @@ export const SOURCES: Record<SourceGroup, Source[]> = {
 		},
 		{ id: 'C6', links: [wiki('skills', 'Skills')] },
 		{ id: 'C7', links: [wiki('onboarding', 'Onboarding')] },
-		{ id: 'C8', links: [wiki('skills', 'Skills'), wiki('mcp-connector', 'MCP connector')] }
+		{ id: 'C8', links: [wiki('skills', 'Skills'), wiki('mcp-connector', 'MCP connector')] },
+		{
+			id: 'C9',
+			links: [{ url: `${WIKI}/onboarding.md`, title: m.compare_source_c9_title }]
+		}
 	],
 	notion: [
 		{

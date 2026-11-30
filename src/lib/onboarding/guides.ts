@@ -109,13 +109,15 @@ export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: Gu
 				client,
 				name,
 				intro,
+				notice: m.guide_chatgpt_notice(),
 				sections: [
 					{
 						steps: [
 							step(m.guide_chatgpt_1()),
-							step(m.guide_chatgpt_2()),
-							step(m.guide_chatgpt_3({ app })),
-							step(m.guide_common_signin({ app }))
+							step(m.guide_chatgpt_2({ app })),
+							step(m.guide_chatgpt_3()),
+							step(m.guide_common_signin({ app })),
+							step(m.guide_chatgpt_4({ app }))
 						]
 					}
 				]

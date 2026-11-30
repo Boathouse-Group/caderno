@@ -1682,6 +1682,14 @@ Tests: `src/lib/notes/skills.spec.ts` (new), a check of the marked rows in `test
 
 Pages: [design system](features/design-system.md), [skills](features/skills.md), [notes and folders](features/notes-and-folders.md).
 
+## [2026-11-30] ingest | The app in ChatGPT, from the owner's test and OpenAI's page
+
+Issue #53, items 1 to 3; item 4, a listing in ChatGPT's directory, is #15. New raw source `raw/2026-11-30-chatgpt-test.md`: the owner's test (ChatGPT Free, on the web in Chrome, "Plugins", "Add", "Add custom MCP server" with OAuth; ChatGPT listed the folders and created a note; the mobile app and the other plans not tested) and OpenAI's page for custom MCP servers read again the same day (Business, Enterprise and Edu, admins and owners add it; Pro read and fetch only; web only; Free, Go and Plus not mentioned). [Decision 0127](decisions/0127-the-comparison-with-the-app-tested-in-chatgpt.md) supersedes 0123 and states the whole rule set of the comparison page, with the changed app cell and the guide. The comparison's app cell in "In ChatGPT" says yes on the web and cites C9 (the onboarding page, which records the test, with a title in each language) and G3; the app's cells keep no mark. The ChatGPT guide has a notice on the web and the plans, the tested menu names and the shared sign-in step, as the other guides. The links about the comparison's current rules now point to 0127. The other claims about ChatGPT on the site (homepage, the Demo folder's welcome note, the connector help page, the privacy policy, the guide chips) were checked and hold.
+
+Tests: a ChatGPT case in `src/lib/onboarding/guides.spec.ts`; C9's title in each language in `tests/e2e/comparison.e2e.ts` (not run in this session).
+
+Pages: [decision 0127](decisions/0127-the-comparison-with-the-app-tested-in-chatgpt.md), [decision 0123](decisions/0123-the-comparison-for-people-who-use-claude-or-chatgpt.md), [public site](features/public-site.md), [onboarding](features/onboarding.md), [design system](features/design-system.md), [plans and limits](features/plans-and-limits.md), [hosted service](operations/hosted-service.md), [directory listing](operations/directory-listing.md), [index](index.md).
+
 ## [2026-11-30] fix | The skills folder's puzzle piece sits lower
 
 Issue #58, after the owner looked on the dev server: the piece sat too high. The owner's (12, 12.85) is where the centre of the whole 24 × 24 glyph lands after the 0.47 scale, which puts the centre of the piece's square at (12, 13.55); the piece keeps its square shape and scale and moves down 0.7. In the folder icon the square spans 8.7 to 15.3 by 10.3 to 16.8, and with its edge the piece spans 7.9 (the top knob) to 17.2, clear of the folder's top line (7) and bottom line (19).

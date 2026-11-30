@@ -1,10 +1,12 @@
 ---
 date: 2026-11-30
 origin: product (owner's decisions on the comparison rework 2026-11-30)
-status: accepted
+status: superseded
 ---
 
 # 0123 The comparison for people who use Claude or ChatGPT
+
+Superseded on 2026-11-30 by [decision 0127](0127-the-comparison-with-the-app-tested-in-chatgpt.md): the app's "In ChatGPT" cell rests on the owner's test on the Free plan as well as on OpenAI's page, the ChatGPT guide follows that test, and 0127 states the whole rule set of the comparison page.
 
 Supersedes in part [decision 0122](0122-a-comparison-page-from-official-documentation.md): its rows on the connector and the sign-in, and its "no prices" rule, go. Everything else in it stands: official documentation only, "not in the official documentation" is not "no", third-party plugins left out, no logos, the hosted service only. The new sources, read on 2026-11-30, are in [the rework research file](../../raw/2026-11-30-comparison-research-rework.md), next to [the research file](../../raw/2026-11-30-comparison-research.md) and [its addendum](../../raw/2026-11-30-comparison-research-addendum.md).
 

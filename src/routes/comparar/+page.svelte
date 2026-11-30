@@ -111,7 +111,7 @@
 				{
 					label: m.compare_ai_chatgpt_label(),
 					cells: {
-						app: { text: m.compare_ai_chatgpt_app(), cites: ['G3'] },
+						app: { text: m.compare_ai_chatgpt_app(), cites: ['C9', 'G3'] },
 						notion: { text: m.compare_ai_chatgpt_notion(), cites: ['N15', 'G2'], mark: 'same' },
 						onenote: { text: m.compare_ai_chatgpt_onenote(), cites: ['M12'], mark: 'same' },
 						obsidian: { text: m.compare_ai_chatgpt_obsidian(), cites: ['O1', 'G2'], mark: 'no' }
@@ -565,7 +565,7 @@
 													link.title === null && 'break-all'
 												]}
 											>
-												{link.title ?? link.url}
+												{typeof link.title === 'function' ? link.title() : (link.title ?? link.url)}
 											</a>
 											<!-- eslint-enable svelte/no-navigation-without-resolve -->
 										{/each}

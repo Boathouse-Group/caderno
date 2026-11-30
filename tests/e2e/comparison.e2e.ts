@@ -34,7 +34,8 @@ const LANGUAGES = [
 		legend: /^\s*Works like .+ for this line\.$/,
 		checkedOn: '1 January 2026',
 		month: ['€0 a month', '€0 a month', '€0 a month', '$0 a month'],
-		vatUnstated: 'The page does not say whether VAT is included.'
+		vatUnstated: 'The page does not say whether VAT is included.',
+		testTitle: 'Test in ChatGPT, Free plan'
 	},
 	{
 		locale: 'pt-pt',
@@ -58,7 +59,8 @@ const LANGUAGES = [
 		legend: /^\s*Funciona como o .+ nesta linha\.$/,
 		checkedOn: '1 de janeiro de 2026',
 		month: ['0 € por mês', '0 € por mês', '0 € por mês', '0 US$ por mês'],
-		vatUnstated: 'A página não diz se o IVA está incluído.'
+		vatUnstated: 'A página não diz se o IVA está incluído.',
+		testTitle: 'Teste no ChatGPT, plano Free'
 	}
 ] as const;
 
@@ -192,6 +194,8 @@ for (const language of LANGUAGES) {
 				/^https:\/\/github\.com\/Boathouse-Group\/caderno\/blob\/main\/wiki\/features\/[a-z-]+\.md$/
 			);
 		}
+		// The owner's ChatGPT test (C9) has its title in the page's language.
+		await expect(page.locator('#source-c9 a')).toHaveText(language.testTitle);
 		await expect(page.getByTestId('compare-sources-obsidian').locator('li')).toHaveCount(7);
 		await expect(page.getByTestId('compare-sources-claude').locator('li')).toHaveCount(4);
 		await expect(page.getByTestId('compare-sources-chatgpt').locator('li')).toHaveCount(2);

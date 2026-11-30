@@ -46,6 +46,38 @@ describe("Claude's guide", () => {
 const SIGN_IN_EN = `A window opens: sign in to ${app}, name the connection and choose what it can see and do.`;
 const SIGN_IN_PT = `Abre-se uma janela: entra no ${app}, dá nome à ligação e escolhe o que pode ver e fazer.`;
 
+describe("ChatGPT's guide", () => {
+	beforeEach(() => overwriteGetLocale(() => 'en'));
+
+	it('adds a custom MCP server from Plugins on the web, then the common sign-in', () => {
+		const guide = connectionGuide('chatgpt', context);
+		expect(guide.notice).toBe(
+			'Do this in ChatGPT on the web: the phone app cannot add your own plugins yet. We tested it on the Free plan. On Business, Enterprise and Edu, only an admin can add it.'
+		);
+		expect(steps('chatgpt')).toEqual([
+			'In ChatGPT, open "Plugins", press "Add" and choose "Add custom MCP server".',
+			`Under "Name", type ${app}. Under "Connection", keep "Server URL" and paste the link above. Under "Authentication", keep OAuth.`,
+			'Tick "I understand and want to continue" and press "Create as a plugin".',
+			SIGN_IN_EN,
+			`In a new conversation, ask about your notes, for example "List my folders in ${app}".`
+		]);
+	});
+
+	it('says the same in Portuguese', () => {
+		overwriteGetLocale(() => 'pt-pt');
+		expect(connectionGuide('chatgpt', context).notice).toBe(
+			'Faz isto no ChatGPT na web: a app do telemóvel ainda não deixa juntar plugins próprios. Testámos no plano Free. Nos planos Business, Enterprise e Edu, só um administrador o pode juntar.'
+		);
+		expect(steps('chatgpt')).toEqual([
+			'No ChatGPT, abre "Plugins", carrega em "Add" e escolhe "Add custom MCP server".',
+			`Em "Name", escreve ${app}. Em "Connection", deixa "Server URL" e cola o link acima. Em "Authentication", deixa OAuth.`,
+			'Marca "I understand and want to continue" e carrega em "Create as a plugin".',
+			SIGN_IN_PT,
+			`Numa conversa nova, pede-lhe algo sobre as tuas notas, por exemplo "Lista as minhas pastas no ${app}".`
+		]);
+	});
+});
+
 describe("VS Code's guide", () => {
 	beforeEach(() => overwriteGetLocale(() => 'en'));
 
