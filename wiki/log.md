@@ -1559,3 +1559,9 @@ Pages: [self-hosting](features/self-hosting.md), [Kubernetes](operations/kuberne
 Issue #38, same review. The `publish-image` job fails a release tag whose version differs from the Helm chart's `appVersion`, or whose commit is not an ancestor of `origin/main`; it fetches the full history for tags only. The chart's `version` goes to 0.1.1 since its defaults changed. The self-hosting page says `compose.build.yaml` needs Docker Compose 2.24 or later, links [#50](https://github.com/Boathouse-Group/caderno/issues/50) from the open question about the first release, and the README gives the build-from-source command for when the pinned image is not published yet.
 
 Pages: [decision 0113](decisions/0113-release-tags-and-backups-of-the-compose-install.md), [self-hosting](features/self-hosting.md).
+
+## [2026-11-30] fix | The self-hosting page names the refusals of account deletion as decision 0119 left them
+
+Issue #26, after a review. The self-hosting page still said that deleting an account refuses the only admin of a team and an account whose folders others accepted. It now says what decision 0119 decided: the refusals are an admin's own account, a team space's own account and the only admin of a team with other members, and shared folders and a team of one go with the account. A sweep of the wiki found no other page with the old sentence; decisions 0081 and 0104 keep it as history under their notes of partial supersession.
+
+Pages: [self-hosting](features/self-hosting.md).
