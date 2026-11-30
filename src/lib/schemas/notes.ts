@@ -2,7 +2,9 @@ import { z } from 'zod';
 
 export const noteEditSchema = z.object({
 	content: z.string().max(1_000_000),
-	version: z.int().min(0)
+	version: z.int().min(0),
+	/** The note the form was loaded with: a save to another note at the same path is a conflict. */
+	noteId: z.uuid()
 });
 
 const itemName = z.string().trim().min(1).max(200);

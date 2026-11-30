@@ -28,7 +28,7 @@
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { MAX_NOTE_KB } from '#lib/notes/limits.ts';
 	import { useNoteWatch } from '#lib/notes/note-watch.ts';
-	import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
+	import { NOTE_DEPENDENCY, type NoteAt } from '#lib/notes/refresh.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
@@ -252,18 +252,21 @@
 	}
 
 	/**
-	 * What the notebook view's checks found: the note's current version, or null when it is gone.
-	 * An edit in progress is never touched: a newer version shows the conflict at once, and saving
-	 * still gets it. Otherwise the note renders again with the new content.
+	 * What the notebook view's checks found: the note at this path now, or null when there is
+	 * none. An edit in progress is never touched: another note at the path counts as gone, and a
+	 * newer version shows the conflict at once; saving still gets the conflict. Otherwise the note
+	 * renders again with the new content.
 	 */
-	function seen(version: number | null) {
-		gone = version === null;
-		if (version === null) return;
+	function seen(at: NoteAt | null) {
 		if (editing) {
-			if (version !== $form.version && $message?.kind !== 'conflict') {
+			gone = at === null || at.id !== $form.noteId;
+			if (!gone && at && at.version !== $form.version && $message?.kind !== 'conflict') {
 				$message = { kind: 'conflict' };
 			}
-		} else if (version !== note.version) {
+			return;
+		}
+		gone = at === null;
+		if (at && (at.id !== note.id || at.version !== note.version)) {
 			void invalidate(NOTE_DEPENDENCY);
 		}
 	}
@@ -273,7 +276,7 @@
 
 	/** The result of the "fix the links" form, from `page.form`. */
 	const fixResult = $derived(
-		page.form as { linksFixed?: true; fixLinksError?: NoteActionError } | null
+		page.form as { linksFixed?: boolean; fixLinksError?: NoteActionError } | null
 	);
 
 	/** A message's text runs, each marked when it sits inside its `{#link}` markup. */
@@ -488,6 +491,7 @@
 		<form method="POST" action="?/save" use:enhance class="flex flex-col gap-5">
 			<h2 class="sr-only">{m.notes_editing_title()}</h2>
 			<input type="hidden" name="version" value={$form.version} />
+			<input type="hidden" name="noteId" value={$form.noteId} />
 			<input type="hidden" name="content" value={$form.content} />
 
 			{#if $message?.kind === 'conflict'}

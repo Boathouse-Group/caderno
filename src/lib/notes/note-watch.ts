@@ -1,14 +1,15 @@
 import { getContext, setContext } from 'svelte';
+import type { NoteAt } from './refresh';
 
-/** The note on screen, told by the notebook view's checks what its current version is. */
+/** The note on screen, told by the notebook view's checks which note is at its path now. */
 export interface OpenNote {
 	/** The path as the person sees it (`@mount/…` inside a share or a team space). */
 	path: string;
-	/** The note's current version, or null when the person can no longer open it there. */
-	seen(version: number | null): void;
+	/** The note at that path now, or null when the person can no longer open one there. */
+	seen(at: NoteAt | null): void;
 }
 
-/** Links the note page to the layout's checks: the layout asks for the version of `current`. */
+/** Links the note page to the layout's checks: the layout asks which note is at `current`'s path. */
 export class NoteWatch {
 	current: OpenNote | null = null;
 

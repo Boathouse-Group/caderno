@@ -1595,3 +1595,11 @@ Review findings on issues #45, #36 and #38. The layout read the notes stamp alon
 Tests: `src/routes/(notebook)/notebook-stamp.spec.ts` (fails without the fix), `src/lib/server/notes/moved-links.spec.ts`, `src/lib/server/notes/service.spec.ts`.
 
 Pages: [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [self-hosting](features/self-hosting.md), [architecture overview](architecture/overview.md).
+
+## [2026-11-30] fix | Moved-link notices in one's own notebook only, and the open note's id
+
+Owner decisions on issues #36 and #45. Moved-link notices and "Fix the link" now exist only in the person's own notebook: inside a share or a team space there is no notice, no button, and `repairMovedLinks` refuses the note, which removes two leaks (an earlier private name of a note, and probing the owner's note names through renames). The owner-wide filter and the place rule for earlier paths in mounts went with them. A move inside a share or a team space leaves bare names alone and rewrites path links. Bare names are matched through `linkKey`, so `[[Plan.md]]` is fixed and moved too, keeping its `.md`, and "Links fixed in this note." shows only when a link changed. The notes view's check returns the id of the note at the open path with its version, and the edit form carries the note's id: another note written at the same path, even at the same version, counts as gone during an edit, and a save from the old form gets the conflict instead of overwriting it.
+
+Tests: `src/lib/server/notes/moved-links.spec.ts`, `src/lib/server/teams/teams.spec.ts`, `src/lib/server/sharing/sharing.spec.ts`, `src/lib/server/notes/stamp.spec.ts`, `src/routes/(notebook)/notes/[...path]/note-fix-links.spec.ts`, `src/routes/(notebook)/notes/[...path]/note-save.spec.ts`, `tests/e2e/notes-refresh.e2e.ts`.
+
+Pages: [decision 0116](decisions/0116-links-left-by-a-move-are-fixed-on-the-site.md), [decision 0118](decisions/0118-the-notes-view-refreshes-itself.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md).

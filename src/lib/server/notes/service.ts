@@ -277,7 +277,14 @@ async function recordVersions(
 	for (const row of rows) await recordTeamNoteChange(tx, scope, row.path, kind, previousPath);
 }
 
-function checkVersion(row: NoteRow, expected: number | undefined): void {
+/** A save from an edit form of another note at this path (`expectedId`) is a conflict too. */
+function checkVersion(row: NoteRow, expected: number | undefined, expectedId?: string): void {
+	if (expectedId !== undefined && expectedId !== row.id) {
+		throw new NoteError(
+			'conflict',
+			`"${row.path}" is another note now. Read it again before editing.`
+		);
+	}
 	if (expected !== undefined && expected !== row.version) {
 		throw new NoteError(
 			'conflict',
@@ -330,6 +337,7 @@ export async function updateContent(
 // ---------------------------------------------------------------- reads
 
 export interface ReadResult {
+	id: string;
 	path: string;
 	version: number;
 	content: string;
@@ -349,6 +357,7 @@ export async function readNote(
 	const flags = await folderFlags(scope.userId);
 	const row = await loadVisible(scope, flags, path);
 	const base = {
+		id: row.id,
 		path: row.path,
 		version: row.version,
 		updatedAt: row.updatedAt,
@@ -598,16 +607,16 @@ export async function resolveLinkTargets(
 }
 
 /**
- * Of these note paths, the ones that a link by the bare note name opens for the scope. Inside a
- * mounted folder or for an agent, none: the text belongs to the owner, whose bare names resolve
- * across notes the scope cannot see, and checking those would tell the scope they exist.
+ * Of these note paths, the ones that a link by the bare note name opens for the scope. For an
+ * agent, none: its owner's bare names resolve across notes the agent cannot see, and checking
+ * those would tell the agent they exist.
  */
 async function bareNameOpens(
 	scope: Scope,
 	paths: string[],
 	q: Tx | typeof db
 ): Promise<Set<string>> {
-	if (paths.length === 0 || scope.pathBase !== undefined || scope.agent) return new Set();
+	if (paths.length === 0 || scope.agent) return new Set();
 	const opens = await resolveLinkTargets(scope, paths.map(noteNameFromPath), q);
 	return new Set(paths.filter((p) => opens.get(noteNameFromPath(p)) === p));
 }
@@ -620,24 +629,25 @@ export interface MovedTarget {
 }
 
 /**
- * For targets that open no note now, the note the scope can open that had a matching path
- * before, matched like `linkResolver` matches (the path first, then the name for a target
- * without `/`), the most recent such path winning. Only a path the scope could open counts,
- * so an earlier place outside a share or in a private folder never shows. Inside a mounted
- * folder (`pathBase`), a target that opens a note anywhere in the owner's notebook is left
- * out: it works for the owner, and rewriting it would break it.
+ * The person on the site in their own notebook: the only scope with moved-link notices. Inside
+ * a share or a team space the earlier paths and the names belong to the owner.
+ */
+function isOwnNotebook(scope: Scope): boolean {
+	return !scope.agent && scope.pathBase === undefined && scope.folderPaths === null;
+}
+
+/**
+ * For targets that open no note now, the note that had a matching path before, matched like
+ * `linkResolver` matches (the path first, then the name for a target without `/`), the most
+ * recent such path winning. Only in the person's own notebook (`isOwnNotebook`); none elsewhere.
  */
 export async function movedLinkTargets(
 	scope: Scope,
 	targets: string[],
 	q: Tx | typeof db = db
 ): Promise<MovedTarget[]> {
-	let wanted = [...new Set(targets)].filter((t) => linkKey(t));
-	if (wanted.length > 0 && scope.pathBase !== undefined) {
-		const forOwner = await resolveLinkTargets(siteScope(scope.userId), wanted, q);
-		wanted = wanted.filter((t) => forOwner.get(t) === null);
-	}
-	if (wanted.length === 0) return [];
+	const wanted = [...new Set(targets)].filter((t) => linkKey(t));
+	if (wanted.length === 0 || !isOwnNotebook(scope)) return [];
 	const keys = [...new Set(wanted.map(linkKey))];
 	const flags = await folderFlags(scope.userId, q);
 	const rows = await q
@@ -648,7 +658,6 @@ export async function movedLinkTargets(
 			and(
 				linkKeysWhere(noteVersion.path, keys),
 				sql`${noteVersion.path} <> ${note.path}`,
-				...pathWhere(scope, flags, noteVersion.path),
 				visibleWhere(scope, flags),
 				// The versions that put the note at a new path: a create, a move, a restore under a new name.
 				inArray(noteVersion.kind, ['create', 'move', 'restore']),
@@ -686,14 +695,18 @@ export function fixMovedLinks(
 }
 
 /**
- * Repairs, in this one note, the links to notes that moved: those that open no note for the
- * scope now and name an earlier path of a note it can open. Recorded as an update by the scope.
+ * Repairs, in this one note, the links to notes that moved: those that open no note now and name
+ * an earlier path of a note. Only in the person's own notebook; refused inside a share or a team
+ * space. Recorded as an update on the site.
  */
 export async function repairMovedLinks(
 	scope: Scope,
 	rawPath: string
 ): Promise<{ path: string; fixed: number; version: number }> {
 	const path = normalizeNotePath(rawPath);
+	if (!isOwnNotebook(scope)) {
+		throw new NoteError('forbidden', 'Links are fixed only in your own notebook', 'access');
+	}
 	return db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
@@ -804,6 +817,8 @@ export async function writeNote(
 	content: string,
 	opts: {
 		expectedVersion?: number;
+		/** Site only: the id of the note the edit form was loaded with. */
+		expectedId?: string;
 		/** Site only: a starter-vault note, which never counts toward the note limit. */
 		template?: boolean;
 		/** Site only: a note of the Demo folder, counted like a starter-vault note. */
@@ -825,11 +840,15 @@ export async function writeNote(
 				.for('update');
 			assertWritable(scope, flags, path, existing);
 			if (existing) {
-				checkVersion(existing, opts.expectedVersion);
+				checkVersion(existing, opts.expectedVersion, opts.expectedId);
 				const updated = await updateContent(tx, scope, existing, content);
 				return { path, version: updated.version, created: false };
 			}
-			if (opts.expectedVersion !== undefined && opts.expectedVersion !== 0) throw notFound(path);
+			if (
+				(opts.expectedVersion !== undefined && opts.expectedVersion !== 0) ||
+				opts.expectedId !== undefined
+			)
+				throw notFound(path);
 			const demo = Boolean(opts.demo) && !scope.agent;
 			const template = (Boolean(opts.template) && !scope.agent) || demo;
 			if (!template) await assertCanCreateNote(scope.userId, tx);
@@ -1055,17 +1074,18 @@ export function rewriteLinks(
 	newPath: string,
 	opts: { bareName: boolean; bareAsPath?: boolean } = { bareName: true }
 ): string {
-	const oldName = noteNameFromPath(oldPath).toLowerCase();
-	const oldNoExt = oldPath.replace(/\.md$/i, '').toLowerCase();
+	const oldKey = linkKey(oldPath);
+	const oldName = linkKey(noteNameFromPath(oldPath));
 	const newName = noteNameFromPath(newPath);
 	const newNoExt = newPath.replace(/\.md$/i, '');
 	return content.replace(WIKILINK, (whole, target: string, heading?: string, alias?: string) => {
-		const t = target.trim().toLowerCase();
+		// Matched like `linkResolver` matches; a `.md` the person wrote stays.
+		const key = linkKey(target);
+		const ext = /\.md\s*$/i.test(target) ? '.md' : '';
 		let replacement: string | null = null;
-		if (t === oldNoExt || t === oldPath.toLowerCase())
-			replacement = t.endsWith('.md') ? newPath : newNoExt;
-		else if (opts.bareName && t === oldName && !target.includes('/'))
-			replacement = opts.bareAsPath ? newNoExt : newName;
+		if (key === oldKey) replacement = `${newNoExt}${ext}`;
+		else if (opts.bareName && key === oldName && !key.includes('/'))
+			replacement = `${opts.bareAsPath ? newNoExt : newName}${ext}`;
 		if (replacement === null) return whole;
 		return `[[${replacement}${heading !== undefined ? `#${heading}` : ''}${alias !== undefined ? `|${alias}` : ''}]]`;
 	});
@@ -1129,9 +1149,11 @@ async function moveInTx(
 		.returning();
 	await recordVersion(tx, scope, moved, 'move', from);
 
-	// A bare-name link only points here if no other live note has the same name.
+	// A bare-name link only points here if no other live note has the same name. Inside a share
+	// or a team space bare names stay: they resolve for the owner among notes the actor cannot see.
 	const oldName = noteNameFromPath(from);
-	const sameName = opts.bareNames
+	const bareNames = opts.bareNames && scope.pathBase === undefined;
+	const sameName = bareNames
 		? await tx
 				.select({ id: note.id })
 				.from(note)
@@ -1145,8 +1167,9 @@ async function moveInTx(
 					)
 				)
 		: [];
-	const bareName = opts.bareNames && sameName.length === 0;
+	const bareName = bareNames && sameName.length === 0;
 	const targets = linkTargetsFor(from).filter((t) => t !== oldName || bareName);
+	if (bareName) targets.push(`${oldName}.md`);
 	const linking = targets.length
 		? await tx
 				.select()
@@ -1493,17 +1516,23 @@ export async function noteIdAt(scope: Scope, rawPath: string): Promise<string> {
 	return (await loadVisible(scope, flags, path)).id;
 }
 
-/** The version of the live note the scope can see at a path, or null when there is none. */
-export async function noteVersionAt(scope: Scope, rawPath: string): Promise<number | null> {
+/** Which note is at a path now, and its version. */
+export interface NoteAt {
+	id: string;
+	version: number;
+}
+
+/** The id and version of the live note the scope can see at a path, or null when there is none. */
+export async function noteVersionAt(scope: Scope, rawPath: string): Promise<NoteAt | null> {
 	const path = normalizeNotePath(rawPath);
 	const flags = await folderFlags(scope.userId);
 	if (!canSeePath(scope, flags, path)) return null;
 	const [row] = await db
-		.select({ version: note.version })
+		.select({ id: note.id, version: note.version })
 		.from(note)
 		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
 		.limit(1);
-	return row?.version ?? null;
+	return row ?? null;
 }
 
 /** The live notes among `ids` that the scope can see, under the same rules as a listing. */

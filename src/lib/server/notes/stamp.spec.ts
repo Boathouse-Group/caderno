@@ -258,19 +258,27 @@ describe('the stamp through a share', () => {
 		).toBe(true);
 	});
 
-	it('gives the open note’s version, and null once it is gone or out of reach', async () => {
+	it('gives the open note’s id and version, and null once it is gone or out of reach', async () => {
 		await share();
 		const rui = siteScope(reader);
 		const plan = await ws.readNote(rui, '@Projetos/Plano.md');
-		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toBe(plan.version);
+		const at = (version: number) => ({ id: plan.id, version });
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toEqual(at(plan.version));
 		await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'novo');
-		expect(await ws.noteVersionAt(rui, '@Projetos/Plano')).toBe(plan.version + 1);
+		expect(await ws.noteVersionAt(rui, '@Projetos/Plano')).toEqual(at(plan.version + 1));
 		expect(await ws.noteVersionAt(rui, '@Projetos/Segredo/Notas.md')).toBeNull();
 		expect(await ws.noteVersionAt(rui, '@Outro/Plano.md')).toBeNull();
 		expect(await ws.noteVersionAt(rui, '@Projetos/../Pessoal/Diario.md')).toBeNull();
 		await ws.moveNote(siteScope(owner), 'Projetos/Plano.md', 'Projetos/Meta.md');
 		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toBeNull();
-		expect(await ws.noteVersionAt(siteScope(owner), 'Projetos/Meta.md')).toBe(plan.version + 2);
+		expect(await ws.noteVersionAt(siteScope(owner), 'Projetos/Meta.md')).toEqual(
+			at(plan.version + 2)
+		);
+		// Another note written at the old path is told apart by its id, whatever its version.
+		await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'outro');
+		const other = await ws.noteVersionAt(rui, '@Projetos/Plano.md');
+		expect(other?.version).toBe(1);
+		expect(other?.id).not.toBe(plan.id);
 	});
 });
 

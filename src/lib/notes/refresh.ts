@@ -24,8 +24,14 @@ export const OPEN_DIALOG = '[role="dialog"][data-open], [role="alertdialog"][dat
 /** What `/notes-stamp` answers. `note` is there when the request named the open note. */
 export interface NotebookStamp {
 	stamp: string;
-	/** The open note's current version, or null when the person can no longer open it there. */
-	note?: { version: number | null };
+	/** The note at the open note's path now, or null when the person can no longer open one there. */
+	note?: { at: NoteAt | null };
+}
+
+/** Which note is at a path, and its version: another id at the same path is another note. */
+export interface NoteAt {
+	id: string;
+	version: number;
 }
 
 interface EventSource {

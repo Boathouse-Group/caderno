@@ -73,7 +73,7 @@
 		const found = (await response.json()) as NotebookStamp;
 		// Started in the same tick, both reloads go to the server as one request.
 		const reload = found.stamp === data.stamp ? null : invalidate(NOTEBOOK_DEPENDENCY);
-		if (open && found.note && noteWatch.current === open) open.seen(found.note.version);
+		if (open && found.note && noteWatch.current === open) open.seen(found.note.at);
 		await reload;
 	}
 

@@ -97,13 +97,14 @@ export const load: PageServerLoad = async ({ params, locals, depends }) => {
 		.map(([key, value]) => ({ key, value: propertyText(value) }));
 
 	const form = await superValidate(
-		{ content: note.content, version: note.version },
+		{ content: note.content, version: note.version, noteId: note.id },
 		zod4(noteEditSchema),
 		{ errors: false }
 	);
 
 	return {
 		note: {
+			id: note.id,
 			path: note.path,
 			version: note.version,
 			updatedAt: note.updatedAt,
@@ -179,13 +180,14 @@ export const actions: Actions = {
 
 	fixLinks: async ({ params, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
+		let fixed;
 		try {
-			await repairMovedLinks(siteScope(locals.user.id), params.path);
+			({ fixed } = await repairMovedLinks(siteScope(locals.user.id), params.path));
 		} catch (err) {
 			const failure = siteFailure(err, params.path, 'fixing links in a note');
 			return fail(failure.status, { fixLinksError: failure.data.error });
 		}
-		return { linksFixed: true as const };
+		return { linksFixed: fixed > 0 };
 	},
 
 	delete: async ({ params, locals }) => {
@@ -209,7 +211,8 @@ export const actions: Actions = {
 
 		try {
 			const result = await writeNote(siteScope(locals.user.id), params.path, form.data.content, {
-				expectedVersion: form.data.version
+				expectedVersion: form.data.version,
+				expectedId: form.data.noteId
 			});
 			form.data.version = result.version;
 			return message<NoteSaveMessage>(form, { kind: 'saved' });

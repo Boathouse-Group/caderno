@@ -144,11 +144,19 @@ describe('sharing a folder', () => {
 
 	it('moves inside a shared folder and refuses moves across notebooks', async () => {
 		await share('Projetos');
+		await service.writeNote(siteScope(owner), 'Projetos/Índice.md', '[[Projetos/Menu]]');
 		const r = await ws.moveNote(agentOf(friend), '@Projetos/Menu.md', '@Projetos/Carta.md');
+		// Links by path follow; a bare name stays, as it resolves among all the owner's notes.
 		expect(r).toMatchObject({
 			to: '@Projetos/Carta.md',
-			updatedLinks: ['@Projetos/Restaurante.md']
+			updatedLinks: ['@Projetos/Índice.md']
 		});
+		expect((await service.readNote(siteScope(owner), 'Projetos/Índice.md')).content).toBe(
+			'[[Projetos/Carta]]'
+		);
+		expect((await service.readNote(siteScope(owner), 'Projetos/Restaurante.md')).content).toBe(
+			'# Restaurante\n\n[[Menu]] #comida'
+		);
 		await service.writeNote(siteScope(friend), 'mine.md', 'm');
 		await expectCode(
 			ws.moveNote(agentOf(friend), 'mine.md', '@Projetos/mine.md'),
@@ -331,11 +339,13 @@ describe('review fixes', () => {
 
 	it('are not changed by the links a recipient rewrites when moving a note', async () => {
 		await share('Projetos');
-		await service.writeNote(siteScope(owner), 'Projetos/Skills/regra.md', 'Ver [[Menu]].');
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Projetos/Skills/regra.md', 'Ver [[Projetos/Menu]].');
+		await service.writeNote(site, 'Projetos/Índice.md', '[[Projetos/Menu]]');
 		const moved = await ws.moveNote(siteScope(friend), '@Projetos/Menu.md', '@Projetos/Ementa.md');
-		expect(moved.updatedLinks).toEqual(['@Projetos/Restaurante.md']);
-		expect((await service.readNote(siteScope(owner), 'Projetos/Skills/regra.md')).content).toBe(
-			'Ver [[Menu]].'
+		expect(moved.updatedLinks).toEqual(['@Projetos/Índice.md']);
+		expect((await service.readNote(site, 'Projetos/Skills/regra.md')).content).toBe(
+			'Ver [[Projetos/Menu]].'
 		);
 	});
 
@@ -489,11 +499,13 @@ describe('text other people choose', () => {
 
 	it('keeps the links in a playbook as they are when the recipient moves a note', async () => {
 		await share('Projetos', 'write');
-		await service.writeNote(siteScope(owner), 'Projetos/Playbook.md', 'Read [[Menu]].');
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Projetos/Playbook.md', 'Read [[Projetos/Menu]].');
+		await service.writeNote(site, 'Projetos/Índice.md', '[[Projetos/Menu]]');
 		const moved = await ws.moveNote(siteScope(friend), '@Projetos/Menu.md', '@Projetos/Ementa.md');
-		expect(moved.updatedLinks).toEqual(['@Projetos/Restaurante.md']);
-		expect((await service.readNote(siteScope(owner), 'Projetos/Playbook.md')).content).toBe(
-			'Read [[Menu]].'
+		expect(moved.updatedLinks).toEqual(['@Projetos/Índice.md']);
+		expect((await service.readNote(site, 'Projetos/Playbook.md')).content).toBe(
+			'Read [[Projetos/Menu]].'
 		);
 	});
 

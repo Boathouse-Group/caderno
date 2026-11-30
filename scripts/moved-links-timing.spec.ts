@@ -5,18 +5,15 @@
  *   MEASURE_MOVED=1 pnpm exec vitest run --project server --silent=false scripts/moved-links-timing.spec.ts
  *
  * The notebook has 5,000 notes in 360 folders with 20 versions each, a tenth of them moved
- * once; 500 notes sit in a folder shared with a second person. Nine other accounts hold 5,000
- * notes each with 4 versions, so the table is not the one notebook alone. It prints the
- * database round trip and `movedLinks` for a note with two moved links and two that never
- * existed, for the owner and for the recipient: the median, the 10th and 90th percentiles.
+ * once. Nine other accounts hold 5,000 notes each with 4 versions, so the table is not the one
+ * notebook alone. It prints the database round trip and `movedLinks` for a note of the owner
+ * with two moved links and two that never existed: the median, the 10th and 90th percentiles.
+ * Notes of a share or a team space have no moved-link notices, so only the owner is measured.
  */
-import { eq, sql } from 'drizzle-orm';
+import { sql } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { createUser } from '../tests/helpers/users';
-import { shareAccepted } from '../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
-import { user } from '#lib/server/db/schema.ts';
-import { folderIdsByPath } from '#lib/server/notes/service.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
 
@@ -74,39 +71,24 @@ async function seed(owner: string, versions: number): Promise<void> {
 }
 
 const OWN_TARGETS = ['F10/Old 1000', 'Old 2000', 'Never there', 'F1/Nope'];
-const SHARE_TARGETS = ['Partilha/S10/Old 10', 'Old 20', 'Never there'];
 const links = (targets: string[]) => targets.map((t) => `[[${t}]]`).join(' ');
 
 describe.skipIf(!process.env.MEASURE_MOVED)('moved links on a large notebook', () => {
 	it('costs what this prints', { timeout: 900_000 }, async () => {
 		const owner = await createUser('Owner');
-		const friend = await createUser('Friend');
 		const site = siteScope(owner);
 		// Written before the bulk notes, which the test plan's note limit would refuse.
 		await ws.writeNote(site, 'Index.md', links(OWN_TARGETS));
-		await ws.writeNote(site, 'Partilha/Index.md', links(SHARE_TARGETS));
 		await seed(owner, VERSIONS);
 		for (let i = 0; i < OTHERS; i++) await seed(await createUser(`Other ${i}`), OTHER_VERSIONS);
 		await db.execute(sql`analyze folder, note, note_version`);
-		const [folderId] = await folderIdsByPath(owner, ['Partilha']);
-		const [{ email }] = await db
-			.select({ email: user.email })
-			.from(user)
-			.where(eq(user.id, friend));
-		await shareAccepted({ ownerId: owner, folderId, email, access: 'write' });
 
 		const ownLinks = await ws.resolveLinks(site, 'Index.md', OWN_TARGETS);
-		const shareScope = siteScope(friend);
-		const shareLinks = await ws.resolveLinks(shareScope, '@Partilha/Index.md', SHARE_TARGETS);
 		expect(await ws.movedLinks(site, 'Index.md', ownLinks)).toHaveLength(2);
-		expect(await ws.movedLinks(shareScope, '@Partilha/Index.md', shareLinks)).toHaveLength(2);
 
 		const lines = [
 			await measure('round trip (select 1)', () => db.execute(sql`select 1`)),
-			await measure('movedLinks, owner', () => ws.movedLinks(site, 'Index.md', ownLinks)),
-			await measure('movedLinks, recipient', () =>
-				ws.movedLinks(shareScope, '@Partilha/Index.md', shareLinks)
-			)
+			await measure('movedLinks, owner', () => ws.movedLinks(site, 'Index.md', ownLinks))
 		];
 		console.log(lines.join('\n'));
 	});

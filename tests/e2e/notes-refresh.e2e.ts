@@ -181,6 +181,56 @@ test('an edit in progress keeps its text and shows the conflict at once', async 
 	await client.close();
 });
 
+test('a new note at the path of the one being edited counts as gone, and a save gets the conflict', async ({
+	page,
+	baseURL
+}) => {
+	test.setTimeout(120_000);
+	await signUp(page, `e2e-refresh-same-path-${Date.now()}@example.test`);
+	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'P'));
+	await client.callTool({
+		name: 'write_note',
+		arguments: { path: 'Plano.md', content: 'O plano.' }
+	});
+
+	await page.goto('/notes/Plano.md', { waitUntil: 'networkidle' });
+	await page.getByTestId('note-edit').click();
+	const editor = page.getByRole('textbox', { name: 'Note text' });
+	await editor.click();
+	await page.keyboard.press('ControlOrMeta+End');
+	await page.keyboard.type(' O meu texto.');
+
+	await leaveTab(page);
+	// The new note has version 1, like the note the form was loaded with.
+	await client.callTool({
+		name: 'move_note',
+		arguments: { from: 'Plano.md', to: 'Arquivo/Plano.md' }
+	});
+	await client.callTool({
+		name: 'write_note',
+		arguments: { path: 'Plano.md', content: 'O plano novo.' }
+	});
+	await comeBackUntil(page, () =>
+		expect(page.getByTestId('note-gone')).toContainText(
+			'This note was moved or deleted somewhere else.',
+			{ timeout: 2_000 }
+		)
+	);
+	await expect(editor).toContainText('O meu texto.');
+
+	await page.getByRole('button', { name: 'Save', exact: true }).click();
+	await expect(
+		page.getByRole('alert').filter({ hasText: 'This note changed meanwhile' })
+	).toBeVisible();
+	await expect(editor).toContainText('O meu texto.');
+	const read = await client.callTool({ name: 'read_note', arguments: { path: 'Plano.md' } });
+	const [first] = read.content as { type: string; text: string }[];
+	expect(first.text).toContain('O plano novo.');
+	expect(first.text).not.toContain('O meu texto.');
+
+	await client.close();
+});
+
 test('a refresh keeps the text typed in the search box and in the share form', async ({
 	page,
 	baseURL

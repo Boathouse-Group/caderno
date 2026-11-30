@@ -67,7 +67,7 @@ export async function writeNote(
 	scope: Scope,
 	path: string,
 	content: string,
-	opts: { expectedVersion?: number } = {}
+	opts: { expectedVersion?: number; expectedId?: string } = {}
 ): Promise<service.WriteResult> {
 	return inMount(
 		scope,
@@ -279,27 +279,28 @@ export interface MovedLink {
 
 /**
  * The links of the note at `notePath` that open nothing for this reader (`resolved`, from
- * `resolveLinks`) and name an earlier path of a note the reader can open, with that note's place
- * now. Only notes the reader can open count. Without such targets it reads nothing.
+ * `resolveLinks`) and name an earlier path of a note, with that note's place now. Only in the
+ * person's own notebook: a note of a share or a team space has none. Without such targets it
+ * reads nothing.
  */
 export async function movedLinks(
 	scope: Scope,
 	notePath: string,
 	resolved: Map<string, string | null>
 ): Promise<MovedLink[]> {
+	if (isSharedPath(notePath)) return [];
 	const broken = [...resolved]
 		.filter(([target, path]) => path === null && !isSharedPath(target))
 		.map(([target]) => target);
 	if (broken.length === 0) return [];
-	const home = await resolveMount(scope, notePath);
-	const moved = await service.movedLinkTargets(home?.scope ?? scope, broken);
-	return moved.map((m) => ({
-		target: m.target,
-		path: home ? mountPath(home.mount, m.to) : m.to
-	}));
+	const moved = await service.movedLinkTargets(scope, broken);
+	return moved.map((m) => ({ target: m.target, path: m.to }));
 }
 
-/** Repairs the links to notes that moved, in this one note only (`service.repairMovedLinks`). */
+/**
+ * Repairs the links to notes that moved, in this one note only (`service.repairMovedLinks`),
+ * which refuses a note of a share or a team space.
+ */
 export async function repairMovedLinks(
 	scope: Scope,
 	path: string
@@ -516,8 +517,8 @@ export async function noteIdAt(scope: Scope, path: string): Promise<string> {
 	);
 }
 
-/** The version of a note the scope can read, own or in a mount; null when it cannot read one there. */
-export async function noteVersionAt(scope: Scope, path: string): Promise<number | null> {
+/** The id and version of a note the scope can read, own or in a mount; null when it cannot read one there. */
+export async function noteVersionAt(scope: Scope, path: string): Promise<service.NoteAt | null> {
 	try {
 		return await inMount(
 			scope,
