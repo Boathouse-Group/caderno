@@ -125,6 +125,36 @@ describe('note embeds on the site', () => {
 		expect(sql).toHaveLength(1 + 1 + 6 + 5);
 	});
 
+	it('start the next read as soon as one of the 4 ends, and keep the order', async () => {
+		const site = siteScope(owner);
+		const names = ['A', 'B', 'C', 'D', 'E', 'F'];
+		for (const name of names) await service.writeNote(site, `Lento/${name}.md`, `text ${name}`);
+		await service.writeNote(site, 'Lento/Todas.md', names.map((n) => `![[${n}]]`).join('\n\n'));
+		const note = await ws.readNote(site, 'Lento/Todas.md');
+
+		const originalRead = ws.readNote;
+		let startedFifth!: () => void;
+		const fifth = new Promise<void>((resolve) => (startedFifth = resolve));
+		let fifthStartedWhileFirstRan = false;
+		vi.spyOn(ws, 'readNote').mockImplementation(async (scope, path, opts) => {
+			if (path === 'Lento/E.md') startedFifth();
+			if (path === 'Lento/A.md') {
+				// With groups of 4 the fifth read waits for this one, so the timer ends the wait.
+				fifthStartedWhileFirstRan = await Promise.race([
+					fifth.then(() => true),
+					new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 1500))
+				]);
+			}
+			return originalRead(scope, path, opts);
+		});
+		const { html } = await noteReaderHtml(site, note, [], { missingLabel: 'No note' });
+
+		expect(fifthStartedWhileFirstRan).toBe(true);
+		const order = names.map((n) => html.indexOf(`text ${n}`));
+		expect(order).toEqual([...order].sort((a, b) => a - b));
+		expect(order.every((i) => i > -1)).toBe(true);
+	});
+
 	it('keep an embed the reader cannot open hidden, beside the ones of its level', async () => {
 		const email = (await db.select({ e: user.email }).from(user).where(eq(user.id, friend)))[0].e;
 		const [folderId] = await service.folderIdsByPath(owner, ['Projetos']);

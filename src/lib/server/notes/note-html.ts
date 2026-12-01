@@ -19,16 +19,29 @@ export const MAX_EMBEDDED_NOTES = 20;
 /** Reads of one level that run at once: a page leaves most of the database pool to others. */
 export const EMBED_READS_AT_ONCE = 4;
 
-/** `fn` over `items`, `EMBED_READS_AT_ONCE` at a time, the results in the order of the items. */
-async function inChunks<T, R>(
+/**
+ * `fn` over `items`, with `EMBED_READS_AT_ONCE` running at a time: a slow item holds one slot,
+ * not a group. The results are in the order of the items. After a failure no item starts.
+ */
+async function mapLimited<T, R>(
 	items: T[],
 	fn: (item: T, index: number) => Promise<R>
 ): Promise<R[]> {
-	const results: R[] = [];
-	for (let i = 0; i < items.length; i += EMBED_READS_AT_ONCE) {
-		const chunk = items.slice(i, i + EMBED_READS_AT_ONCE);
-		results.push(...(await Promise.all(chunk.map((item, j) => fn(item, i + j)))));
-	}
+	const results = new Array<R>(items.length);
+	let next = 0;
+	let failed = false;
+	const slot = async () => {
+		while (!failed && next < items.length) {
+			const index = next++;
+			try {
+				results[index] = await fn(items[index], index);
+			} catch (err) {
+				failed = true;
+				throw err;
+			}
+		}
+	};
+	await Promise.all(Array.from({ length: Math.min(EMBED_READS_AT_ONCE, items.length) }, slot));
 	return results;
 }
 
@@ -84,7 +97,7 @@ export async function noteRenderContext(
 	];
 	for (let depth = 0; level.length > 0; depth++) {
 		const refs = await budget.run({ kind: 'targets', notes: level, words: page.words });
-		const links = await inChunks(level, (note, i) =>
+		const links = await mapLimited(level, (note, i) =>
 			resolveLinks(
 				scope,
 				note.path,
@@ -114,7 +127,7 @@ export async function noteRenderContext(
 		// A note left out for the text budget frees its place for the next one: read again then.
 		while (wanted.length > 0 && notes.size <= MAX_EMBEDDED_NOTES) {
 			const batch = wanted.splice(0, MAX_EMBEDDED_NOTES + 1 - notes.size);
-			const contents = await inChunks(batch, read);
+			const contents = await mapLimited(batch, read);
 			for (const [i, found] of batch.entries()) {
 				const text = contents[i];
 				if (text !== null && chars + text.length > MAX_EMBED_CHARS) {

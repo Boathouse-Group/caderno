@@ -683,11 +683,17 @@ function section(tree: Root, heading: string | undefined): RootContent[] | null 
 		});
 		return found ? [found, ...notes] : null;
 	}
-	// By slug, as the heading ids and links are, so a heading with math or marks is found.
-	const wanted = anchorOf(part);
-	const start = tree.children.findIndex(
-		(n) => n.type === 'heading' && `${HEADING_ID_PREFIX}${slug(toString(n).trim())}` === wanted
-	);
+	// The words first, in lower case with the white space collapsed; the slug only when no
+	// heading has those words, so a heading with math or marks is found as its links find it.
+	const words = (text: string) => text.trim().toLowerCase().replace(/\s+/g, ' ');
+	const wanted = words(part);
+	const headingIndex = (match: (n: Nodes) => boolean) =>
+		tree.children.findIndex((n) => n.type === 'heading' && match(n));
+	let start = headingIndex((n) => words(toString(n)) === wanted);
+	if (start === -1) {
+		const wantedId = anchorOf(part);
+		start = headingIndex((n) => `${HEADING_ID_PREFIX}${slug(toString(n).trim())}` === wantedId);
+	}
 	if (start === -1) return null;
 	const depth = (tree.children[start] as { depth: number }).depth;
 	let end = start + 1;

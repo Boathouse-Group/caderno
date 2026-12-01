@@ -545,7 +545,10 @@ describe('note embeds', () => {
 		C: 'C embeds ![[D]]',
 		D: 'D text',
 		Notes: 'Has a footnote[^1].\n\n[^1]: Embedded note.',
-		Box: '## Energy $E=mc^2$\n\nMass and light.\n\n## Other\n\nNot shown.'
+		Box: '## Energy $E=mc^2$\n\nMass and light.\n\n## Other\n\nNot shown.',
+		Spaced: '## A  B\n\nTwo spaces.\n\n## Other\n\nNot shown.',
+		Lang: '## C++\n\nPlus plus.\n\n## C\n\nJust C.\n\n## Other\n\nNot shown.',
+		Dash: '## A-B\n\nWith a dash.\n\n## A B\n\nWith a space.\n\n## Other\n\nNot shown.'
 	};
 	function embed(target: string): EmbeddedNote | null {
 		if (!(target in notes)) return null;
@@ -592,6 +595,18 @@ describe('note embeds', () => {
 		expect(html).toContain('Mass and light.');
 		expect(html).not.toContain('Not shown.');
 		expect(html).not.toContain('![[');
+	});
+
+	it('match a heading by its words first, and by its slug only when none has them', () => {
+		const spaced = renderNote('![[Spaced#A B]]', withNotes);
+		expect(spaced).toContain('Two spaces.');
+		expect(spaced).not.toContain('![[');
+		const lang = renderNote('![[Lang#C]]', withNotes);
+		expect(lang).toContain('Just C.');
+		expect(lang).not.toContain('Plus plus.');
+		const dash = renderNote('![[Dash#A B]]', withNotes);
+		expect(dash).toContain('With a space.');
+		expect(dash).not.toContain('With a dash.');
 	});
 
 	it('look like a missing link when the reader can open no such note', () => {

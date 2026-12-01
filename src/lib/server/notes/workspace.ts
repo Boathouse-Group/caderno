@@ -48,6 +48,20 @@ async function inMount<T>(
 	return target ? shared(target) : own();
 }
 
+/** The promise kept under `key`, made by `make` on the first call; a rejected one is dropped. */
+function once<K, V>(cache: Map<K, Promise<V>>, key: K, make: () => Promise<V>): Promise<V> {
+	let value = cache.get(key);
+	if (!value) {
+		const made = make();
+		value = made;
+		cache.set(key, made);
+		made.catch(() => {
+			if (cache.get(key) === made) cache.delete(key);
+		});
+	}
+	return value;
+}
+
 /**
  * What one page reads once for the many notes it reads and resolves: each notebook's folder
  * flags and each scope's mounts. Every read still checks its own scope against them. Only for
@@ -58,22 +72,11 @@ export class PageReads implements service.FlagSource {
 	readonly #mounts = new Map<Scope, Promise<Mount[]>>();
 
 	folderFlags = (userId: string): Promise<service.FolderFlags> => {
-		let flags = this.#flags.get(userId);
-		if (!flags) {
-			flags = service.folderFlags(userId);
-			this.#flags.set(userId, flags);
-		}
-		return flags;
+		return once(this.#flags, userId, () => service.folderFlags(userId));
 	};
 
-	mounts = (scope: Scope): Promise<Mount[]> => {
-		let mounts = this.#mounts.get(scope);
-		if (!mounts) {
-			mounts = mountsForScope(scope);
-			this.#mounts.set(scope, mounts);
-		}
-		return mounts;
-	};
+	mounts = (scope: Scope): Promise<Mount[]> =>
+		once(this.#mounts, scope, () => mountsForScope(scope));
 }
 
 export async function readNote(
