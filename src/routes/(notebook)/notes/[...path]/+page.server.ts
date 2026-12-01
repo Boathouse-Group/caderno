@@ -21,7 +21,6 @@ import {
 	isSharedPath,
 	moveNote,
 	movedLinks,
-	PageReads,
 	readNote,
 	repairMovedLinks,
 	writeNote
@@ -61,12 +60,10 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	if (!locals.user) redirect(303, appPaths.login);
 	depends(NOTE_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
-	// The note and the notes it embeds share one read of the folder flags and mounts.
-	const reads = new PageReads();
 
 	let note;
 	try {
-		note = await readNote(scope, params.path, { reads });
+		note = await readNote(scope, params.path);
 	} catch (err) {
 		if (err instanceof NoteError && (err.code === 'not_found' || err.code === 'invalid_path')) {
 			error(404, 'not_found');
@@ -83,13 +80,10 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	const analysis = parsed ?? cutAnalysis(note.path);
 	const wikilinks = analysis.links.map((l) => l.target);
 	const { html, resolved } = parsed
-		? await noteReaderHtml(
-				scope,
-				note,
-				wikilinks,
-				{ missingLabel: m.notes_missing_link(), title: analysis.title },
-				reads
-			)
+		? await noteReaderHtml(scope, note, wikilinks, {
+				missingLabel: m.notes_missing_link(),
+				title: analysis.title
+			})
 		: { html: plainNoteHtml(note.content), resolved: new Map<string, string | null>() };
 	// The note's wikilinks, the ones a move can leave behind.
 	const links = new Map(wikilinks.map((target) => [target, resolved.get(target) ?? null]));

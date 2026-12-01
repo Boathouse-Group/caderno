@@ -16,6 +16,22 @@ import { PageReads, readNote, resolveLinks } from './workspace';
 /** Notes one page reads for its embeds, the note itself aside. */
 export const MAX_EMBEDDED_NOTES = 20;
 
+/** Reads of one level that run at once: a page leaves most of the database pool to others. */
+export const EMBED_READS_AT_ONCE = 4;
+
+/** `fn` over `items`, `EMBED_READS_AT_ONCE` at a time, the results in the order of the items. */
+async function inChunks<T, R>(
+	items: T[],
+	fn: (item: T, index: number) => Promise<R>
+): Promise<R[]> {
+	const results: R[] = [];
+	for (let i = 0; i < items.length; i += EMBED_READS_AT_ONCE) {
+		const chunk = items.slice(i, i + EMBED_READS_AT_ONCE);
+		results.push(...(await Promise.all(chunk.map((item, j) => fn(item, i + j)))));
+	}
+	return results;
+}
+
 function targetOf(path: string | null): LinkTarget | null {
 	return path ? { path, href: noteHref(path) } : null;
 }
@@ -30,8 +46,8 @@ function targetOf(path: string | null): LinkTarget | null {
  * an embed is a link.
  *
  * The targets of each note come from the render worker (decision 0135), one call per level of
- * embeds. The notes of one level resolve their links at once, and the notes they embed are read
- * at once; the limits apply in the order the level names them, as if they were read one by one.
+ * embeds. The notes of one level resolve their links, and the notes they embed are read, 4 at a
+ * time; the limits apply in the order the level names them, as if they were read one by one.
  * The page reads each notebook's folder flags and the reader's mounts once (`PageReads`).
  *
  * `targets` are resolved too, so the caller gets them in the same map (`resolved`). `page` has
@@ -68,14 +84,12 @@ export async function noteRenderContext(
 	];
 	for (let depth = 0; level.length > 0; depth++) {
 		const refs = await budget.run({ kind: 'targets', notes: level, words: page.words });
-		const links = await Promise.all(
-			level.map((note, i) =>
-				resolveLinks(
-					scope,
-					note.path,
-					[...new Set([...(depth === 0 ? targets : []), ...refs[i].links, ...refs[i].embeds])],
-					reads
-				)
+		const links = await inChunks(level, (note, i) =>
+			resolveLinks(
+				scope,
+				note.path,
+				[...new Set([...(depth === 0 ? targets : []), ...refs[i].links, ...refs[i].embeds])],
+				reads
 			)
 		);
 		if (depth === 0) resolved = links[0];
@@ -100,7 +114,7 @@ export async function noteRenderContext(
 		// A note left out for the text budget frees its place for the next one: read again then.
 		while (wanted.length > 0 && notes.size <= MAX_EMBEDDED_NOTES) {
 			const batch = wanted.splice(0, MAX_EMBEDDED_NOTES + 1 - notes.size);
-			const contents = await Promise.all(batch.map(read));
+			const contents = await inChunks(batch, read);
 			for (const [i, found] of batch.entries()) {
 				const text = contents[i];
 				if (text !== null && chars + text.length > MAX_EMBED_CHARS) {
@@ -122,16 +136,16 @@ export async function noteRenderContext(
 /**
  * The HTML of a note page for this reader, rendered in the render worker within the page's
  * time limit (decision 0135), and where the note's `targets` go. A note that runs out of time
- * or fails to render shows as plain text; its `targets` are then resolved without it. `reads`
- * are the page's, when it read the note with them.
+ * or fails to render shows as plain text; its `targets` are then resolved without it. The
+ * folder flags and mounts it reads are those of the moment it starts, after the note's parse.
  */
 export async function noteReaderHtml(
 	scope: Scope,
 	note: { id: string; path: string; content: string },
 	targets: string[],
-	words: Omit<RenderWords, 'words'>,
-	reads = new PageReads()
+	words: Omit<RenderWords, 'words'>
 ): Promise<{ html: string; resolved: Map<string, string | null> }> {
+	const reads = new PageReads();
 	const budget = new RenderBudget(undefined, personOf(scope));
 	let context: NoteContext;
 	let resolved: Map<string, string | null>;

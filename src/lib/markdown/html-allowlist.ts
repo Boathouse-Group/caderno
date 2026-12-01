@@ -119,6 +119,9 @@ function tokensOf(node: Html, inFlow: boolean): Token[] {
 			if (slash) continue;
 			text(start);
 			tokens.push({ kind: 'break' });
+		} else if (name === 'summary' && !inFlow) {
+			// A `summary` within a line has no `details` around it: its tags go, its words stay.
+			text(start);
 		} else if (!(name in ALLOWED) || (!inFlow && BLOCK_TAGS.has(name))) {
 			continue;
 		} else if (slash) {
@@ -156,7 +159,7 @@ export const MAX_HTML_DEPTH = 50;
 /**
  * Each start tag needs its end tag, properly nested; a tag left without one is text. A
  * `summary` also needs a `details` around it that renders, as in HTML, where a `summary`
- * belongs only to its `details`.
+ * belongs only to its `details`: without one, its tags go and its words stay.
  */
 function pair(tokens: Token[]): Token[] {
 	const open: number[] = [];
@@ -185,11 +188,12 @@ function pair(tokens: Token[]): Token[] {
 		paired.delete(start);
 		paired.delete(end);
 	}
-	return tokens.map((token, index): Token => {
+	return tokens.flatMap((token, index): Token[] => {
 		if ((token.kind === 'open' || token.kind === 'close') && !paired.has(index)) {
-			return { kind: 'text', value: token.source };
+			// A `summary` outside a `details` that renders loses its tags and keeps its words.
+			return token.name === 'summary' ? [] : [{ kind: 'text', value: token.source }];
 		}
-		return token;
+		return [token];
 	});
 }
 

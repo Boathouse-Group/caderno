@@ -499,7 +499,7 @@ function hasMathClass(node: Element): boolean {
 }
 
 /**
- * How many formulas a page draws, its embedded notes included. Each costs about as much as 150
+ * How many formulas a page draws, its embedded notes included. Each costs about 50 to 60
  * characters of text and adds 185 bytes of MathML or more; past this, a formula shows its
  * source as code.
  */

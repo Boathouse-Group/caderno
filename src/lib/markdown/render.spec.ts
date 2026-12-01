@@ -190,12 +190,16 @@ describe('raw HTML in notes (#63)', () => {
 		expect(html).toContain('<p>With <strong>markdown</strong>.</p>');
 	});
 
-	it('shows a <summary> as text when its <details> has no end tag', () => {
-		const html = renderNote('<details>\n<summary>Title</summary>\n\nBody', options);
-		expect(html).not.toContain('<summary');
-		expect(html).toContain('&#x3C;summary>Title&#x3C;/summary>');
-		expect(html).toContain('<p>Body</p>');
-		expect(renderNote('<summary>Alone</summary>', options)).not.toContain('<summary');
+	it('drops the tags of a <summary> outside a rendered <details> and keeps its words', () => {
+		const open = renderNote('<details>\n<summary>Title</summary>\n\nBody', options);
+		expect(open).not.toContain('<summary');
+		expect(open).not.toContain('summary>');
+		expect(open).toContain('&#x3C;details>');
+		expect(open).toContain('Title');
+		expect(open).toContain('<p>Body</p>');
+		expect(renderNote('<summary>Alone</summary>', options)).toBe('<p>Alone</p>');
+		expect(renderNote('A <summary>word</summary> here', options)).toBe('<p>A word here</p>');
+		expect(renderNote('<u><summary>Deep</summary></u>', options)).toBe('<p><u>Deep</u></p>');
 	});
 
 	it('renders allowed inline tags and drops their attributes', () => {
@@ -540,7 +544,8 @@ describe('note embeds', () => {
 		B: 'B embeds ![[C]]',
 		C: 'C embeds ![[D]]',
 		D: 'D text',
-		Notes: 'Has a footnote[^1].\n\n[^1]: Embedded note.'
+		Notes: 'Has a footnote[^1].\n\n[^1]: Embedded note.',
+		Box: '## Energy $E=mc^2$\n\nMass and light.\n\n## Other\n\nNot shown.'
 	};
 	function embed(target: string): EmbeddedNote | null {
 		if (!(target in notes)) return null;
@@ -579,6 +584,14 @@ describe('note embeds', () => {
 		// The copy gets an id of its own, so the host's own `^goal1` stays the only one.
 		expect(block).toContain('<p id="user-content-embed-1-^goal1">Grow</p>');
 		expect(block).not.toContain('Deep.');
+	});
+
+	it('find the section of a heading with math, by the slug its links use', () => {
+		const html = renderNote('![[Box#Energy $E=mc^2$]]', withNotes);
+		expect(html).toContain('Box › Energy $E=mc^2$');
+		expect(html).toContain('Mass and light.');
+		expect(html).not.toContain('Not shown.');
+		expect(html).not.toContain('![[');
 	});
 
 	it('look like a missing link when the reader can open no such note', () => {

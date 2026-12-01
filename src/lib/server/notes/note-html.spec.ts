@@ -6,7 +6,7 @@ import { db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
 import * as engine from '#lib/server/emails/engine.ts';
 import { MAX_EMBED_CHARS } from '#lib/markdown/render.ts';
-import { noteReaderHtml } from './note-html';
+import { EMBED_READS_AT_ONCE, noteReaderHtml } from './note-html';
 import { siteScope, type Scope } from './scope';
 import * as service from './service';
 import * as ws from './workspace';
@@ -85,7 +85,7 @@ describe('note embeds on the site', () => {
 		expect(reads.filter((path) => path === 'Pessoal/x.md')).toHaveLength(1);
 	});
 
-	it('read the folder flags once per page and the embeds of one level at once', async () => {
+	it('read the folder flags once per page and the embeds of one level 4 at a time', async () => {
 		const site = siteScope(owner);
 		const names = ['A', 'B', 'C', 'D', 'E'];
 		for (const name of names)
@@ -98,21 +98,26 @@ describe('note embeds on the site', () => {
 		const note = await ws.readNote(site, 'Nível/Todas.md');
 
 		const queries = vi.spyOn(db.$client, 'unsafe');
-		const original = ws.readNote;
+		const originalRead = ws.readNote;
+		const originalResolve = ws.resolveLinks;
 		let running = 0;
 		let most = 0;
-		vi.spyOn(ws, 'readNote').mockImplementation(async (...args) => {
+		const counted = async <T>(run: () => Promise<T>): Promise<T> => {
 			most = Math.max(most, ++running);
 			try {
-				return await original(...args);
+				return await run();
 			} finally {
 				running--;
 			}
-		});
+		};
+		vi.spyOn(ws, 'readNote').mockImplementation((...args) => counted(() => originalRead(...args)));
+		vi.spyOn(ws, 'resolveLinks').mockImplementation((...args) =>
+			counted(() => originalResolve(...args))
+		);
 		const { html } = await noteReaderHtml(site, note, [], { missingLabel: 'No note' });
 
 		expect(html.match(/class="note-embed"/g)).toHaveLength(6);
-		expect(most).toBe(6);
+		expect(most).toBe(EMBED_READS_AT_ONCE);
 		const sql = queries.mock.calls.map((call) => String(call[0]));
 		expect(sql.filter((q) => /"is_private" or "folder"\."is_protected"/.test(q))).toHaveLength(1);
 		// The flags, the host's links, and per embedded note its read and, when it has links,

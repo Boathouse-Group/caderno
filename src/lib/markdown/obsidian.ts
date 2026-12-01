@@ -683,9 +683,10 @@ function section(tree: Root, heading: string | undefined): RootContent[] | null 
 		});
 		return found ? [found, ...notes] : null;
 	}
-	const wanted = part.toLowerCase().replace(/\s+/g, ' ');
+	// By slug, as the heading ids and links are, so a heading with math or marks is found.
+	const wanted = anchorOf(part);
 	const start = tree.children.findIndex(
-		(n) => n.type === 'heading' && toString(n).trim().toLowerCase().replace(/\s+/g, ' ') === wanted
+		(n) => n.type === 'heading' && `${HEADING_ID_PREFIX}${slug(toString(n).trim())}` === wanted
 	);
 	if (start === -1) return null;
 	const depth = (tree.children[start] as { depth: number }).depth;
