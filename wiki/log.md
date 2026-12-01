@@ -1865,3 +1865,9 @@ The minor release 1.2.0 holds batch 5: Obsidian's syntax and a short HTML allowl
 One exception to decision 0134, for this release only: the maintainers chose not to run the full suite twice, so the branch had no pull request and no branch CI. `main` was fast-forwarded to the branch head after the local gates and three independent reviews, the CI of `main` ran the full suite, the deploy came after it was green, and the tag `v1.2.0` came last, only on that green commit. Later releases follow decision 0134 as written.
 
 Pages: none.
+
+## [2026-12-01] fix | A render time test fits a slow CI runner
+
+The first CI run of `main` for 1.2.0 failed on one test: 250 KB of short lines in one paragraph rendered in about 2 s on the development machine and about 7 s on the GitHub runner, past Vitest's 5 s default. The test checks that the render no longer overflows the call stack; its bounds are now 15 s per step and 30 s in all. The tag `v1.2.0` goes on this commit, the first green one.
+
+Pages: none.

@@ -662,14 +662,16 @@ describe('time: no input makes a render slow', () => {
 		expect(renderNote('`%%` a %%hidden%% b', options)).toBe('<p><code>%%</code> a  b</p>');
 	});
 
+	// The check is that it renders at all. This input is slow everywhere (about 2 s here, 7 s on a
+	// CI runner), so the bounds leave room for a slow runner.
 	it('renders a long paragraph of short lines (the call stack overflowed before)', () => {
-		const lines = renderFast(fill('a\n'), 10_000);
+		const lines = renderFast(fill('a\n'), 15_000);
 		expect(lines.match(/<br>/g)?.length).toBeGreaterThan(100_000);
-		expect(targetsFast(fill('a\n'), 10_000).links).toEqual([]);
+		expect(targetsFast(fill('a\n'), 15_000).links).toEqual([]);
 		expect(renderNote('a\nb\r\nc [x\ny](https://e.example)', options)).toBe(
 			'<p>a<br>\nb<br>\nc <a href="https://e.example">x<br>\ny</a></p>'
 		);
-	});
+	}, 30_000);
 
 	it('trims the words beside an embed once (about 14 s before)', () => {
 		const box: EmbeddedNote = {
