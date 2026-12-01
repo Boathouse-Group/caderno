@@ -34,11 +34,12 @@ env:
   # As the image sets it: the zip import takes 50 MB.
   BODY_SIZE_LIMIT: 52M
 
-# The jobs (wiki/decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md):
-# `gate` decides whether this run publishes an image and whether the commit already passed
-# every check in an earlier run; the test jobs run only when it did not; `image` builds the
-# image beside them and pushes it at once only for a commit that already passed; otherwise
-# `publish-image` pushes it from the build cache after every test job passed.
+# The jobs (wiki/decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md,
+# wiki/decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md): `gate` decides
+# whether this run publishes an image and whether the commit already passed every check in an
+# earlier run; the test jobs run only when it did not, and `image` builds the image beside them
+# into the build cache; `publish-image`, the only job that logs in to the registry, pushes it
+# after every test job passed, or at once for a commit that already passed.
 #
 # A pull request's jobs check out its head commit, not the merge with the base branch, so a
 # green run tested exactly the commit whose SHA it reports, which `gate` relies on. A head that
@@ -62,11 +63,33 @@ jobs:
             ${{ github.event_name == 'push' &&
             (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) }}
         run: echo "publish=$PUBLISH" >> "$GITHUB_OUTPUT"
-      # A release tag needs the history to tell whether its commit is on main.
-      - uses: actions/checkout@v5
-        if: startsWith(github.ref, 'refs/tags/v')
+      # Every run records the git blob of the ci.yml it runs, read at the workflow's commit (a pull
+      # request's merge with its base), as the name of an artifact. A later push of the commit
+      # skips the tests only when the run it trusts ran the same ci.yml. A missing record only
+      # makes that push run every check.
+      - name: The ci.yml of this run
+        id: workflow
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          blob="$(gh api "repos/$GITHUB_REPOSITORY/contents/.github/workflows/ci.yml?ref=$GITHUB_WORKFLOW_SHA" --jq .sha)"
+          test -n "$blob"
+          echo "$blob" > ci-workflow.txt
+          echo "blob=$blob" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: steps.workflow.outcome == 'success'
+        continue-on-error: true
         with:
-          fetch-depth: 0
+          name: ci-workflow-${{ steps.workflow.outputs.blob }}
+          path: ci-workflow.txt
+          overwrite: true
+      # The script of the next step, and for a release tag the history that tells whether its
+      # commit is on main.
+      - uses: actions/checkout@v5
+        if: steps.publish.outputs.publish == 'true'
+        with:
+          fetch-depth: ${{ startsWith(github.ref, 'refs/tags/v') && '0' || '1' }}
       # A release image is built only from a commit of main that names the tag's version.
       - name: Check the release tag
         if: startsWith(github.ref, 'refs/tags/v')
@@ -83,32 +106,22 @@ jobs:
             echo "::error::The tagged commit is not on main"
             exit 1
           fi
-      # The same commit passed every check before when a finished run of this workflow, from this
-      # repository, on a pull request or a push, has the same commit and concluded with success.
-      # main is fast-forwarded to a tested branch head, so its commit is the pull request's head.
-      # Pull requests and other branches always run every check.
-      - name: A green run of this commit
+      # The commit passed every check before when every finished run of ci.yml on it, from this
+      # repository, on a pull request or a push, cancelled ones aside, succeeded and the newest
+      # of them ran the same ci.yml (scripts/ci-gate.ts). main is fast-forwarded to a tested
+      # branch head, so its commit is the pull request's head. A failed lookup counts as no green
+      # run. Pull requests and other branches always run every check.
+      - uses: actions/setup-node@v5
+        if: steps.publish.outputs.publish == 'true'
+        with:
+          node-version: 22
+      - name: A current green run of this commit
         id: tested
         if: steps.publish.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          query="repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&status=success&per_page=100"
-          filter="[.workflow_runs[]
-            | select(.id != $GITHUB_RUN_ID
-              and .head_repository.full_name == \"$GITHUB_REPOSITORY\"
-              and (.event == \"pull_request\" or .event == \"push\"))][0].html_url // empty"
-          # A failed lookup counts as no green run: every check runs.
-          if ! run="$(gh api "$query" --jq "$filter")"; then
-            echo "::warning::The lookup of an earlier green run failed: every check runs."
-            run=''
-          fi
-          if [ -n "$run" ]; then
-            echo "::notice::$GITHUB_SHA passed every check in $run: the tests do not run again."
-            echo "tested=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "tested=false" >> "$GITHUB_OUTPUT"
-          fi
+          WORKFLOW_BLOB: ${{ steps.workflow.outputs.blob }}
+        run: node scripts/ci-gate.ts
 
   lint:
     needs: gate
@@ -290,14 +303,58 @@ jobs:
         with:
           browsers: 'true'
 
-  # The image for self-hosted installs, built beside the tests on a push to main or a release
-  # tag. It is pushed here only when the commit already passed every check; otherwise it stays in
-  # the build cache, which `publish-image` pushes from once the tests pass. Pull requests and
-  # other branches build no image: `selfhost` builds the same Dockerfile.
-  # main gets `main` and `sha-<commit>`, a release tag `X.Y.Z` alone. No deploy.
+  # The image for self-hosted installs, built beside the tests on a push to main or a release tag
+  # whose commit has no current green run, into the build cache that `publish-image` pushes from
+  # once the tests pass. No registry login and no `packages` permission: it pushes nothing.
+  # Pull requests and other branches build no image: `selfhost` builds the same Dockerfile.
+  #
+  # The Docker layers live in the Actions cache under the scope `image`. A run writes them only
+  # where a later build reads them: here, for `publish-image` of the same run, and on main, for
+  # the next build of main. A tag run reads main's entries; one whose commit already passed
+  # writes none, since no other ref can read a tag's cache.
   image:
     needs: gate
-    if: needs.gate.outputs.publish == 'true'
+    if: needs.gate.outputs.publish == 'true' && needs.gate.outputs.tested != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      # The runner is thrown away after the job: no need to remove the builder.
+      - uses: docker/setup-buildx-action@v3
+        with:
+          cleanup: false
+      # The Sentry release is the commit the image is built from (its `sha-` tag on main). The build
+      # uploads its source maps for that release with the org token, mounted as a BuildKit secret
+      # only in the build step, so it is in no layer, cache entry or log; the maps are deleted
+      # before the layer is written. A layer cached from this build keeps its upload:
+      # `publish-image` reuses it with the same arguments. A failed cache write fails nothing.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: false
+          build-args: |
+            SENTRY_RELEASE=${{ github.sha }}
+            SENTRY_ORG=boathousegroup
+            SENTRY_PROJECT=caderno
+          secrets: |
+            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
+          cache-from: type=gha,scope=image
+          cache-to: type=gha,scope=image,mode=max,ignore-error=true
+
+  # The one job that pushes the image. For a commit that already passed every check it builds and
+  # pushes at once, after `gate`. Otherwise it waits for every test job and pushes the image of
+  # `image` from the build cache: the same Dockerfile, context and arguments, so every layer is
+  # found in the cache and only the push is left. A missing cache entry only makes it build that
+  # layer again. main gets `main` and `sha-<commit>`, a release tag `X.Y.Z` alone. No deploy.
+  publish-image:
+    needs: [gate, image, lint, unit, e2e, storybook, selfhost]
+    # It runs when the jobs it needs were skipped, so it names the results it accepts.
+    if: >-
+      !cancelled() && needs.gate.result == 'success' && needs.gate.outputs.publish == 'true' &&
+      (needs.gate.outputs.tested == 'true' ||
+      (needs.image.result == 'success' && needs.lint.result == 'success' &&
+      needs.unit.result == 'success' && needs.e2e.result == 'success' &&
+      needs.storybook.result == 'success' && needs.selfhost.result == 'success'))
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -305,7 +362,6 @@ jobs:
       packages: write
     steps:
       - uses: actions/checkout@v5
-      # The runner is thrown away after the job: no need to remove the builder.
       - uses: docker/setup-buildx-action@v3
         with:
           cleanup: false
@@ -324,56 +380,8 @@ jobs:
             type=raw,value=main,enable={{is_default_branch}}
             type=sha,format=long,enable={{is_default_branch}}
             type=semver,pattern={{version}}
-      # The Sentry release is the commit the image is built from (its `sha-` tag on main). The build
-      # uploads its source maps for that release with the org token, mounted as a BuildKit secret
-      # only in the build step, so it is in no layer, cache entry or log; the maps are deleted
-      # before the layer is written. A layer cached from this build keeps its upload:
-      # `publish-image` reuses it with the same arguments. A failed cache write fails nothing.
-      - uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: ${{ needs.gate.outputs.tested == 'true' }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          build-args: |
-            SENTRY_RELEASE=${{ github.sha }}
-            SENTRY_ORG=boathousegroup
-            SENTRY_PROJECT=caderno
-          secrets: |
-            sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max,ignore-error=true
-
-  # After every test job passed, the image of `image` from the build cache: the same Dockerfile,
-  # context and arguments, so every layer is found in the cache and only the push is left. A
-  # missing cache entry only makes it build that layer again.
-  publish-image:
-    needs: [gate, image, lint, unit, e2e, storybook, selfhost]
-    if: needs.gate.outputs.publish == 'true' && needs.gate.outputs.tested != 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      packages: write
-    steps:
-      - uses: actions/checkout@v5
-      - uses: docker/setup-buildx-action@v3
-        with:
-          cleanup: false
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository }}
-          flavor: latest=false
-          tags: |
-            type=raw,value=main,enable={{is_default_branch}}
-            type=sha,format=long,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
+      # As in `image`. A build at once uploads the source maps here. Its layers go to the cache
+      # only on main, where the next build reads them.
       - uses: docker/build-push-action@v6
         with:
           context: .
@@ -386,4 +394,7 @@ jobs:
             SENTRY_PROJECT=caderno
           secrets: |
             sentry_auth_token=${{ secrets.SENTRY_AUTH_TOKEN }}
-          cache-from: type=gha
+          cache-from: type=gha,scope=image
+          cache-to: >-
+            ${{ needs.gate.outputs.tested == 'true' && github.ref == 'refs/heads/main' &&
+            'type=gha,scope=image,mode=max,ignore-error=true' || '' }}

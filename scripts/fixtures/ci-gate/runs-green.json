@@ -1,0 +1,35 @@
+{
+	"total_count": 2,
+	"workflow_runs": [
+		{
+			"conclusion": "success",
+			"created_at": "2026-12-01T03:11:37Z",
+			"event": "push",
+			"head_branch": "main",
+			"head_repository": { "full_name": "Boathouse-Group/caderno" },
+			"head_sha": "6efc3406c4fcc68379e47493a20f522eaaaa94ce",
+			"html_url": "https://github.com/Boathouse-Group/caderno/actions/runs/46566697849",
+			"id": 46566697849,
+			"name": "CI",
+			"path": ".github/workflows/ci.yml",
+			"run_attempt": 1,
+			"run_started_at": "2026-12-01T03:11:37Z",
+			"status": "completed"
+		},
+		{
+			"conclusion": "success",
+			"created_at": "2026-12-01T03:05:07Z",
+			"event": "pull_request",
+			"head_branch": "ci-faster-image",
+			"head_repository": { "full_name": "Boathouse-Group/caderno" },
+			"head_sha": "6efc3406c4fcc68379e47493a20f522eaaaa94ce",
+			"html_url": "https://github.com/Boathouse-Group/caderno/actions/runs/46565903353",
+			"id": 46565903353,
+			"name": "CI",
+			"path": ".github/workflows/ci.yml",
+			"run_attempt": 1,
+			"run_started_at": "2026-12-01T03:05:07Z",
+			"status": "completed"
+		}
+	]
+}

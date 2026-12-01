@@ -1927,3 +1927,9 @@ Pages: none.
 Issue #75. When a change of width made a table or diagram wide or narrow, `NoteHtml` showed or hid the line below it inside the `ResizeObserver` callback. That changed the note's height in the same frame, and the browser reported "ResizeObserver loop completed with undelivered notifications" once for each change. The reader now marks the wide blocks in the next animation frame. What the reader shows is unchanged. A new story test changes the column's width four times and checks that the page gets no error.
 
 Pages: [architecture overview](architecture/overview.md).
+
+## [2026-12-01] decision | CI trusts only a current green run of the same workflow
+
+Issue #79. Every CI run records the blob of its `ci.yml` as an artifact, and `gate` skips the tests on `main` or a release tag only when every finished run of the commit succeeded and the newest ran the same `ci.yml` (`scripts/ci-gate.ts`, with a unit test on recorded API responses). `image` builds without a registry login or `packages: write`; `publish-image` is the only job that pushes. The Docker layers get the cache scope `image` and are written only where a later build reads them; the cache sizes measured on 2026-12-01 are on the testing page. The rules of `main` (an up-to-date branch, no merge commits) need a settings change, written as a proposal for the owner on the testing page.
+
+Pages: [decision 0140](decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md), [decision 0136](decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md), [testing](operations/testing.md), [architecture overview](architecture/overview.md), [index](index.md).

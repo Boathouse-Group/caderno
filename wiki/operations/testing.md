@@ -63,9 +63,10 @@ The dev server and the tests share one machine, and running them together once m
 
 `.github/workflows/ci.yml` tests a commit once and builds the image beside the tests ([decision 0136](../decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md)):
 
-- `gate` runs first. It checks a release tag (the chart's `appVersion`, a commit on `main`), and on a push to `main` or a release tag it looks for a green run of `ci.yml` on the same commit (from this repository, on a pull request or a push). With one, the test jobs are skipped.
+- `gate` runs first. Every run records the blob of the `ci.yml` it runs as an artifact (`ci-workflow-<blob>`). On a release tag it checks the tag (the chart's `appVersion`, a commit on `main`). On a push to `main` or a release tag, `scripts/ci-gate.ts` skips the test jobs only when every finished run of `ci.yml` on the commit (from this repository, on a pull request or a push, cancelled ones aside) succeeded and the newest ran the same `ci.yml` ([decision 0140](../decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md)).
 - The test jobs run side by side: `lint` (`pnpm lint`, `pnpm check`), `unit` (Vitest in two shards), `e2e` (the end-to-end suite in four shards), `storybook` and `selfhost`. `unit` and each `e2e` shard have their own PostgreSQL and MailPit. On a pull request they check out the head commit, not the merge with the base branch. `checks`, the status the rules of `main` require, fails unless `lint`, `unit` and `e2e` all passed.
-- On a push to `main` or a release tag, `image` builds the image at the same time, with the Docker layer cache. It pushes at once for a commit that already passed; otherwise `publish-image` pushes it from the cache after every test job passed. Pull requests build no image (`selfhost` builds the Dockerfile). A push to `main` that skips the tests runs `caches`, which keeps the pnpm and Chromium caches of `main` for pull requests.
+- On a push to `main` or a release tag of a commit without a current green run, `image` builds the image at the same time into the Docker layer cache, and `publish-image` pushes it from the cache after every test job passed. For a commit with one, `publish-image` builds and pushes at once. `publish-image` is the only job that logs in to the registry and has `packages: write`. Pull requests build no image (`selfhost` builds the Dockerfile). A push to `main` that skips the tests runs `caches`, which keeps the pnpm and Chromium caches of `main` for pull requests.
+- The Docker layers use the cache scope `image` and are written only where a later build reads them: by `image` for its run, and by `publish-image` on `main`. On 2026-12-01 the Actions cache held 7.99 GB of its 10 GB: Docker layers 5.31 GB (about 340 MB of new layers per build of `main`), the pnpm store 2.06 GB (one entry per lockfile, about 240 MB each) and Chromium 0.61 GB. GitHub evicts by last access, so stale Docker layers and old pnpm stores go first.
 - `unit`, `e2e` and `storybook` upload JSON reports (`unit-report-*`, `e2e-report-*`, `storybook-report`) with each file's time, kept 7 days.
 
 Times in wall-clock minutes from the start of the run. Before: the three release runs on `main` of 2026-11-30. After: the pull request runs of #69, on 2026-12-01 with the faster end-to-end suite (the image jobs on 2026-11-30, measured without a push):
@@ -83,6 +84,17 @@ Times in wall-clock minutes from the start of the run. Before: the three release
 | Push to image                       | 22.9 to 24.0                            | about 5.5 (estimate below)       |
 
 The pull request run finished every check, and its whole run, in 4.9 minutes. On `main`, a commit without a green run takes about that: the slowest `e2e` shard, then the push from the cache. A commit with a green run (the usual case, a fast-forward to a tested head) takes `gate` and one image build with its push, about 2 to 3 minutes. Playwright splits the shards by test count, and the end-to-end tests took 1091 s of test time in all, 250 to 303 s per shard; the slowest files are the signed-in accessibility audit (142 s of tests, side by side after its setup), the signed-out one (88 s, its two widths side by side) and `site.e2e.ts` (66 s in 44 tests). Before the audit of #69 the signed-in and signed-out accessibility audit ran in one file, one test after the other (about 4.5 minutes in one shard), and the slowest shard took 6.5 minutes.
+
+### Proposal for the rules of main
+
+Not applied: a change to the repository's settings, for the owner to decide. Today the ruleset of `main` requires the statuses `checks`, `selfhost`, `sign-off` and `storybook` but not an up-to-date branch (`strict_required_status_checks_policy` is false), and the repository allows merge commits, squash merges and rebase merges. A pull request that is behind `main` can be merged with the button, and the result on `main` was never tested as a whole. The workflow cannot refuse it, because a status stays green when the base moves on. No untested image follows: the merge makes a new commit with no green run, which gets every check on `main` ([decision 0140](../decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md)).
+
+The proposed change:
+
+- In the ruleset of `main`, turn on "Require branches to be up to date before merging" (`strict_required_status_checks_policy: true`) and add "Require linear history" (`required_linear_history`).
+- In the repository's settings, turn off merge commits and squash merging and keep rebase merging (`allow_merge_commit: false`, `allow_squash_merge: false`, `allow_rebase_merge: true`).
+
+`main` then moves only by a fast-forward push of a tested head ([decision 0134](../decisions/0134-the-full-suite-runs-in-ci-before-main.md)) or by the rebase button. GitHub's rebase merge writes new commits even for a branch that is up to date, so it runs every check on `main` before the image. Before turning on the first rule, check that a direct fast-forward push of a head whose checks passed on its pull request is still accepted.
 
 ## Screenshots for review
 

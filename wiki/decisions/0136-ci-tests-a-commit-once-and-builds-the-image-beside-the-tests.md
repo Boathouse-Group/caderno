@@ -6,6 +6,8 @@ status: accepted
 
 # 0136 CI tests a commit once and builds the image beside the tests
 
+Partly superseded on 2026-12-01 by [decision 0140](0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md): only a current green run of the same `ci.yml` lets a commit skip the tests, `publish-image` is the only job that logs in to the registry and pushes, and the Docker layers have the cache scope `image` and are written only where a later build reads them. The rest stands as decided here.
+
 ## Context
 
 A push to `main` took about 23 minutes from the push to the published image ([#69](https://github.com/Boathouse-Group/caderno/issues/69)). One `checks` job ran lint, svelte-check, Vitest, the build and the whole end-to-end suite one after the other (lint about 3 minutes, Vitest about 4.5, the end-to-end suite about 11 on two workers), and `publish-image` built the image only after it, in about 2.5 to 4 more minutes. A release pushes `main` and the tag `vX.Y.Z` on the same commit, so the same suite ran twice at once. [Decision 0134](0134-the-full-suite-runs-in-ci-before-main.md) puts the full suite on a branch's pull request first and fast-forwards `main` to the tested branch head, so the commit that reaches `main` and the tag has already passed every check.
