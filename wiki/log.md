@@ -1895,3 +1895,9 @@ Pages: [decision 0136](decisions/0136-ci-tests-a-commit-once-and-builds-the-imag
 Issue #69, the audit of the slowest and repeated end-to-end tests as the maintainers approved it. The signed-in accessibility audit has its own file and project: a setup project makes its four people once per run and saves their sessions, and its tests, one per person and width, run side by side; the signed-out audit runs its two widths side by side too. Tests whose subject is not the sign-in sign in with a new `signIn` helper, which posts the sign-in form and opens the email's link without loading either page, and some read-only pages no longer wait for the network to go idle. The screenshots of `page-width` and `phone` that check nothing are taken only with `E2E_SCREENSHOTS=1`. The settings guide opens three assistants instead of eleven and still checks that every one is a choice. The focus-ring check records each Tab stop with one listener per page. `teams`, `sharing` (the share that waits, and the declined share) and `notebook-view` lose the steps a faster test already makes; each trimmed place names that test. Two tests are removed: the favourites in a shared folder (`favourites.spec.ts`, with the card's "In @Viagem" now in `tree.spec.ts`) and the comparison in the sitemap (`sitemap.spec.ts`). The times are on the testing page.
 
 Pages: [testing](operations/testing.md), [connections and OAuth](features/connections-and-oauth.md), [public site](features/public-site.md), [home and favourites](features/home-and-favourites.md).
+
+## [2026-12-01] fix | The inline footnote scanner reads one more input as text
+
+The inline footnote scanner leaves one more input as plain text. A new test runs the scanner in the production build of micromark too, which Vitest does not load.
+
+Pages: none.

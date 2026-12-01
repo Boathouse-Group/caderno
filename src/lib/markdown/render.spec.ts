@@ -158,6 +158,12 @@ describe('footnotes (#62)', () => {
 		expect(html).toContain('inline <em>note</em>');
 		expectFragmentsResolve(html);
 	});
+
+	it('leave `^[]` as text', () => {
+		const html = renderNote('a ^[] b ^[x] c', options);
+		expect(html.match(/data-footnote-ref/g)).toHaveLength(1);
+		expect(html).toContain('a ^[] b');
+	});
 });
 
 describe('raw HTML in notes (#63)', () => {

@@ -102,6 +102,8 @@ function tokenizeInlineFootnote(
 			footnote.push(opens);
 			if (opens) footnotesOpen++;
 		} else if (code === RIGHT_BRACKET) {
+			// `^[]` is text: micromark takes no token without characters.
+			if (previous === null) return nok(code);
 			brackets.closes.set(open.pop() as number, now());
 			if (footnote.pop()) footnotesOpen--;
 			if (open.length === 0) {
