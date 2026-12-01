@@ -262,7 +262,9 @@ function guideBody(
 					}
 				]
 			};
-		case 'github-copilot':
+		case 'github-copilot': {
+			// An Agents secret of the repository holds the whole header, as GitHub's examples do.
+			const cloudSecret = `COPILOT_MCP_${serverName.toUpperCase().replaceAll('-', '_')}_AUTH`;
 			return {
 				client,
 				name,
@@ -317,10 +319,26 @@ function guideBody(
 					{
 						title: m.guide_copilot_cloud_title(),
 						intro: m.guide_copilot_cloud(),
-						steps: []
+						steps: [
+							step(m.guide_token_create({ app }), 'token'),
+							step(m.guide_copilot_cloud_1({ secret: cloudSecret })),
+							step(m.guide_copilot_cloud_2())
+						],
+						command: json({
+							mcpServers: {
+								[serverName]: {
+									type: 'http',
+									url: connectorUrl,
+									headers: { Authorization: `$${cloudSecret}` },
+									tools: ['*']
+								}
+							}
+						}),
+						after: [step(m.guide_copilot_cloud_3())]
 					}
 				]
 			};
+		}
 		case 'codex': {
 			const tokenVariable = `${serverName.toUpperCase().replaceAll('-', '_')}_TOKEN`;
 			return {

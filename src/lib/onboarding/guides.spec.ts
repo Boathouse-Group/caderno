@@ -95,6 +95,22 @@ const copilotEditorsConfig = JSON.stringify(
 	2
 );
 
+const cloudSecret = `COPILOT_MCP_${id.toUpperCase().replaceAll('-', '_')}_AUTH`;
+const copilotCloudConfig = JSON.stringify(
+	{
+		mcpServers: {
+			[id]: {
+				type: 'http',
+				url: MCP_URL,
+				headers: { Authorization: `$${cloudSecret}` },
+				tools: ['*']
+			}
+		}
+	},
+	null,
+	2
+);
+
 describe("GitHub Copilot's guide", () => {
 	beforeEach(() => overwriteGetLocale(() => 'en'));
 
@@ -117,19 +133,17 @@ describe("GitHub Copilot's guide", () => {
 			`copilot mcp add --transport http ${id} ${MCP_URL}`,
 			null,
 			copilotEditorsConfig,
-			null
+			copilotCloudConfig
 		]);
 		expect(guide.sections[1].intro).toBeUndefined();
 		expect(guide.sections[3].intro).toBe(
 			"For these editors, GitHub's documentation shows a token in a header and does not describe an OAuth sign-in. Connect them with a token."
 		);
 		expect(guide.sections[3].steps[0].create).toBe('token');
-		expect(guide.sections[4]).toEqual({
-			title: 'Copilot cloud agent on GitHub.com',
-			intro:
-				"GitHub's documentation says that the Copilot cloud agent does not support remote MCP servers that sign in with OAuth today. These steps do not work there.",
-			steps: []
-		});
+		expect(guide.sections[4].intro).toBe(
+			"GitHub's documentation says that the Copilot cloud agent does not support remote MCP servers that sign in with OAuth today. Connect it with a token, in the repository's settings."
+		);
+		expect(guide.sections[4].steps[0].create).toBe('token');
 		expect(steps('github-copilot')).toEqual([
 			'In VS Code, with GitHub Copilot, open the "Command Palette" (Ctrl+Shift+P, or Cmd+Shift+P on a Mac) and run "MCP: Add Server".',
 			`Choose "HTTP (HTTP or Server-Sent Events)", paste the link above and give it the ID ${id}.`,
@@ -145,7 +159,11 @@ describe("GitHub Copilot's guide", () => {
 			SIGN_IN_EN,
 			`In ${app}, open Settings, Assistants and tokens, and create an access token.`,
 			'Open the editor\'s file mcp.json. In JetBrains IDEs: the Copilot icon, "Open Chat" in Agent mode, then "Add MCP Tools". In Xcode: the extension\'s "Settings", the "MCP" tab, then "Edit Config". In Eclipse: the Copilot icon, "Open Chat", the "Configure Tools..." icon, then "Server Configurations".',
-			'Add this server, with your token in place of <token>, and save:'
+			'Add this server, with your token in place of <token>, and save:',
+			`In ${app}, open Settings, Assistants and tokens, and create an access token.`,
+			`In the repository on GitHub.com, open "Settings", then "Secrets and variables", then "Agents", and add a secret named ${cloudSecret}. Its value is the word Bearer, a space and your token.`,
+			'In the repository\'s "Settings", open "Copilot", then "MCP servers", and add this to "MCP configuration":',
+			'Press "Save MCP configuration". With "tools": ["*"] the agent can use every tool; GitHub recommends listing only the tools it needs.'
 		]);
 	});
 
@@ -164,7 +182,7 @@ describe("GitHub Copilot's guide", () => {
 			'Copilot cloud agent no GitHub.com'
 		]);
 		expect(guide.sections[4].intro).toBe(
-			'A documentação do GitHub diz que o Copilot cloud agent ainda não aceita servidores MCP remotos que entram com OAuth. Estes passos não funcionam lá.'
+			'A documentação do GitHub diz que o Copilot cloud agent ainda não aceita servidores MCP remotos que entram com OAuth. Liga-o com um token, nas definições do repositório.'
 		);
 		expect(steps('github-copilot')).toEqual([
 			'No VS Code, com o GitHub Copilot, abre a "Command Palette" (Ctrl+Shift+P, ou Cmd+Shift+P num Mac) e corre "MCP: Add Server".',
@@ -181,7 +199,11 @@ describe("GitHub Copilot's guide", () => {
 			SIGN_IN_PT,
 			`No ${app}, abre as Definições, Assistentes e tokens, e cria um token de acesso.`,
 			'Abre o ficheiro mcp.json do editor. Nos IDEs da JetBrains: o ícone do Copilot, "Open Chat" no modo Agent e depois "Add MCP Tools". No Xcode: as "Settings" da extensão, o separador "MCP" e depois "Edit Config". No Eclipse: o ícone do Copilot, "Open Chat", o ícone "Configure Tools..." e depois "Server Configurations".',
-			'Junta este servidor, com o teu token no lugar de <token>, e guarda:'
+			'Junta este servidor, com o teu token no lugar de <token>, e guarda:',
+			`No ${app}, abre as Definições, Assistentes e tokens, e cria um token de acesso.`,
+			`No repositório no GitHub.com, abre "Settings", depois "Secrets and variables", depois "Agents", e junta um secret com o nome ${cloudSecret}. O valor é a palavra Bearer, um espaço e o teu token.`,
+			'Nas "Settings" do repositório, abre "Copilot", depois "MCP servers", e junta isto em "MCP configuration":',
+			'Carrega em "Save MCP configuration". Com "tools": ["*"] o agente pode usar todas as ferramentas; o GitHub recomenda indicar só as ferramentas de que precisa.'
 		]);
 	});
 });
