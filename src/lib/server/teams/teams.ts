@@ -1320,7 +1320,7 @@ export async function getTeamNoteVersion(
 	adminId: string,
 	path: string,
 	version: number
-): Promise<{ content: string; version: number; createdAt: Date }> {
+): Promise<{ noteId: string; content: string; version: number; createdAt: Date }> {
 	const m = await adminOf(adminId);
 	return getVersion(m.t.ownerUserId, ownerPathOf(m, path), version);
 }

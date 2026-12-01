@@ -4,8 +4,13 @@ import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
 import type { Nodes } from 'mdast';
 import { WIKILINK } from './extract.ts';
+import { remarkLinearInline } from './linear-inline.ts';
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
+const parser = unified()
+	.use(remarkParse)
+	.use(remarkGfm)
+	.use(remarkFrontmatter, ['yaml'])
+	.use(remarkLinearInline);
 
 /** Nodes that end a run of words: their text never runs into the next block's. */
 const BLOCKS = new Set([

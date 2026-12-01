@@ -33,7 +33,7 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies }) => 
 		const { path, versions } = await listTeamNoteVersions(me, params.path);
 		const requested = Number(url.searchParams.get('v') ?? versions[0]?.version);
 		const shown = await getTeamNoteVersion(me, params.path, requested);
-		const { title, html } = await versionPage(shown.content, path, me);
+		const { title, html } = await versionPage(shown.content, path, me, shown.noteId);
 		return {
 			path,
 			notePath: `@${team.mount}/${path}`,

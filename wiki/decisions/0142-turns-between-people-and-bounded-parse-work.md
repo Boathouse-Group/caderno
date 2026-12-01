@@ -6,6 +6,8 @@ status: accepted
 
 # 0142 Turns between people and bounded parse work
 
+Partly superseded on 2026-12-01 by [decision 0145](0145-a-slow-note-holds-up-only-its-reader.md).
+
 ## Context
 
 [Decision 0138](0138-notes-are-parsed-in-a-worker-too.md) moved the parse of a note into the render's worker threads. Its goal is that one person's slow notes never take the pool from other people. An independent review of it found six gaps against that goal ([#93](https://github.com/Boathouse-Group/caderno/issues/93)):

@@ -39,6 +39,11 @@ export class RenderTimeout extends Error {
 	name = 'RenderTimeout';
 }
 
+/** A job that did not run because its page had spent its worker time before it. */
+export class RenderNoTimeLeft extends RenderTimeout {
+	name = 'RenderNoTimeLeft';
+}
+
 /** A job that threw in the worker, or whose worker died (out of memory, say). */
 export class RenderFailed extends Error {
 	name = 'RenderFailed';
@@ -94,6 +99,13 @@ export interface RunOptions {
 	 */
 	owner?: string | readonly string[];
 	/**
+	 * The id of the note the job shows or parses. When its turn comes while a job of that note
+	 * runs, the job gives way to the jobs of other notes queued before it, so one note does not
+	 * take a second worker from people who waited longer. It takes no turns, never makes a worker
+	 * wait idle and waits only for jobs queued before it.
+	 */
+	note?: string;
+	/**
 	 * At most one job with this key waits in the queue: one with a higher version takes the
 	 * place of the waiting one in the line, and the waiting one fails with `RenderSuperseded`. A
 	 * job whose version is not higher than the waiting one's fails with `RenderSuperseded` at
@@ -120,6 +132,7 @@ interface Queued {
 	rank: number;
 	/** The keys it counts for, each once. */
 	owners: string[];
+	note?: string;
 	/** Its place in the line: the order it came in, or the place of the job it replaced. */
 	seq: number;
 	latest?: { key: string; version: number };
@@ -153,6 +166,11 @@ interface Slot {
  * person gets one job per round, and a person who just had one goes behind everyone who waits.
  * A job of several keys is in the latest round of any of them. A background job leaves one
  * worker free: with one worker, it never starts.
+ *
+ * A job's note (`RunOptions.note`) is not a key: it has no round and holds no job back for
+ * good. When a job's turn comes while a job of its note runs, it gives way only to the jobs of
+ * other notes that were queued before it: a later job starts ahead of it only when the rounds
+ * and priorities put it first.
  */
 export class RenderPool {
 	#slots: Slot[] = [];
@@ -194,6 +212,7 @@ export class RenderPool {
 				rank: PRIORITIES.indexOf(options.priority ?? 'read'),
 				owners:
 					owner === undefined ? [] : [...new Set(typeof owner === 'string' ? [owner] : owner)],
+				note: options.note,
 				seq: this.#nextSeq++,
 				latest: options.latest,
 				resolve: resolve as Queued['resolve'],
@@ -315,30 +334,48 @@ export class RenderPool {
 
 	/**
 	 * The queued job `slot` starts next, or -1: of the jobs none of whose keys has a job running,
-	 * the one of the earliest round, then of the highest priority, then the first to come. A job
-	 * of the background starts only while another worker is idle, so it never takes the last
-	 * free one from the people who wait.
+	 * the one of the earliest round, then of the highest priority, then the first to come. When
+	 * that job's note has a job running, it gives way to the best job of another note that came
+	 * before it, and starts when there is none. A job of the background starts only while
+	 * another worker is idle, so it never takes the last free one from the people who wait.
 	 */
 	#next(slot: Slot): { at: number; round: number } {
-		const busy = new Set(this.#slots.flatMap((s) => s.running?.owners ?? []));
+		const running = this.#slots.flatMap((s) => (s.running ? [s.running] : []));
+		const busy = new Set(running.flatMap((job) => job.owners));
+		const notes = new Set(running.flatMap((job) => (job.note === undefined ? [] : [job.note])));
 		const spare = this.#slots.some((s) => s !== slot && s.ready && !s.running);
 		const background = PRIORITIES.indexOf('background');
-		let best = { at: -1, round: 0 };
+		const better = (round: number, q: Queued, than: { at: number; round: number }) => {
+			const current = than.at === -1 ? undefined : this.#queue[than.at];
+			return (
+				!current ||
+				round < than.round ||
+				(round === than.round &&
+					(q.rank < current.rank || (q.rank === current.rank && q.seq < current.seq)))
+			);
+		};
+		const none = { at: -1, round: 0 };
+		/** The first job in the order of the rounds, whatever its note. */
+		let first = none;
 		for (const [at, q] of this.#queue.entries()) {
 			if (q.owners.some((key) => busy.has(key))) continue;
 			if (q.rank === background && !spare) continue;
 			const round = this.#roundOf(q.owners);
-			const current = best.at === -1 ? undefined : this.#queue[best.at];
-			if (
-				!current ||
-				round < best.round ||
-				(round === best.round &&
-					(q.rank < current.rank || (q.rank === current.rank && q.seq < current.seq)))
-			) {
-				best = { at, round };
-			}
+			if (better(round, q, first)) first = { at, round };
 		}
-		return best;
+		const head = first.at === -1 ? undefined : this.#queue[first.at];
+		if (!head || head.note === undefined || !notes.has(head.note)) return first;
+		// The first job waits for a note with a job running, and gives way to the jobs of other
+		// notes that came before it.
+		let earlier = none;
+		for (const [at, q] of this.#queue.entries()) {
+			if (q.seq >= head.seq || (q.note !== undefined && notes.has(q.note))) continue;
+			if (q.owners.some((key) => busy.has(key))) continue;
+			if (q.rank === background && !spare) continue;
+			const round = this.#roundOf(q.owners);
+			if (better(round, q, earlier)) earlier = { at, round };
+		}
+		return earlier.at === -1 ? first : earlier;
 	}
 
 	/** Puts the keys of a job that starts in `round`, and forgets the keys left behind. */

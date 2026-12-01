@@ -8,7 +8,8 @@ import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { noteDescription } from '#lib/markdown/extract.ts';
 import { analyzeInWorker, cutAnalysis } from '#lib/server/render/note-parse.ts';
 import { parseStored } from '#lib/server/notes/reparse.ts';
-import { plainNoteHtml } from '#lib/server/render/note-render.ts';
+import { logPlainNote, plainNoteHtml, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
+import { ranOutOfTimeRecently, rememberTimeout } from '#lib/server/render/timeouts.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
@@ -74,8 +75,16 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
 	// Parsed in a parse worker (decision 0138), which also stores a pending note's metadata. A
 	// note whose parse is cut would not render in time either, so it shows as plain text at
-	// once, with its file name as the title.
-	const parse = await parseStored(note, { logId: note.id, owner: locals.user.id });
+	// once, with its file name as the title. So does a text that ran out of time for this person
+	// a moment ago, without a worker (decision 0145).
+	const timedOut = await ranOutOfTimeRecently(locals.user.id, note.content);
+	if (timedOut) logPlainNote(TIMED_OUT_BEFORE, note.id);
+	const parse = timedOut
+		? { cut: TIMED_OUT_BEFORE }
+		: await parseStored(note, { logId: note.id, owner: locals.user.id });
+	if ('cut' in parse && parse.cut === 'RenderTimeout') {
+		await rememberTimeout(locals.user.id, note.content);
+	}
 	const parsed = 'result' in parse ? parse.result : null;
 	const analysis = parsed ?? cutAnalysis(note.path);
 	const wikilinks = analysis.links.map((l) => l.target);
@@ -217,7 +226,8 @@ export const actions: Actions = {
 				: (
 						await analyzeInWorker(note.content, note.path, {
 							logId: note.id,
-							owner: locals.user.id
+							owner: locals.user.id,
+							note: note.id
 						})
 					)?.frontmatter;
 			const copy = frontmatter ? builtInCopyOf(note.path, note.content, frontmatter) : null;

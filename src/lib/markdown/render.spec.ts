@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
+import remarkRehype from 'remark-rehype';
+import type { PhrasingContent, Root } from 'mdast';
 import { analyzeNote } from './extract';
 import { withoutComments } from './obsidian';
 import {
+	footnoteReference,
 	MAX_EMBED_CHARS,
 	MAX_FORMULAS,
 	noteLinkTargets,
@@ -732,10 +735,143 @@ describe('time: no input makes a render slow', () => {
 			return performance.now() - start;
 		};
 		const base = Math.min(time(plain), time(plain));
-		for (const unit of ['^[x ', 'x ^[', '^[a [b']) {
+		for (const unit of ['^[x ', 'x ^[', '^[a [b', '^[']) {
 			expect(time(fill(unit)) / base, unit).toBeLessThan(30);
 		}
 		expect(renderNote('x ^[a ^[b] c', options).match(/data-footnote-ref/g)).toHaveLength(1);
+	});
+
+	it('reads inline constructs in time linear in the size of the note', () => {
+		const units = [
+			'*x* ',
+			'_x_ ',
+			'**x** ',
+			'__x__ ',
+			'***x*** ',
+			'*a **b ',
+			'*x ',
+			'x* ',
+			'_x ',
+			'x_ ',
+			'~x~ ',
+			'~~x~~ ',
+			'~~x ',
+			'x~~ ',
+			'==x== ',
+			'==x ',
+			'x== ',
+			'`x` ',
+			'[a](b) ',
+			'[a] ',
+			'a] ',
+			'[[a]] ',
+			'![[a]] ',
+			'#a ',
+			'$x$ ',
+			'[^1] ',
+			'^[x] ',
+			'^[',
+			'<u>x</u> ',
+			'%%x%% ',
+			'x@y.z ',
+			'www.a.b ',
+			'http://a.b '
+		];
+		/** Units that follow an opening marker. */
+		const openings: [string, string][] = [
+			['> ', '*x* '],
+			['- ', '**x** '],
+			['# ', '_x_ '],
+			['[', '*x* '],
+			['[', '~~x~~ '],
+			['![', '==x== '],
+			['[', 'x@y.z '],
+			['**', '`x` '],
+			['_', '[a](b) '],
+			['==', '#a '],
+			['~~', 'www.a.b '],
+			['<u>', '[[a]] ']
+		];
+		const rows = [
+			...units.map((unit) => ({ before: '', unit })),
+			...openings.map(([before, unit]) => ({ before, unit }))
+		];
+		const of = ({ before, unit }: { before: string; unit: string }, kb: number) =>
+			before + unit.repeat(Math.floor((kb * 1024) / unit.length));
+		/**
+		 * The reader's parse with its syntax, and the note analysis: where a scan that grows faster
+		 * than the text shows first, before the steps after them add their own linear time.
+		 */
+		const time = (markdown: string) => {
+			const start = performance.now();
+			noteLinkTargets(markdown, 'Here.md');
+			analyzeNote(markdown, 'Here.md');
+			return performance.now() - start;
+		};
+		/** Four times the text takes about four times as long in linear time, sixteen in square. */
+		const ratio = (row: { before: string; unit: string }, runs: number) => {
+			let small = Infinity;
+			let large = Infinity;
+			for (let run = 0; run < runs; run++) {
+				small = Math.min(small, time(of(row, 32)));
+				large = Math.min(large, time(of(row, 128)));
+			}
+			return large / Math.max(small, 5);
+		};
+		// A ratio over the bound is measured again, so that a pause of the runner does not fail it.
+		const slow = rows.filter((row) => ratio(row, 1) > 8 && ratio(row, 2) > 8);
+		expect(slow).toEqual([]);
+	}, 180_000);
+
+	it('turns trees of many inline nodes into HTML in time linear in their size', () => {
+		const ids = (count: number) => Array.from({ length: count }, (_, i) => `n${i}`);
+		/** A paragraph of `count` nodes of one kind, with what they need after it. */
+		const trees: Record<string, (count: number) => Root> = {
+			text: (count) => paragraph(ids(count).map((id) => ({ type: 'text', value: `${id} ` }))),
+			emphasis: (count) =>
+				paragraph(
+					ids(count).map((id) => ({ type: 'emphasis', children: [{ type: 'text', value: id }] }))
+				),
+			link: (count) =>
+				paragraph(
+					ids(count).map((id) => ({
+						type: 'link',
+						url: `#${id}`,
+						children: [{ type: 'text', value: id }]
+					}))
+				),
+			inlineCode: (count) => paragraph(ids(count).map((id) => ({ type: 'inlineCode', value: id }))),
+			footnoteReference: (count) => ({
+				type: 'root',
+				children: [
+					...paragraph(
+						ids(count).map((id) => ({ type: 'footnoteReference', identifier: id, label: id }))
+					).children,
+					...ids(count).map((id) => ({
+						type: 'footnoteDefinition' as const,
+						identifier: id,
+						label: id,
+						children: []
+					}))
+				]
+			})
+		};
+		function paragraph(children: PhrasingContent[]): Root {
+			return { type: 'root', children: [{ type: 'paragraph', children }] };
+		}
+		const time = (tree: Root) => {
+			const processor = unified().use(remarkRehype, { handlers: { footnoteReference } });
+			const start = performance.now();
+			processor.runSync(tree);
+			return performance.now() - start;
+		};
+		// 4 times as many nodes take about 4 times as long; measured again over the bound.
+		const ratio = (make: (count: number) => Root) =>
+			time(make(40_000)) / Math.max(Math.min(time(make(10_000)), time(make(10_000))), 5);
+		const slow = Object.entries(trees)
+			.filter(([, make]) => ratio(make) > 8 && ratio(make) > 8)
+			.map(([kind]) => kind);
+		expect(slow).toEqual([]);
 	});
 
 	it('keeps inline footnotes with brackets inside them, nested ones and a depth limit', () => {

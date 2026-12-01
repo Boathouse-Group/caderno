@@ -725,4 +725,20 @@ export const rateLimit = pgTable(
 	(t) => [index('rate_limit_reset_idx').on(t.resetAt)]
 );
 
+/**
+ * Note texts whose render or parse ran out of time a moment ago, so that the same person's
+ * next page shows them as plain text at once, without a worker (decision 0145). `key` is the
+ * SHA-256 of the person's id and the text: a row names neither, and only a request of the same
+ * person for the same text can find it. Rows live a few minutes, by the database's clock; the
+ * periodic tick deletes them after that.
+ */
+export const renderTimeout = pgTable(
+	'render_timeout',
+	{
+		key: text('key').primaryKey(),
+		expiresAt: timestamp('expires_at', { withTimezone: true }).notNull()
+	},
+	(t) => [index('render_timeout_expires_idx').on(t.expiresAt)]
+);
+
 export * from './auth.schema';

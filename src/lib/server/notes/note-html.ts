@@ -96,7 +96,11 @@ export async function noteRenderContext(
 		{ path, content, title: page.title }
 	];
 	for (let depth = 0; level.length > 0; depth++) {
-		const refs = await budget.run({ kind: 'targets', notes: level, words: page.words });
+		// The first level is the note alone: a time-out there is the note's own.
+		const refs = await budget.run(
+			{ kind: 'targets', notes: level, words: page.words },
+			depth === 0 ? content : undefined
+		);
 		const links = await mapLimited(level, (note, i) =>
 			resolveLinks(
 				scope,
@@ -151,6 +155,9 @@ export async function noteRenderContext(
  * time limit (decision 0135), and where the note's `targets` go. A note that runs out of time
  * or fails to render shows as plain text; its `targets` are then resolved without it. The
  * folder flags and mounts it reads are those of the moment it starts, after the note's parse.
+ * Its jobs hold at most one worker for the reader and go behind other notes' jobs while the
+ * note has a job running. A note that runs out of time in a job that reads it alone is
+ * remembered for the reader (`RenderBudget`, decision 0145); the page checks that memory first.
  */
 export async function noteReaderHtml(
 	scope: Scope,
@@ -159,7 +166,8 @@ export async function noteReaderHtml(
 	words: Omit<RenderWords, 'words'>
 ): Promise<{ html: string; resolved: Map<string, string | null> }> {
 	const reads = new PageReads();
-	const budget = new RenderBudget(undefined, personOf(scope));
+	const person = personOf(scope);
+	const budget = new RenderBudget(undefined, { person, note: note.id });
 	let context: NoteContext;
 	let resolved: Map<string, string | null>;
 	try {

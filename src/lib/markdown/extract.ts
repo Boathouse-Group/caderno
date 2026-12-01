@@ -6,6 +6,7 @@ import { toString } from 'mdast-util-to-string';
 import { visit } from 'unist-util-visit';
 import { parse as parseYaml } from 'yaml';
 import type { Root } from 'mdast';
+import { remarkLinearInline } from './linear-inline.ts';
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 /**
@@ -63,7 +64,11 @@ export function splitFrontmatter(content: string): NoteParts {
 	return { frontmatter, frontmatterBlock: match[0], body: content.slice(match[0].length) };
 }
 
-const parser = unified().use(remarkParse).use(remarkGfm).use(remarkFrontmatter, ['yaml']);
+const parser = unified()
+	.use(remarkParse)
+	.use(remarkGfm)
+	.use(remarkFrontmatter, ['yaml'])
+	.use(remarkLinearInline);
 
 function parseTree(content: string): Root {
 	return parser.parse(content);

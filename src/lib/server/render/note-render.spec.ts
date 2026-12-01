@@ -373,6 +373,114 @@ describe('the render pool', () => {
 		}
 	}, 30_000);
 
+	it('gives the other worker to another note while a note has a job running', async () => {
+		const { pool, g, run, startedUpTo } = gatePool(2);
+		try {
+			// A opens a slow note and X another one: both workers are busy.
+			const a = run(0, { owner: 'A', note: 'slow' });
+			expect(await startedUpTo(1)).toEqual([0]);
+			const x = run(1, { owner: 'X', note: 'x' });
+			expect(await startedUpTo(2)).toEqual([0, 1]);
+			// C opens another note, then B opens the slow note too.
+			const c = run(2, { owner: 'C', note: 'other' });
+			const b = run(3, { owner: 'B', note: 'slow' });
+			// X's job ends: C gets that worker, and B's job gives way to it.
+			g.open(1);
+			expect(await startedUpTo(3)).toEqual([0, 1, 2]);
+			// C's job ends: with nothing else waiting, B's job takes the worker beside A's.
+			g.open(2);
+			expect(await startedUpTo(4)).toEqual([0, 1, 2, 3]);
+			g.open(0, 3);
+			await Promise.all([a, x, b, c]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 30_000);
+
+	it("never makes a note's owner wait behind another reader's jobs of that note", async () => {
+		const two = gatePool(2);
+		try {
+			// A reads O's shared note and queues more jobs of it; O opens the note too.
+			const a = [0, 1, 2].map((i) => two.run(i, { owner: 'A', note: 'shared' }));
+			expect(await two.startedUpTo(1)).toEqual([0]);
+			const o = two.run(3, { owner: 'O', note: 'shared' });
+			// Nothing else may start: O's job takes the free worker at once.
+			expect(await two.startedUpTo(2)).toEqual([0, 3]);
+			two.g.open(0, 1, 2, 3);
+			await Promise.all([...a, o]);
+		} finally {
+			two.g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await two.pool.close();
+		}
+		const one = gatePool(1);
+		try {
+			const a = [0, 1, 2].map((i) => one.run(i, { owner: 'A', note: 'shared' }));
+			expect(await one.startedUpTo(1)).toEqual([0]);
+			const o = one.run(3, { owner: 'O', note: 'shared' });
+			one.g.open(0, 1, 2, 3);
+			await Promise.all([...a, o]);
+			// The note takes no turns: O's job is in the first round, ahead of A's next ones.
+			expect(one.g.started()).toEqual([0, 3, 1, 2]);
+		} finally {
+			one.g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await one.pool.close();
+		}
+	}, 60_000);
+
+	it("starts a note's owner's job before the jobs of other notes queued after it", async () => {
+		const { pool, g, run, startedUpTo } = gatePool(2);
+		try {
+			// A's job of the shared note and X's job hold both workers.
+			const a = run(0, { owner: 'A', note: 'shared' });
+			const x = run(1, { owner: 'X', note: 'x' });
+			expect(await startedUpTo(2)).toEqual([0, 1]);
+			// O opens the shared note, then other people's short jobs queue behind it, one of them
+			// a second job of C, which is in a later round.
+			const o = run(2, { owner: 'O', note: 'shared' });
+			const later = [
+				run(3, { owner: 'D', note: 'd' }),
+				run(4, { owner: 'C', note: 'c1' }),
+				run(5, { owner: 'C', note: 'c2' }),
+				run(6, { owner: 'E', note: 'e' })
+			];
+			// A worker is free: O's job starts first, as it would without notes.
+			g.open(1);
+			expect(await startedUpTo(3)).toEqual([0, 1, 2]);
+			g.open(2);
+			expect(await startedUpTo(4)).toEqual([0, 1, 2, 3]);
+			g.open(3);
+			expect(await startedUpTo(5)).toEqual([0, 1, 2, 3, 4]);
+			g.open(4);
+			expect(await startedUpTo(6)).toEqual([0, 1, 2, 3, 4, 6]);
+			g.open(0, 5, 6);
+			await Promise.all([a, x, o, ...later]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 30_000);
+
+	it("starts a write's parse beside another person's job of the same note", async () => {
+		const { pool, g, run, startedUpTo } = gatePool(2);
+		try {
+			const read = run(0, { owner: 'R', note: 'n' });
+			expect(await startedUpTo(1)).toEqual([0]);
+			const write = run(1, {
+				owner: 'W',
+				note: 'n',
+				priority: 'write',
+				latest: { key: 'n', version: 2 }
+			});
+			expect(await startedUpTo(2)).toEqual([0, 1]);
+			g.open(0, 1);
+			await Promise.all([read, write]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 30_000);
+
 	it('takes turns between people: one job of each waiting person per round', async () => {
 		const { pool, g, run, startedUpTo } = gatePool(1);
 		try {

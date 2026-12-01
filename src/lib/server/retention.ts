@@ -6,6 +6,7 @@ import {
 	deletedAccount,
 	emailFailure,
 	rateLimit,
+	renderTimeout,
 	session,
 	stripeEvent,
 	verification
@@ -18,6 +19,7 @@ export interface Pruned {
 	sessions: number;
 	verifications: number;
 	rateLimits: number;
+	renderTimeouts: number;
 	emailFailures: number;
 	connectionUsage: number;
 	connectionChanges: number;
@@ -55,11 +57,12 @@ async function countDeleted(remove: SQLWrapper): Promise<number> {
  * their retention window too, and a connection's daily counts and access changes once they are
  * older than the activity view shows (`ACTIVITY_DAYS`), the hash of a deleted account's id
  * once no backup can bring the account back (`DELETED_ACCOUNT_DAYS`), and the ids of handled
- * Stripe events once Stripe can no longer send them again (`STRIPE_EVENT_DAYS`).
+ * Stripe events once Stripe can no longer send them again (`STRIPE_EVENT_DAYS`). The memory of
+ * texts that ran out of time (`render_timeout`, decision 0145) goes once its few minutes end.
  *
  * Sessions, verifications and email failures compare with `now`, the app's clock that wrote
- * them. Counters compare with the database's clock, which the limiter sets and reads them
- * with (`#lib/server/rate-limit/limiter.ts`).
+ * them. Counters and the time-out memory compare with the database's clock, which wrote and
+ * reads them (`#lib/server/rate-limit/limiter.ts`, `#lib/server/render/timeouts.ts`).
  */
 export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	const sessions = await countDeleted(db.delete(session).where(lt(session.expiresAt, now)));
@@ -68,6 +71,9 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	);
 	const rateLimits = await countDeleted(
 		db.delete(rateLimit).where(sql`${rateLimit.resetAt} <= now()`)
+	);
+	const renderTimeouts = await countDeleted(
+		db.delete(renderTimeout).where(sql`${renderTimeout.expiresAt} <= now()`)
 	);
 	const emailFailures = await countDeleted(
 		db.delete(emailFailure).where(expiredEmailFailures(now))
@@ -103,6 +109,7 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 		sessions,
 		verifications,
 		rateLimits,
+		renderTimeouts,
 		emailFailures,
 		connectionUsage: connectionUsageDeleted,
 		connectionChanges

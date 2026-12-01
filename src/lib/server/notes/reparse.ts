@@ -92,13 +92,14 @@ export async function countCutParse(
 
 /**
  * Parses a note's stored text in a worker and, when the parse finishes, stores its metadata
- * with `storeParsedMeta` if the note is pending.
+ * with `storeParsedMeta` if the note is pending. The parse names its note to the pool
+ * (`RunOptions.note`), so it goes behind other notes' jobs while its note has a job running.
  */
 export async function parseStored(
 	row: ParsedNote & { path: string; content: string; metaPending: boolean },
 	options: ParseOptions
 ): Promise<Parsed<NoteAnalysis>> {
-	const parsed = await analyzeParsed(row.content, row.path, options);
+	const parsed = await analyzeParsed(row.content, row.path, { ...options, note: row.id });
 	if ('result' in parsed && row.metaPending) await storeParsedMeta(row, parsed.result);
 	return parsed;
 }

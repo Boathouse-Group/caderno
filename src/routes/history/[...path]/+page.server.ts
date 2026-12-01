@@ -16,7 +16,12 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies }) => 
 		const versions = await listVersions(locals.user.id, params.path);
 		const requested = Number(url.searchParams.get('v') ?? versions[0]?.version);
 		const shown = await getVersion(locals.user.id, params.path, requested);
-		const { title, html } = await versionPage(shown.content, params.path, locals.user.id);
+		const { title, html } = await versionPage(
+			shown.content,
+			params.path,
+			locals.user.id,
+			shown.noteId
+		);
 		return {
 			path: versions[0]?.path ?? params.path,
 			title,

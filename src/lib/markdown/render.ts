@@ -3,7 +3,7 @@ import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
 import { remarkHighlightMark } from 'remark-highlight-mark';
-import remarkRehype from 'remark-rehype';
+import remarkRehype, { defaultHandlers, type Options as RemarkRehypeOptions } from 'remark-rehype';
 import rehypeKatex from 'rehype-katex';
 import GithubSlugger from 'github-slugger';
 import rehypeSanitize, { defaultSchema, type Options as SanitizeSchema } from 'rehype-sanitize';
@@ -11,10 +11,11 @@ import rehypeStringify from 'rehype-stringify';
 import { refractor } from 'refractor/all';
 import { SKIP, visit } from './visit.ts';
 import { toString } from 'mdast-util-to-string';
-import type { Image, ImageReference, Nodes, PhrasingContent, Root } from 'mdast';
+import type { FootnoteReference, Image, ImageReference, Nodes, PhrasingContent, Root } from 'mdast';
 import type { Element, ElementContent, Root as HastRoot, RootContent as HastContent } from 'hast';
 import { WIKILINK } from './extract.ts';
 import { replaceChild } from './note-node.ts';
+import { remarkLinearInline } from './linear-inline.ts';
 import {
 	CALLOUT_KINDS,
 	HEADING_ID_PREFIX,
@@ -488,6 +489,38 @@ function footnoteLabels(words: RendererWords) {
 }
 
 /**
+ * The footnotes of a note in the order they are first referenced, as mdast-util-to-hast keeps
+ * them (`footnoteOrder`), and the place of each, kept as they are added.
+ */
+class FootnoteOrder extends Array<string> {
+	readonly #at = new Map<string, number>();
+
+	override push(...ids: string[]): number {
+		for (const id of ids) {
+			if (!this.#at.has(id)) this.#at.set(id, this.length);
+			super.push(id);
+		}
+		return this.length;
+	}
+
+	override indexOf(id: string): number {
+		return this.#at.get(id) ?? -1;
+	}
+}
+
+type Handlers = NonNullable<RemarkRehypeOptions['handlers']>;
+
+/** remark-rehype's footnote references, with the footnotes' order in a `FootnoteOrder`. */
+export const footnoteReference: NonNullable<Handlers['footnoteReference']> = (state, node) => {
+	if (!(state.footnoteOrder instanceof FootnoteOrder)) {
+		const order = new FootnoteOrder();
+		order.push(...state.footnoteOrder);
+		state.footnoteOrder = order;
+	}
+	return defaultHandlers.footnoteReference(state, node as FootnoteReference);
+};
+
+/**
  * The classes of `$…$` and `$$…$$`. A ` ```math ` block has only `language-math`: it stays a
  * code block, as in Obsidian.
  */
@@ -657,6 +690,7 @@ function prepareTree(content: string, options: RenderOptions): Root {
 		.use(remarkFrontmatter, ['yaml'])
 		.use(remarkHighlightMark)
 		.use(remarkObsidianSyntax)
+		.use(remarkLinearInline)
 		.use(remarkObsidianComments)
 		.use(remarkNoteSyntax, options)
 		.use(remarkObsidianBlocks, { queryLabel: options.queryLabel ?? options.words.queryHidden });
@@ -762,7 +796,11 @@ export function renderNote(content: string, options: RenderOptions): string {
 			.use(remarkObsidianLinks, obsidianOptions(options, firstState(options.path)))
 			.use(remarkLineBreaks)
 			// Ids get their prefix once, from the sanitiser (issue #62).
-			.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.words) })
+			.use(remarkRehype, {
+				clobberPrefix: '',
+				...footnoteLabels(options.words),
+				handlers: { footnoteReference }
+			})
 			// Before the math: a heading's id comes from its formula's source, as its links do.
 			.use(rehypeHeadingIds)
 			.use(rehypeMath)

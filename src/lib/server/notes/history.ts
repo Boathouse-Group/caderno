@@ -107,10 +107,11 @@ export async function getVersion(
 	rawPath: string,
 	version: number,
 	q: Q = db
-): Promise<{ content: string; version: number; createdAt: Date }> {
+): Promise<{ noteId: string; content: string; version: number; createdAt: Date }> {
 	const row = await liveNote(userId, normalizeNotePath(rawPath), q);
 	const [v] = await q
 		.select({
+			noteId: noteVersion.noteId,
 			content: noteVersion.content,
 			version: noteVersion.version,
 			createdAt: noteVersion.createdAt
