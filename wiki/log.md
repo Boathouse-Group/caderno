@@ -1851,3 +1851,9 @@ Pages: [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit
 `note-conventions` gets a Formatting section: the Obsidian syntax the reader shows, with a short example of each and when to use it, and what the reader does not show (images and files, search and Bases blocks, plugin syntax). It replaces the line about tables and Mermaid. `using-the-notebook` points to it. Both skills get new hashes, so a person's unchanged copy shows that a newer default exists.
 
 Pages: [skills](features/skills.md).
+
+## [2026-12-01] fix | The note render gets 5 seconds and less memory per worker
+
+A third review found that the note page parses its note twice inside the render guard's limit: an ordinary note of 250 KB used 1996 ms of the 2000 ms on a fast machine, so on a slower server such notes would show as plain text where `main` rendered them. The limit per page is now 5 seconds. Two workers with 512 MB of heap each reached about 1.1 GB for the process at their peak; each now has 384 MB. Decision 0135 is corrected in place (it is not released yet) and no longer claims that a slow note never holds up another person's page: the queue is first in, first out, and the limits per person are [#73](https://github.com/Boathouse-Group/caderno/issues/73). The quadratic end-of-section search in `analyzeNote` goes to [#72](https://github.com/Boathouse-Group/caderno/issues/72).
+
+Pages: [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [index](index.md).

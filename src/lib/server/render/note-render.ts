@@ -14,7 +14,7 @@ import { RenderPool, RenderTimeout } from './pool.ts';
  * `RENDER_TIME_LIMIT_MS` of worker time for its note; past it, or when the render throws, the
  * page shows the note as plain text under a notice.
  */
-export const RENDER_TIME_LIMIT_MS = 2000;
+export const RENDER_TIME_LIMIT_MS = 5000;
 
 /** Two workers: one note that runs out of time holds one of them, never every page. */
 export const RENDER_WORKERS = 2;
@@ -23,7 +23,7 @@ export const RENDER_WORKERS = 2;
  * Memory per worker. 250 KB of dense markdown (36 000 links in a paragraph) needs more than
  * 256 MB and less than 384 MB; a worker past it dies and the note shows as plain text.
  */
-const RESOURCE_LIMITS = { maxOldGenerationSizeMb: 512, maxYoungGenerationSizeMb: 32 };
+const RESOURCE_LIMITS = { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 32 };
 
 /** How long a page waits for a free worker before it shows the note as plain text. */
 const MAX_WAIT_MS = 10_000;
