@@ -31,6 +31,15 @@ async function slowNavigation(page: Page) {
 	});
 }
 
+/**
+ * Removes the delay once every held request has been continued. A link under the pointer can start
+ * a preload that is still held when a step ends, and removing the route while it waits makes
+ * Playwright continue it, so its own `route.continue` would then fail.
+ */
+async function fastNavigation(page: Page) {
+	await page.unrouteAll({ behavior: 'wait' });
+}
+
 test('a slow note is in view when the scroll and the heading of a link are restored', async ({
 	page,
 	baseURL
@@ -91,7 +100,7 @@ test('a slow note is in view when the scroll and the heading of a link are resto
 		await expect
 			.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scrolled))
 			.toBeLessThan(3);
-		await page.unroute(/__data\.json/);
+		await fastNavigation(page);
 	});
 
 	await test.step('going back to a scrolled note restores the scroll', async () => {
@@ -111,7 +120,7 @@ test('a slow note is in view when the scroll and the heading of a link are resto
 		await expect
 			.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scrolled))
 			.toBeLessThan(3);
-		await page.unroute(/__data\.json/);
+		await fastNavigation(page);
 	});
 
 	await test.step('a link to a heading of another note reaches the heading', async () => {
@@ -127,6 +136,6 @@ test('a slow note is in view when the scroll and the heading of a link are resto
 		await expect(heading).toBeVisible();
 		await expect(heading).toBeInViewport();
 		expect(await page.evaluate(() => window.scrollY)).toBeGreaterThan(500);
-		await page.unroute(/__data\.json/);
+		await fastNavigation(page);
 	});
 });
