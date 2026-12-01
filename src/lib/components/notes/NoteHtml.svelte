@@ -75,11 +75,19 @@
 		void html;
 		const container = element;
 		if (!container) return;
-		const observer = new ResizeObserver(() => markWide(container));
+		// A hint that appears or hides changes the note's height. Inside the observer's callback that
+		// starts a second resize in the same frame, which the browser reports as a loop error, so
+		// the page changes in the next frame.
+		let frame = 0;
+		const observer = new ResizeObserver(() => {
+			cancelAnimationFrame(frame);
+			frame = requestAnimationFrame(() => markWide(container));
+		});
 		sizes = observer;
 		observer.observe(container);
 		markWide(container);
 		return () => {
+			cancelAnimationFrame(frame);
 			observer.disconnect();
 			sizes = undefined;
 		};

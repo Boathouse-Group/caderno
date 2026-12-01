@@ -1921,3 +1921,9 @@ Pages: [decision 0141](decisions/0141-the-search-column-is-set-by-a-trigger.md),
 The patch release 1.2.2 holds the change to the search column in the entry above, with migration 0023. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.2.2` on this commit makes CI publish the image `1.2.2`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
 
 Pages: none.
+
+## [2026-12-01] fix | The note reader logs no "ResizeObserver loop" error when its width changes
+
+Issue #75. When a change of width made a table or diagram wide or narrow, `NoteHtml` showed or hid the line below it inside the `ResizeObserver` callback. That changed the note's height in the same frame, and the browser reported "ResizeObserver loop completed with undelivered notifications" once for each change. The reader now marks the wide blocks in the next animation frame. What the reader shows is unchanged. A new story test changes the column's width four times and checks that the page gets no error.
+
+Pages: [architecture overview](architecture/overview.md).
