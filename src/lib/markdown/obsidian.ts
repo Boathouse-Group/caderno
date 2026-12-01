@@ -100,7 +100,12 @@ export interface ObsidianOptions {
 export function remarkObsidianSyntax(this: Processor) {
 	const data = this.data();
 	(data.micromarkExtensions ??= []).push(inlineFootnote(), obsidianMath());
-	(data.fromMarkdownExtensions ??= []).push(inlineFootnoteFromMarkdown(), mathFromMarkdown());
+	(data.fromMarkdownExtensions ??= []).push(
+		inlineFootnoteFromMarkdown(),
+		mathFromMarkdown(),
+		// A line ending in an inline footnote stays in its text, as in a paragraph.
+		{ canContainEols: ['inlineFootnote'] }
+	);
 }
 
 /** An embedded note's box: the passes that run after embeds leave what is inside it alone. */

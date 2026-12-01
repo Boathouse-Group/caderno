@@ -164,6 +164,13 @@ describe('footnotes (#62)', () => {
 		expect(html.match(/data-footnote-ref/g)).toHaveLength(1);
 		expect(html).toContain('a ^[] b');
 	});
+
+	it('keep a line ending in an inline footnote as a line break, as in a paragraph', () => {
+		const html = renderNote('One^[first\nsecond\nthird] two', options);
+		expect(html.match(/data-footnote-ref/g)).toHaveLength(1);
+		expect(html).toMatch(/first<br>\s*second<br>\s*third/);
+		expect(html).not.toContain('firstsecond');
+	});
 });
 
 describe('raw HTML in notes (#63)', () => {

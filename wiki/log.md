@@ -1993,3 +1993,9 @@ Pages: none changed.
 Issue #91. A new test in the Vitest `server` project (`src/lib/markdown/generated-input.spec.ts`) sends 3 060 inputs from a seeded generator through `noteLinkTargets`, `renderNote` and `analyzeNote` in micromark's development build, so an assertion of micromark on the tokens of any extension the reader uses fails CI. It also fails on an input that takes more than a second. A failure names the seed and the index of the input. It takes about 1.8 s on the development machine.
 
 Pages: [testing](operations/testing.md).
+
+## [2026-12-01] fix | A newline in an inline footnote breaks its line
+
+A newline inside an inline footnote `^[…]` was dropped, so the words on each side were joined ("first" and "second" became "firstsecond"); the original extension does the same. The parse now keeps it (`canContainEols` for `inlineFootnote` in `obsidian.ts`), and the reader breaks the line there, as a single newline does in the rest of the note. This changes the HTML of notes that have such footnotes: their words are no longer joined.
+
+Pages: [notes and folders](features/notes-and-folders.md).
