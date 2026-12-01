@@ -1,5 +1,6 @@
 import { noteHref } from '#lib/notes/href.ts';
-import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH } from '#lib/markdown/render.ts';
+import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH, type RendererWords } from '#lib/markdown/render.ts';
+import { rendererWords } from '#lib/markdown/words.ts';
 import type { LinkTarget, NoteContext, ReadNote, RenderWords } from '#lib/markdown/render-data.ts';
 import {
 	logPlainNote,
@@ -31,14 +32,17 @@ function targetOf(path: string | null): LinkTarget | null {
  * The targets of each note come from the render worker (decision 0135), one call per level of
  * embeds: the notes a level embeds are read in the order the level names them.
  *
- * `targets` are resolved too, so the caller gets them in the same map (`resolved`).
+ * `targets` are resolved too, so the caller gets them in the same map (`resolved`). `page` has
+ * the words and title the note renders with: the worker then keeps each note's parsed tree for
+ * the render.
  */
 export async function noteRenderContext(
 	scope: Scope,
 	path: string,
 	content: string,
 	targets: string[],
-	budget: RenderBudget
+	budget: RenderBudget,
+	page: { title?: string; words?: RendererWords } = {}
 ): Promise<{ resolved: Map<string, string | null>; context: NoteContext }> {
 	const notes = new Map<string, ReadNote | null>();
 	let resolved = new Map<string, string | null>();
@@ -46,9 +50,11 @@ export async function noteRenderContext(
 	const overBudget = new Set<string>();
 	let chars = 0;
 
-	let level = [{ path, content }];
+	let level: { path: string; content: string; title?: string }[] = [
+		{ path, content, title: page.title }
+	];
 	for (let depth = 0; level.length > 0; depth++) {
-		const refs = await budget.run({ kind: 'targets', notes: level });
+		const refs = await budget.run({ kind: 'targets', notes: level, words: page.words });
 		const next: { path: string; content: string }[] = [];
 		const embedded: { from: Map<string, string | null>; targets: string[] }[] = [];
 		for (const [i, note] of level.entries()) {
@@ -110,7 +116,8 @@ export async function noteReaderHtml(
 			note.path,
 			note.content,
 			targets,
-			budget
+			budget,
+			{ title: words.title, words: rendererWords(getLocale()) }
 		));
 	} catch (err) {
 		if (!isRenderError(err)) throw err;

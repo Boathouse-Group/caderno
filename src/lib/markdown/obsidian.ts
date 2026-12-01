@@ -9,7 +9,7 @@ import type {
 	RootContent
 } from 'mdast';
 import type { Processor } from 'unified';
-import { SKIP, visit } from 'unist-util-visit';
+import { SKIP, visit } from './visit.ts';
 import { toString } from 'mdast-util-to-string';
 import { slug } from 'github-slugger';
 import type {} from 'remark-highlight-mark';
@@ -544,6 +544,28 @@ export function remarkLineBreaks() {
 }
 
 /**
+ * What a markdown link names: null when it is no link to a note (a scheme, `/`, `?`, or one of
+ * ours); otherwise its fragment, and the paths it may point to in order, or no paths when it
+ * only jumps within the note.
+ */
+function noteLinkTarget(
+	node: Link,
+	notePath: string | undefined
+): { fragment: string; candidates: (string | null)[] | null } | null {
+	const url = node.url;
+	if (node.data?.hProperties?.className || !url) return null;
+	if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || url.startsWith('?')) return null;
+	const hash = url.indexOf('#');
+	const fragment = hash === -1 ? '' : decode(url.slice(hash + 1));
+	const path = decode(hash === -1 ? url : url.slice(0, hash));
+	if (!path) return { fragment, candidates: null };
+	return {
+		fragment,
+		candidates: [...new Set([joinPath(notePath, path), joinPath(undefined, path)])]
+	};
+}
+
+/**
  * A markdown link without a scheme names a note, as in Obsidian: from the note's folder first
  * (`../Other.md`), then from the top of the notebook or by its name. `#Heading` jumps to a
  * heading of this note.
@@ -553,17 +575,13 @@ function markdownLinks(tree: Root, options: ObsidianOptions): void {
 		if (isEmbedBox(any)) return SKIP;
 		if (any.type !== 'link' || !parent || index === undefined) return;
 		const node: Link = any;
-		const url = node.url;
-		if (node.data?.hProperties?.className || !url) return;
-		if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || url.startsWith('?')) return;
-		const hash = url.indexOf('#');
-		const fragment = hash === -1 ? '' : decode(url.slice(hash + 1));
-		const path = decode(hash === -1 ? url : url.slice(0, hash));
-		if (!path) {
+		const target = noteLinkTarget(node, options.path);
+		if (!target) return;
+		const { fragment, candidates } = target;
+		if (!candidates) {
 			if (fragment) node.url = `#${anchorOf(fragment)}`;
 			return;
 		}
-		const candidates = [...new Set([joinPath(options.path, path), joinPath(undefined, path)])];
 		let href: string | null = null;
 		for (const candidate of candidates) {
 			if (candidate) href = options.resolveLink(candidate);
@@ -707,8 +725,11 @@ export function scopeEmbedded(tree: Root, prefix: string): void {
 	});
 }
 
-/** The note's tree, turned to what the reader shows. Runs after `remarkNoteSyntax`. */
-export function remarkObsidian(options: ObsidianOptions) {
+/**
+ * The note's own syntax, turned to what the reader shows: everything that needs no other note.
+ * Runs after `remarkNoteSyntax`, and before `remarkObsidianLinks`.
+ */
+export function remarkObsidianBlocks(options: Pick<ObsidianOptions, 'queryLabel'>) {
 	return (tree: Root, file: SourceFile) => {
 		allowHtml(tree);
 		callouts(tree);
@@ -717,8 +738,63 @@ export function remarkObsidian(options: ObsidianOptions) {
 		blockIds(tree);
 		queryBlocks(tree, options.queryLabel);
 		marksAndMath(tree, sourceOf(file));
+	};
+}
+
+/** Embeds, links and tags: the part that asks where links go. Runs after `remarkObsidianBlocks`. */
+export function remarkObsidianLinks(options: ObsidianOptions) {
+	return (tree: Root) => {
 		embeds(tree, options);
 		markdownLinks(tree, options);
 		linksAndTags(tree, options);
 	};
+}
+
+/**
+ * The link and embed targets that `remarkObsidianLinks` asks for on this tree when no target
+ * resolves, in the order it asks, without changing the tree. A link or embed that resolves only
+ * hides text from the later steps, so these are all the targets the render can ask for.
+ */
+export function linkTargets(
+	tree: Root,
+	notePath: string | undefined
+): { links: string[]; embeds: string[] } {
+	const links = new Set<string>();
+	const embedded = new Set<string>();
+	// As `embeds`.
+	visit(tree, 'paragraph', (node) => {
+		if (!node.children.some((c) => c.type === 'text' && c.value.includes('![['))) return;
+		for (const child of node.children) {
+			if (child.type !== 'text') continue;
+			for (const match of child.value.matchAll(EMBED)) {
+				const target = match[1].trim();
+				if (target && !FILE.test(target)) embedded.add(target);
+			}
+		}
+	});
+	// As `markdownLinks`: a link to a note that does not resolve becomes a missing link.
+	const missingLinks = new Set<Nodes>();
+	visit(tree, (node: Nodes, index, parent) => {
+		if (isEmbedBox(node)) return SKIP;
+		if (node.type !== 'link' || !parent || index === undefined) return;
+		const candidates = noteLinkTarget(node, notePath)?.candidates;
+		if (!candidates) return;
+		for (const candidate of candidates) if (candidate) links.add(candidate);
+		missingLinks.add(node);
+		return SKIP;
+	});
+	// As `linksAndTags`, whose words of a missing link are words of the note again.
+	visit(tree, (node: Nodes) => {
+		if (isEmbedBox(node)) return SKIP;
+		if (!('children' in node)) return;
+		if ((node.type === 'link' && !missingLinks.has(node)) || node.type === 'linkReference') return;
+		for (const child of node.children as Nodes[]) {
+			if (child.type !== 'text') continue;
+			for (const match of child.value.matchAll(WIKILINK)) {
+				const target = match[2].trim();
+				if (target) links.add(target);
+			}
+		}
+	});
+	return { links: [...links], embeds: [...embedded] };
 }

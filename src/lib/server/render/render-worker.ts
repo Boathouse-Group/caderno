@@ -11,7 +11,9 @@ import type { RenderJob, WorkerMessage } from './jobs.ts';
 
 function run(job: RenderJob): unknown {
 	if (job.kind === 'targets') {
-		return job.notes.map((note) => noteLinkTargets(note.content, note.path));
+		return job.notes.map((note) =>
+			noteLinkTargets(note.content, note.path, { title: note.title, words: job.words })
+		);
 	}
 	return renderNote(job.content, { ...contextOptions(job.context), ...job.words });
 }

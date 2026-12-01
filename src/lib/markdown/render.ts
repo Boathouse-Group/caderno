@@ -5,14 +5,14 @@ import remarkFrontmatter from 'remark-frontmatter';
 import { remarkHighlightMark } from 'remark-highlight-mark';
 import remarkRehype from 'remark-rehype';
 import rehypeKatex from 'rehype-katex';
-import rehypeSlug from 'rehype-slug';
+import GithubSlugger from 'github-slugger';
 import rehypeSanitize, { defaultSchema, type Options as SanitizeSchema } from 'rehype-sanitize';
 import rehypeStringify from 'rehype-stringify';
 import { refractor } from 'refractor/all';
-import { SKIP, visit } from 'unist-util-visit';
+import { SKIP, visit } from './visit.ts';
 import { toString } from 'mdast-util-to-string';
 import type { Image, ImageReference, Nodes, PhrasingContent, Root } from 'mdast';
-import type { Element, ElementContent, Root as HastRoot } from 'hast';
+import type { Element, ElementContent, Root as HastRoot, RootContent as HastContent } from 'hast';
 import { WIKILINK } from './extract.ts';
 import { replaceChild } from './note-node.ts';
 import {
@@ -20,8 +20,10 @@ import {
 	HEADING_ID_PREFIX,
 	ID_PREFIX,
 	remarkLineBreaks,
-	remarkObsidian,
+	linkTargets,
+	remarkObsidianBlocks,
 	remarkObsidianComments,
+	remarkObsidianLinks,
 	remarkObsidianSyntax,
 	scopeEmbedded,
 	type Embedded,
@@ -485,6 +487,64 @@ function footnoteLabels(words: RendererWords) {
 	};
 }
 
+const MATH_CLASSES = ['language-math', 'math-display', 'math-inline'];
+
+function hasMathClass(node: Element): boolean {
+	const className = node.properties.className;
+	return Array.isArray(className) && MATH_CLASSES.some((c) => className.includes(c));
+}
+
+/**
+ * rehype-katex (MathML), given each math element alone in a root of its own, then put back in
+ * its place: the library's walk of the whole page is slow, and KaTeX reads only the element (a
+ * `pre` for a math block). The library replaces a `pre` whose `code` is math, so the `pre` goes.
+ */
+const rehypeMath: Plugin<[], HastRoot> = () => {
+	const katex = rehypeKatex({ output: 'mathml', strict: 'ignore' }) as (
+		tree: HastRoot,
+		file: unknown
+	) => void;
+	return (tree, file) => {
+		visit(tree, 'element', (node, index, parent) => {
+			if (!parent || index === undefined) return;
+			const isMath =
+				hasMathClass(node) ||
+				(node.tagName === 'pre' &&
+					node.children.some(
+						(c) =>
+							c.type === 'element' &&
+							c.tagName === 'code' &&
+							Array.isArray(c.properties.className) &&
+							c.properties.className.includes('language-math')
+					));
+			if (!isMath) return;
+			const root: HastRoot = { type: 'root', children: [node] };
+			katex(root, file);
+			parent.children.splice(index, 1, ...(root.children as ElementContent[]));
+			return SKIP;
+		});
+	};
+};
+
+/** The text of a hast node, as hast-util-to-string reads it. */
+function hastText(node: HastRoot | HastContent): string {
+	if (node.type === 'text') return node.value;
+	return 'children' in node ? (node.children as HastContent[]).map(hastText).join('') : '';
+}
+
+/**
+ * rehype-slug with `HEADING_ID_PREFIX`, on the renderer's walk: a heading without an id gets
+ * the GitHub slug of its text, numbered when it repeats.
+ */
+const rehypeHeadingIds: Plugin<[], HastRoot> = () => (tree) => {
+	const slugs = new GithubSlugger();
+	visit(tree, 'element', (node) => {
+		if (/^h[1-6]$/i.test(node.tagName) && !node.properties.id) {
+			node.properties.id = HEADING_ID_PREFIX + slugs.slug(hastText(node));
+		}
+	});
+};
+
 /**
  * Code blocks with a language Prism knows get its highlighting, as in Obsidian (refractor is
  * Prism for unified): spans with `token` classes, coloured by the reader's styles. Mermaid
@@ -580,9 +640,9 @@ function obsidianOptions(options: RenderOptions, state: EmbedState): ObsidianOpt
 	};
 }
 
-/** The markdown side of a note: parsed, with Obsidian's syntax turned into what the reader shows. */
-function remarkNote(options: RenderOptions, state: EmbedState) {
-	return unified()
+/** A note parsed, with the syntax that needs no other note turned into what the reader shows. */
+function prepareTree(content: string, options: RenderOptions): Root {
+	const processor = unified()
 		.use(remarkParse)
 		.use(remarkGfm)
 		.use(remarkFrontmatter, ['yaml'])
@@ -590,13 +650,71 @@ function remarkNote(options: RenderOptions, state: EmbedState) {
 		.use(remarkObsidianSyntax)
 		.use(remarkObsidianComments)
 		.use(remarkNoteSyntax, options)
-		.use(remarkObsidian, obsidianOptions(options, state))
-		.use(remarkLineBreaks);
+		.use(remarkObsidianBlocks, { queryLabel: options.queryLabel ?? options.words.queryHidden });
+	return processor.runSync(processor.parse(content), content);
 }
 
+/**
+ * The trees `noteLinkTargets` prepared, for the render of the same page that follows on this
+ * thread: so a page parses each of its notes once. Each is taken by the render that uses it,
+ * and the note's render drops the rest. They hold at most the text of a note and its embeds;
+ * a render that finds no tree prepares its own, with the same result.
+ */
+const prepared = new Map<string, { tree: Root; chars: number }>();
+let preparedChars = 0;
+const MAX_PREPARED_CHARS = 2 * MAX_EMBED_CHARS;
+
+/** What a prepared tree depends on, or null when an option cannot be part of a key. */
+function preparedKey(content: string, options: RenderOptions): string | null {
+	if (options.imageLinkLabel) return null;
+	const w = options.words;
+	return `${JSON.stringify([
+		options.path ?? null,
+		options.title ?? null,
+		options.images ?? null,
+		options.imageLabel ?? null,
+		options.newTabLabel ?? null,
+		options.queryLabel ?? null,
+		w.imageHidden,
+		w.imageOpen,
+		w.newTab,
+		w.queryHidden,
+		w.footnotes,
+		w.footnoteBack
+	])}\n${content}`;
+}
+
+function dropPrepared(): void {
+	prepared.clear();
+	preparedChars = 0;
+}
+
+/** Drops the oldest prepared trees until `chars` more fit. */
+function makeRoom(chars: number): void {
+	for (const [key, entry] of prepared) {
+		if (preparedChars + chars <= MAX_PREPARED_CHARS) return;
+		prepared.delete(key);
+		preparedChars -= entry.chars;
+	}
+}
+
+/** The tree a targets pass prepared for this note and options, taken out of the store. */
+function takePrepared(content: string, options: RenderOptions): Root | undefined {
+	const key = preparedKey(content, options);
+	const entry = key === null ? undefined : prepared.get(key);
+	if (!entry || key === null) return undefined;
+	prepared.delete(key);
+	preparedChars -= entry.chars;
+	return entry.tree;
+}
+
+/** The markdown side of a note: its prepared tree, with its embeds, links and tags. */
 function noteTree(content: string, options: RenderOptions, state: EmbedState): Root {
-	const processor = remarkNote(options, state);
-	return processor.runSync(processor.parse(content), content);
+	const tree = takePrepared(content, options) ?? prepareTree(content, options);
+	return unified()
+		.use(remarkObsidianLinks, obsidianOptions(options, state))
+		.use(remarkLineBreaks)
+		.runSync(tree) as Root;
 }
 
 function firstState(path: string | undefined): EmbedState {
@@ -624,47 +742,64 @@ export function renderNote(content: string, options: RenderOptions): string {
 			.processSync(content);
 		return String(file);
 	}
-	const file = remarkNote(options, firstState(options.path))
-		// Ids get their prefix once, from the sanitiser (issue #62).
-		.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.words) })
-		.use(rehypeKatex, { output: 'mathml', strict: 'ignore' })
-		.use(rehypeSlug, { prefix: HEADING_ID_PREFIX })
-		.use(rehypeSanitize, noteSchema)
-		.use(rehypeFragmentLinks)
-		.use(rehypePrism)
-		.use(rehypeTaskLabels)
-		.use(rehypeTableScroll)
-		.use(rehypeStringify)
-		.processSync(content);
-	return String(file);
+	try {
+		let tree = takePrepared(content, options);
+		if (!tree) {
+			// Trees of other pages: freed before this note is parsed.
+			dropPrepared();
+			tree = prepareTree(content, options);
+		}
+		const processor = unified()
+			.use(remarkObsidianLinks, obsidianOptions(options, firstState(options.path)))
+			.use(remarkLineBreaks)
+			// Ids get their prefix once, from the sanitiser (issue #62).
+			.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.words) })
+			.use(rehypeMath)
+			.use(rehypeHeadingIds)
+			.use(rehypeSanitize, noteSchema)
+			.use(rehypeFragmentLinks)
+			.use(rehypePrism)
+			.use(rehypeTaskLabels)
+			.use(rehypeTableScroll)
+			.use(rehypeStringify);
+		return processor.stringify(processor.runSync(tree, content));
+	} finally {
+		dropPrepared();
+	}
+}
+
+/** The page's words and title, which the targets pass prepares a note with, as its render will. */
+export interface TargetOptions {
+	title?: string;
+	words?: RendererWords;
 }
 
 /**
  * The link and embed targets a note's text names, as the renderer will ask for them (markdown
  * links once per place they may point to), so a page can resolve them all before rendering.
+ * The tree it prepares is kept for that render (`prepared`).
  */
 export function noteLinkTargets(
 	content: string,
-	path?: string
+	path?: string,
+	page: TargetOptions = {}
 ): { links: string[]; embeds: string[] } {
-	const links = new Set<string>();
-	const embeds = new Set<string>();
-	noteTree(
-		content,
-		{
-			path,
-			// The words do not change which targets a note names.
-			words: NO_WORDS,
-			resolveLink: (target) => {
-				links.add(target);
-				return null;
-			},
-			embed: (target) => {
-				embeds.add(target);
-				return null;
-			}
-		},
-		firstState(path)
-	);
-	return { links: [...links], embeds: [...embeds] };
+	const options: RenderOptions = {
+		path,
+		title: page.title,
+		// The words do not change which targets a note names.
+		words: page.words ?? NO_WORDS,
+		resolveLink: () => null
+	};
+	makeRoom(content.length);
+	const tree = prepareTree(content, options);
+	const targets = linkTargets(tree, path);
+	const key = preparedKey(content, options);
+	if (key !== null) {
+		const old = prepared.get(key);
+		if (old) preparedChars -= old.chars;
+		prepared.set(key, { tree, chars: content.length });
+		preparedChars += content.length;
+	}
+	return targets;
 }

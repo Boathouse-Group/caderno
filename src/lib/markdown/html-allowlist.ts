@@ -1,5 +1,5 @@
 import type { Html, Nodes, Parent, Root, RootContent } from 'mdast';
-import { visit } from 'unist-util-visit';
+import { visit } from './visit.ts';
 import { flowParent, noteElement } from './note-node.ts';
 
 /**

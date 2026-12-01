@@ -1939,3 +1939,9 @@ Pages: [decision 0140](decisions/0140-ci-trusts-only-a-current-green-run-of-the-
 The first push to `main` with decision 0140 failed in `gate`: `actions/setup-node@v5` caches the `packageManager` of `package.json` by default, and `gate` installs no pnpm, so the step stopped before `scripts/ci-gate.ts` ran and nothing was published. The step now sets `package-manager-cache: false`. Pull request runs skip that step, so their CI did not show it. The rules of `main` proposed on the testing page are applied: an up-to-date branch, a linear history, and rebase merges only, after a check on a test branch that a fast-forward push of a tested head is still accepted.
 
 Pages: [testing](operations/testing.md).
+
+## [2026-12-01] decision | A note page parses its note once
+
+Issue #78. A profile of an ordinary 250 KB note showed the 1.2.0 page parsing its note twice (targets, then render) and spending most of the rest in walks of the tree, each slowed by unist-util-visit's cost per node. The targets job now prepares each note with the page's words and title and keeps the tree in the worker for the render, the renderer uses a faster `visit` with the same order and answers, and the heading ids and KaTeX no longer walk the whole page with the library's walk. The HTML is unchanged. Through the pool the page went from 728 ms to about 315 ms for 250 KB (1.1.1: about 225 ms in process) and from 274 ms to 117 ms for 100 KB (1.1.1: 93 ms). A new test counts the parses of a page and bounds its time at 2 bare parses of the same note ([decision 0139](decisions/0139-a-note-page-parses-its-note-once.md)).
+
+Pages: [decision 0139](decisions/0139-a-note-page-parses-its-note-once.md), [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [architecture overview](architecture/overview.md), [index](index.md).

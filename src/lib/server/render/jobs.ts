@@ -1,11 +1,18 @@
 import type { NoteContext, RenderWords } from '#lib/markdown/render-data.ts';
+import type { RendererWords } from '#lib/markdown/render.ts';
 
 /** The work the render worker does, as messages it gets (`render-worker.ts`). */
 export type RenderJob =
 	| {
 			/** The link and embed targets of each note, as the renderer will ask for them. */
 			kind: 'targets';
-			notes: { path: string; content: string }[];
+			/** `title` is the page's, for the note it shows. */
+			notes: { path: string; content: string; title?: string }[];
+			/**
+			 * The page's words. With them the worker prepares each note as the render will, and
+			 * keeps the tree for it, so the note is parsed once per page.
+			 */
+			words?: RendererWords;
 	  }
 	| {
 			/** A note's HTML, with what the page learnt about the notes around it. */
