@@ -1951,3 +1951,9 @@ Pages: [decision 0139](decisions/0139-a-note-page-parses-its-note-once.md), [dec
 Issue #73, the point on `^[` repeated and unclosed. With text between them (`^[x ` repeated), a 250 KB note took about 10 s: each `^` that opens nothing cut the plain text in two, and micromark merges such pieces with a `splice` per run, in time that grows with the square of the note. The construct in `inline-footnote.ts` now starts at a `[` that follows a `^` of plain text and moves the `^` into its marker, so a `^` no longer cuts the text. The same note renders in about 0.3 s, and the HTML is the same as before on a corpus of about 3 850 inputs. A test in `render.spec.ts` holds these cases under 30 times the time of plain text of the same size. The rules of [decision 0131](decisions/0131-obsidian-syntax-in-the-reader.md) and [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md) do not change.
 
 Pages: none changed.
+
+## [2026-12-01] fix | The unclosed-link render test fits a slow CI runner
+
+The test that renders 250 KB of unclosed wikilinks and embeds took about 2 s on the development machine and 5.1 s on a GitHub runner, past Vitest's 5 s default. Its own bounds per step stay; the test as a whole gets 30 s, as the short-lines test has.
+
+Pages: none.

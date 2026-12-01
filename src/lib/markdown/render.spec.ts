@@ -722,7 +722,7 @@ describe('time: no input makes a render slow', () => {
 		const start = performance.now();
 		expect(analyzeNote(fill('[[a ')).links).toEqual([]);
 		expect(performance.now() - start).toBeLessThan(3000);
-	});
+	}, 30_000);
 
 	it('reads a paragraph of unclosed dollars once, whatever its length', () => {
 		const html = renderFast('Prices $5 and '.repeat(8600));
