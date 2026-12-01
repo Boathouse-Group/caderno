@@ -70,6 +70,9 @@ export const actions: Actions = {
 			if (err instanceof NoteError && err.code === 'too_large') {
 				return message<BaseSkillSaveMessage>(form, { kind: 'too_large' }, { status: 413 });
 			}
+			if (err instanceof NoteError && err.code === 'busy') {
+				return message<BaseSkillSaveMessage>(form, { kind: 'busy' }, { status: 503 });
+			}
 			// A copy or another note took the path meanwhile.
 			if (err instanceof NoteError && err.code === 'conflict') {
 				return message<BaseSkillSaveMessage>(form, { kind: 'conflict' }, { status: 409 });

@@ -104,11 +104,16 @@ export const actions: Actions = {
 		if (!locals.user) error(401, 'not_signed_in');
 		const name = (await request.formData()).get('template');
 		if (!TEMPLATES.includes(name as TemplateName)) return fail(400, { template: 'unknown' });
-		const { created, storageFull } = await applyTemplate(
-			locals.user.id,
-			name as TemplateName,
-			getLocale()
-		);
+		let applied;
+		try {
+			applied = await applyTemplate(locals.user.id, name as TemplateName, getLocale());
+		} catch (err) {
+			if (err instanceof NoteError && err.code === 'busy') {
+				return fail(503, { template: 'busy' as const });
+			}
+			throw err;
+		}
+		const { created, storageFull } = applied;
 		if (storageFull) return fail(403, { template: 'storage_full' as const });
 		// Open the template's index note: named like its folder, or index.md.
 		const isIndex = (p: string) => {

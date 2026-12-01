@@ -171,10 +171,11 @@ export const actions: Actions = {
 				(err.code === 'conflict' ||
 					err.code === 'invalid_path' ||
 					err.code === 'limit' ||
-					err.code === 'storage_full')
+					err.code === 'storage_full' ||
+					err.code === 'busy')
 			) {
 				const why = err.reason === 'dot_name' || err.reason === 'invisible' ? err.reason : err.code;
-				return setError(form, 'title', why);
+				return setError(form, 'title', why, err.code === 'busy' ? { status: 503 } : undefined);
 			}
 			throw err;
 		}

@@ -26,6 +26,7 @@ export type NoteActionCode =
 	| 'storage_full'
 	| 'storage_full_shared'
 	| 'too_large'
+	| 'busy'
 	| 'error';
 
 export interface NoteActionError {
@@ -84,6 +85,8 @@ export function noteActionMessage(error: NoteActionError, kind: 'note' | 'folder
 			return m.storage_full_shared();
 		case 'too_large':
 			return m.notes_too_large({ kb: MAX_NOTE_KB });
+		case 'busy':
+			return m.notes_action_busy();
 		default:
 			return m.notes_action_error();
 	}

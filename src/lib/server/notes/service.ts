@@ -35,9 +35,14 @@ import {
 	MATCH_START,
 	type ExcerptPart
 } from '#lib/markdown/plain.ts';
-import { metaOf, plainTextsInWorker, type NoteMeta } from '#lib/server/render/note-parse.ts';
-import { parseStored } from './reparse';
-import { inNotesTurn, newNoteKey, noteKey, type NoteTurn } from './turns';
+import {
+	metaOf,
+	parseLimits,
+	plainTextsInWorker,
+	type NoteMeta
+} from '#lib/server/render/note-parse.ts';
+import { countCutParse, countsAsTry, parseStored } from './reparse';
+import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from './turns';
 import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
@@ -364,12 +369,13 @@ export type { NoteMeta } from '#lib/server/render/note-parse.ts';
  * Without it the metadata is pending: the front matter and tags stay as they were, and the link
  * targets are the ones the wikilink pattern finds in the text, so moves and backlinks find the
  * note before its parse. The write parses the text after its commit (`parseWritten`); the
- * background job parses what is still pending.
+ * background job parses what is still pending. A write starts the job's count of tries again;
+ * a link rewrite (`rewrite`) keeps it, since the links do not change how slow the note is.
  */
-function metaColumns(content: string, meta: NoteMeta | null = null) {
-	const job = { metaAttempts: 0, metaRetryAt: null };
-	if (meta) return { ...meta, metaPending: false, ...job };
-	return { links: linkTargetsInText(content), metaPending: true, ...job };
+function metaColumns(content: string, meta: NoteMeta | null = null, rewrite = false) {
+	if (meta) return { ...meta, metaPending: false, metaAttempts: 0, metaRetryAt: null };
+	const tries = rewrite ? {} : { metaAttempts: 0, metaRetryAt: null };
+	return { links: linkTargetsInText(content), metaPending: true, ...tries };
 }
 
 /** How long a write waits for the parse of its text before it answers. */
@@ -378,9 +384,11 @@ export const WRITE_PARSE_WAIT_MS = 2_000;
 /**
  * After a write's commit: parses the text it stored in a worker, at the write priority, and
  * stores the metadata if the note still has that version. The write waits for the parse at most
- * `WRITE_PARSE_WAIT_MS`; past that it answers and the parse goes on. A parse that is cut, or
- * fails, leaves the note pending for the background job; the write has stored its text either
- * way. Never rejects.
+ * `WRITE_PARSE_WAIT_MS`; past that it answers and the parse goes on. One parse per note waits
+ * in the queue: the parse of a newer version takes the place of an older one not started yet,
+ * and the parse of an older version that comes later gives way. A parse that is cut leaves the
+ * note pending for the background job, and one that ran out of time or failed counts as a try
+ * (`countCutParse`); the write has stored its text either way. Never rejects.
  */
 export async function parseWritten(
 	scope: Scope,
@@ -388,11 +396,17 @@ export async function parseWritten(
 ): Promise<void> {
 	const parse = parseStored(
 		{ ...row, metaPending: true },
-		{ logId: row.id, priority: 'write', owner: personOf(scope) }
-	).then(
-		() => undefined,
-		(err: unknown) => logger.warn({ err, note: row.id }, 'note metadata not stored')
-	);
+		{
+			logId: row.id,
+			priority: 'write',
+			owner: personOf(scope),
+			latest: { key: noteKey(row.id), version: row.version }
+		}
+	)
+		.then(async (parsed) => {
+			if ('cut' in parsed && countsAsTry(parsed.cut)) await countCutParse(row);
+		})
+		.catch((err: unknown) => logger.warn({ err, note: row.id }, 'note metadata not stored'));
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const waited = new Promise<void>((resolve) => (timer = setTimeout(resolve, WRITE_PARSE_WAIT_MS)));
 	try {
@@ -427,9 +441,15 @@ async function noteHeadings(
 	scope: Scope,
 	row: Pick<NoteRow, 'id' | 'path' | 'content' | 'version' | 'metaPending'>,
 	instead: string,
-	priority: 'read' | 'write' = 'read'
+	priority: 'read' | 'write' = 'read',
+	maxWaitMs?: number
 ): Promise<Heading[]> {
-	const parsed = await parseStored(row, { logId: row.id, priority, owner: personOf(scope) });
+	const parsed = await parseStored(row, {
+		logId: row.id,
+		priority,
+		owner: personOf(scope),
+		maxWaitMs
+	});
 	const a = 'result' in parsed ? parsed.result : null;
 	if (!a) {
 		throw new NoteError(
@@ -538,8 +558,10 @@ function isUniqueViolation(err: unknown): boolean {
 }
 
 /**
- * Stores `content` as the note's new version, with its metadata pending unless `meta` gives it
- * (`metaColumns`). Nothing here waits for a worker: the caller parses after its commit.
+ * Stores `content` as the note's new version, with its metadata pending (`metaColumns`). A link
+ * rewrite passes `rewrite`: the metadata it knows without a parse, or null, and the note keeps
+ * the background job's count of tries. Nothing here waits for a worker: the caller parses after
+ * its commit.
  */
 export async function updateContent(
 	tx: Tx,
@@ -547,7 +569,7 @@ export async function updateContent(
 	row: NoteRow,
 	content: string,
 	kind: 'update' | 'restore' = 'update',
-	meta: NoteMeta | null = null
+	rewrite?: { meta: NoteMeta | null }
 ): Promise<NoteRow> {
 	assertNoteSize(content);
 	// Only a change that makes the note longer can meet the storage cap.
@@ -557,7 +579,7 @@ export async function updateContent(
 		.update(note)
 		.set({
 			content,
-			...metaColumns(content, meta),
+			...metaColumns(content, rewrite?.meta, rewrite !== undefined),
 			version: row.version + 1,
 			updatedAt: new Date()
 		})
@@ -1018,7 +1040,7 @@ export async function repairMovedLinks(
 				stored
 			)
 		);
-		const updated = await updateContent(tx, scope, row, content, 'update', meta);
+		const updated = await updateContent(tx, scope, row, content, 'update', { meta });
 		return { path, fixed: moved.length, version: updated.version, row: updated };
 	});
 	if (result.row?.metaPending) await parseWritten(scope, result.row);
@@ -1383,18 +1405,27 @@ export async function editNote(
 	return done.result;
 }
 
+/**
+ * The edit of a section takes at most `TURN_WAIT_MS` of parse time in its turn: the first
+ * parse waits for a worker as a write does, a retry only as long as a page view does, and no
+ * parse starts that could end after the turn's time.
+ */
 async function editSection(scope: Scope, path: string, input: EditInput, turn: NoteTurn) {
+	const started = performance.now();
 	for (let attempt = 1; ; attempt++) {
 		const flags = await folderFlags(scope.userId);
 		const read = await loadVisible(scope, flags, path);
 		turn.hold(noteKey(read.id));
 		assertWritable(scope, flags, path, read);
 		checkVersion(read, input.expectedVersion);
+		const room = TURN_WAIT_MS - (performance.now() - started) - parseLimits.timeLimitMs;
+		if (attempt > 1 && room <= 0) throw keptChanging(path);
 		const headings = await noteHeadings(
 			scope,
 			read,
 			'edit it with old_text and no section, or write the whole note.',
-			'write'
+			'write',
+			Math.min(parseLimits.maxWaitMs[attempt === 1 ? 'write' : 'read'], room)
 		);
 		const done = await storeEdit(scope, path, input, turn, {
 			headings,
@@ -1402,10 +1433,12 @@ async function editSection(scope: Scope, path: string, input: EditInput, turn: N
 			version: read.version
 		});
 		if (done) return done;
-		if (attempt === SECTION_EDIT_ATTEMPTS) {
-			throw new NoteError('conflict', `"${path}" kept changing during the edit. Try again.`);
-		}
+		if (attempt === SECTION_EDIT_ATTEMPTS) throw keptChanging(path);
 	}
+}
+
+function keptChanging(path: string): NoteError {
+	return new NoteError('conflict', `"${path}" kept changing during the edit. Try again.`);
 }
 
 /**
@@ -1656,7 +1689,7 @@ async function moveInTx(
 			const meta = rewriteMeta(source, rewritten, (stored) =>
 				rewriteLinkTargets(stored, from, to, rewrite)
 			);
-			await updateContent(tx, scope, source, rewritten, 'update', meta);
+			await updateContent(tx, scope, source, rewritten, 'update', { meta });
 			updatedLinks.push(source.path);
 		}
 	}

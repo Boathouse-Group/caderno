@@ -1,5 +1,8 @@
-import { describe, expect, it } from 'vitest';
-import { inNotesTurn, inTurn } from './turns';
+import { describe, expect, it, vi } from 'vitest';
+import { logger } from '#lib/server/logger.ts';
+import { parseLimits } from '#lib/server/render/note-parse.ts';
+import { NoteError } from './scope';
+import { inNotesTurn, inTurn, TURN_BUSY_MESSAGE, TURN_WAIT_MS } from './turns';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -61,5 +64,50 @@ describe('turns per note', () => {
 			}
 		);
 		expect(tries).toBe(3);
+	});
+
+	it('fail a change that waits too long with busy, and keep its place for the turns after it', async () => {
+		const order: string[] = [];
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const holder = inTurn(['a'], async () => {
+			order.push('holder start');
+			await held;
+			order.push('holder end');
+		});
+		// Waits a moment for the holder, then gives up without running.
+		const late = inTurn(['a'], () => Promise.resolve(order.push('late ran')), 20);
+		await expect(late).rejects.toSatisfy(
+			(err) => err instanceof NoteError && err.code === 'busy' && err.message === TURN_BUSY_MESSAGE
+		);
+		// A turn taken after the one that gave up still waits for the holder.
+		const next = inTurn(['a'], () => Promise.resolve(order.push('next ran')));
+		await sleep(30);
+		expect(order).toEqual(['holder start']);
+		release();
+		await Promise.all([holder, next]);
+		expect(order).toEqual(['holder start', 'holder end', 'next ran']);
+	});
+
+	it('log the wait of a change that gave up, without a note path', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		let release = () => {};
+		const held = new Promise<void>((resolve) => (release = resolve));
+		const holder = inTurn(['note:secret-id'], () => held);
+		await expect(inTurn(['note:secret-id', 'b'], () => Promise.resolve(), 10)).rejects.toThrow();
+		release();
+		await holder;
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn).toHaveBeenCalledWith(
+			{ keys: 2, waitMs: 10 },
+			'a note change gave up waiting for its turn'
+		);
+		vi.restoreAllMocks();
+	});
+
+	it('wait longer than the first parse of a section edit: the write wait plus the parse limit', () => {
+		// The first parse of a section edit waits for a worker, then parses; the retries get the
+		// rest of the wait (`editNote` in `service.spec.ts`).
+		expect(TURN_WAIT_MS).toBeGreaterThan(parseLimits.maxWaitMs.write + parseLimits.timeLimitMs);
 	});
 });

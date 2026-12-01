@@ -1,8 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { MAX_NOTE_BYTES } from '#lib/notes/limits.ts';
-import { siteScope } from './scope';
+import { NoteError, siteScope } from './scope';
 import * as notes from './service';
 import { exportNotebook, ImportError, importZip, IMPORT_LIMITS } from './transfer';
 
@@ -10,6 +10,10 @@ let userId: string;
 
 beforeEach(async () => {
 	userId = await createUser();
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });
 
 describe('export and import', () => {
@@ -87,5 +91,30 @@ describe('export and import', () => {
 			tooLarge: ['big.md']
 		});
 		expect((await notes.readNote(siteScope(userId), 'small.md')).content).toBe('small');
+	});
+
+	it('reports a note whose turn took too long as not imported, not as ignored, and imports the rest', async () => {
+		const real = notes.writeNote;
+		vi.spyOn(notes, 'writeNote').mockImplementation((scope, path, ...rest) =>
+			path === 'busy.md'
+				? Promise.reject(new NoteError('busy', 'The note is busy'))
+				: real(scope, path, ...rest)
+		);
+		const zip = zipSync({ 'busy.md': strToU8('b'), 'other.md': strToU8('o') });
+		expect(await importZip(userId, zip, { overwrite: false })).toEqual({
+			created: 1,
+			updated: 0,
+			skipped: 0,
+			ignored: [],
+			tooLarge: [],
+			busy: ['busy.md']
+		});
+		vi.restoreAllMocks();
+		// Importing again brings it, and keeps the other note as it was.
+		expect(await importZip(userId, zip, { overwrite: false })).toMatchObject({
+			created: 1,
+			skipped: 1
+		});
+		expect((await notes.readNote(siteScope(userId), 'busy.md')).content).toBe('b');
 	});
 });

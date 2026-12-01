@@ -42,6 +42,9 @@
 	{#if form && 'limit' in form && form.limit}
 		<Alert kind="error" data-testid="limit-alert">{m.limit_notes({ max: form.limit })}</Alert>
 	{/if}
+	{#if form && 'busy' in form && form.busy}
+		<Alert kind="error" data-testid="busy-alert">{m.notes_action_busy()}</Alert>
+	{/if}
 
 	{#if data.trash.length === 0}
 		<EmptyState title={m.trash_empty()} description={m.trash_empty_body()}>

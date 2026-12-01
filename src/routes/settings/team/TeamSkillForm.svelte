@@ -30,6 +30,8 @@
 		<Input name="title" required maxlength={80} class="max-w-field" bind:value={$form.title} />
 		{#if $errors.title?.includes('storage_full')}
 			<FieldError match>{m.storage_full_shared()}</FieldError>
+		{:else if $errors.title?.includes('busy')}
+			<FieldError match>{m.notes_action_busy()}</FieldError>
 		{:else if $errors.title}
 			<FieldError match>{m.skills_new_name_invalid()}</FieldError>
 		{/if}

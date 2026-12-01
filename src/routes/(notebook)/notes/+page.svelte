@@ -115,6 +115,10 @@
 		<Alert kind="error" data-testid="storage-full-alert">{m.storage_full()}</Alert>
 	{/if}
 
+	{#if form && 'template' in form && form.template === 'busy'}
+		<Alert kind="error" data-testid="busy-alert">{m.notes_action_busy()}</Alert>
+	{/if}
+
 	{#if !data.onboarding.templateUsed && data.onboarding.notes.length === 0}
 		<section class="flex flex-col gap-5" aria-labelledby="templates-title">
 			<div class="flex flex-col gap-2">

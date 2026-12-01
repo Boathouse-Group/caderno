@@ -70,6 +70,7 @@ export const actions: Actions = {
 				return fail(413, { teamError: 'too_large' });
 			if (err instanceof NoteError && err.code === 'storage_full')
 				return fail(403, { teamError: 'storage_full' });
+			if (err instanceof NoteError && err.code === 'busy') return fail(503, { teamError: 'busy' });
 			refused(err);
 		}
 		const team = await teamFor(me);

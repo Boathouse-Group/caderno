@@ -73,6 +73,8 @@ export interface ImportResult {
 	ignored: string[];
 	/** Markdown files above the note cap, left out. */
 	tooLarge: string[];
+	/** Notes not imported because another change held their turn too long: import them again. */
+	busy?: string[];
 	/** The note limit stopped the import before the end. */
 	limitReached?: boolean;
 	/** The storage cap stopped the import before the end. */
@@ -183,6 +185,7 @@ export async function importZip(
 			}
 			if (err instanceof NoteError && err.code === 'conflict') result.skipped++;
 			else if (err instanceof NoteError && err.code === 'too_large') result.tooLarge.push(relative);
+			else if (err instanceof NoteError && err.code === 'busy') (result.busy ??= []).push(relative);
 			else if (err instanceof NoteError) result.ignored.push(relative);
 			else throw err;
 		}

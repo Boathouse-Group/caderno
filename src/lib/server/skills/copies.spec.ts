@@ -5,7 +5,7 @@ import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { logger } from '#lib/server/logger.ts';
 import { operationRun } from '#lib/server/db/schema.ts';
-import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
+import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/service.ts';
 import { listTrash } from '#lib/server/notes/history.ts';
 import { returnUnchangedCopies, returnUnchangedCopiesOnce, UNCHANGED_COPIES_RUN } from './copies';
@@ -164,5 +164,26 @@ describe('returning unchanged copies to the built-in skill', () => {
 		await notes.writeNote(site, baseCopyPath('note-conventions'), copy);
 		expect(await returnUnchangedCopiesOnce([userId])).toBeNull();
 		expect((await getSkill(site, 'note-conventions')).source).toBe('own');
+	});
+
+	it('does not record the run when a copy was left because its note was busy', async () => {
+		const copy = baseCopyContent('note-conventions')!;
+		await notes.writeNote(site, baseCopyPath('note-conventions'), copy);
+		await db.delete(operationRun).where(eq(operationRun.kind, UNCHANGED_COPIES_RUN));
+		const real = notes.deleteNote;
+		const busy = vi
+			.spyOn(notes, 'deleteNote')
+			.mockRejectedValue(new NoteError('busy', 'The note is busy'));
+
+		expect(await returnUnchangedCopiesOnce([userId])).toBe(0);
+		const runs = () =>
+			db.select().from(operationRun).where(eq(operationRun.kind, UNCHANGED_COPIES_RUN));
+		expect(await runs()).toHaveLength(0);
+
+		// The next start sends the copy back and records the run.
+		busy.mockImplementation(real);
+		expect(await returnUnchangedCopiesOnce([userId])).toBe(1);
+		expect(await runs()).toHaveLength(1);
+		busy.mockRestore();
 	});
 });

@@ -37,6 +37,7 @@ export type BaseSkillSaveMessage =
 	| { kind: 'limit'; max: number }
 	| { kind: 'storage_full' }
 	| { kind: 'too_large' }
+	| { kind: 'busy' }
 	| { kind: 'conflict' };
 
 export const versionSchema = z.object({ version: z.coerce.number().int().min(1) });

@@ -52,4 +52,6 @@ export type NoteSaveMessage =
 	| { kind: 'gone' }
 	| { kind: 'too_large' }
 	| { kind: 'storage_full'; shared: boolean }
+	/** Another change of the note held its turn too long: nothing was stored. */
+	| { kind: 'busy' }
 	| { kind: 'error' };

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../../tests/helpers/users';
-import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
+import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
 import { actions } from './+page.server';
@@ -35,7 +35,23 @@ beforeEach(async () => {
 	owner = await createUser('Ana');
 });
 
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
 describe('saving from an edit form', () => {
+	it('answers a save whose turn took too long with the busy notice, and stores nothing', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Plano.md', 'o plano');
+		vi.spyOn(ws, 'writeNote').mockRejectedValue(new NoteError('busy', 'The note is busy'));
+		expect(await save('Plano.md', { content: 'o meu texto', version: '1' })).toEqual({
+			status: 503,
+			message: { kind: 'busy' }
+		});
+		vi.restoreAllMocks();
+		expect((await service.readNote(site, 'Plano.md')).content).toBe('o plano');
+	});
+
 	it('gets the conflict when another note took the path, even at the same version', async () => {
 		const site = siteScope(owner);
 		await service.writeNote(site, 'Plano.md', 'o plano');

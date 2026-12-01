@@ -95,6 +95,9 @@
 		{#if form && 'storageFull' in form && form.storageFull}
 			<Alert kind="error" data-testid="storage-full-alert">{m.storage_full()}</Alert>
 		{/if}
+		{#if form && 'busy' in form && form.busy}
+			<Alert kind="error" data-testid="busy-alert">{m.notes_action_busy()}</Alert>
+		{/if}
 		<Card>
 			<NoteHtml html={data.shown.html} data-testid="history-content" />
 		</Card>

@@ -94,7 +94,8 @@ export class NoteError extends Error {
 			| 'invalid_request'
 			| 'limit'
 			| 'storage_full'
-			| 'too_large',
+			| 'too_large'
+			| 'busy',
 		message: string,
 		readonly reason?: NoteErrorReason
 	) {

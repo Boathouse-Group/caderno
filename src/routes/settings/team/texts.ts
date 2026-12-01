@@ -40,6 +40,7 @@ export function teamErrorText(code: string | undefined | null): string | null {
 		invalid: m.team_name_invalid,
 		too_large: () => m.notes_too_large({ kb: MAX_NOTE_KB }),
 		storage_full: m.storage_full_shared,
+		busy: m.notes_action_busy,
 		limited: m.rate_limited
 	};
 	const text = code ? texts[code] : undefined;

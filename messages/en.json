@@ -2003,6 +2003,7 @@
 	"notes_action_too_long": "In that place the path gets too long. Choose a folder higher up.",
 	"notes_action_limit_shared": "The notebook this folder belongs to is full ({max} notes), so no new notes can go here.",
 	"notes_action_error": "Something went wrong. Try again.",
+	"notes_action_busy": "A note is busy with another change. Nothing was changed. Try again in a moment.",
 	"login_other_ways": "Or sign in another way:",
 	"login_provider": "Continue with {provider}",
 	"login_passkey": "Sign in with a passkey",
@@ -2104,6 +2105,16 @@
 			"match": {
 				"countPlural=one": "{count} note was left out because it has more than {kb} KB",
 				"countPlural=*": "{count} notes were left out because they have more than {kb} KB"
+			}
+		}
+	],
+	"data_import_busy": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} note was busy with another change and was not imported. Import the zip again to bring it",
+				"countPlural=*": "{count} notes were busy with another change and were not imported. Import the zip again to bring them"
 			}
 		}
 	],

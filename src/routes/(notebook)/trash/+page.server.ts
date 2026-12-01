@@ -25,6 +25,8 @@ async function withItem(request: Request, run: (id: string) => Promise<unknown>)
 	try {
 		return await run(form.data.id);
 	} catch (err) {
+		// Another change of the note held its turn too long: nothing changed, try again.
+		if (err instanceof NoteError && err.code === 'busy') return fail(503, { busy: true });
 		if (err instanceof NoteError && !(err instanceof LimitError)) error(404, 'not_found');
 		throw err;
 	}

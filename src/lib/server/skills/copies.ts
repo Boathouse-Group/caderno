@@ -17,6 +17,11 @@ export const UNCHANGED_COPIES_RUN = 'skill_copies_returned';
  * many copies went.
  */
 export async function returnUnchangedCopies(owners?: string[]): Promise<number> {
+	return (await sendCopiesBack(owners)).returned;
+}
+
+/** `returnUnchangedCopies`, and how many copies it left because their note was busy. */
+async function sendCopiesBack(owners?: string[]): Promise<{ returned: number; busy: number }> {
 	const byPath = new Map(baseSkills.map((s) => [baseCopyPath(s.name), s.name]));
 	const rows = await db
 		.select({
@@ -36,6 +41,7 @@ export async function returnUnchangedCopies(owners?: string[]): Promise<number> 
 			)
 		);
 	let returned = 0;
+	let busy = 0;
 	for (const row of rows) {
 		const name = byPath.get(row.path);
 		// The front matter the last write stored: the server parses no note here (decision 0138).
@@ -52,14 +58,16 @@ export async function returnUnchangedCopies(owners?: string[]): Promise<number> 
 			);
 		} catch (err) {
 			if (!(err instanceof NoteError)) throw err;
+			if (err.code === 'busy') busy++;
 		}
 	}
-	return returned;
+	return { returned, busy };
 }
 
 /**
  * `returnUnchangedCopies` once per installation, at start-up: a row in `operation_run` says it
- * ran. Returns null when it had already run.
+ * ran. Returns null when it had already run. A run that left a copy because its note was busy
+ * leaves no row, so the next start runs it again.
  */
 export async function returnUnchangedCopiesOnce(owners?: string[]): Promise<number | null> {
 	const [done] = await db
@@ -68,7 +76,7 @@ export async function returnUnchangedCopiesOnce(owners?: string[]): Promise<numb
 		.where(eq(operationRun.kind, UNCHANGED_COPIES_RUN))
 		.limit(1);
 	if (done) return null;
-	const returned = await returnUnchangedCopies(owners);
-	await db.insert(operationRun).values({ kind: UNCHANGED_COPIES_RUN });
+	const { returned, busy } = await sendCopiesBack(owners);
+	if (busy === 0) await db.insert(operationRun).values({ kind: UNCHANGED_COPIES_RUN });
 	return returned;
 }

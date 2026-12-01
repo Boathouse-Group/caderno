@@ -127,6 +127,16 @@
 						</ul>
 					</details>
 				{/if}
+				{#if outcome.result.busy?.length}
+					<details class="mt-2" data-testid="import-busy">
+						<summary class="cursor-pointer">
+							{m.data_import_busy({ count: outcome.result.busy.length })}
+						</summary>
+						<ul class="mt-2 list-disc pl-6 text-ink-soft">
+							{#each outcome.result.busy.slice(0, 50) as name (name)}<li>{name}</li>{/each}
+						</ul>
+					</details>
+				{/if}
 				{#if outcome.result.ignored.length > 0}
 					<details class="mt-2">
 						<summary class="cursor-pointer">

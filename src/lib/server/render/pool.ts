@@ -23,15 +23,34 @@ export class RenderBusy extends Error {
 	name = 'RenderBusy';
 }
 
-/** Whether `err` says the render did not finish (time, failure, no free worker). */
-export function isRenderError(err: unknown): boolean {
-	return err instanceof RenderTimeout || err instanceof RenderFailed || err instanceof RenderBusy;
+/** A job the pool did not finish because it closed: it says nothing about the note. */
+export class RenderClosed extends Error {
+	name = 'RenderClosed';
 }
 
 /**
- * Who waits for a job, in the order the queue serves them: a write first (what it stores
- * stays), then a page or a tool that reads a note, then a search excerpt, then the background
- * job. Jobs of the same priority wait in the order they came.
+ * A job with a `latest` key that a job of a higher version replaced before it started, or that
+ * found one of the same or a higher version waiting.
+ */
+export class RenderSuperseded extends Error {
+	name = 'RenderSuperseded';
+}
+
+/** Whether `err` says the render did not finish (time, failure, no free worker, closed…). */
+export function isRenderError(err: unknown): boolean {
+	return (
+		err instanceof RenderTimeout ||
+		err instanceof RenderFailed ||
+		err instanceof RenderBusy ||
+		err instanceof RenderClosed ||
+		err instanceof RenderSuperseded
+	);
+}
+
+/**
+ * Who waits for a job, in the order the queue serves them within one round of turns: a write
+ * first (what it stores stays), then a page or a tool that reads a note, then a search excerpt,
+ * then the background job. Jobs of the same round and priority wait in the order they came.
  */
 export const PRIORITIES = ['write', 'read', 'excerpt', 'background'] as const;
 export type Priority = (typeof PRIORITIES)[number];
@@ -42,10 +61,19 @@ export interface RunOptions {
 	/** Where it waits in the queue; `read` by default. */
 	priority?: Priority;
 	/**
-	 * The person the job is for. A person has at most one running job: their next job waits,
-	 * and other people's jobs behind it go first. No owner, no such limit.
+	 * The person the job is for, or every key it counts for (the background job's shared key
+	 * and the note's last writer). A key has at most one running job: a job waits while any of
+	 * its keys has one, and the jobs of other keys go first. Turns go round the keys (see
+	 * `RenderPool`). No owner, no such limit.
 	 */
-	owner?: string;
+	owner?: string | readonly string[];
+	/**
+	 * At most one job with this key waits in the queue: one with a higher version takes the
+	 * place of the waiting one in the line, and the waiting one fails with `RenderSuperseded`. A
+	 * job whose version is not higher than the waiting one's fails with `RenderSuperseded` at
+	 * once. A running job is not touched.
+	 */
+	latest?: { key: string; version: number };
 }
 
 export interface PoolOptions {
@@ -64,7 +92,11 @@ interface Queued {
 	timeoutMs: number;
 	/** The index of its priority in `PRIORITIES`: lower is served first. */
 	rank: number;
-	owner?: string;
+	/** The keys it counts for, each once. */
+	owners: string[];
+	/** Its place in the line: the order it came in, or the place of the job it replaced. */
+	seq: number;
+	latest?: { key: string; version: number };
 	resolve: (value: { result: unknown; ms: number }) => void;
 	reject: (err: Error) => void;
 	wait?: ReturnType<typeof setTimeout>;
@@ -83,16 +115,28 @@ interface Slot {
 }
 
 /**
- * A few workers and a queue in priority order. A job runs on a free worker with a time limit
- * that starts when the worker takes it; past the limit the worker is stopped and replaced, and
- * the job fails with `RenderTimeout`. One slow job holds one worker, so the others keep serving,
- * and a person with a job running waits for it before the next one starts. A background job
- * leaves one worker free: with one worker, it never starts.
+ * A few workers and a queue that takes turns between people. A job runs on a free worker with a
+ * time limit that starts when the worker takes it; past the limit the worker is stopped and
+ * replaced, and the job fails with `RenderTimeout`. One slow job holds one worker, so the others
+ * keep serving.
+ *
+ * A key (a person) has at most one running job; its next job waits and never holds up other
+ * keys. The queue serves in rounds: each started job puts its keys in the current round, or in
+ * the round after their last one, whichever is later, and a free worker takes the job of the
+ * earliest round, then of the highest priority, then the one that came first. So each waiting
+ * person gets one job per round, and a person who just had one goes behind everyone who waits.
+ * A job of several keys is in the latest round of any of them. A background job leaves one
+ * worker free: with one worker, it never starts.
  */
 export class RenderPool {
 	#slots: Slot[] = [];
 	#queue: Queued[] = [];
 	#nextId = 0;
+	#nextSeq = 0;
+	/** The round of the last job started. */
+	#round = 0;
+	/** The round of each key's last started job, for the keys at or past `#round`. */
+	#turns = new Map<string, number>();
 	#closed = false;
 	readonly #options: PoolOptions;
 
@@ -115,39 +159,56 @@ export class RenderPool {
 		timeoutMs: number,
 		options: RunOptions = {}
 	): Promise<{ result: RenderResult<J>; ms: number }> {
-		if (this.#closed) return Promise.reject(new RenderFailed('the render pool is closed'));
+		if (this.#closed) return Promise.reject(new RenderClosed('the render pool is closed'));
 		return new Promise((resolve, reject) => {
+			const owner = options.owner;
 			const queued: Queued = {
 				job,
 				timeoutMs,
 				rank: PRIORITIES.indexOf(options.priority ?? 'read'),
-				owner: options.owner,
+				owners:
+					owner === undefined ? [] : [...new Set(typeof owner === 'string' ? [owner] : owner)],
+				seq: this.#nextSeq++,
+				latest: options.latest,
 				resolve: resolve as Queued['resolve'],
 				reject
 			};
+			const latest = queued.latest;
+			const older =
+				latest === undefined
+					? -1
+					: this.#queue.findIndex((other) => other.latest?.key === latest.key);
+			if (latest && older !== -1) {
+				if ((this.#queue[older].latest?.version ?? 0) >= latest.version) {
+					reject(new RenderSuperseded('a newer job is waiting in its place'));
+					return;
+				}
+				const [replaced] = this.#queue.splice(older, 1);
+				clearTimeout(replaced.wait);
+				queued.seq = replaced.seq;
+				replaced.reject(new RenderSuperseded('a newer job took its place'));
+			}
 			queued.wait = setTimeout(() => {
 				const at = this.#queue.indexOf(queued);
 				if (at === -1) return;
 				this.#queue.splice(at, 1);
 				reject(new RenderBusy('no render worker was free in time'));
 			}, options.maxWaitMs ?? this.#options.maxWaitMs);
-			// Ahead of the first job of a lower priority.
-			const at = this.#queue.findIndex((other) => other.rank > queued.rank);
-			this.#queue.splice(at === -1 ? this.#queue.length : at, 0, queued);
+			this.#queue.push(queued);
 			this.#fill();
 			this.#dispatch();
 		});
 	}
 
-	/** Stops every worker; jobs still waiting fail. */
+	/** Stops every worker; running and waiting jobs fail with `RenderClosed`. */
 	async close(): Promise<void> {
 		this.#closed = true;
 		for (const queued of this.#queue.splice(0)) {
 			clearTimeout(queued.wait);
-			queued.reject(new RenderFailed('the render pool is closed'));
+			queued.reject(new RenderClosed('the render pool is closed'));
 		}
 		const slots = this.#slots.splice(0);
-		for (const slot of slots) this.#finish(slot, new RenderFailed('the render pool is closed'));
+		for (const slot of slots) this.#finish(slot, new RenderClosed('the render pool is closed'));
 		await Promise.all(slots.map((slot) => slot.worker.terminate()));
 	}
 
@@ -215,27 +276,62 @@ export class RenderPool {
 		if (this.#queue.length > 0) this.#fill();
 	}
 
+	/** The round `owners` would start a job in now. */
+	#roundOf(owners: string[]): number {
+		let round = this.#round;
+		for (const key of owners) {
+			const last = this.#turns.get(key);
+			if (last !== undefined && last + 1 > round) round = last + 1;
+		}
+		return round;
+	}
+
 	/**
-	 * The first queued job `slot` may start, or -1: its owner has no job running, and a job of
-	 * the background starts only while another worker is idle, so it never takes the last free
-	 * one from the people who wait.
+	 * The queued job `slot` starts next, or -1: of the jobs none of whose keys has a job running,
+	 * the one of the earliest round, then of the highest priority, then the first to come. A job
+	 * of the background starts only while another worker is idle, so it never takes the last
+	 * free one from the people who wait.
 	 */
-	#next(slot: Slot): number {
-		const busy = new Set(this.#slots.map((s) => s.running?.owner));
+	#next(slot: Slot): { at: number; round: number } {
+		const busy = new Set(this.#slots.flatMap((s) => s.running?.owners ?? []));
 		const spare = this.#slots.some((s) => s !== slot && s.ready && !s.running);
 		const background = PRIORITIES.indexOf('background');
-		return this.#queue.findIndex(
-			(q) => (q.owner === undefined || !busy.has(q.owner)) && (q.rank !== background || spare)
-		);
+		let best = { at: -1, round: 0 };
+		for (const [at, q] of this.#queue.entries()) {
+			if (q.owners.some((key) => busy.has(key))) continue;
+			if (q.rank === background && !spare) continue;
+			const round = this.#roundOf(q.owners);
+			const current = best.at === -1 ? undefined : this.#queue[best.at];
+			if (
+				!current ||
+				round < best.round ||
+				(round === best.round &&
+					(q.rank < current.rank || (q.rank === current.rank && q.seq < current.seq)))
+			) {
+				best = { at, round };
+			}
+		}
+		return best;
+	}
+
+	/** Puts the keys of a job that starts in `round`, and forgets the keys left behind. */
+	#take(owners: string[], round: number): void {
+		if (round > this.#round) {
+			this.#round = round;
+			// A key whose last round is behind the current one starts in the current one anyway.
+			for (const [key, last] of this.#turns) if (last < round) this.#turns.delete(key);
+		}
+		for (const key of owners) this.#turns.set(key, round);
 	}
 
 	#dispatch(): void {
 		for (const slot of this.#slots) {
 			if (!slot.ready || slot.running) continue;
-			const at = this.#next(slot);
+			const { at, round } = this.#next(slot);
 			if (at === -1) return;
 			const queued = this.#queue.splice(at, 1)[0];
 			clearTimeout(queued.wait);
+			this.#take(queued.owners, round);
 			const id = ++this.#nextId;
 			const running: Running = {
 				...queued,

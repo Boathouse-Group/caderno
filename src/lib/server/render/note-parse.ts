@@ -6,15 +6,15 @@ import {
 import { logger } from '#lib/server/logger.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
 import { noteLogId, plainNoteHtml, renderInWorker, workerPool } from './note-render.ts';
-import { isRenderError, type Priority } from './pool.ts';
+import { isRenderError, RenderSuperseded, type Priority } from './pool.ts';
 
 /**
  * Notes are parsed in worker threads too (decision 0138): the parse that reads a note's front
  * matter, title, tags, links and headings, and the plain text of a search excerpt. micromark
  * and the YAML parser take seconds on some notes of 250 KB, and a note anyone can write must
  * never hold up the server for other people. Parses share the render's workers
- * (`workerPool`); the queue serves writes first, then reads, then search excerpts, then the
- * background job.
+ * (`workerPool`); the queue takes turns between people, and within a round serves writes
+ * first, then reads, then search excerpts, then the background job (`RenderPool`).
  */
 export const parseLimits = {
 	/** Worker time per parse; past it, or when it throws, the caller does without it. */
@@ -40,11 +40,18 @@ export interface ParseOptions {
 	timeLimitMs?: number;
 	/** No log line when the parse is cut: the caller writes its own. */
 	quiet?: boolean;
-	/** The person the parse is for: one running job per person (`RunOptions`). */
-	owner?: string;
+	/** The person the parse is for, or every key it counts for (`RunOptions.owner`). */
+	owner?: string | readonly string[];
+	/** One queued parse per key: one of a higher version replaces it (`RunOptions.latest`). */
+	latest?: { key: string; version: number };
+	/** How long the parse waits for a free worker; by priority (`maxWaitMs`) by default. */
+	maxWaitMs?: number;
 }
 
-/** A parse's result, or why it was cut: the error's name (`RenderTimeout`, `RenderBusy`…). */
+/**
+ * A parse's result, or why it was cut: the error's name (`RenderTimeout`, `RenderBusy`,
+ * `RenderClosed`, `RenderSuperseded`…).
+ */
 export type Parsed<T> = { result: T } | { cut: string };
 
 async function parse<J extends RenderJob>(
@@ -57,13 +64,19 @@ async function parse<J extends RenderJob>(
 			job,
 			options.timeLimitMs ??
 				(priority === 'excerpt' ? parseLimits.excerptTimeLimitMs : parseLimits.timeLimitMs),
-			{ priority, maxWaitMs: parseLimits.maxWaitMs[priority], owner: options.owner }
+			{
+				priority,
+				maxWaitMs: options.maxWaitMs ?? parseLimits.maxWaitMs[priority],
+				owner: options.owner,
+				latest: options.latest
+			}
 		);
 		return { result };
 	} catch (err) {
 		if (!isRenderError(err)) throw err;
 		const reason = (err as Error).name;
-		if (!options.quiet) {
+		// A newer parse of the same note took its place: nothing was cut.
+		if (!options.quiet && !(err instanceof RenderSuperseded)) {
 			logger.warn({ note: options.logId, reason, job: job.kind }, 'note parse cut');
 		}
 		return { cut: reason };

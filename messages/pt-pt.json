@@ -2003,6 +2003,7 @@
 	"notes_action_too_long": "Nesse sítio o caminho fica demasiado longo. Escolhe uma pasta mais acima.",
 	"notes_action_limit_shared": "O caderno onde esta pasta está já está cheio ({max} notas). Não dá para criar notas novas aqui.",
 	"notes_action_error": "Algo correu mal. Tenta outra vez.",
+	"notes_action_busy": "Uma nota está ocupada com outra alteração. Nada foi alterado. Tenta outra vez daqui a pouco.",
 	"login_other_ways": "Ou entra de outra forma:",
 	"login_provider": "Continuar com {provider}",
 	"login_passkey": "Entrar com uma chave de acesso",
@@ -2104,6 +2105,16 @@
 			"match": {
 				"countPlural=one": "{count} nota ficou de fora porque tem mais de {kb} KB",
 				"countPlural=*": "{count} notas ficaram de fora porque têm mais de {kb} KB"
+			}
+		}
+	],
+	"data_import_busy": [
+		{
+			"declarations": ["input count", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "{count} nota estava ocupada com outra alteração e não foi importada. Importa o zip outra vez para a trazeres",
+				"countPlural=*": "{count} notas estavam ocupadas com outra alteração e não foram importadas. Importa o zip outra vez para as trazeres"
 			}
 		}
 	],

@@ -531,6 +531,8 @@
 				<Alert kind="error" data-testid="storage-full-alert">
 					{$message.shared ? m.storage_full_shared() : m.storage_full()}
 				</Alert>
+			{:else if $message?.kind === 'busy'}
+				<Alert kind="error">{m.notes_action_busy()}</Alert>
 			{:else if $message?.kind === 'error'}
 				<Alert kind="error">{m.notes_save_error()}</Alert>
 			{/if}

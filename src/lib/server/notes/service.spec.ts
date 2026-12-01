@@ -8,9 +8,10 @@ import { note } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { parseLimits } from '#lib/server/render/note-parse.ts';
 import { workerPool } from '#lib/server/render/note-render.ts';
-import { RenderBusy } from '#lib/server/render/pool.ts';
+import { RenderBusy, RenderClosed, RenderTimeout } from '#lib/server/render/pool.ts';
 import { parseRestored, restoreVersion } from './history';
 import {
+	countCutParse,
 	REPARSE_BACKOFF_MS,
 	REPARSE_MAX_ATTEMPTS,
 	REPARSE_MAX_BACKOFF_MS,
@@ -19,6 +20,7 @@ import {
 } from './reparse';
 import { NoteError, siteScope, type Scope } from './scope';
 import * as notes from './service';
+import { TURN_WAIT_MS } from './turns';
 
 let userId: string;
 let site: Scope;
@@ -188,6 +190,57 @@ describe('edit_note', () => {
 			notes.editNote(agent(), 'e.md', { operation: 'append', content: 'y', expectedVersion: 1 }),
 			'conflict'
 		);
+	});
+});
+
+describe('the parse of a section edit, inside its turn', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	/** The version of the note moves on while its headings are parsed, as another process would. */
+	function changeWhileParsing(onParse: () => void = () => undefined) {
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		const waits: (number | undefined)[] = [];
+		let changed = false;
+		const run = vi
+			.spyOn(pool, 'run')
+			.mockImplementation(async (...args: Parameters<typeof real>) => {
+				const [job, , options] = args;
+				if (job.kind === 'analyze') waits.push(options?.maxWaitMs);
+				if (!changed) {
+					changed = true;
+					await db
+						.update(note)
+						.set({ version: sql`${note.version} + 1` })
+						.where(and(eq(note.ownerId, userId), eq(note.path, 'Sec.md')));
+					onParse();
+				}
+				return real(...args);
+			});
+		return { waits, run };
+	}
+
+	it('waits for a worker as long as a write for the first parse, and as long as a page view for a retry', async () => {
+		await notes.writeNote(site, 'Sec.md', '# A\n\ntext\n');
+		const { waits } = changeWhileParsing();
+		await notes.editNote(site, 'Sec.md', { operation: 'append', section: 'A', content: 'x' });
+		expect(waits.slice(0, 2)).toEqual([parseLimits.maxWaitMs.write, parseLimits.maxWaitMs.read]);
+	});
+
+	it('starts no retry when the turn has used the time of one more parse', async () => {
+		await notes.writeNote(site, 'Sec.md', '# A\n\ntext\n');
+		// The clock jumps by the turn's wait once the first parse is done.
+		let late = false;
+		const clock = performance.now.bind(performance);
+		vi.spyOn(performance, 'now').mockImplementation(() => clock() + (late ? TURN_WAIT_MS : 0));
+		const { waits } = changeWhileParsing(() => (late = true));
+		await expectNoteError(
+			notes.editNote(site, 'Sec.md', { operation: 'append', section: 'A', content: 'x' }),
+			'conflict'
+		);
+		expect(waits).toHaveLength(1);
 	});
 });
 
@@ -663,19 +716,38 @@ describe('pending metadata (decision 0138)', () => {
 			{ timeout: 3500, interval: 100 }
 		);
 		await Promise.all(writes);
-		// Their texts are stored; their parses were cut (time, or no turn in time), now pending.
+		// Their texts are stored; their parses were cut (time, or no turn in time), now pending. A
+		// parse cut by time counts as the note's first try; one that found no worker counts none.
 		for (let i = 0; i < 4; i++) {
-			expect(await stored(`Hostile ${i}.md`)).toMatchObject({ content: hostile, pending: true });
+			const path = `Hostile ${i}.md`;
+			const id = await idOf(path);
+			await vi.waitFor(
+				async () => {
+					const cut = warn.mock.calls.find(
+						([fields, line]) =>
+							line === 'note parse cut' && (fields as { note?: string }).note === id
+					);
+					expect(cut).toBeDefined();
+					const tries = (cut?.[0] as { reason: string }).reason === 'RenderBusy' ? 0 : 1;
+					expect(await stored(path)).toMatchObject({
+						content: hostile,
+						pending: true,
+						attempts: tries
+					});
+				},
+				{ timeout: 20_000, interval: 100 }
+			);
 		}
 
-		const now = new Date();
+		const now = new Date(Date.now() + REPARSE_BACKOFF_MS + 60_000);
 		expect(await reparsePendingNotes(now, { budgetMs: 60_000 })).toEqual({ parsed: 0, cut: 4 });
 		// A note cut again stays pending, waits, and one log line names it by its id.
 		const hostileId = await idOf('Hostile 0.md');
-		const retryAt = new Date(now.getTime() + REPARSE_BACKOFF_MS);
-		expect(await stored('Hostile 0.md')).toMatchObject({ pending: true, attempts: 1, retryAt });
+		const { attempts } = await stored('Hostile 0.md');
+		const retryAt = new Date(now.getTime() + reparseBackoffMs(attempts));
+		expect(await stored('Hostile 0.md')).toMatchObject({ pending: true, retryAt });
 		expect(warn).toHaveBeenCalledWith(
-			{ note: hostileId, reason: 'RenderTimeout', attempts: 1, retryAt: retryAt.toISOString() },
+			{ note: hostileId, reason: 'RenderTimeout', attempts, retryAt: retryAt.toISOString() },
 			'note metadata still pending'
 		);
 		expect(JSON.stringify(warn.mock.calls)).not.toContain('Hostile');
@@ -705,12 +777,20 @@ describe('pending metadata (decision 0138)', () => {
 		expect(await stored('B.md', otherId)).toMatchObject({ tags: ['b'], pending: false });
 	}, 30_000);
 
-	it('stops after 5 cut parses, and tries again after the next write', async () => {
+	it('stops after 5 cut parses, and tries again after the next write, whose cut parse is a try', async () => {
 		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		// Quotes nested this deep overflow the call stack of the parse in its worker.
 		const deep = `${'>'.repeat(20_000)} x`;
 		await notes.writeNote(site, 'Deep.md', deep);
-		await markPending('Deep.md', userId, { metaAttempts: REPARSE_MAX_ATTEMPTS - 1 });
+		// The write's own parse is cut: its first try.
+		await vi.waitFor(async () => expect(await stored('Deep.md')).toMatchObject({ attempts: 1 }), {
+			timeout: 20_000,
+			interval: 100
+		});
+		await markPending('Deep.md', userId, {
+			metaAttempts: REPARSE_MAX_ATTEMPTS - 1,
+			metaRetryAt: null
+		});
 		const now = new Date();
 		expect(await reparsePendingNotes(now)).toEqual({ parsed: 0, cut: 1 });
 		expect(await stored('Deep.md')).toMatchObject({
@@ -724,10 +804,22 @@ describe('pending metadata (decision 0138)', () => {
 		);
 		const later = new Date(now.getTime() + REPARSE_MAX_BACKOFF_MS * 2);
 		expect(await reparsePendingNotes(later)).toEqual({ parsed: 0, cut: 0 });
-		// A write starts the count again.
+		// A write starts the count again, and its own parse, cut, is the first try: the job waits
+		// the first back-off before it parses the note again, so a write costs one parse.
+		const run = vi.spyOn(workerPool(), 'run');
+		const edited = new Date();
 		await notes.editNote(site, 'Deep.md', { operation: 'append', content: '\nmore' });
-		expect(await stored('Deep.md')).toMatchObject({ pending: true, attempts: 0 });
+		await vi.waitFor(
+			async () => expect(await stored('Deep.md')).toMatchObject({ pending: true, attempts: 1 }),
+			{ timeout: 20_000, interval: 100 }
+		);
+		const retryAt = (await stored('Deep.md')).retryAt?.getTime() ?? 0;
+		expect(retryAt).toBeGreaterThanOrEqual(edited.getTime() + REPARSE_BACKOFF_MS);
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 0, cut: 0 });
+		expect(run).toHaveBeenCalledTimes(1);
+		run.mockRestore();
 		expect(await reparsePendingNotes(later)).toEqual({ parsed: 0, cut: 1 });
+		expect(await stored('Deep.md')).toMatchObject({ pending: true, attempts: 2 });
 		await notes.writeNote(site, 'Deep.md', '# Fine #ok');
 		expect(await stored('Deep.md')).toMatchObject({ tags: ['ok'], pending: false, attempts: 0 });
 	}, 30_000);
@@ -747,16 +839,21 @@ describe('pending metadata (decision 0138)', () => {
 		await notes.writeNote(site, 'Linker.md', 'See [[Old/Target]] #a');
 		await notes.writeNote(site, 'Plain.md', 'Also [[Old/Target]]');
 		await notes.writeNote(site, 'Front.md', '---\nup: "[[Old/Target]]"\n---\n[[Old/Target]] #f');
-		await markPending('Linker.md');
+		// A pending note the job has tried 3 times already, due again.
+		const retryAt = new Date(Date.now() - 60_000);
+		await markPending('Linker.md', userId, { metaAttempts: 3, metaRetryAt: retryAt });
 		const run = vi.spyOn(workerPool(), 'run');
 		const moved = await notes.moveNote(site, 'Old/Target.md', 'New/Target.md');
 		expect(run).not.toHaveBeenCalled();
 		expect(moved.updatedLinks.sort()).toEqual(['Front.md', 'Linker.md', 'Plain.md']);
-		// A pending note stays pending, with the links of its new text.
+		// A pending note stays pending, with the links of its new text, and keeps its tries: a
+		// link rewrite does not change how slow the note is to parse.
 		expect(await stored('Linker.md')).toMatchObject({
 			content: 'See [[New/Target]] #a',
 			links: ['New/Target'],
-			pending: true
+			pending: true,
+			attempts: 3,
+			retryAt
 		});
 		// A rewrite in the body keeps the stored metadata, with the links rewritten: not pending.
 		expect(await stored('Plain.md')).toMatchObject({ links: ['New/Target'], pending: false });
@@ -846,6 +943,151 @@ describe('pending metadata (decision 0138)', () => {
 		});
 		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
 		expect(await stored('Table.md')).toMatchObject({ links: ['New'], pending: false });
+	});
+
+	it('counts no try when the pool closes or has no free worker, at a write or in the job', async () => {
+		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		const run = vi
+			.spyOn(workerPool(), 'run')
+			.mockRejectedValue(new RenderClosed('the render pool is closed'));
+		await notes.writeNote(site, 'Closed.md', '#c');
+		const untried = { pending: true, attempts: 0, retryAt: null };
+		expect(await stored('Closed.md')).toMatchObject(untried);
+		// The pass ends at the closed pool, and the note is due at the next one.
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 0, cut: 0 });
+		expect(await stored('Closed.md')).toMatchObject(untried);
+		run.mockRejectedValue(new RenderBusy('busy'));
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 0, cut: 0 });
+		expect(await stored('Closed.md')).toMatchObject(untried);
+		run.mockRestore();
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		expect(await stored('Closed.md')).toMatchObject({ tags: ['c'], pending: false });
+	});
+
+	it('starts each pass with the owner after the one the last pass served', async () => {
+		const otherId = await createUser();
+		for (const name of ['A', 'B']) {
+			await notes.writeNote(site, `Mine ${name}.md`, '#m');
+			await notes.writeNote(siteScope(otherId), `Theirs ${name}.md`, '#t');
+		}
+		await markPending('Mine A.md');
+		await markPending('Mine B.md');
+		await markPending('Theirs A.md', otherId);
+		await markPending('Theirs B.md', otherId);
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		// The budget of a pass runs out after its first parse: the clock jumps when it ends.
+		let late = false;
+		const clock = performance.now.bind(performance);
+		vi.spyOn(performance, 'now').mockImplementation(() => clock() + (late ? 1e6 : 0));
+		vi.spyOn(pool, 'run').mockImplementation(async (...args: Parameters<typeof real>) => {
+			const ran = await real(...args);
+			late = true;
+			return ran;
+		});
+		const parsedOf = async (prefix: string, owner: string) => {
+			const rows = [await stored(`${prefix} A.md`, owner), await stored(`${prefix} B.md`, owner)];
+			return rows.filter((row) => !row.pending).length;
+		};
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		late = false;
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		// Each owner got one parse: the second pass did not start with the first one's owner.
+		expect([await parsedOf('Mine', userId), await parsedOf('Theirs', otherId)]).toEqual([1, 1]);
+	});
+
+	it('serves every owner before it serves one twice, when a turn takes fewer owners than wait', async () => {
+		const ids = [userId, await createUser(), await createUser()];
+		for (const id of ids) {
+			for (const name of ['One', 'Two']) {
+				await notes.writeNote(siteScope(id), `${name}.md`, '#t');
+				await markPending(`${name}.md`, id);
+			}
+		}
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		const order: string[] = [];
+		vi.spyOn(pool, 'run').mockImplementation((...args: Parameters<typeof real>) => {
+			if (args[0].kind === 'analyze') order.push(args[0].path);
+			return real(...args);
+		});
+		expect(await reparsePendingNotes(new Date(), { ownersPerTurn: 2 })).toEqual({
+			parsed: 6,
+			cut: 0
+		});
+		// The first note of each owner comes before the second note of any.
+		expect(order.slice(0, 3)).toEqual(['One.md', 'One.md', 'One.md']);
+	});
+
+	it("queues the parse of a write under the note's key with the version it stored", async () => {
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		const latest: unknown[] = [];
+		vi.spyOn(pool, 'run').mockImplementation((...args: Parameters<typeof real>) => {
+			if (args[0].kind === 'analyze') latest.push(args[2]?.latest);
+			return real(...args);
+		});
+		await notes.writeNote(site, 'Versions.md', '#one');
+		await notes.writeNote(site, 'Versions.md', '#two');
+		const key = `note:${await idOf('Versions.md')}`;
+		expect(latest).toEqual([
+			{ key, version: 1 },
+			{ key, version: 2 }
+		]);
+	});
+
+	it('counts no cut for a note that changed while its parse was cut', async () => {
+		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await notes.writeNote(site, 'Moved.md', '#m');
+		await markPending('Moved.md');
+		vi.spyOn(workerPool(), 'run').mockImplementation(async () => {
+			await db
+				.update(note)
+				.set({ version: sql`${note.version} + 1` })
+				.where(and(eq(note.ownerId, userId), eq(note.path, 'Moved.md')));
+			throw new RenderTimeout('too slow');
+		});
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 0, cut: 0 });
+		expect(await stored('Moved.md')).toMatchObject({ pending: true, attempts: 0 });
+	});
+
+	it("parses another owner's note on the next pass when one owner's parse finds no free worker", async () => {
+		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		// Three owners by order of id: the first one only sets where the job stands.
+		const ids = [userId, await createUser(), await createUser()].sort();
+		const [first, busyOwner, other] = ids;
+		await notes.writeNote(siteScope(first), 'First.md', '#f');
+		await notes.writeNote(siteScope(busyOwner), 'Busy.md', '#b');
+		await notes.writeNote(siteScope(other), 'Other.md', '#o');
+		await markPending('First.md', first);
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		await markPending('Busy.md', busyOwner);
+		await markPending('Other.md', other);
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		// The key of the busy owner is taken: their parse never finds a free worker.
+		vi.spyOn(pool, 'run').mockImplementation((...args: Parameters<typeof real>) => {
+			const [job] = args;
+			return job.kind === 'analyze' && job.path === 'Busy.md'
+				? Promise.reject(new RenderBusy('busy'))
+				: real(...args);
+		});
+		// The pass ends at the busy owner, and the next one starts with the owner after them.
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 0, cut: 0 });
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		expect(await stored('Other.md', other)).toMatchObject({ tags: ['o'], pending: false });
+		expect(await stored('Busy.md', busyOwner)).toMatchObject({ pending: true, attempts: 0 });
+	});
+
+	it('counts two cut parses of one version as two tries', async () => {
+		await notes.writeNote(site, 'Race.md', '#r');
+		await markPending('Race.md');
+		const [row] = await db
+			.select({ id: note.id, version: note.version })
+			.from(note)
+			.where(and(eq(note.ownerId, userId), eq(note.path, 'Race.md')));
+		await Promise.all([countCutParse(row), countCutParse(row)]);
+		expect(await stored('Race.md')).toMatchObject({ pending: true, attempts: 2 });
 	});
 
 	it('answers a write after about 2 s when the workers are busy, and parses it after', async () => {

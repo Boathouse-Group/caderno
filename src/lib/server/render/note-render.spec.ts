@@ -10,7 +10,55 @@ import {
 	RenderBudget,
 	renderInWorker
 } from './note-render';
-import { RenderBusy, RenderFailed, RenderPool, RenderTimeout, type Priority } from './pool';
+import type { RenderJob } from './jobs';
+import {
+	RenderBusy,
+	RenderClosed,
+	RenderFailed,
+	RenderPool,
+	RenderSuperseded,
+	RenderTimeout,
+	type Priority,
+	type RunOptions
+} from './pool';
+
+/** The test worker whose jobs wait for the test to open their gates (`gate-worker.ts`). */
+const GATE_WORKER = new URL('../../../../tests/helpers/gate-worker.ts', import.meta.url);
+
+/**
+ * `count` jobs for the gate worker. `started` gives the jobs that started, in order; `open`
+ * lets a job end, or run straight through when it has not started yet.
+ */
+function gates(count: number) {
+	const state = new Int32Array(new SharedArrayBuffer(4 * count));
+	const order = new Int32Array(new SharedArrayBuffer(4 * (count + 1)));
+	return {
+		job: (index: number) => ({ kind: 'gate', index, state, order }) as unknown as RenderJob,
+		started: () => Array.from(order.subarray(1, 1 + Atomics.load(order, 0))),
+		open(...indexes: number[]) {
+			for (const i of indexes) {
+				Atomics.store(state, i, 2);
+				Atomics.notify(state, i);
+			}
+		}
+	};
+}
+
+/** A pool of `size` gate workers, with waits and time limits no test reaches. */
+function gatePool(size: number) {
+	const pool = new RenderPool({ size, resourceLimits: {}, maxWaitMs: 120_000, file: GATE_WORKER });
+	const g = gates(64);
+	const run = (index: number, options: RunOptions = {}) => pool.run(g.job(index), 120_000, options);
+	/** Waits until `count` jobs have started, and gives them in order. */
+	const startedUpTo = async (count: number) => {
+		await vi.waitFor(() => expect(g.started().length).toBeGreaterThanOrEqual(count), {
+			timeout: 20_000,
+			interval: 5
+		});
+		return g.started();
+	};
+	return { pool, g, run, startedUpTo };
+}
 
 /**
  * A note no render finishes in time: 250 KB of HTML comments that never close, which micromark
@@ -262,6 +310,156 @@ describe('the render pool', () => {
 			await pool.close();
 		}
 	});
+
+	it("never makes another person's page wait behind one person's flood of slow jobs", async () => {
+		const { pool, g, run, startedUpTo } = gatePool(2);
+		try {
+			const A = 'person A';
+			// A floods the pool: a slow note open in 6 tabs, 4 writes of it, and the background
+			// parse of A's note, which counts for the job's shared key and for A.
+			const flood = [
+				...[0, 1, 2, 3, 4, 5].map((i) => run(i, { owner: A })),
+				...[6, 7, 8, 9].map((i) => run(i, { owner: A, priority: 'write' })),
+				run(10, { owner: ['\0background', A], priority: 'background' })
+			];
+			// A's first write holds one worker, and nothing else of A's starts beside it.
+			expect(await startedUpTo(1)).toEqual([6]);
+			// Another person's page takes the other worker at once.
+			const c = run(20, { owner: 'person C' });
+			expect(await startedUpTo(2)).toEqual([6, 20]);
+			// Both workers busy: B's page starts on the next worker that is free, ahead of A's
+			// next jobs, although they came first and some are writes.
+			const b = run(21, { owner: 'person B' });
+			g.open(6);
+			expect(await startedUpTo(3)).toEqual([6, 20, 21]);
+			// C's page ends: A's next job takes that worker, and the background parse of A's note
+			// does not start beside it.
+			g.open(20);
+			expect(await startedUpTo(4)).toEqual([6, 20, 21, 7]);
+			// B's page ends, and B opens another: it starts at once, beside A's job.
+			g.open(21);
+			const b2 = run(22, { owner: 'person B' });
+			expect(await startedUpTo(5)).toEqual([6, 20, 21, 7, 22]);
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await Promise.all([...flood, c, b, b2]);
+			// A's jobs ran one at a time, writes first, and the background parse last.
+			expect(g.started()).toEqual([6, 20, 21, 7, 22, 8, 9, 0, 1, 2, 3, 4, 5, 10]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 60_000);
+
+	it("starts no job of the writer while the background parse of the writer's note runs", async () => {
+		const { pool, g, run, startedUpTo } = gatePool(2);
+		try {
+			// The background job's parse counts for its shared key and for the note's last writer.
+			const bg = run(0, { owner: ['\0background', 'A'], priority: 'background' });
+			expect(await startedUpTo(1)).toEqual([0]);
+			const a = run(1, { owner: 'A', priority: 'write' });
+			const b = run(2, { owner: 'B' });
+			// Another person's job starts on the free worker; the writer's job keeps waiting.
+			expect(await startedUpTo(2)).toEqual([0, 2]);
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			expect(g.started()).toEqual([0, 2]);
+			// The writer's job starts once the parse of their note ends.
+			g.open(0, 2);
+			expect(await startedUpTo(3)).toEqual([0, 2, 1]);
+			g.open(1);
+			await Promise.all([bg, a, b]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 30_000);
+
+	it('takes turns between people: one job of each waiting person per round', async () => {
+		const { pool, g, run, startedUpTo } = gatePool(1);
+		try {
+			const first = run(0, { owner: 'Z' });
+			expect(await startedUpTo(1)).toEqual([0]);
+			const jobs = [
+				run(1, { owner: 'A' }),
+				run(2, { owner: 'A' }),
+				run(3, { owner: 'A' }),
+				run(4, { owner: 'B' }),
+				run(5, { owner: 'B', priority: 'write' }),
+				run(6, { owner: 'C' })
+			];
+			g.open(...Array.from({ length: 7 }, (_, i) => i));
+			await Promise.all([first, ...jobs]);
+			// Round one: B's write first, then A and C in the order they came. Round two: A, B.
+			// Round three: A.
+			expect(g.started()).toEqual([0, 5, 1, 6, 2, 4, 3]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 60_000);
+
+	it('keeps one waiting job per latest key: a newer one takes its place in the line', async () => {
+		const { pool, g, run, startedUpTo } = gatePool(1);
+		try {
+			const busy = run(0, { owner: 'Z' });
+			await startedUpTo(1);
+			const write = (index: number, owner: string, version?: number) =>
+				run(index, {
+					owner,
+					priority: 'write',
+					latest: version === undefined ? undefined : { key: 'note:1', version }
+				});
+			const first = write(1, 'A', 1);
+			const other = write(2, 'B');
+			const second = write(3, 'A', 2);
+			const third = write(4, 'A', 3);
+			await expect(first).rejects.toBeInstanceOf(RenderSuperseded);
+			await expect(second).rejects.toBeInstanceOf(RenderSuperseded);
+			g.open(0, 2, 4);
+			await Promise.all([busy, other, third]);
+			expect(g.started()).toEqual([0, 4, 2]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 60_000);
+
+	it('keeps the waiting job of a higher version when an older one comes later', async () => {
+		const { pool, g, run, startedUpTo } = gatePool(1);
+		try {
+			const busy = run(0, { owner: 'Z' });
+			await startedUpTo(1);
+			const write = (index: number, version: number) =>
+				run(index, { owner: 'A', priority: 'write', latest: { key: 'note:1', version } });
+			const newer = write(1, 5);
+			// An older version, or the same one, gives way at once and takes no place in the line.
+			await expect(write(2, 4)).rejects.toBeInstanceOf(RenderSuperseded);
+			await expect(write(3, 5)).rejects.toBeInstanceOf(RenderSuperseded);
+			g.open(0, 1);
+			await Promise.all([busy, newer]);
+			expect(g.started()).toEqual([0, 1]);
+		} finally {
+			g.open(...Array.from({ length: 64 }, (_, i) => i));
+			await pool.close();
+		}
+	}, 60_000);
+
+	it('fails its running and waiting jobs with RenderClosed when it closes', async () => {
+		const { pool, g, run, startedUpTo } = gatePool(1);
+		const failure = (p: Promise<unknown>) =>
+			p.then(
+				() => null,
+				(err: unknown) => err
+			);
+		const running = failure(run(0, { owner: 'A' }));
+		await startedUpTo(1);
+		const waiting = failure(run(1, { owner: 'B' }));
+		const closing = pool.close();
+		g.open(0, 1);
+		await closing;
+		expect(await running).toBeInstanceOf(RenderClosed);
+		expect(await waiting).toBeInstanceOf(RenderClosed);
+		await expect(run(2)).rejects.toBeInstanceOf(RenderClosed);
+	}, 30_000);
 
 	it('fails a job whose worker cannot start, and the jobs waiting with it', async () => {
 		const pool = new RenderPool({

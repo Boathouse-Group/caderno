@@ -44,6 +44,8 @@
 		<Alert kind="error" data-testid="storage-full-alert">{m.storage_full()}</Alert>
 	{:else if $message?.kind === 'too_large'}
 		<Alert kind="error">{m.notes_too_large({ kb: MAX_NOTE_KB })}</Alert>
+	{:else if $message?.kind === 'busy'}
+		<Alert kind="error">{m.notes_action_busy()}</Alert>
 	{:else if $message?.kind === 'conflict'}
 		<Alert kind="error" title={m.notes_conflict_title()}>
 			{m.notes_conflict_body()}

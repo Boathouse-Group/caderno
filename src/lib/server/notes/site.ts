@@ -65,6 +65,8 @@ export function actionError(err: unknown, shared: boolean): NoteActionError | nu
 			return { code: err.reason === 'across' ? 'across' : 'same' };
 		case 'too_large':
 			return { code: 'too_large' };
+		case 'busy':
+			return { code: 'busy' };
 		case 'storage_full':
 			return { code: shared ? 'storage_full_shared' : 'storage_full' };
 		default:
@@ -83,9 +85,11 @@ export function siteFailure(
 		const status =
 			error.code === 'not_found'
 				? 404
-				: error.code.startsWith('limit') || error.code.startsWith('storage')
-					? 403
-					: 400;
+				: error.code === 'busy'
+					? 503
+					: error.code.startsWith('limit') || error.code.startsWith('storage')
+						? 403
+						: 400;
 		return fail(status, { error });
 	}
 	logger.error({ err, path }, `${what} from the site failed`);

@@ -268,6 +268,7 @@ export const actions: Actions = {
 			await restoreTeamTrash(me.id, form.data.id);
 		} catch (err) {
 			if (err instanceof LimitError) return fail(403, { teamError: 'limit' });
+			if (err instanceof NoteError && err.code === 'busy') return fail(503, { teamError: 'busy' });
 			if (err instanceof NoteError) return fail(404, { teamError: 'not_found' });
 			return refused(err);
 		}
@@ -327,7 +328,9 @@ export const actions: Actions = {
 				{ expectedVersion: 0 }
 			);
 		} catch (err) {
-			if (err instanceof NoteError) return setError(form, 'title', err.code);
+			if (err instanceof NoteError) {
+				return setError(form, 'title', err.code, err.code === 'busy' ? { status: 503 } : undefined);
+			}
 			throw err;
 		}
 		redirect(303, noteHref(path));

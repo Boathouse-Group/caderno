@@ -51,6 +51,9 @@ export const actions: Actions = {
 			if (err instanceof NoteError && err.code === 'storage_full') {
 				return fail(403, { form, storageFull: true });
 			}
+			if (err instanceof NoteError && err.code === 'busy') {
+				return fail(503, { form, busy: true });
+			}
 			throw err;
 		}
 		redirect(303, noteHref(params.path));

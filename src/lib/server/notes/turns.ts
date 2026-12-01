@@ -9,8 +9,24 @@
  * for a turn while it holds row locks could wait for a turn whose holder waits for those locks.
  */
 
+import { logger } from '#lib/server/logger.ts';
+import { NoteError } from './scope';
+
 /** The end of the last turn of each key, while one is under way. */
 const chains = new Map<string, Promise<void>>();
+
+/**
+ * How long a change waits for the earlier turns of its notes. Past it the change fails with
+ * `busy` and changes nothing; the turns after it still wait for the ones before it. A section
+ * edit parses the headings inside its turn, and it keeps that parse work within this wait: the
+ * first parse waits for a worker at most the write wait, a retry at most the read wait, and no
+ * parse starts that could end after the wait (`parseLimits`, `editSection` in `service.ts`).
+ */
+export const TURN_WAIT_MS = 60_000;
+
+/** What a change that waited too long for its turn answers. */
+export const TURN_BUSY_MESSAGE =
+	'The note is busy with another change. Nothing was changed. Try again in a moment.';
 
 /** The key of a note's turn. */
 export function noteKey(id: string): string {
@@ -25,19 +41,36 @@ export function newNoteKey(ownerId: string, path: string): string {
 /**
  * Runs `fn` once the earlier turns of every key have ended, and holds those keys until it ends.
  * A turn waits only for turns taken before it, so turns of several keys never wait in a circle.
+ * A turn that waits more than `waitMs` fails with `busy` without running `fn`; its place in the
+ * line ends only when the turns before it end, so the turns after it still wait for those.
  */
-export async function inTurn<T>(keys: Iterable<string>, fn: () => Promise<T>): Promise<T> {
+export async function inTurn<T>(
+	keys: Iterable<string>,
+	fn: () => Promise<T>,
+	waitMs = TURN_WAIT_MS
+): Promise<T> {
 	const held = [...new Set(keys)];
 	const before = Promise.all(held.map((key) => chains.get(key) ?? Promise.resolve()));
 	let end!: () => void;
 	const ended = new Promise<void>((resolve) => (end = resolve));
 	for (const key of held) chains.set(key, ended);
-	try {
-		await before;
-		return await fn();
-	} finally {
+	const release = () => {
 		end();
 		for (const key of held) if (chains.get(key) === ended) chains.delete(key);
+	};
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const late = new Promise<'late'>((resolve) => (timer = setTimeout(resolve, waitMs, 'late')));
+	const came = await Promise.race([before.then(() => 'now' as const), late]);
+	clearTimeout(timer);
+	if (came === 'late') {
+		logger.warn({ keys: held.length, waitMs }, 'a note change gave up waiting for its turn');
+		void before.then(release);
+		throw new NoteError('busy', TURN_BUSY_MESSAGE);
+	}
+	try {
+		return await fn();
+	} finally {
+		release();
 	}
 }
 

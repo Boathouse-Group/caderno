@@ -276,6 +276,10 @@ export const actions: Actions = {
 				const shared = isSharedPath(params.path);
 				return message<NoteSaveMessage>(form, { kind: 'storage_full', shared }, { status: 403 });
 			}
+			// Another change of the note held its turn too long: nothing was stored, try again.
+			if (err instanceof NoteError && err.code === 'busy') {
+				return message<NoteSaveMessage>(form, { kind: 'busy' }, { status: 503 });
+			}
 			logger.error({ err, path: params.path }, 'saving a note from the site failed');
 			return message<NoteSaveMessage>(form, { kind: 'error' }, { status: 500 });
 		}
