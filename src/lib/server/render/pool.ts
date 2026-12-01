@@ -1,3 +1,4 @@
+import { setFlagsFromString } from 'node:v8';
 import { Worker, type ResourceLimits } from 'node:worker_threads';
 import type { RenderJob, RenderResult, WorkerMessage } from './jobs.ts';
 
@@ -7,6 +8,20 @@ import type { RenderJob, RenderResult, WorkerMessage } from './jobs.ts';
  * in (vite.config.ts); in development and tests Node runs the TypeScript file itself.
  */
 const WORKER_FILE = './render-worker.ts';
+
+/**
+ * Clears V8's heap size flags that would override `limits`. The flags hold for every isolate of
+ * the process, set on the command line or in NODE_OPTIONS, and V8 prefers them to a worker's
+ * `resourceLimits`. V8 reads them only when it creates an isolate, so the main thread keeps the
+ * heap they gave it, and the next worker gets the pool's limits.
+ */
+export function clearHeapFlags(limits: ResourceLimits): void {
+	const old = Boolean(limits.maxOldGenerationSizeMb);
+	const young = Boolean(limits.maxYoungGenerationSizeMb);
+	if (old || young) setFlagsFromString('--max-heap-size=0');
+	if (old) setFlagsFromString('--max-old-space-size=0');
+	if (young) setFlagsFromString('--max-semi-space-size=0');
+}
 
 /** A job that ran out of time: its worker was stopped. */
 export class RenderTimeout extends Error {
@@ -218,6 +233,7 @@ export class RenderPool {
 	}
 
 	#spawn(): void {
+		clearHeapFlags(this.#options.resourceLimits);
 		const worker = new Worker(this.#options.file ?? new URL(WORKER_FILE, import.meta.url), {
 			resourceLimits: this.#options.resourceLimits,
 			// It needs none of the server's settings or secrets.

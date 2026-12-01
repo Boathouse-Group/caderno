@@ -22,7 +22,7 @@ import { mixedNote } from '../src/lib/markdown/mixed-note.ts';
 import type { RendererWords } from '../src/lib/markdown/render.ts';
 import type { LinkTarget, NoteContext } from '../src/lib/markdown/render-data.ts';
 import type { RenderJob } from '../src/lib/server/render/jobs.ts';
-import { RenderPool } from '../src/lib/server/render/pool.ts';
+import { clearHeapFlags, RenderPool } from '../src/lib/server/render/pool.ts';
 import { runJob } from '../src/lib/server/render/run-job.ts';
 import type { GcEntry, ProbeRequest, ProbeTiming } from './worker-job-cost-probe.ts';
 
@@ -191,6 +191,8 @@ class Probe {
 	#waiting: ((value: unknown) => void)[] = [];
 
 	constructor(resourceLimits?: ResourceLimits) {
+		// As the pool does, so that a heap flag of this process does not override the limits.
+		if (resourceLimits) clearHeapFlags(resourceLimits);
 		this.worker = new Worker(new URL('./worker-job-cost-probe.ts', import.meta.url), {
 			resourceLimits,
 			env: {}
