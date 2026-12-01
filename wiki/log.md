@@ -2056,3 +2056,16 @@ Pages: [onboarding](features/onboarding.md), [connections and OAuth](features/co
 Issue #103, since 1.0.0. The notebook layout loaded the sidebar's notes with `listNotes(scope, { limit: 500 })`, which sorts by path and cuts at 500, while every folder was loaded: in a notebook with more than 500 notes, the folders whose paths sort after the 500th note showed none of their notes. The layout now calls `listNotePaths`, made for the tree: every visible note of the notebook and of the accepted shares (mount paths), with only the path of each note, and no cap: for 5,000 notes with paths of about 65 characters the list is about 450 KB before compression, and the responses are compressed. The sort by last change (#100) brings back the time of the last change, and loading the tree folder by folder is the plan for very large notebooks (#104). It keeps the rules of `listNotes` (scope, private folders, shares, deleted notes). `listNotes` and its other callers (the connector's `list_notes`, the folder page) keep their limits. A test inserts more than 500 notes and checks the layout's data for the note that sorts last, for a share and for deleted notes; it failed before the change.
 
 Pages: [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-01] setup | Release 1.3.1
+
+The patch release 1.3.1 holds:
+
+- The assistant guides named after the assistants (#95): Mistral Vibe (formerly Le Chat), GitHub Copilot (VS Code, Copilot CLI, Visual Studio, JetBrains, Xcode and Eclipse, and the cloud agent with a token), and a new guide for terminal coding agents (OpenCode, Oh My Pi, Pi, Hermes Agent, and multiplexers such as herdr). Each shows the date its steps were checked. The old addresses `/ligar/le-chat` and `/ligar/vscode` redirect to the new ones.
+- The notes sidebar lists every note (#103); before, a notebook with more than 500 notes showed some folders without their notes.
+
+`AGENTS.md` now asks for a milestone on every issue when it is opened: a concrete batch, and "Later" only when it is unsure whether we do the issue at all.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.3.1` on this commit makes CI publish the image `1.3.1`. It has no new migrations. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
+
+Pages: none.
