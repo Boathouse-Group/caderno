@@ -1981,3 +1981,9 @@ Pages: [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [not
 Issue #72, after a third review of decision 0138. The branch now sits on release 1.2.2 and decision 0139, so its migration is `0024_note_meta_pending`. Every change of a note's text, path or version takes the note's turn in the process (`src/lib/server/notes/turns.ts`, one chain per note id, or per owner and path for a new note), so a section edit no longer fails with `conflict` while the same person sends plain edits; a test runs a loop of appends beside a section edit on a 140 KB note. A write waits at most 2 s for its parse, which goes on after the answer. The background job runs after the tick's transaction, one parse at a time with a shared person of its own, and the pool starts a background job only while another worker is idle. A search's excerpts are one job. The team settings page and a built-in skill's page render as the person who opened them. A link written `[[Old\|a]]` (in a table) is read as a link to `Old` by the move rewrite and the stored links of a pending note, as the parse reads it.
 
 Pages: [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [index](index.md).
+
+## [2026-12-01] fix | The inline footnote scanner handles one more input as Obsidian does
+
+Issue #88. The scanner of inline footnotes (`inline-footnote.ts`) handles one more input as Obsidian does, in the development and the production build of micromark. Tests in `inline-footnote.spec.ts` cover it in both builds. The rules of [decision 0131](decisions/0131-obsidian-syntax-in-the-reader.md) do not change.
+
+Pages: none changed.

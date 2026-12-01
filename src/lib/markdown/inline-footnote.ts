@@ -8,6 +8,7 @@ import type {
 	Token,
 	TokenizeContext
 } from 'micromark-util-types';
+import { markdownLineEnding } from 'micromark-util-character';
 
 declare module 'micromark-util-types' {
 	interface TokenTypeMap {
@@ -85,9 +86,10 @@ function oneBack(point: Point): Point {
 
 /** Moves the `^` from the plain text before the footnote into its first marker. */
 function withCaret(events: Event[]): Event[] {
-	const at = events.length - 8;
+	const footnote = events[events.length - 1][1];
+	let at = events.length - 1;
+	while (events[at][0] !== 'enter' || events[at][1] !== footnote) at--;
 	const data = events[at - 1][1];
-	const footnote = events[at][1];
 	const marker = events[at + 1][1];
 	footnote.start = oneBack(footnote.start);
 	marker.start = { ...footnote.start };
@@ -113,6 +115,12 @@ function tokenizeInlineFootnote(
 	let depth = 0;
 	let footnotesOpen = 0;
 	let previous: Code = null;
+	/**
+	 * The text is split as a paragraph's is, into linked chunks of one line each, so that
+	 * micromark can hand its events back to the paragraph's lines.
+	 */
+	let chunk: Token | undefined;
+	let lastChunk: Token | undefined;
 
 	return bracket;
 
@@ -128,7 +136,6 @@ function tokenizeInlineFootnote(
 		effects.enter('inlineFootnoteMarker');
 		effects.consume(code);
 		effects.exit('inlineFootnoteMarker');
-		effects.enter('inlineFootnoteText', { contentType: 'text' });
 		return inside;
 	}
 
@@ -151,7 +158,7 @@ function tokenizeInlineFootnote(
 			if (footnote.pop()) footnotesOpen--;
 			if (open.length === 0) {
 				for (const [at, level] of inner) brackets.depth.set(at, level);
-				effects.exit('inlineFootnoteText');
+				if (chunk) effects.exit('inlineFootnoteText');
 				effects.enter('inlineFootnoteMarker');
 				effects.consume(code);
 				effects.exit('inlineFootnoteMarker');
@@ -159,8 +166,17 @@ function tokenizeInlineFootnote(
 				return ok;
 			}
 		}
+		if (!chunk) {
+			chunk = effects.enter('inlineFootnoteText', { contentType: 'text', previous: lastChunk });
+			if (lastChunk) lastChunk.next = chunk;
+		}
 		previous = code;
 		effects.consume(code);
+		if (markdownLineEnding(code)) {
+			effects.exit('inlineFootnoteText');
+			lastChunk = chunk;
+			chunk = undefined;
+		}
 		return inside;
 	}
 }
