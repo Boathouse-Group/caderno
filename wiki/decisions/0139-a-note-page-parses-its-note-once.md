@@ -6,6 +6,8 @@ status: accepted
 
 # 0139 A note page parses its note once
 
+The cause of the extra time of a job in the worker, left open below, is in [decision 0144](0144-a-worker-job-costs-what-its-heap-limit-costs.md): the worker's old-generation limit of 384 MB.
+
 ## Context
 
 The 1.2.0 note page cost about 2.2 times the 1.1.1 render of the same note ([#78](https://github.com/Boathouse-Group/caderno/issues/78)). A profile of an ordinary 250 KB note (headings, paragraphs, lists, links, wikilinks, code, tables, callouts, math), each step of the pipeline timed in one process on the development machine, gave 581 ms against 233 ms for 1.1.1:
