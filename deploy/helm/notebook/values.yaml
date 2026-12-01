@@ -54,6 +54,8 @@ ingress:
   # A TLS Secret for the host, e.g. issued by cert-manager.
   tlsSecretName: ''
 
+# A render worker holds up to about 432 MB and the server starts 2, so a memory limit below
+# about 1.5Gi can stop the container on dense notes.
 resources: {}
 
 # PostgreSQL inside the release. Set enabled to false and externalDatabase.url to use your own.

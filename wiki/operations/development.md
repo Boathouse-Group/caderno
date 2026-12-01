@@ -148,6 +148,10 @@ The billing clock runs inside the email scheduler, which starts with the server:
 
 Options: `--base <url>` (default `ORIGIN`, else `http://localhost:5190`; over the self-signed HTTPS of a review, run it with `NODE_EXTRA_CA_CERTS` set to the certificate), `--email <address>` (default `demo@example.test`) and `--force`. Without `--force` it writes nothing when any of the notes already exists; with it, the notes are replaced and gain versions. Use it only against a development app with MailPit, as the account's sign-in email goes there.
 
+## Measuring the render worker
+
+`node scripts/worker-job-cost.ts`, run alone on the machine, compares a render job in the main thread, through the pool and in a probe worker with any heap limits (`--profile` adds CPU profiles). It is not part of the test suite ([decision 0144](../decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)).
+
 ## Quality gates
 
 Before every push, locally, all at zero: `pnpm lint`, `pnpm check`, the wiki lint and the tests of the areas that changed: `pnpm test:unit --run --project server` for the server code, and the `client` project or `pnpm test:storybook` only for the components that changed ([testing](testing.md)). The full suite, `pnpm test:e2e` included, runs in CI (`.github/workflows/ci.yml`) on a pull request from a branch: lint, Vitest, Storybook and the clean-install test run in jobs side by side with the end-to-end suite in four shards, each shard with PostgreSQL and MailPit as services ([testing](testing.md#ci)). Fast-forward `main` to the branch, push the release tag and deploy only after that CI is green ([decision 0134](../decisions/0134-the-full-suite-runs-in-ci-before-main.md)). The push to `main` and the release tag skip the tests for a commit that already has a current green run of the same `ci.yml` and only build and publish the image ([decision 0136](../decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md), [decision 0140](../decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md)).

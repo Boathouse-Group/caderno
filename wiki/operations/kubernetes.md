@@ -12,6 +12,10 @@ The chart has never been applied to a cluster by the maintainers' tooling. It is
 - A Secret with `DATABASE_URL` and, for the bundled database, the database password. The password is `postgresql.password` when set (any characters; it is percent-encoded in `DATABASE_URL`), else the one already in the release's Secret, else a random one on a fresh install. The chart tells a reachable cluster from an offline render by looking up the release's Namespace: when it cannot ask the cluster (`helm template`, Argo CD, `--dry-run`), a generated password would change at every render while PostgreSQL keeps its first one, so the render fails with a message asking for `postgresql.password`. Set it for any GitOps flow.
 - A PostgreSQL 16 StatefulSet with its own volume and a headless Service, unless `postgresql.enabled` is false and `externalDatabase.url` points at another database.
 
+## Memory
+
+A render worker holds up to about 432 MB, and the server starts 2 of them. A container therefore needs about 1.5 GiB for dense notes, more with a larger `--max-old-space-size` for the main process ([decision 0144](../decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)). `resources` in `values.yaml` is empty by default; set a memory limit at least that high.
+
 ## Install
 
 CI publishes the image to the GitHub Container Registry of this repository, `ghcr.io/boathouse-group/caderno` (`ghcr.io/${{ github.repository }}` in the workflow, [decision 0075](../decisions/0075-the-repository-moves-to-boathouse-group-caderno.md)), after every check and the clean-install test passed on that commit (decided by the PM, 2026-11-26), in the same run or in an earlier run of the same commit ([decision 0136](../decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md)). A push to `main` publishes the tags `main` (the latest commit) and `sha-<commit>`; a release tag `vX.Y.Z` publishes `X.Y.Z` ([decision 0113](../decisions/0113-release-tags-and-backups-of-the-compose-install.md)). The package is public, so no pull secret is needed. Nothing is deployed by CI.

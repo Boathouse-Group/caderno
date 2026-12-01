@@ -12,6 +12,11 @@
  *
  * `probe` uses the pool's limits (`--old`, `--young`); `probe:<old>:<young>` its own, in MB,
  * either one empty for V8's default (`probe::` has no limits).
+ *
+ * The first `pool` or limited `probe` variant clears the process's V8 heap flags for the rest
+ * of the run (`clearHeapFlags`), so a later `probe::` measures V8's default heap, not the flags'.
+ * The default `--only` runs `main` twice, first and last, with the same limits both times, so
+ * a difference between the two shows the drift of the run (its noise and its order).
  */
 import { Session } from 'node:inspector/promises';
 import { PerformanceObserver, performance } from 'node:perf_hooks';

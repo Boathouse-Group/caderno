@@ -9,18 +9,29 @@ import type { RenderJob, RenderResult, WorkerMessage } from './jobs.ts';
  */
 const WORKER_FILE = './render-worker.ts';
 
+const clearedHeapFlags = new Set<string>();
+
+function clearFlag(flag: string): void {
+	if (clearedHeapFlags.has(flag)) return;
+	clearedHeapFlags.add(flag);
+	setFlagsFromString(`${flag}=0`);
+}
+
 /**
- * Clears V8's heap size flags that would override `limits`. The flags hold for every isolate of
- * the process, set on the command line or in NODE_OPTIONS, and V8 prefers them to a worker's
- * `resourceLimits`. V8 reads them only when it creates an isolate, so the main thread keeps the
- * heap they gave it, and the next worker gets the pool's limits.
+ * Clears V8's heap size flags that would override `limits`, once per flag and process. The flags
+ * hold for every isolate of the process, set on the command line or in NODE_OPTIONS, and V8
+ * prefers them to a worker's `resourceLimits`. V8 reads them only when it creates an isolate, so
+ * the main thread keeps the heap they gave it, and the next worker gets the pool's limits.
+ *
+ * Clearing the flags affects every worker the process starts later, not only the pool's: a
+ * worker started without `resourceLimits` gets V8's default heap. The app starts no other worker.
  */
 export function clearHeapFlags(limits: ResourceLimits): void {
 	const old = Boolean(limits.maxOldGenerationSizeMb);
 	const young = Boolean(limits.maxYoungGenerationSizeMb);
-	if (old || young) setFlagsFromString('--max-heap-size=0');
-	if (old) setFlagsFromString('--max-old-space-size=0');
-	if (young) setFlagsFromString('--max-semi-space-size=0');
+	if (old || young) clearFlag('--max-heap-size');
+	if (old) clearFlag('--max-old-space-size');
+	if (young) clearFlag('--max-semi-space-size');
 }
 
 /** A job that ran out of time: its worker was stopped. */

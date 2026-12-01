@@ -14,29 +14,44 @@ parentPort.on('message', ({ id }) => parentPort.postMessage({ id, ok: true, resu
 parentPort.postMessage({ ready: true });
 `;
 
-/** Starts the app's pool in a new Node process and prints both heap limits, in MB. */
+/**
+ * Starts a pool in a new Node process and prints the heap limits, in MB: the main thread's
+ * before the pool starts a worker and after, and the worker's. The pool's limits come from the
+ * LIMITS variable.
+ */
 const SCRIPT = `
 import { getHeapStatistics } from 'node:v8';
 import { RenderPool } from ${JSON.stringify(new URL('./pool.ts', import.meta.url).href)};
+const mainLimit = () => Math.round(getHeapStatistics().heap_size_limit / 2 ** 20);
+const before = mainLimit();
 const pool = new RenderPool({
 	size: 1,
-	resourceLimits: ${JSON.stringify(RESOURCE_LIMITS)},
+	resourceLimits: JSON.parse(process.env.LIMITS),
 	maxWaitMs: 10_000,
 	file: new URL('data:text/javascript,' + encodeURIComponent(${JSON.stringify(PROBE)}))
 });
 const { result } = await pool.run({ kind: 'targets', notes: [] }, 10_000);
 await pool.close();
-const main = Math.round(getHeapStatistics().heap_size_limit / 2 ** 20);
-console.log(JSON.stringify({ main, worker: result }));
+console.log(JSON.stringify({ before, main: mainLimit(), worker: result }));
 `;
 
-async function limits(args: string[], nodeOptions = ''): Promise<{ main: number; worker: number }> {
+interface Limits {
+	before: number;
+	main: number;
+	worker: number;
+}
+
+async function limits(
+	args: string[],
+	nodeOptions = '',
+	pool: object = RESOURCE_LIMITS
+): Promise<Limits> {
 	const { stdout } = await run(
 		process.execPath,
 		[...args, '--input-type=module', '--eval', SCRIPT],
-		{ env: { ...process.env, NODE_OPTIONS: nodeOptions } }
+		{ env: { ...process.env, NODE_OPTIONS: nodeOptions, LIMITS: JSON.stringify(pool) } }
 	);
-	return JSON.parse(stdout) as { main: number; worker: number };
+	return JSON.parse(stdout) as Limits;
 }
 
 describe('the render pool', () => {
@@ -52,8 +67,19 @@ describe('the render pool', () => {
 			await limits(['--max-heap-size=1200'])
 		]) {
 			expect(set.worker).toBe(plain.worker);
-			// The main thread keeps the heap its flags gave it.
-			expect(set.main).toBeGreaterThanOrEqual(1000);
+			// The main thread keeps the heap its flags gave it, also after a worker started.
+			expect(set.before).toBeGreaterThanOrEqual(1000);
+			expect(set.main).toBeGreaterThanOrEqual(set.before);
 		}
+		const percent = await limits(['--max-old-space-size-percentage=50']);
+		expect(percent.worker).toBe(plain.worker);
+	}, 30_000);
+
+	it('clears the old-generation flag when the pool sets only that limit', async () => {
+		const own = { maxOldGenerationSizeMb: RESOURCE_LIMITS.maxOldGenerationSizeMb };
+		const set = await limits(['--max-old-space-size=1000'], '', own);
+		expect(set.worker).toBeLessThan(own.maxOldGenerationSizeMb * 1.5);
+		expect(set.before).toBeGreaterThanOrEqual(1000);
+		expect(set.main).toBeGreaterThanOrEqual(set.before);
 	}, 30_000);
 });
