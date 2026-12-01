@@ -18,7 +18,8 @@ function toResult(value: unknown): Result {
 	return value === null || value === undefined ? NOTHING : [value];
 }
 
-function walk(tree: Node, test: unknown, visitor: unknown): void {
+function walk(tree: Node, test: unknown, visitor: unknown, reverse?: unknown): void {
+	if (reverse !== undefined) throw new Error('visit: a reverse walk is not supported');
 	let type: string | null = null;
 	let enter: Visitor;
 	if (typeof visitor === 'function') {
@@ -57,6 +58,7 @@ function walk(tree: Node, test: unknown, visitor: unknown): void {
  * type, and the same answers from the visitor (`SKIP`, `EXIT`, an index to go on from). It
  * reads each parent's children after the visitor, as the library does, so a visitor can
  * replace them. The library names a function for every node it visits, for its stack traces,
- * which costs several milliseconds per walk of a large note.
+ * which costs several milliseconds per walk of a large note. It keeps the library's type for
+ * the callers' node types, and throws on a test other than a node type and on a reverse walk.
  */
 export const visit = walk as unknown as typeof Visit;

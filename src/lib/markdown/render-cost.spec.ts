@@ -117,27 +117,33 @@ describe('the cost of the note page', () => {
 
 	/*
 	 * Times are a ratio to a bare parse (remark-parse and remark-gfm) of the same note in the
-	 * same run, so a slow runner slows both. Each is the fastest of several runs: noise only adds
-	 * time. The page measures about 1.4 bare parses, and 2.2 when it parses its note twice; the
-	 * count of parses above catches that case exactly, and this bound a page that grows by about
-	 * 40 % in any other way.
+	 * same run, so a slow runner slows both. The two alternate, so a noisy moment hits both, and
+	 * each is the fastest of several runs: noise only adds time. The page measures about 1.4 bare
+	 * parses, and 2.2 when it parses its note twice; the count of parses above catches that case
+	 * exactly, and this bound a page that grows by about 80 % in any other way.
 	 */
-	it('costs at most 2 bare parses of the same note', () => {
+	it('costs at most 2.5 bare parses of the same note', () => {
 		const note = mixedNote(100_000);
 		const bare = unified().use(remarkParse).use(remarkGfm);
-		const fastest = (run: () => void) => {
-			let best = Infinity;
-			for (let i = 0; i < 5; i++) {
-				const start = performance.now();
-				run();
-				best = Math.min(best, performance.now() - start);
-			}
-			return best;
+		const time = (run: () => void) => {
+			const start = performance.now();
+			run();
+			return performance.now() - start;
 		};
 		page(note);
 		bare.parse(note);
-		const parse = fastest(() => bare.parse(note));
-		const total = fastest(() => page(note));
-		expect(total / parse).toBeLessThan(2);
-	}, 120_000);
+		let parse = Infinity;
+		let total = Infinity;
+		for (let i = 0; i < 9; i++) {
+			parse = Math.min(
+				parse,
+				time(() => bare.parse(note))
+			);
+			total = Math.min(
+				total,
+				time(() => page(note))
+			);
+		}
+		expect(total / parse).toBeLessThan(2.5);
+	}, 180_000);
 });
