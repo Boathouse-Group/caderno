@@ -78,14 +78,27 @@ export async function runEmailTick(now = new Date(), userId?: string): Promise<n
 			}
 			return 0;
 		});
-		// The notes whose metadata is pending (decision 0138), a few at a time.
-		await step('note metadata', async () => {
-			const r = await reparsePendingNotes(now);
-			if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
-			return 0;
-		});
 	}
 	return sent;
+}
+
+/** A pass of `reparsePendingNotes` under way in this process. */
+let reparsing: Promise<void> | null = null;
+
+/**
+ * The notes whose metadata is pending (decision 0138), after a tick of the whole instance and
+ * outside its transaction: the parses take up to `REPARSE_BUDGET_MS` and more, and no
+ * connection stays open in a transaction meanwhile. One pass at a time in a process.
+ */
+function reparseAfterTick(now: Date): Promise<void> {
+	reparsing ??= step('note metadata', async () => {
+		const r = await reparsePendingNotes(now);
+		if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
+		return 0;
+	})
+		.then(() => undefined)
+		.finally(() => (reparsing = null));
+	return reparsing;
 }
 
 async function runFlowA(now: Date, userId?: string): Promise<number> {
@@ -235,14 +248,18 @@ export async function runEmailTickLocked(
 	now = new Date(),
 	opts: { waitMs?: number; userId?: string } = {}
 ): Promise<number | null> {
-	const attempt = () =>
-		db.transaction(async (tx) => {
+	const attempt = async () => {
+		const sent = await db.transaction(async (tx) => {
 			const [lock] = await tx.execute<{ ok: boolean }>(
 				sql`select pg_try_advisory_xact_lock(${EMAIL_TICK_LOCK_ID}) as ok`
 			);
 			if (!lock?.ok) return null;
 			return runEmailTick(now, opts.userId);
 		});
+		// Only the process whose tick ran, and only in a tick for everyone, as retention.
+		if (sent !== null && !opts.userId) await reparseAfterTick(now);
+		return sent;
+	};
 	const first = await attempt();
 	if (first !== null || !opts.waitMs || waiting >= MAX_WAITING) return first;
 	waiting++;

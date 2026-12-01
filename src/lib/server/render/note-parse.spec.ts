@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { analyzeNote } from '#lib/markdown/extract.ts';
 import { outlineOf, sectionIn } from '#lib/markdown/sections.ts';
 import { logger } from '#lib/server/logger.ts';
-import { analyzeInWorker, cutAnalysis, plainInWorker } from './note-parse';
+import { analyzeInWorker, cutAnalysis, plainTextsInWorker } from './note-parse';
 import { renderInWorker, RESOURCE_LIMITS, WORKERS, workerPool } from './note-render';
 
 /** 250 KB of `unit`, the largest note (MAX_NOTE_KB). */
@@ -47,10 +47,27 @@ describe('notes parse in a worker', () => {
 		const note =
 			'---\ntags: [a]\ntitle: T\n---\n# H\n\nSee [[Other#Part|alias]] and #b\n\n## Sub\n';
 		expect(await analyzeInWorker(note, 'x.md', { logId: 'x' })).toEqual(analyzeNote(note, 'x.md'));
-		expect(await plainInWorker('# H\n\n**bold** [[Other|alias]]', { logId: 'x' })).toBe(
-			'H\nbold alias'
-		);
+		expect(await plainTextsInWorker(['# H\n\n**bold** [[Other|alias]]', '_b_'], {})).toEqual([
+			'H\nbold alias',
+			'b'
+		]);
 	});
+
+	it("make one job of a search's excerpts, cut as a whole", async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		const run = vi.spyOn(workerPool(), 'run');
+		const hits = Array.from({ length: 20 }, (_, i) => `---\na: ${i}\n---\n**hit ${i}**`);
+		const texts = await plainTextsInWorker(hits, { owner: 'searcher' });
+		expect(texts).toEqual(hits.map((_, i) => `hit ${i}`));
+		const jobs = run.mock.calls.map(([job]) => job.kind);
+		expect(jobs).toEqual(['plain']);
+		expect(run.mock.calls[0][2]).toMatchObject({ priority: 'excerpt', owner: 'searcher' });
+		// Past the time limit every excerpt is its markdown, with one log line.
+		const slow = [...hits.slice(0, 2), fill('a <!-- b ')];
+		const cut = await plainTextsInWorker(slow, { owner: 'searcher', timeLimitMs: 200 });
+		expect(cut.slice(0, 2)).toEqual(['**hit 0**', '**hit 1**']);
+		expect(warn).toHaveBeenCalledWith({ hits: 3, reason: 'RenderTimeout' }, 'search excerpts cut');
+	}, 30_000);
 
 	it('read 250 KB of headings without holding the event loop, sections in linear time', async () => {
 		const note = fill('# a\n## b\n### c\n');
@@ -120,7 +137,7 @@ describe('notes parse in a worker', () => {
 		const results = await Promise.all([
 			renderInWorker(note.slice(0, 20_000), { logId: 'r1' }),
 			analyzeInWorker(note.slice(0, 20_000), 'a.md', { logId: 'a1', priority: 'write' }),
-			plainInWorker(note.slice(0, 20_000), { logId: 'p1' }),
+			plainTextsInWorker([note.slice(0, 20_000)], {}),
 			renderInWorker('**b**', { logId: 'r2' }),
 			analyzeInWorker('# b', 'b.md', { logId: 'a2' })
 		]);
@@ -139,7 +156,7 @@ describe('notes parse in a worker', () => {
 			'note parse cut'
 		);
 		// A search excerpt then comes from the markdown after the front matter.
-		expect(await plainInWorker(`---\na: 1\n---\n${deep}`, { logId: 'deep' })).toBe(deep);
+		expect(await plainTextsInWorker([`---\na: 1\n---\n${deep}`], {})).toEqual([deep]);
 		expect(cutAnalysis('Work/Deep note.md')).toEqual({
 			frontmatter: {},
 			tags: [],

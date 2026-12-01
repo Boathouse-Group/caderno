@@ -21,7 +21,7 @@ function run(job: RenderJob): unknown {
 		case 'analyze':
 			return analyzeNote(job.content, job.path);
 		case 'plain':
-			return plainText(job.content);
+			return job.contents.map((content) => plainText(content));
 		case 'render':
 			return renderNote(job.content, { ...contextOptions(job.context), ...job.words });
 	}

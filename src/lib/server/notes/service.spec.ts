@@ -8,6 +8,7 @@ import { note } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { parseLimits } from '#lib/server/render/note-parse.ts';
 import { workerPool } from '#lib/server/render/note-render.ts';
+import { RenderBusy } from '#lib/server/render/pool.ts';
 import { parseRestored, restoreVersion } from './history';
 import {
 	REPARSE_BACKOFF_MS,
@@ -625,6 +626,9 @@ describe('pending metadata (decision 0138)', () => {
 		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		parseLimits.timeLimitMs = 1000;
 		parseLimits.maxWaitMs.write = 500;
+		// The job's parses wait for a second idle worker, which a replaced worker takes a moment
+		// to be again.
+		parseLimits.maxWaitMs.background = 10_000;
 		const otherId = await createUser();
 		const other = siteScope(otherId);
 		await notes.writeNote(other, 'Plan.md', '---\ntags: [old]\n---\n# Plan\n\n[[Menu]]\n');
@@ -815,6 +819,58 @@ describe('pending metadata (decision 0138)', () => {
 		});
 	});
 
+	it('reads a link with an escaped bar (in a table) as the parse does, and moves it', async () => {
+		await notes.writeNote(site, 'Old.md', '# O');
+		const row = (link: string) => `| a | b |\n| - | - |\n| ${link} | x |\n`;
+		// Stored before any parse: the links the wikilink pattern finds in the text.
+		const busy = vi.spyOn(workerPool(), 'run').mockRejectedValue(new RenderBusy('busy'));
+		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await notes.writeNote(site, 'Table.md', row('[[Old\\|alias]] [[Old#Part\\|p]]'));
+		expect(await stored('Table.md')).toMatchObject({ links: ['Old'], pending: true });
+		busy.mockRestore();
+		await notes.moveNote(site, 'Old.md', 'New.md');
+		expect(await stored('Table.md')).toMatchObject({
+			content: row('[[New\\|alias]] [[New#Part\\|p]]'),
+			links: ['New']
+		});
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		expect(await stored('Table.md')).toMatchObject({ links: ['New'], pending: false });
+	});
+
+	it('answers a write after about 2 s when the workers are busy, and parses it after', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		parseLimits.timeLimitMs = 3000;
+		// Two other people's slow writes hold both workers for 3 s each.
+		const hostile = `---\n${'!a '.repeat(80_000)}\n---\n`;
+		const others = await Promise.all([createUser(), createUser()]);
+		const busy = others.map((id) => notes.writeNote(siteScope(id), 'Slow.md', hostile));
+		await new Promise((resolve) => setTimeout(resolve, 500));
+		const started = performance.now();
+		await notes.writeNote(site, 'Quick.md', '---\ntags: [q]\n---\n#quick');
+		const took = performance.now() - started;
+		expect(took).toBeGreaterThanOrEqual(notes.WRITE_PARSE_WAIT_MS - 50);
+		expect(took).toBeLessThan(notes.WRITE_PARSE_WAIT_MS + 1500);
+		expect(await stored('Quick.md')).toMatchObject({ tags: [], pending: true });
+		// This person's slow note answers as soon, and its parse, cut later, leaves it pending.
+		await notes.writeNote(site, 'Slow.md', hostile);
+		expect(await stored('Slow.md')).toMatchObject({ pending: true });
+		const quickDone = async () =>
+			expect(await stored('Quick.md')).toMatchObject({ pending: false });
+		await vi.waitFor(quickDone, { timeout: 20_000, interval: 100 });
+		expect((await stored('Quick.md')).tags.sort()).toEqual(['q', 'quick']);
+		const slowId = await idOf('Slow.md');
+		await vi.waitFor(
+			() =>
+				expect(warn).toHaveBeenCalledWith(
+					{ note: slowId, reason: 'RenderTimeout', job: 'analyze' },
+					'note parse cut'
+				),
+			{ timeout: 20_000, interval: 100 }
+		);
+		expect(await stored('Slow.md')).toMatchObject({ pending: true });
+		await Promise.all(busy);
+	}, 60_000);
+
 	it('restores with correct links, inside a caller’s transaction too (a team admin’s restore)', async () => {
 		await notes.writeNote(site, 'R.md', '#one [[A]]');
 		await notes.writeNote(site, 'R.md', '#two [[B]]');
@@ -863,6 +919,66 @@ describe('writes and the parse (decision 0138)', () => {
 			expect(text).toContain(`entry ${i}`);
 		}
 		expect(await pendingOf('P.md')).toBe(false);
+	}, 30_000);
+
+	it('lets a section edit through while the same person appends to the note in a loop', async () => {
+		const parts = Array.from(
+			{ length: 2000 },
+			(_, i) => `## Part ${i}\n\nThe words of part ${i}, with [[Link ${i}]] and #tag${i % 10}.\n`
+		);
+		await notes.writeNote(site, 'Big.md', `# Log\n\n${parts.join('\n')}`);
+		let sectionDone = false;
+		const section = notes
+			.editNote(agent(), 'Big.md', {
+				operation: 'append',
+				section: 'Part 0',
+				content: 'from the section edit'
+			})
+			.finally(() => (sectionDone = true));
+		// The same person's plain appends, one after another, while the section edit runs.
+		let appends = 0;
+		while (!sectionDone && appends < 40) {
+			await notes.editNote(agent(), 'Big.md', {
+				operation: 'append',
+				content: `\nline ${appends}`
+			});
+			appends++;
+		}
+		const done = await section;
+		const text = (await notes.readNote(site, 'Big.md')).content;
+		const at = text.indexOf('from the section edit');
+		expect(at).toBeGreaterThan(text.indexOf('## Part 0'));
+		expect(at).toBeLessThan(text.indexOf('## Part 1'));
+		for (let i = 0; i < appends; i++) expect(text).toContain(`\nline ${i}`);
+		expect(done.version).toBeGreaterThan(1);
+		expect((await notes.readNote(site, 'Big.md')).version).toBe(appends + 2);
+	}, 120_000);
+
+	it('takes turns per note across people and across kinds of change', async () => {
+		// A member of a team space acts on the owner's note as another person.
+		const memberScope = agent({ actorId: await createUser() });
+		await notes.writeNote(site, 'T.md', '# A\n\none\n');
+		const changes = await Promise.all([
+			notes.editNote(memberScope, 'T.md', { operation: 'append', section: 'A', content: 'x' }),
+			notes.writeNote(site, 'T.md', '# A\n\ntwo\n'),
+			notes.editNote(agent(), 'T.md', { operation: 'append', section: 'A', content: 'y' }),
+			notes.editNote(site, 'T.md', { operation: 'append', content: 'z\n' })
+		]);
+		expect(changes.map((c) => c.version).sort((a, b) => a - b)).toEqual([2, 3, 4, 5]);
+		const outcome = (p: Promise<unknown>) =>
+			p.then(
+				() => 'ok',
+				(err: NoteError) => err.code
+			);
+		const moved = await Promise.all([
+			outcome(notes.moveNote(site, 'T.md', 'U.md')),
+			outcome(
+				notes.editNote(memberScope, 'T.md', { operation: 'append', section: 'A', content: 'w' })
+			)
+		]);
+		// The edit ran before the move, or found the note gone; never a conflict.
+		expect(moved[0]).toBe('ok');
+		expect(['ok', 'not_found']).toContain(moved[1]);
 	}, 30_000);
 
 	it('parses nothing for a write that is refused', async () => {

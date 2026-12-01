@@ -86,7 +86,8 @@ interface Slot {
  * A few workers and a queue in priority order. A job runs on a free worker with a time limit
  * that starts when the worker takes it; past the limit the worker is stopped and replaced, and
  * the job fails with `RenderTimeout`. One slow job holds one worker, so the others keep serving,
- * and a person with a job running waits for it before the next one starts.
+ * and a person with a job running waits for it before the next one starts. A background job
+ * leaves one worker free: with one worker, it never starts.
  */
 export class RenderPool {
 	#slots: Slot[] = [];
@@ -214,16 +215,24 @@ export class RenderPool {
 		if (this.#queue.length > 0) this.#fill();
 	}
 
-	/** The first queued job whose owner has no job running, or -1. */
-	#next(): number {
-		const busy = new Set(this.#slots.map((slot) => slot.running?.owner));
-		return this.#queue.findIndex((q) => q.owner === undefined || !busy.has(q.owner));
+	/**
+	 * The first queued job `slot` may start, or -1: its owner has no job running, and a job of
+	 * the background starts only while another worker is idle, so it never takes the last free
+	 * one from the people who wait.
+	 */
+	#next(slot: Slot): number {
+		const busy = new Set(this.#slots.map((s) => s.running?.owner));
+		const spare = this.#slots.some((s) => s !== slot && s.ready && !s.running);
+		const background = PRIORITIES.indexOf('background');
+		return this.#queue.findIndex(
+			(q) => (q.owner === undefined || !busy.has(q.owner)) && (q.rank !== background || spare)
+		);
 	}
 
 	#dispatch(): void {
 		for (const slot of this.#slots) {
 			if (!slot.ready || slot.running) continue;
-			const at = this.#next();
+			const at = this.#next(slot);
 			if (at === -1) return;
 			const queued = this.#queue.splice(at, 1)[0];
 			clearTimeout(queued.wait);

@@ -35,9 +35,9 @@ import {
 	MATCH_START,
 	type ExcerptPart
 } from '#lib/markdown/plain.ts';
-import { metaOf, plainInWorker, type NoteMeta } from '#lib/server/render/note-parse.ts';
-import { noteLogId } from '#lib/server/render/note-render.ts';
+import { metaOf, plainTextsInWorker, type NoteMeta } from '#lib/server/render/note-parse.ts';
 import { parseStored } from './reparse';
+import { inNotesTurn, newNoteKey, noteKey, type NoteTurn } from './turns';
 import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
@@ -259,6 +259,83 @@ async function loadVisible(
 	return row;
 }
 
+/** The key of the turn at `path` (`turns.ts`): the live note's there, or the path's. */
+async function keyAt(ownerId: string, path: string): Promise<string> {
+	const [row] = await db
+		.select({ id: note.id })
+		.from(note)
+		.where(and(eq(note.ownerId, ownerId), eq(note.path, path), isNull(note.deletedAt)))
+		.limit(1);
+	return row ? noteKey(row.id) : newNoteKey(ownerId, path);
+}
+
+/**
+ * Runs `fn` in the turn of the live note at `path` of `ownerId`, or of the path when it has
+ * none yet (`turns.ts`). Inside its transaction `fn` holds what it finds there (`holdAt`).
+ */
+export function inTurnAt<T>(
+	ownerId: string,
+	path: string,
+	fn: (turn: NoteTurn) => Promise<T>
+): Promise<T> {
+	return inNotesTurn(async () => [await keyAt(ownerId, path)], fn);
+}
+
+/** `db.transaction(fn)` in the turn of the note at `path` (`inTurnAt`). */
+export function transactionAt<T>(
+	ownerId: string,
+	path: string,
+	fn: (tx: Tx, turn: NoteTurn) => Promise<T>
+): Promise<T> {
+	return inTurnAt(ownerId, path, (turn) => db.transaction((tx) => fn(tx, turn)));
+}
+
+/** `db.transaction(fn)` in the turn of the keys `keysNow` reads (`inNotesTurn`). */
+function transactionIn<T>(
+	keysNow: () => Promise<string[]>,
+	fn: (tx: Tx, turn: NoteTurn) => Promise<T>
+): Promise<T> {
+	return inNotesTurn(keysNow, (turn) => db.transaction((tx) => fn(tx, turn)));
+}
+
+/** Holds in `turn` the note a transaction found at `path`, or the path when it found none. */
+export function holdAt(
+	turn: NoteTurn,
+	ownerId: string,
+	path: string,
+	row: { id: string } | undefined
+): void {
+	turn.hold(row ? noteKey(row.id) : newNoteKey(ownerId, path));
+}
+
+/**
+ * The keys of the turn of a move: the live notes `moved` selects, and every live note of the
+ * owner whose stored links may name one of them, read without a lock before the move's
+ * transaction. It is a wider set than the move rewrites (no scope, bare names always).
+ */
+async function moveKeys(ownerId: string, moved: SQL): Promise<string[]> {
+	const live = and(eq(note.ownerId, ownerId), isNull(note.deletedAt));
+	const rows = await db.select({ id: note.id, path: note.path }).from(note).where(and(live, moved));
+	const targets = rows.flatMap((r) => [
+		...linkTargetsFor(r.path),
+		`${noteNameFromPath(r.path)}.md`
+	]);
+	const wanted = JSON.stringify([...new Set(targets.map((t) => t.toLowerCase()))]);
+	const linking = rows.length
+		? await db
+				.select({ id: note.id })
+				.from(note)
+				.where(
+					and(
+						live,
+						sql`exists (select 1 from unnest(${note.links}) as l(target)
+							where lower(l.target) in (select jsonb_array_elements_text(${wanted}::jsonb)))`
+					)
+				)
+		: [];
+	return [...rows, ...linking].map((r) => noteKey(r.id));
+}
+
 export type { NoteMeta } from '#lib/server/render/note-parse.ts';
 
 /**
@@ -275,22 +352,33 @@ function metaColumns(content: string, meta: NoteMeta | null = null) {
 	return { links: linkTargetsInText(content), metaPending: true, ...job };
 }
 
+/** How long a write waits for the parse of its text before it answers. */
+export const WRITE_PARSE_WAIT_MS = 2_000;
+
 /**
  * After a write's commit: parses the text it stored in a worker, at the write priority, and
- * stores the metadata if the note still has that version. A parse that is cut leaves the note
- * pending for the background job; the write has stored its text either way.
+ * stores the metadata if the note still has that version. The write waits for the parse at most
+ * `WRITE_PARSE_WAIT_MS`; past that it answers and the parse goes on. A parse that is cut, or
+ * fails, leaves the note pending for the background job; the write has stored its text either
+ * way. Never rejects.
  */
 export async function parseWritten(
 	scope: Scope,
 	row: { id: string; path: string; content: string; version: number }
 ): Promise<void> {
+	const parse = parseStored(
+		{ ...row, metaPending: true },
+		{ logId: row.id, priority: 'write', owner: personOf(scope) }
+	).then(
+		() => undefined,
+		(err: unknown) => logger.warn({ err, note: row.id }, 'note metadata not stored')
+	);
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	const waited = new Promise<void>((resolve) => (timer = setTimeout(resolve, WRITE_PARSE_WAIT_MS)));
 	try {
-		await parseStored(
-			{ ...row, metaPending: true },
-			{ logId: row.id, priority: 'write', owner: personOf(scope) }
-		);
-	} catch (err) {
-		logger.warn({ err, note: row.id }, 'note metadata not stored');
+		await Promise.race([parse, waited]);
+	} finally {
+		clearTimeout(timer);
 	}
 }
 
@@ -702,7 +790,12 @@ function linkTargetsFor(path: string): string[] {
  * inside code, which the rewrite changes too.
  */
 function linkTargetsInText(content: string): string[] {
-	return [...new Set(Array.from(content.matchAll(WIKILINK), (m) => m[1].trim()))];
+	const targets = Array.from(content.matchAll(WIKILINK), (m) => {
+		// `[[a\|b]]` in a table: the parse reads the target `a` (`rewriteLinks`).
+		const escaped = m[3] !== undefined && m[2] === undefined && m[1].endsWith('\\');
+		return (escaped ? m[1].slice(0, -1) : m[1]).trim();
+	});
+	return [...new Set(targets)];
 }
 
 /**
@@ -850,9 +943,10 @@ export async function repairMovedLinks(
 			'access'
 		);
 	}
-	const result = await db.transaction(async (tx) => {
+	const result = await transactionAt(scope.userId, path, async (tx, turn) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
+		turn.hold(noteKey(row.id));
 		assertWritable(scope, flags, path, row);
 		// The stored link targets, the ones a move searches: a pending note's are the targets the
 		// wikilink pattern finds in its text, which the rewrite reads the same way.
@@ -940,9 +1034,11 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	if (rows.length === 0) return [];
 	// The excerpt comes from the note as a person reads it (no front matter, no markdown
 	// symbols); PostgreSQL picks the fragments and marks the matches, as the search matched. The
-	// plain text comes from a parse worker, or is the markdown when that parse is cut.
-	const texts = await Promise.all(
-		rows.map((r) => plainInWorker(r.content, { logId: noteLogId(r.path), owner: personOf(scope) }))
+	// plain text comes from one job in a parse worker for all hits, or is the markdown when that
+	// job is cut.
+	const texts = await plainTextsInWorker(
+		rows.map((r) => r.content),
+		{ owner: personOf(scope) }
 	);
 	const marked = await db.execute<{ i: number; h: string }>(sql`
 		select (x.ord - 1)::int as i,
@@ -994,9 +1090,10 @@ export async function writeNote(
 	const path = normalizeNotePath(rawPath);
 	assertNoteSize(content);
 	try {
-		// The text is stored with its metadata pending, then parsed after the commit, so no
-		// database connection waits for a worker and a refused write parses nothing.
-		const { row, ...result } = await db.transaction(async (tx) => {
+		// The text is stored with its metadata pending, in the note's turn, then parsed after the
+		// commit and the turn, so no database connection waits for a worker and a refused write
+		// parses nothing.
+		const { row, ...result } = await transactionAt(scope.userId, path, async (tx, turn) => {
 			const flags = await folderFlags(scope.userId, tx);
 			// A path the caller cannot see (a private folder, outside the connection's folders)
 			// answers as a missing note, so a write never tells that the folder exists.
@@ -1006,6 +1103,7 @@ export async function writeNote(
 				.from(note)
 				.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
 				.for('update');
+			holdAt(turn, scope.userId, path, existing);
 			assertWritable(scope, flags, path, existing);
 			if (existing) {
 				checkVersion(existing, opts.expectedVersion, opts.expectedId);
@@ -1073,7 +1171,9 @@ export async function createTemplateNotes(
 	if (wanted.length === 0) return { created: [], storageFull: false };
 	const demo = Boolean(opts.demo);
 	const parsed = wanted.map((n) => ({ ...n, meta: shippedNoteMeta(n.path, n.content) }));
-	const result = await db.transaction(async (tx) => {
+	// Only new notes, so the turns of the paths; a path that has a note keeps it.
+	const keys = () => Promise.resolve(wanted.map((n) => newNoteKey(userId, n.path)));
+	const result = await transactionIn(keys, async (tx) => {
 		const existing = await tx
 			.select({ path: note.path })
 			.from(note)
@@ -1205,31 +1305,17 @@ export function applyEdit(current: string, input: EditInput, headings?: Heading[
 
 /**
  * How many times a section edit starts again when another change came between the parse of the
- * note's headings and its transaction.
+ * note's headings and its transaction: a change from another process, since the changes of
+ * this process wait for the edit's turn.
  */
 const SECTION_EDIT_ATTEMPTS = 5;
 
-/** The section edits under way in this process, one chain per note. */
-const sectionEdits = new Map<string, Promise<unknown>>();
-
-/** Runs `fn` after the earlier calls with the same `key` in this process. */
-async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
-	const run = (sectionEdits.get(key) ?? Promise.resolve()).then(fn);
-	const tail = run.catch(() => undefined);
-	sectionEdits.set(key, tail);
-	try {
-		return await run;
-	} finally {
-		if (sectionEdits.get(key) === tail) sectionEdits.delete(key);
-	}
-}
-
 /**
- * An edit. It reads, changes and stores the note in one transaction that locks the row, so
- * parallel edits of a note take turns, as any write does; the parse comes after the commit
- * (`parseWritten`). A section edit needs the note's headings first, from a parse before its
- * transaction: section edits of a note take turns in this process, and one whose note changed
- * meanwhile (another process, or an edit without a section) reads and parses it again.
+ * An edit. It reads, changes and stores the note in one transaction that locks the row, in the
+ * note's turn (`turns.ts`), so parallel edits of a note take turns, as any write does; the parse
+ * comes after the commit (`parseWritten`). A section edit needs the note's headings first, from
+ * a parse before its transaction, all in its turn: no other change of the note in this process
+ * comes between them, and one from another process makes it read and parse the note again.
  */
 export async function editNote(
 	scope: Scope,
@@ -1237,18 +1323,19 @@ export async function editNote(
 	input: EditInput
 ): Promise<WriteResult> {
 	const path = normalizeNotePath(rawPath);
-	const done = input.section
-		? await oneAtATime(`${scope.userId}\0${path}`, () => editSection(scope, path, input))
-		: await storeEdit(scope, path, input);
+	const done = await inTurnAt(scope.userId, path, (turn) =>
+		input.section ? editSection(scope, path, input, turn) : storeEdit(scope, path, input, turn)
+	);
 	if (!done) throw new Error('an edit without a section always stores');
 	await parseWritten(scope, done.row);
 	return done.result;
 }
 
-async function editSection(scope: Scope, path: string, input: EditInput) {
+async function editSection(scope: Scope, path: string, input: EditInput, turn: NoteTurn) {
 	for (let attempt = 1; ; attempt++) {
 		const flags = await folderFlags(scope.userId);
 		const read = await loadVisible(scope, flags, path);
+		turn.hold(noteKey(read.id));
 		assertWritable(scope, flags, path, read);
 		checkVersion(read, input.expectedVersion);
 		const headings = await noteHeadings(
@@ -1257,7 +1344,7 @@ async function editSection(scope: Scope, path: string, input: EditInput) {
 			'edit it with old_text and no section, or write the whole note.',
 			'write'
 		);
-		const done = await storeEdit(scope, path, input, {
+		const done = await storeEdit(scope, path, input, turn, {
 			headings,
 			id: read.id,
 			version: read.version
@@ -1270,19 +1357,21 @@ async function editSection(scope: Scope, path: string, input: EditInput) {
 }
 
 /**
- * The edit's transaction. With `parsed`, the headings of the note `parsed.id` at
- * `parsed.version`: when the note is another one or has another version now, it stores nothing
- * and returns null.
+ * The edit's transaction, in the note's `turn`. With `parsed`, the headings of the note
+ * `parsed.id` at `parsed.version`: when the note is another one or has another version now, it
+ * stores nothing and returns null.
  */
 async function storeEdit(
 	scope: Scope,
 	path: string,
 	input: EditInput,
+	turn: NoteTurn,
 	parsed?: { headings: Heading[]; id: string; version: number }
 ): Promise<{ result: WriteResult; row: NoteRow } | null> {
 	return db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
+		turn.hold(noteKey(row.id));
 		assertWritable(scope, flags, path, row);
 		checkVersion(row, input.expectedVersion);
 		if (parsed && (row.id !== parsed.id || row.version !== parsed.version)) return null;
@@ -1302,9 +1391,10 @@ export async function deleteNote(
 	opts: { expectedVersion?: number } = {}
 ): Promise<{ path: string }> {
 	const path = normalizeNotePath(rawPath);
-	return db.transaction(async (tx) => {
+	return transactionAt(scope.userId, path, async (tx, turn) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
+		turn.hold(noteKey(row.id));
 		assertWritable(scope, flags, path, row);
 		checkVersion(row, opts.expectedVersion);
 		await moveToTrash(tx, scope, row);
@@ -1333,10 +1423,15 @@ export function rewriteLinks(
 	opts: LinkRewrite = { bareName: true }
 ): string {
 	const move = movedTarget(oldPath, newPath, opts);
-	return content.replace(WIKILINK, (whole, target: string, heading?: string, alias?: string) => {
+	return content.replace(WIKILINK, (whole, written: string, heading?: string, alias?: string) => {
+		// A bar written `\|` before an alias (as a table needs it) is a `|` to the parse.
+		const escaped = alias !== undefined && (heading ?? written).endsWith('\\');
+		const target = escaped && heading === undefined ? written.slice(0, -1) : written;
 		const replacement = move(target);
 		if (replacement === null) return whole;
-		return `[[${replacement}${heading !== undefined ? `#${heading}` : ''}${alias !== undefined ? `|${alias}` : ''}]]`;
+		const bar = escaped ? '\\|' : '|';
+		const head = heading === undefined ? '' : `#${escaped ? heading.slice(0, -1) : heading}`;
+		return `[[${replacement}${head}${alias !== undefined ? `${bar}${alias}` : ''}]]`;
 	});
 }
 
@@ -1416,9 +1511,10 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 	if (from === to)
 		throw new NoteError('invalid_request', 'The new path is the same as the current one');
 	try {
-		return await db.transaction(async (tx) => {
+		const keys = () => moveKeys(scope.userId, eq(note.path, from));
+		return await transactionIn(keys, async (tx, turn) => {
 			const flags = await folderFlags(scope.userId, tx);
-			return moveInTx(tx, scope, flags, from, to, { bareNames: true });
+			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn });
 		});
 	} catch (err) {
 		if (isUniqueViolation(err)) throw new NoteError('exists', `A note already exists at "${to}"`);
@@ -1427,8 +1523,9 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 }
 
 /**
- * The move itself, inside the caller's transaction. With `bareNames` false, links by the
- * bare note name are left alone: the name does not change when its folder is renamed.
+ * The move itself, inside the caller's transaction, in the `turn` of the notes it changes. With
+ * `bareNames` false, links by the bare note name are left alone: the name does not change when
+ * its folder is renamed.
  */
 async function moveInTx(
 	tx: Tx,
@@ -1436,9 +1533,10 @@ async function moveInTx(
 	flags: FolderFlags,
 	from: string,
 	to: string,
-	opts: { bareNames: boolean }
+	opts: { bareNames: boolean; turn: NoteTurn }
 ): Promise<MoveResult> {
 	const row = await loadVisible(scope, flags, from, tx, true);
+	opts.turn.hold(noteKey(row.id));
 	assertWritable(scope, flags, from, row);
 	if (!canSeePath(scope, flags, to)) throw notFound(to);
 	assertWritable(scope, flags, to);
@@ -1498,6 +1596,7 @@ async function moveInTx(
 		const rewrite = { bareName, bareAsPath };
 		const rewritten = rewriteLinks(source.content, from, to, rewrite);
 		if (rewritten !== source.content) {
+			opts.turn.hold(noteKey(source.id));
 			// No parse inside the move: a rewrite that changes the front matter waits for the job.
 			const meta = rewriteMeta(source, rewritten, (stored) =>
 				rewriteLinkTargets(stored, from, to, rewrite)
@@ -1728,8 +1827,9 @@ export async function renameFolder(
 	if (isWithin(to, from))
 		throw new NoteError('invalid_request', 'A folder cannot move inside itself');
 	const swap = (p: string) => (isWithin(p, from) ? `${to}${p.slice(from.length)}` : p);
+	const keys = () => moveKeys(scope.userId, startsWith(`${from}/`));
 	try {
-		return await db.transaction(async (tx) => {
+		return await transactionIn(keys, async (tx, turn) => {
 			// Before any row lock: a new share of the same owner waits, and so does this move.
 			await lockOwnerShares(tx, scope.userId);
 			let flags = await folderFlags(scope.userId, tx);
@@ -1761,7 +1861,10 @@ export async function renameFolder(
 
 			const updated = new Set<string>();
 			for (const n of notes) {
-				const r = await moveInTx(tx, scope, flags, n.path, swap(n.path), { bareNames: false });
+				const r = await moveInTx(tx, scope, flags, n.path, swap(n.path), {
+					bareNames: false,
+					turn
+				});
 				r.updatedLinks.forEach((p) => updated.add(p));
 			}
 			await tx
@@ -1795,11 +1898,19 @@ export async function deleteFolder(
 	rawPath: string
 ): Promise<{ path: string; deleted: number }> {
 	const path = requiredFolderPath(rawPath);
-	return db.transaction(async (tx) => {
+	const keys = async () => {
+		const rows = await db
+			.select({ id: note.id })
+			.from(note)
+			.where(and(eq(note.ownerId, scope.userId), isNull(note.deletedAt), startsWith(`${path}/`)));
+		return rows.map((r) => noteKey(r.id));
+	};
+	return transactionIn(keys, async (tx, turn) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const folders = await lockFolderTree(tx, scope, flags, path);
 		assertWritable(scope, flags, folderProbe(path));
 		const notes = await lockNotesWithin(tx, scope.userId, path);
+		for (const n of notes) turn.hold(noteKey(n.id));
 		assertTreeWritable(scope, flags, folders, notes);
 		const hidden = (message: string, reason: 'marked' | 'shared') =>
 			scope.agent

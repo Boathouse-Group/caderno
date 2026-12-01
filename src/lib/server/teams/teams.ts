@@ -31,6 +31,8 @@ import {
 	type VersionSummary
 } from '#lib/server/notes/history.ts';
 import { normalizeNotePath } from '#lib/server/notes/scope.ts';
+import { transactionAt } from '#lib/server/notes/service.ts';
+import { inTurn, noteKey } from '#lib/server/notes/turns.ts';
 import { teamNameSchema } from '#lib/schemas/settings.ts';
 import { isAdmin } from '#lib/server/admin/admins.ts';
 import { exportNotebook } from '#lib/server/notes/transfer.ts';
@@ -1275,16 +1277,19 @@ export async function listTeamTrash(adminId: string): Promise<TeamTrashItem[]> {
  * Returns the path inside the space.
  */
 export async function restoreTeamTrash(adminId: string, noteId: string): Promise<{ path: string }> {
-	return db.transaction(async (tx) => {
-		const m = await adminOf(adminId, tx, true);
-		assertCanRestore(m);
-		const { path } = await restoreFromTrash(m.t.ownerUserId, noteId, {
-			actorId: adminId,
-			within: m.folderPath,
-			tx
-		});
-		return { path: insideSpace(m, path) };
-	});
+	// The note's turn comes before the transaction (`turns.ts`).
+	return inTurn([noteKey(noteId)], () =>
+		db.transaction(async (tx) => {
+			const m = await adminOf(adminId, tx, true);
+			assertCanRestore(m);
+			const { path } = await restoreFromTrash(m.t.ownerUserId, noteId, {
+				actorId: adminId,
+				within: m.folderPath,
+				tx
+			});
+			return { path: insideSpace(m, path) };
+		})
+	);
 }
 
 export interface TeamVersion extends Omit<VersionSummary, 'actorUserId' | 'connectionName'> {
@@ -1326,12 +1331,16 @@ export async function restoreTeamNoteVersion(
 	path: string,
 	version: number
 ): Promise<{ version: number }> {
-	const { restored } = await db.transaction(async (tx) => {
+	// The note's turn comes before the transaction (`turns.ts`).
+	const before = await adminOf(adminId);
+	const at = ownerPathOf(before, path);
+	const { restored } = await transactionAt(before.t.ownerUserId, at, async (tx, turn) => {
 		const m = await adminOf(adminId, tx, true);
 		assertCanRestore(m);
 		return restoreVersion(m.t.ownerUserId, ownerPathOf(m, path), version, {
 			actorId: adminId,
-			tx
+			tx,
+			turn
 		});
 	});
 	await parseRestored(restored, adminId);

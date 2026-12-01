@@ -29,16 +29,18 @@ export type RenderJob =
 			content: string;
 	  }
 	| {
-			/** A note as plain text, for a search excerpt (`plainText`). */
+			/** The notes of a search's hits as plain text, for their excerpts (`plainText`). */
 			kind: 'plain';
-			content: string;
+			contents: string[];
 	  };
 
 export type RenderResult<J extends RenderJob> = J extends { kind: 'targets' }
 	? { links: string[]; embeds: string[] }[]
 	: J extends { kind: 'analyze' }
 		? NoteAnalysis
-		: string;
+		: J extends { kind: 'plain' }
+			? string[]
+			: string;
 
 /** What the worker sends back: ready once it has loaded, then one answer per job. */
 export type WorkerMessage =

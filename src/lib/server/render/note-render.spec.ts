@@ -10,7 +10,7 @@ import {
 	RenderBudget,
 	renderInWorker
 } from './note-render';
-import { RenderFailed, RenderPool, RenderTimeout, type Priority } from './pool';
+import { RenderBusy, RenderFailed, RenderPool, RenderTimeout, type Priority } from './pool';
 
 /**
  * A note no render finishes in time: 250 KB of HTML comments that never close, which micromark
@@ -159,10 +159,22 @@ describe('the render pool', () => {
 	});
 
 	it('serves writes first, then reads, then search excerpts, then the background job', async () => {
-		const pool = new RenderPool({ size: 1, resourceLimits: {}, maxWaitMs: 30_000 });
+		const pool = new RenderPool({ size: 2, resourceLimits: {}, maxWaitMs: 30_000 });
 		try {
-			const job = { kind: 'plain' as const, content: 'a' };
-			// One worker, busy until the hostile render runs out of time.
+			const job = { kind: 'plain' as const, contents: ['a'] };
+			// The other worker, busy with a person's job until it runs out of time.
+			const other = pool.run(
+				{
+					kind: 'render',
+					content: hostile,
+					context: { notes: new Map() },
+					words: { words: rendererWords('en') }
+				},
+				2000,
+				{ owner: 'someone' }
+			);
+			await pool.run(job, 5000, { owner: 'warm' });
+			// The worker left, busy until the hostile render runs out of time.
 			const busy = pool.run(
 				{
 					kind: 'render',
@@ -185,8 +197,40 @@ describe('the render pool', () => {
 				queue('write', 'write')
 			];
 			await expect(busy).rejects.toBeInstanceOf(RenderTimeout);
+			await expect(other).rejects.toBeInstanceOf(RenderTimeout);
 			await Promise.all(all);
 			expect(done).toEqual(['write', 'read', 'excerpt 1', 'excerpt 2', 'background']);
+		} finally {
+			await pool.close();
+		}
+	});
+
+	it('starts a background job only while another worker is idle', async () => {
+		const pool = new RenderPool({ size: 2, resourceLimits: {}, maxWaitMs: 30_000 });
+		try {
+			const quick = { kind: 'plain' as const, contents: ['a'] };
+			// Both workers idle once they have started: a background job runs.
+			await pool.run(quick, 5000, { priority: 'background', maxWaitMs: 10_000 });
+			// One worker busy with a person's slow job: the idle one is the last free worker.
+			const slow = pool.run(
+				{
+					kind: 'render',
+					content: hostile,
+					context: { notes: new Map() },
+					words: { words: rendererWords('en') }
+				},
+				2500,
+				{ owner: 'A' }
+			);
+			const background = pool.run(quick, 5000, { priority: 'background', maxWaitMs: 1000 });
+			await expect(background).rejects.toBeInstanceOf(RenderBusy);
+			// A person's job takes the idle worker at once, and so does the background job's next
+			// try once the slow job has ended.
+			const started = performance.now();
+			await pool.run(quick, 5000, { owner: 'B', priority: 'excerpt' });
+			expect(performance.now() - started).toBeLessThan(1000);
+			await expect(slow).rejects.toBeInstanceOf(RenderTimeout);
+			await pool.run(quick, 5000, { priority: 'background', maxWaitMs: 5000 });
 		} finally {
 			await pool.close();
 		}
@@ -201,7 +245,7 @@ describe('the render pool', () => {
 				context: { notes: new Map() },
 				words: { words: rendererWords('en') }
 			};
-			const quick = { kind: 'plain' as const, content: 'a' };
+			const quick = { kind: 'plain' as const, contents: ['a'] };
 			const done: string[] = [];
 			// A's slow job holds one worker; A's next job waits although the other worker is free.
 			const slow = pool.run(slowJob, 1500, { owner: 'A', priority: 'write' });

@@ -122,7 +122,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				name: k.name,
 				description: k.description,
 				path: k.path,
-				html: await renderInWorker(k.body, { logId: noteLogId(k.path ?? `skill:${k.name}`) })
+				html: await renderInWorker(k.body, {
+					logId: noteLogId(k.path ?? `skill:${k.name}`),
+					owner: userId
+				})
 			}))
 		),
 		admin: {

@@ -32,6 +32,26 @@ vi.mock('./weekly', async (importOriginal) => {
 	};
 });
 
+// The note metadata step stands still until the test lets it end.
+const reparse = vi.hoisted(() => ({
+	calls: 0,
+	hold: null as Promise<void> | null,
+	started: () => {}
+}));
+
+vi.mock('#lib/server/notes/reparse.ts', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('#lib/server/notes/reparse.ts')>();
+	return {
+		...actual,
+		reparsePendingNotes: async () => {
+			reparse.calls++;
+			reparse.started();
+			if (reparse.hold) await reparse.hold;
+			return { parsed: 0, cut: 0 };
+		}
+	};
+});
+
 const sent = sentMails;
 
 let userId: string;
@@ -281,5 +301,37 @@ describe('waiting for the tick lock', () => {
 		setTimeout(release, 250);
 		await holder;
 		expect(typeof (await waiter)).toBe('number');
+	});
+});
+
+describe('the note metadata step', () => {
+	afterEach(() => {
+		reparse.hold = null;
+		reparse.started = () => {};
+	});
+
+	it('runs after the tick has let go of its lock and its transaction, in a tick for everyone', async () => {
+		let release!: () => void;
+		reparse.hold = new Promise((resolve) => (release = resolve));
+		const started = new Promise<void>((resolve) => (reparse.started = resolve));
+		const calls = reparse.calls;
+		const tick = runEmailTickLocked(new Date(), { waitMs: 5000 });
+		await started;
+		try {
+			// While the parses run, another instance can take the tick's lock.
+			const [lock] = await db.transaction((tx) =>
+				tx.execute<{ ok: boolean }>(
+					sql`select pg_try_advisory_xact_lock(${EMAIL_TICK_LOCK_ID}) as ok`
+				)
+			);
+			expect(lock.ok).toBe(true);
+		} finally {
+			release();
+		}
+		expect(typeof (await tick)).toBe('number');
+		expect(reparse.calls).toBe(calls + 1);
+		// Not in a tick for one person, as retention.
+		await runEmailTickLocked(new Date(), { userId, waitMs: 5000 });
+		expect(reparse.calls).toBe(calls + 1);
 	});
 });

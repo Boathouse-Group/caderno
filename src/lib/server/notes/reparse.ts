@@ -9,7 +9,6 @@ import {
 	type ParseOptions,
 	type Parsed
 } from '#lib/server/render/note-parse.ts';
-import { WORKERS } from '#lib/server/render/note-render.ts';
 
 /**
  * Pending metadata (decision 0138). A write stores a note's text with its metadata marked
@@ -76,11 +75,17 @@ export interface ReparseResult {
 }
 
 /**
+ * The pool's person for every parse of the job: one at a time, and never a person's own, so a
+ * person's write never waits behind the job's parse of their note.
+ */
+const BACKGROUND_OWNER = '\0background';
+
+/**
  * One pass of the job, as if it were `now`. Each turn takes the oldest due note of each owner
- * (a person's notebook, or a team space), oldest first, and parses them on as many lanes as the
- * pool has workers, at the background priority and with the owner as the pool's person. The
- * pass starts no parse after `budgetMs`. A parse that found no free worker counts no try; one
- * cut otherwise counts a try and sets the next one after `reparseBackoffMs`, and after
+ * (a person's notebook, or a team space), oldest first, and parses them one after another at
+ * the background priority, which starts only while another worker is idle (`RenderPool`). The
+ * pass starts no parse after `budgetMs`. A parse that found no free worker counts no try and
+ * ends the pass; one cut otherwise counts a try and sets the next one after `reparseBackoffMs`, and after
  * `REPARSE_MAX_ATTEMPTS` the note waits for its next write.
  */
 export async function reparsePendingNotes(
@@ -114,20 +119,20 @@ export async function reparsePendingNotes(
 		if (turn.length === 0) break;
 		const ids = turn.map((r) => r.id);
 		tried.push(...ids);
-		let next = 0;
-		const lane = async () => {
-			while (next < ids.length && !over()) await reparseOne(ids[next++], now, result);
-		};
-		await Promise.all(Array.from({ length: WORKERS }, lane));
+		for (const id of ids) {
+			if (over()) break;
+			// The workers are busy with people's work: the pass ends here.
+			if (!(await reparseOne(id, now, result))) return result;
+		}
 	}
 	return result;
 }
 
-async function reparseOne(id: string, now: Date, result: ReparseResult): Promise<void> {
+/** Parses one pending note; false when it found no free worker. */
+async function reparseOne(id: string, now: Date, result: ReparseResult): Promise<boolean> {
 	const [row] = await db
 		.select({
 			id: note.id,
-			ownerId: note.ownerId,
 			path: note.path,
 			content: note.content,
 			version: note.version,
@@ -135,16 +140,16 @@ async function reparseOne(id: string, now: Date, result: ReparseResult): Promise
 		})
 		.from(note)
 		.where(and(eq(note.id, id), eq(note.metaPending, true), isNull(note.deletedAt)));
-	if (!row) return;
+	if (!row) return true;
 	const parsed = await parseStored(
 		{ ...row, metaPending: true },
-		{ logId: row.id, priority: 'background', quiet: true, owner: row.ownerId }
+		{ logId: row.id, priority: 'background', quiet: true, owner: BACKGROUND_OWNER }
 	);
 	if ('result' in parsed) {
 		result.parsed++;
-		return;
+		return true;
 	}
-	if (parsed.cut === 'RenderBusy') return;
+	if (parsed.cut === 'RenderBusy') return false;
 	const attempts = row.metaAttempts + 1;
 	const last = attempts >= REPARSE_MAX_ATTEMPTS;
 	const retryAt = last ? null : new Date(now.getTime() + reparseBackoffMs(attempts));
@@ -157,4 +162,5 @@ async function reparseOne(id: string, now: Date, result: ReparseResult): Promise
 		last ? 'note metadata left pending until the next write' : 'note metadata still pending'
 	);
 	result.cut++;
+	return true;
 }

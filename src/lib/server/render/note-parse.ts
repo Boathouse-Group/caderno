@@ -131,11 +131,21 @@ export async function versionPage(
 }
 
 /**
- * `plainText` in a worker, for a search excerpt, behind writes and reads in the queue and with
- * a shorter wait and time limit. When the parse is cut, the note's text after its front matter,
- * markdown and all.
+ * `plainText` of each of a search's hits, in one job in a worker, behind writes and reads in
+ * the queue and with a shorter wait and time limit for the whole job. When the job is cut, each
+ * note's text after its front matter, markdown and all, and one log line with the number of
+ * hits.
  */
-export async function plainInWorker(content: string, options: ParseOptions): Promise<string> {
-	const parsed = await parse({ kind: 'plain', content }, { priority: 'excerpt', ...options });
-	return 'result' in parsed ? parsed.result : splitFrontmatterBlock(content).body.trim();
+export async function plainTextsInWorker(
+	contents: string[],
+	options: Pick<ParseOptions, 'owner' | 'timeLimitMs'>
+): Promise<string[]> {
+	if (contents.length === 0) return [];
+	const parsed = await parse(
+		{ kind: 'plain', contents },
+		{ ...options, logId: '', priority: 'excerpt', quiet: true }
+	);
+	if ('result' in parsed) return parsed.result;
+	logger.warn({ hits: contents.length, reason: parsed.cut }, 'search excerpts cut');
+	return contents.map((content) => splitFrontmatterBlock(content).body.trim());
 }

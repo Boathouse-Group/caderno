@@ -13,28 +13,28 @@ import {
 	ensureFolders,
 	parseWritten,
 	recordVersion,
+	transactionAt,
 	updateContent,
 	type NoteRow,
 	type Tx
 } from './service';
+import { inTurn, noteKey, type NoteTurn } from './turns';
 
 type Q = Tx | typeof db;
 
 /**
  * Who restores, when it is not the owner of the notes: an admin restoring in a team space.
- * With `tx` the restore joins the caller's transaction.
+ * With `tx` the restore joins the caller's transaction, which the caller opens in the note's
+ * turn (`turns.ts`), given as `turn` when it has one to check.
  */
 export interface RestoreOptions {
 	actorId?: string;
 	tx?: Tx;
+	turn?: NoteTurn;
 }
 
 function actorScope(userId: string, actorId?: string): Scope {
 	return actorId ? { ...siteScope(userId), actorId } : siteScope(userId);
-}
-
-function inTransaction<T>(tx: Tx | undefined, run: (tx: Tx) => Promise<T>): Promise<T> {
-	return tx ? run(tx) : db.transaction(run);
 }
 
 /**
@@ -130,9 +130,10 @@ export async function getVersion(
 }
 
 /**
- * Makes an old version the current content again, as a new version. Nothing is lost. The note's
- * metadata is pending until the parse after the commit (`parseWritten`): on its own it parses
- * then; inside a caller's transaction the caller does, with the `restored` row.
+ * Makes an old version the current content again, as a new version, in the note's turn
+ * (`turns.ts`). Nothing is lost. The note's metadata is pending until the parse after the
+ * commit (`parseWritten`): on its own it parses then; inside a caller's transaction the caller
+ * does, with the `restored` row.
  */
 export async function restoreVersion(
 	userId: string,
@@ -142,16 +143,20 @@ export async function restoreVersion(
 ): Promise<{ version: number; restored: NoteRow }> {
 	const path = normalizeNotePath(rawPath);
 	const scope = actorScope(userId, opts.actorId);
-	const restored = await inTransaction(opts.tx, async (tx) => {
+	const restore = async (tx: Tx, turn?: NoteTurn) => {
 		const [row] = await tx
 			.select()
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
 			.for('update');
 		if (!row) throw new NoteError('not_found', `Note not found: "${path}"`);
+		turn?.hold(noteKey(row.id));
 		const old = await getVersion(userId, path, version, tx);
 		return updateContent(tx, scope, row, old.content, 'restore');
-	});
+	};
+	const restored = opts.tx
+		? await restore(opts.tx, opts.turn)
+		: await transactionAt(userId, path, restore);
 	if (!opts.tx) await parseWritten(scope, restored);
 	return { version: restored.version, restored };
 }
@@ -211,15 +216,15 @@ export async function listTrash(
 }
 
 /**
- * Restores a deleted note. When its path is taken, it comes back as "<name> (restored).md".
- * With `within`, only a note of that folder.
+ * Restores a deleted note, in its turn (`turns.ts`). When its path is taken, it comes back as
+ * "<name> (restored).md". With `within`, only a note of that folder.
  */
 export async function restoreFromTrash(
 	userId: string,
 	noteId: string,
 	opts: RestoreOptions & { within?: string } = {}
 ): Promise<{ path: string }> {
-	return inTransaction(opts.tx, async (tx) => {
+	const restore = async (tx: Tx) => {
 		const [row] = await tx
 			.select()
 			.from(note)
@@ -247,7 +252,8 @@ export async function restoreFromTrash(
 			.returning();
 		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore', row.path);
 		return { path };
-	});
+	};
+	return opts.tx ? restore(opts.tx) : inTurn([noteKey(noteId)], () => db.transaction(restore));
 }
 
 /** Deletes a note from the recycle bin for good, with its history. */

@@ -22,7 +22,10 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies, depen
 	return {
 		name: skill.name,
 		description: skill.description,
-		html: await renderInWorker(skill.body, { logId: noteLogId(`skill:${skill.name}`) }),
+		html: await renderInWorker(skill.body, {
+			logId: noteLogId(`skill:${skill.name}`),
+			owner: locals.user.id
+		}),
 		/** The person's copy, which the assistants get instead of this text. */
 		copyPath: copy?.path ?? null,
 		/** Set by "Back to the default" on the copy, which brings the person here. */
