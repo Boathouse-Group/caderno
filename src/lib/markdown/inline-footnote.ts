@@ -1,4 +1,13 @@
-import type { Code, Construct, Extension, State, TokenizeContext } from 'micromark-util-types';
+import type {
+	Code,
+	Construct,
+	Event,
+	Extension,
+	Point,
+	State,
+	Token,
+	TokenizeContext
+} from 'micromark-util-types';
 
 declare module 'micromark-util-types' {
 	interface TokenTypeMap {
@@ -43,11 +52,49 @@ function bracketsOf(context: TokenizeContext): Brackets {
  * `^[text]`, Obsidian's inline footnote, as micromark-extension-inline-footnote reads it (the
  * same tokens, for mdast-util-inline-footnote): brackets inside pair up, and the text is
  * parsed as markdown. Unlike that extension, it takes time in proportion to the text.
+ *
+ * The construct starts at the `[` after a `^` of plain text, and `resolveTo` moves that `^`
+ * from the text into the footnote's marker. A construct on `^` itself would cut the text at
+ * each `^` that opens nothing, and micromark merges such cut text again in time that grows
+ * with the square of the note.
  */
 const inlineFootnoteConstruct: Construct = {
 	name: 'inlineFootnote',
-	tokenize: tokenizeInlineFootnote
+	previous: (code) => code === CARET,
+	tokenize: tokenizeInlineFootnote,
+	resolveTo: withCaret
 };
+
+/** The `^` before a `[`, when it ends a piece of plain text and can move into the marker. */
+function caretBefore(events: Event[]): Token | undefined {
+	const last = events.at(-1);
+	if (!last || last[0] !== 'exit' || last[1].type !== 'data') return undefined;
+	const data = last[1];
+	if (data.end._bufferIndex < 1 || data.end.offset <= data.start.offset) return undefined;
+	return data;
+}
+
+function oneBack(point: Point): Point {
+	return {
+		...point,
+		column: point.column - 1,
+		offset: point.offset - 1,
+		_bufferIndex: point._bufferIndex - 1
+	};
+}
+
+/** Moves the `^` from the plain text before the footnote into its first marker. */
+function withCaret(events: Event[]): Event[] {
+	const at = events.length - 8;
+	const data = events[at - 1][1];
+	const footnote = events[at][1];
+	const marker = events[at + 1][1];
+	footnote.start = oneBack(footnote.start);
+	marker.start = footnote.start;
+	data.end = oneBack(data.end);
+	if (data.end.offset === data.start.offset) events.splice(at - 2, 2);
+	return events;
+}
 
 function tokenizeInlineFootnote(
 	this: TokenizeContext,
@@ -57,6 +104,7 @@ function tokenizeInlineFootnote(
 ): State {
 	const brackets = bracketsOf(this);
 	const now = () => this.now().offset;
+	const afterCaret = () => this.previous === CARET && caretBefore(this.events) !== undefined;
 	/** The `[` this scan has passed and not yet closed, by offset, and whether a `^` opened it. */
 	const open: number[] = [];
 	const footnote: boolean[] = [];
@@ -66,23 +114,18 @@ function tokenizeInlineFootnote(
 	let footnotesOpen = 0;
 	let previous: Code = null;
 
-	return start;
-
-	function start(code: Code): State | undefined {
-		effects.enter('inlineFootnote');
-		effects.enter('inlineFootnoteMarker');
-		effects.consume(code);
-		return bracket;
-	}
+	return bracket;
 
 	function bracket(code: Code): State | undefined {
-		if (code !== LEFT_BRACKET) return nok(code);
+		if (code !== LEFT_BRACKET || !afterCaret()) return nok(code);
 		const at = now();
 		depth = brackets.depth.get(at) ?? 0;
 		if (brackets.closes.get(at) === -1 || depth >= MAX_INLINE_FOOTNOTE_DEPTH) return nok(code);
 		open.push(at);
 		footnote.push(true);
 		footnotesOpen = 1;
+		effects.enter('inlineFootnote');
+		effects.enter('inlineFootnoteMarker');
 		effects.consume(code);
 		effects.exit('inlineFootnoteMarker');
 		effects.enter('inlineFootnoteText', { contentType: 'text' });
@@ -124,5 +167,5 @@ function tokenizeInlineFootnote(
 
 /** The micromark extension for `^[text]`. */
 export function inlineFootnote(): Extension {
-	return { text: { [CARET]: inlineFootnoteConstruct } };
+	return { text: { [LEFT_BRACKET]: inlineFootnoteConstruct } };
 }

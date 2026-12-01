@@ -629,6 +629,22 @@ describe('time: no input makes a render slow', () => {
 		expect(targetsFast(fill('^[[')).links).toEqual([]);
 	});
 
+	it('reads unclosed inline footnotes between text in time that grows with the note (150 times plain text before)', () => {
+		// A ratio to plain text of the same size holds on a slow runner too: the cases render
+		// about 5 times slower than plain text, and took 150 times as long before their fix.
+		const plain = fill('abcd');
+		const time = (markdown: string) => {
+			const start = performance.now();
+			renderNote(markdown, options);
+			return performance.now() - start;
+		};
+		const base = Math.min(time(plain), time(plain));
+		for (const unit of ['^[x ', 'x ^[', '^[a [b']) {
+			expect(time(fill(unit)) / base, unit).toBeLessThan(30);
+		}
+		expect(renderNote('x ^[a ^[b] c', options).match(/data-footnote-ref/g)).toHaveLength(1);
+	});
+
 	it('keeps inline footnotes with brackets inside them, nested ones and a depth limit', () => {
 		const html = renderNote('One^[a [b] c] two^[x ^[y] z] three', options);
 		expect(html).toContain('a [b] c');
@@ -640,6 +656,9 @@ describe('time: no input makes a render slow', () => {
 		expect(open.match(/data-footnote-ref/g)).toHaveLength(1);
 		expect(open).toContain('Open ^[a');
 		expect(open).toContain('and ^[c');
+		const escaped = renderNote('\\^[a] ^^[b] `^[c]`', options);
+		expect(escaped.match(/data-footnote-ref/g)).toHaveLength(1);
+		expect(escaped).toContain('^[a] ^<sup>');
 	});
 
 	it('matches the tags of a block of HTML once (24 s before)', () => {
