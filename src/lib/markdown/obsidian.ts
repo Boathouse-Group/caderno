@@ -393,8 +393,70 @@ function queryBlocks(tree: Root, label: string): void {
 	});
 }
 
+/** A character that no wikilink holds. */
+const NOT_IN_WIKILINK = /[[\]\n]/;
+
+/**
+ * Formulas inside a wikilink go back to their source text, as in Obsidian, where a link's words
+ * are never math: `[[#Energy $E=mc^2$]]` opens that heading. Math is read before the links, so
+ * a formula with a `[[` before it and a `]]` after it, with no bracket or line end between, is
+ * text again, joined to the text around it. One pass over the children.
+ */
+function mathInWikilinks(parent: Parent, source: string): void {
+	const children = parent.children as PhrasingContent[];
+	/** The source of each formula that goes back to text, by its place among the children. */
+	const back = new Map<number, string>();
+	let open = false;
+	let pending: [number, string][] = [];
+	for (const [index, child] of children.entries()) {
+		if (child.type === 'inlineMath') {
+			const start = child.position?.start.offset;
+			const end = child.position?.end.offset;
+			const text = start === undefined || end === undefined ? '' : source.slice(start, end);
+			if (open && text && !NOT_IN_WIKILINK.test(text)) pending.push([index, text]);
+			else [open, pending] = [false, []];
+			continue;
+		}
+		if (child.type !== 'text') {
+			[open, pending] = [false, []];
+			continue;
+		}
+		const value = child.value;
+		const stop = value.search(NOT_IN_WIKILINK);
+		if (open && stop === -1) continue;
+		if (open && value.startsWith(']]', stop)) for (const [i, text] of pending) back.set(i, text);
+		const last = value.lastIndexOf('[[');
+		open = last !== -1 && !NOT_IN_WIKILINK.test(value.slice(last + 2));
+		pending = [];
+	}
+	if (back.size === 0) return;
+	const out: PhrasingContent[] = [];
+	for (const [index, child] of children.entries()) {
+		const text = back.get(index);
+		const node: PhrasingContent =
+			text === undefined ? child : { type: 'text', value: text, position: child.position };
+		const previous = out.at(-1);
+		if (node.type === 'text' && previous?.type === 'text') {
+			out[out.length - 1] = {
+				type: 'text',
+				value: previous.value + node.value,
+				position:
+					previous.position && node.position
+						? { start: previous.position.start, end: node.position.end }
+						: undefined
+			};
+		} else {
+			out.push(node);
+		}
+	}
+	parent.children = out;
+}
+
 function marksAndMath(tree: Root, source: string): void {
 	visit(tree, (node) => {
+		if ('children' in node && node.children.some((c) => c.type === 'inlineMath')) {
+			mathInWikilinks(node, source);
+		}
 		if (node.type === 'highlight') {
 			node.data = { ...node.data, hName: 'mark' };
 		}

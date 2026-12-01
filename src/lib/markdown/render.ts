@@ -487,12 +487,23 @@ function footnoteLabels(words: RendererWords) {
 	};
 }
 
-const MATH_CLASSES = ['language-math', 'math-display', 'math-inline'];
+/**
+ * The classes of `$…$` and `$$…$$`. A ` ```math ` block has only `language-math`: it stays a
+ * code block, as in Obsidian.
+ */
+const MATH_CLASSES = ['math-display', 'math-inline'];
 
 function hasMathClass(node: Element): boolean {
 	const className = node.properties.className;
 	return Array.isArray(className) && MATH_CLASSES.some((c) => className.includes(c));
 }
+
+/**
+ * How many formulas a page draws, its embedded notes included. Each costs about as much as 150
+ * characters of text and adds 185 bytes of MathML or more; past this, a formula shows its
+ * source as code.
+ */
+export const MAX_FORMULAS = 2000;
 
 /**
  * rehype-katex (MathML), given each math element alone in a root of its own, then put back in
@@ -505,19 +516,17 @@ const rehypeMath: Plugin<[], HastRoot> = () => {
 		file: unknown
 	) => void;
 	return (tree, file) => {
+		let formulas = 0;
 		visit(tree, 'element', (node, index, parent) => {
 			if (!parent || index === undefined) return;
 			const isMath =
 				hasMathClass(node) ||
 				(node.tagName === 'pre' &&
 					node.children.some(
-						(c) =>
-							c.type === 'element' &&
-							c.tagName === 'code' &&
-							Array.isArray(c.properties.className) &&
-							c.properties.className.includes('language-math')
+						(c) => c.type === 'element' && c.tagName === 'code' && hasMathClass(c)
 					));
 			if (!isMath) return;
+			if (++formulas > MAX_FORMULAS) return SKIP;
 			const root: HastRoot = { type: 'root', children: [node] };
 			katex(root, file);
 			parent.children.splice(index, 1, ...(root.children as ElementContent[]));
@@ -754,8 +763,9 @@ export function renderNote(content: string, options: RenderOptions): string {
 			.use(remarkLineBreaks)
 			// Ids get their prefix once, from the sanitiser (issue #62).
 			.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.words) })
-			.use(rehypeMath)
+			// Before the math: a heading's id comes from its formula's source, as its links do.
 			.use(rehypeHeadingIds)
+			.use(rehypeMath)
 			.use(rehypeSanitize, noteSchema)
 			.use(rehypeFragmentLinks)
 			.use(rehypePrism)

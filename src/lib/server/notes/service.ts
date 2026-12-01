@@ -73,12 +73,20 @@ import {
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 export type NoteRow = typeof note.$inferSelect;
 
-interface FolderFlags {
+export interface FolderFlags {
 	privatePaths: string[];
 	protectedPaths: string[];
 }
 
-async function folderFlags(userId: string, q: Tx | typeof db = db): Promise<FolderFlags> {
+/**
+ * Where a read gets a notebook's folder flags from: once per page for a page that reads many
+ * notes (`PageReads` in `workspace.ts`). The scope checks stay those of each read.
+ */
+export interface FlagSource {
+	folderFlags(userId: string): Promise<FolderFlags>;
+}
+
+export async function folderFlags(userId: string, q: Tx | typeof db = db): Promise<FolderFlags> {
 	const rows = await q
 		.select({ path: folder.path, isPrivate: folder.isPrivate, isProtected: folder.isProtected })
 		.from(folder)
@@ -579,10 +587,10 @@ export interface ReadResult {
 export async function readNote(
 	scope: Scope,
 	rawPath: string,
-	opts: { section?: string; outline?: boolean } = {}
+	opts: { section?: string; outline?: boolean; flags?: FlagSource } = {}
 ): Promise<ReadResult> {
 	const path = normalizeNotePath(rawPath);
-	const flags = await folderFlags(scope.userId);
+	const flags = await (opts.flags?.folderFlags(scope.userId) ?? folderFlags(scope.userId));
 	const row = await loadVisible(scope, flags, path);
 	const base = {
 		id: row.id,
@@ -848,7 +856,8 @@ function linkTargetsInText(content: string): string[] {
 export async function resolveLinkTargets(
 	scope: Scope,
 	targets: string[],
-	q: Tx | typeof db = db
+	q: Tx | typeof db = db,
+	source?: FlagSource
 ): Promise<Map<string, string | null>> {
 	const keys = [...new Set(targets.map(linkKey).filter(Boolean))];
 	const resolved = new Map<string, string | null>();
@@ -856,7 +865,7 @@ export async function resolveLinkTargets(
 		for (const t of targets) resolved.set(t, null);
 		return resolved;
 	}
-	const flags = await folderFlags(scope.userId, q);
+	const flags = await (source?.folderFlags(scope.userId) ?? folderFlags(scope.userId, q));
 	const rows = await q
 		.select({ path: note.path })
 		.from(note)

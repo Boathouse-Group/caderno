@@ -2069,3 +2069,14 @@ The patch release 1.3.1 holds:
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.3.1` on this commit makes CI publish the image `1.3.1`. It has no new migrations. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
 
 Pages: none.
+
+## [2026-12-01] fix | Less work per note page, and three rare rendering cases
+
+Issue [#67](https://github.com/Boathouse-Group/caderno/issues/67).
+
+- The link targets already come from the tree that the render then uses ([decision 0139](decisions/0139-a-note-page-parses-its-note-once.md)): `render-cost.spec.ts` counts one parse per note of a page. No change.
+- The embedded notes of one level resolve their links and are read at once, and a page reads each notebook's folder flags and the reader's mounts once (`PageReads`), with the same scope checks. A page of 6 embedded notes made 24 queries one after the other, and makes 13 in 4 steps (`note-html.spec.ts` counts them, and checks that an embed the reader cannot open stays hidden).
+- A heading with math gets its id from the formula's source (`h-energy-emc2`), and math inside a wikilink stays its text, so `[[#Energy $E=mc^2$]]` opens it. A ` ```math ` block is a code block, as in Obsidian. A `summary` outside a `details` that renders shows as text.
+- A page draws at most 2000 formulas; the rest show their source as code. 250 KB of `$x$ ` took 2.3 s and made 12 MB of HTML on the development machine, and takes 0.8 s and makes 3.4 MB.
+
+Pages: [decision 0131](decisions/0131-obsidian-syntax-in-the-reader.md), [decision 0132](decisions/0132-a-short-allowlist-of-html-in-notes.md), [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md).

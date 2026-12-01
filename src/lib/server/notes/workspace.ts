@@ -41,25 +41,57 @@ async function inMount<T>(
 	scope: Scope,
 	path: string,
 	own: () => Promise<T>,
-	shared: (target: { mount: Mount; ownerPath: string; scope: Scope }) => Promise<T>
+	shared: (target: { mount: Mount; ownerPath: string; scope: Scope }) => Promise<T>,
+	reads?: PageReads
 ): Promise<T> {
-	const target = await resolveMount(scope, path);
+	const target = await resolveMount(scope, path, reads?.mounts);
 	return target ? shared(target) : own();
+}
+
+/**
+ * What one page reads once for the many notes it reads and resolves: each notebook's folder
+ * flags and each scope's mounts. Every read still checks its own scope against them. Only for
+ * reads that no write comes between.
+ */
+export class PageReads implements service.FlagSource {
+	readonly #flags = new Map<string, Promise<service.FolderFlags>>();
+	readonly #mounts = new Map<Scope, Promise<Mount[]>>();
+
+	folderFlags = (userId: string): Promise<service.FolderFlags> => {
+		let flags = this.#flags.get(userId);
+		if (!flags) {
+			flags = service.folderFlags(userId);
+			this.#flags.set(userId, flags);
+		}
+		return flags;
+	};
+
+	mounts = (scope: Scope): Promise<Mount[]> => {
+		let mounts = this.#mounts.get(scope);
+		if (!mounts) {
+			mounts = mountsForScope(scope);
+			this.#mounts.set(scope, mounts);
+		}
+		return mounts;
+	};
 }
 
 export async function readNote(
 	scope: Scope,
 	path: string,
-	opts: { section?: string; outline?: boolean } = {}
+	opts: { section?: string; outline?: boolean; reads?: PageReads } = {}
 ): Promise<service.ReadResult> {
+	const { reads, ...read } = opts;
+	const serviceOpts = { ...read, flags: reads };
 	return inMount(
 		scope,
 		path,
-		() => service.readNote(scope, path, opts),
+		() => service.readNote(scope, path, serviceOpts),
 		async (t) => {
-			const r = await service.readNote(t.scope, t.ownerPath, opts);
+			const r = await service.readNote(t.scope, t.ownerPath, serviceOpts);
 			return { ...r, path: mountPath(t.mount, r.path) };
-		}
+		},
+		reads
 	);
 }
 
@@ -242,28 +274,38 @@ export async function deleteFolder(
 export async function resolveLinks(
 	scope: Scope,
 	notePath: string,
-	targets: string[]
+	targets: string[],
+	reads?: PageReads
 ): Promise<Map<string, string | null>> {
 	const resolved = new Map<string, string | null>();
 	const mounted = targets.filter((t) => isSharedPath(t));
 	const plain = targets.filter((t) => !isSharedPath(t));
-	const home = await resolveMount(scope, notePath);
-	const inNotebook = home
-		? await service.resolveLinkTargets(home.scope, plain)
-		: await service.resolveLinkTargets(scope, plain);
+	const home = await resolveMount(scope, notePath, reads?.mounts);
+	const inNotebook = await service.resolveLinkTargets(
+		home?.scope ?? scope,
+		plain,
+		undefined,
+		reads
+	);
 	for (const [target, path] of inNotebook) {
 		resolved.set(target, path && home ? mountPath(home.mount, path) : path);
 	}
-	for (const target of mounted) resolved.set(target, await mountedLink(scope, target));
+	for (const target of mounted) resolved.set(target, await mountedLink(scope, target, reads));
 	return resolved;
 }
 
 /** An `@mount/path` link target, when the reader can open a note there. */
-async function mountedLink(scope: Scope, target: string): Promise<string | null> {
+async function mountedLink(
+	scope: Scope,
+	target: string,
+	reads?: PageReads
+): Promise<string | null> {
 	try {
-		const t = await resolveMount(scope, target);
+		const t = await resolveMount(scope, target, reads?.mounts);
 		if (!t || t.ownerPath === t.mount.folderPath) return null;
-		const path = (await service.resolveLinkTargets(t.scope, [t.ownerPath])).get(t.ownerPath);
+		const path = (await service.resolveLinkTargets(t.scope, [t.ownerPath], undefined, reads)).get(
+			t.ownerPath
+		);
 		return path ? mountPath(t.mount, path) : null;
 	} catch (err) {
 		if (err instanceof NoteError) return null;

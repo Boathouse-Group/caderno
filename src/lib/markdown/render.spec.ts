@@ -3,7 +3,13 @@ import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import { analyzeNote } from './extract';
 import { withoutComments } from './obsidian';
-import { MAX_EMBED_CHARS, noteLinkTargets, renderNote, type EmbeddedNote } from './render';
+import {
+	MAX_EMBED_CHARS,
+	MAX_FORMULAS,
+	noteLinkTargets,
+	renderNote,
+	type EmbeddedNote
+} from './render';
 import { rendererWords } from './words';
 
 const words = rendererWords();
@@ -184,6 +190,14 @@ describe('raw HTML in notes (#63)', () => {
 		expect(html).toContain('<p>With <strong>markdown</strong>.</p>');
 	});
 
+	it('shows a <summary> as text when its <details> has no end tag', () => {
+		const html = renderNote('<details>\n<summary>Title</summary>\n\nBody', options);
+		expect(html).not.toContain('<summary');
+		expect(html).toContain('&#x3C;summary>Title&#x3C;/summary>');
+		expect(html).toContain('<p>Body</p>');
+		expect(renderNote('<summary>Alone</summary>', options)).not.toContain('<summary');
+	});
+
 	it('renders allowed inline tags and drops their attributes', () => {
 		const html = renderNote(
 			'A <u>line</u> with <kbd>Ctrl</kbd>, <mark>m</mark>, <sub>1</sub><sup>2</sup>, <s>s</s> <del>d</del> <ins>i</ins> <small>sm</small> <span style="color:red" class="x">red</span> and <abbr title="HyperText">HTML</abbr>.',
@@ -299,6 +313,33 @@ describe("Obsidian's syntax in notes (#61)", () => {
 		expect(html).not.toContain('style=');
 	});
 
+	it('shows a ```math block as code, as Obsidian does', () => {
+		const html = renderNote('```math\nE=mc^2\n```\n\n$$\nE=mc^2\n$$', options);
+		expect(html).toContain('<pre><code class="language-math">E=mc^2\n</code></pre>');
+		expect(html.match(/<math /g)).toHaveLength(1);
+		expect(html).toContain('display="block"');
+	});
+
+	it('draws the first MAX_FORMULAS formulas of a page and shows the rest as code', () => {
+		const html = renderNote('$x$ '.repeat(MAX_FORMULAS + 3), options);
+		expect(html.match(/<math /g)).toHaveLength(MAX_FORMULAS);
+		expect(html.match(/<code class="language-math math-inline">x<\/code>/g)).toHaveLength(3);
+		expect(html.lastIndexOf('<math ')).toBeLessThan(html.indexOf('<code'));
+	});
+
+	it('counts the formulas of embedded notes in the same page', () => {
+		const embed = (target: string): EmbeddedNote | null =>
+			target === 'Box'
+				? { path: 'Box.md', href: '/notes/Box.md', content: '$y$ $y$', resolveLink: () => null }
+				: null;
+		const html = renderNote(`${'$x$ '.repeat(MAX_FORMULAS - 1)}\n\n![[Box]]`, {
+			...options,
+			embed
+		});
+		expect(html.match(/<math /g)).toHaveLength(MAX_FORMULAS);
+		expect(html).toContain('<code class="language-math math-inline">y</code>');
+	});
+
 	it('hides comments, inline and across blocks, but not in code', () => {
 		const html = renderNote(
 			'Before %%hidden #tag%% after `%%code%%`\n\n%%\nblock\n\n- a list\n%%\n\nEnd',
@@ -321,6 +362,23 @@ describe("Obsidian's syntax in notes (#61)", () => {
 			'<a href="/notes/Note#user-content-h-sub-part" class="wikilink">alias</a>'
 		);
 		expect(html).toContain('<a href="#user-content-h-my-heading">same</a>');
+		expectFragmentsResolve(html);
+	});
+
+	it('gives a heading with math the id its wikilink opens, and keeps the link text', () => {
+		const html = renderNote(
+			'## Energy $E=mc^2$\n\n[[#Energy $E=mc^2$]] and [[Note#Energy $E=mc^2$|energy]], then $x$',
+			links
+		);
+		expect(html).toContain('<h2 id="user-content-h-energy-emc2">Energy <span class="katex">');
+		expect(html).toContain(
+			'<a href="#user-content-h-energy-emc2" class="wikilink">Energy $E=mc^2$</a>'
+		);
+		expect(html).toContain(
+			'<a href="/notes/Note#user-content-h-energy-emc2" class="wikilink">energy</a>'
+		);
+		// Math outside a link stays math.
+		expect(html.match(/<math /g)).toHaveLength(2);
 		expectFragmentsResolve(html);
 	});
 
@@ -730,6 +788,12 @@ describe('time: no input makes a render slow', () => {
 		expect(analyzeNote(fill('[[a ')).links).toEqual([]);
 		expect(performance.now() - start).toBeLessThan(3000);
 	}, 30_000);
+
+	it('draws a bounded number of many formulas (2.3 s and 12 MB of HTML before)', () => {
+		const html = renderFast(fill('$x$ '));
+		expect(html.match(/<math /g)).toHaveLength(MAX_FORMULAS);
+		expect(html.length).toBeLessThan(5_000_000);
+	});
 
 	it('reads a paragraph of unclosed dollars once, whatever its length', () => {
 		const html = renderFast('Prices $5 and '.repeat(8600));

@@ -11,7 +11,7 @@ import {
 import { isRenderError } from '#lib/server/render/pool.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import { NoteError, personOf, type Scope } from './scope';
-import { readNote, resolveLinks } from './workspace';
+import { PageReads, readNote, resolveLinks } from './workspace';
 
 /** Notes one page reads for its embeds, the note itself aside. */
 export const MAX_EMBEDDED_NOTES = 20;
@@ -30,7 +30,9 @@ function targetOf(path: string | null): LinkTarget | null {
  * an embed is a link.
  *
  * The targets of each note come from the render worker (decision 0135), one call per level of
- * embeds: the notes a level embeds are read in the order the level names them.
+ * embeds. The notes of one level resolve their links at once, and the notes they embed are read
+ * at once; the limits apply in the order the level names them, as if they were read one by one.
+ * The page reads each notebook's folder flags and the reader's mounts once (`PageReads`).
  *
  * `targets` are resolved too, so the caller gets them in the same map (`resolved`). `page` has
  * the words and title the note renders with: the worker then keeps each note's parsed tree for
@@ -42,53 +44,74 @@ export async function noteRenderContext(
 	content: string,
 	targets: string[],
 	budget: RenderBudget,
-	page: { title?: string; words?: RendererWords } = {}
+	page: { title?: string; words?: RendererWords; reads?: PageReads } = {}
 ): Promise<{ resolved: Map<string, string | null>; context: NoteContext }> {
+	const reads = page.reads ?? new PageReads();
 	const notes = new Map<string, ReadNote | null>();
 	let resolved = new Map<string, string | null>();
 	/** Notes read but left out for the text budget: they stay links, and are not read again. */
 	const overBudget = new Set<string>();
 	let chars = 0;
 
+	/** The note at `found`, or null when the reader cannot open it. */
+	const read = (found: string) =>
+		readNote(scope, found, { reads }).then(
+			(note) => note.content,
+			(err: unknown) => {
+				if (err instanceof NoteError) return null;
+				throw err;
+			}
+		);
+
 	let level: { path: string; content: string; title?: string }[] = [
 		{ path, content, title: page.title }
 	];
 	for (let depth = 0; level.length > 0; depth++) {
 		const refs = await budget.run({ kind: 'targets', notes: level, words: page.words });
-		const next: { path: string; content: string }[] = [];
-		const embedded: { from: Map<string, string | null>; targets: string[] }[] = [];
+		const links = await Promise.all(
+			level.map((note, i) =>
+				resolveLinks(
+					scope,
+					note.path,
+					[...new Set([...(depth === 0 ? targets : []), ...refs[i].links, ...refs[i].embeds])],
+					reads
+				)
+			)
+		);
+		if (depth === 0) resolved = links[0];
 		for (const [i, note] of level.entries()) {
-			const extra = depth === 0 ? targets : [];
-			const links = await resolveLinks(scope, note.path, [
-				...new Set([...extra, ...refs[i].links, ...refs[i].embeds])
-			]);
-			if (depth === 0) resolved = links;
 			notes.set(note.path, {
 				content: note.content,
-				links: new Map([...links].map(([target, found]) => [target, targetOf(found)]))
+				links: new Map([...links[i]].map(([target, found]) => [target, targetOf(found)]))
 			});
-			embedded.push({ from: links, targets: refs[i].embeds });
 		}
 		if (depth >= MAX_EMBED_DEPTH) break;
-		for (const { from, targets: embeds } of embedded) {
-			for (const target of embeds) {
-				const found = from.get(target);
-				if (!found || notes.has(found) || overBudget.has(found)) continue;
-				if (notes.size > MAX_EMBEDDED_NOTES) continue;
-				// Gone (null) until it is read.
-				notes.set(found, null);
-				try {
-					const note = await readNote(scope, found);
-					if (chars + note.content.length > MAX_EMBED_CHARS) {
-						notes.delete(found);
-						overBudget.add(found);
-						continue;
-					}
-					chars += note.content.length;
-					next.push({ path: found, content: note.content });
-				} catch (err) {
-					if (!(err instanceof NoteError)) throw err;
+		// The notes this level embeds, in the order it names them, each once.
+		const wanted = [
+			...new Set(
+				level.flatMap((_, i) =>
+					refs[i].embeds
+						.map((target) => links[i].get(target))
+						.filter((found): found is string => !!found)
+				)
+			)
+		].filter((found) => !notes.has(found) && !overBudget.has(found));
+		const next: { path: string; content: string }[] = [];
+		// A note left out for the text budget frees its place for the next one: read again then.
+		while (wanted.length > 0 && notes.size <= MAX_EMBEDDED_NOTES) {
+			const batch = wanted.splice(0, MAX_EMBEDDED_NOTES + 1 - notes.size);
+			const contents = await Promise.all(batch.map(read));
+			for (const [i, found] of batch.entries()) {
+				const text = contents[i];
+				if (text !== null && chars + text.length > MAX_EMBED_CHARS) {
+					overBudget.add(found);
+					continue;
 				}
+				// Gone (null) for good when the reader cannot open it, else until the next level.
+				notes.set(found, null);
+				if (text === null) continue;
+				chars += text.length;
+				next.push({ path: found, content: text });
 			}
 		}
 		level = next;
@@ -99,13 +122,15 @@ export async function noteRenderContext(
 /**
  * The HTML of a note page for this reader, rendered in the render worker within the page's
  * time limit (decision 0135), and where the note's `targets` go. A note that runs out of time
- * or fails to render shows as plain text; its `targets` are then resolved without it.
+ * or fails to render shows as plain text; its `targets` are then resolved without it. `reads`
+ * are the page's, when it read the note with them.
  */
 export async function noteReaderHtml(
 	scope: Scope,
 	note: { id: string; path: string; content: string },
 	targets: string[],
-	words: Omit<RenderWords, 'words'>
+	words: Omit<RenderWords, 'words'>,
+	reads = new PageReads()
 ): Promise<{ html: string; resolved: Map<string, string | null> }> {
 	const budget = new RenderBudget(undefined, personOf(scope));
 	let context: NoteContext;
@@ -117,14 +142,14 @@ export async function noteReaderHtml(
 			note.content,
 			targets,
 			budget,
-			{ title: words.title, words: rendererWords(getLocale()) }
+			{ title: words.title, words: rendererWords(getLocale()), reads }
 		));
 	} catch (err) {
 		if (!isRenderError(err)) throw err;
 		logPlainNote(err, note.id);
 		return {
 			html: plainNoteHtml(note.content, getLocale()),
-			resolved: await resolveLinks(scope, note.path, [...new Set(targets)])
+			resolved: await resolveLinks(scope, note.path, [...new Set(targets)], reads)
 		};
 	}
 	const html = await renderInWorker(note.content, {

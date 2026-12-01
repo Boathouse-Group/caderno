@@ -153,11 +153,17 @@ function tokensOf(node: Html, inFlow: boolean): Token[] {
  */
 export const MAX_HTML_DEPTH = 50;
 
-/** Each start tag needs its end tag, properly nested; a tag left without one is text. */
+/**
+ * Each start tag needs its end tag, properly nested; a tag left without one is text. A
+ * `summary` also needs a `details` around it that renders, as in HTML, where a `summary`
+ * belongs only to its `details`.
+ */
 function pair(tokens: Token[]): Token[] {
 	const open: number[] = [];
 	const paired = new Set<number>();
 	const tooDeep = new Set<number>();
+	/** Each paired `summary`'s start and end tags, with the start tag it stood in. */
+	const summaries: { start: number; end: number; within?: number }[] = [];
 	tokens.forEach((token, index) => {
 		if (token.kind === 'open') {
 			if (open.length >= MAX_HTML_DEPTH) tooDeep.add(index);
@@ -168,9 +174,17 @@ function pair(tokens: Token[]): Token[] {
 		const start = top === undefined ? undefined : tokens[top];
 		if (top !== undefined && start?.kind === 'open' && start.name === token.name) {
 			open.pop();
-			if (!tooDeep.has(top)) paired.add(top).add(index);
+			if (tooDeep.has(top)) return;
+			paired.add(top).add(index);
+			if (token.name === 'summary') summaries.push({ start: top, end: index, within: open.at(-1) });
 		}
 	});
+	for (const { start, end, within } of summaries) {
+		const around = within === undefined ? undefined : tokens[within];
+		if (around?.kind === 'open' && around.name === 'details' && paired.has(within!)) continue;
+		paired.delete(start);
+		paired.delete(end);
+	}
 	return tokens.map((token, index): Token => {
 		if ((token.kind === 'open' || token.kind === 'close') && !paired.has(index)) {
 			return { kind: 'text', value: token.source };

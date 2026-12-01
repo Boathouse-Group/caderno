@@ -10,7 +10,22 @@ import { rendererWords } from './words';
  * small multiple of a bare parse of the same note, measured in the same run.
  */
 
-const parses = vi.hoisted(() => ({ count: 0 }));
+const parses = vi.hoisted(() => ({ count: 0, prepared: 0 }));
+
+// Counts the runs of the first stage's last step: one per prepared tree.
+vi.mock('./obsidian.ts', async (importOriginal) => {
+	const original = await importOriginal<typeof import('./obsidian.ts')>();
+	return {
+		...original,
+		remarkObsidianBlocks: (...args: Parameters<typeof original.remarkObsidianBlocks>) => {
+			const step = original.remarkObsidianBlocks(...args);
+			return (...run: Parameters<typeof step>) => {
+				parses.prepared++;
+				return step(...run);
+			};
+		}
+	};
+});
 
 vi.mock('remark-parse', async (importOriginal) => {
 	const original = (await importOriginal<typeof import('remark-parse')>()).default;
@@ -85,9 +100,10 @@ function page(content: string, embed?: (target: string) => EmbeddedNote | null):
 }
 
 describe('the cost of the note page', () => {
-	it('parses each note of a page once', () => {
+	it('parses and prepares each note of a page once, its targets read from that tree', () => {
 		const box = 'The box with [[Roadmap]].';
 		parses.count = 0;
+		parses.prepared = 0;
 		noteLinkTargets('Text ![[Box]] and [[Roadmap]].', path, { title, words });
 		noteLinkTargets(box, 'Box.md', { words });
 		const html = renderNote('Text ![[Box]] and [[Roadmap]].', {
@@ -102,6 +118,7 @@ describe('the cost of the note page', () => {
 		});
 		expect(html).toContain('note-embed');
 		expect(parses.count).toBe(2);
+		expect(parses.prepared).toBe(2);
 	});
 
 	it('parses the note once when no targets pass came before', () => {

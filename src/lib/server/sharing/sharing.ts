@@ -606,17 +606,17 @@ export function scopeInMount(caller: Scope, m: Mount): Scope {
 /**
  * Resolves `@mount/rest` for a scope, or throws not_found as if the note did not exist.
  * The owner's path is normalised here, the way the notes service stores it, so that every
- * check on it sees the path that will be written.
+ * check on it sees the path that will be written. `mounts` lists the scope's mounts: a page
+ * that reads many notes lists them once.
  */
 export async function resolveMount(
 	scope: Scope,
-	path: string
+	path: string,
+	mounts: (scope: Scope) => Promise<Mount[]> = mountsForScope
 ): Promise<{ mount: Mount; ownerPath: string; scope: Scope } | null> {
 	const parts = splitMountPath(path);
 	if (!parts) return null;
-	const mount = (await mountsForScope(scope)).find(
-		(m) => mountKey(m.mount) === mountKey(parts.mount)
-	);
+	const mount = (await mounts(scope)).find((m) => mountKey(m.mount) === mountKey(parts.mount));
 	if (!mount) throw new NoteError('not_found', `No shared folder "@${parts.mount}"`);
 	const ownerPath = normalizeFolderPath(
 		parts.rest ? `${mount.folderPath}/${parts.rest}` : mount.folderPath

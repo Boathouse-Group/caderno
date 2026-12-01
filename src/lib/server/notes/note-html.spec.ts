@@ -4,6 +4,7 @@ import { createUser } from '../../../../tests/helpers/users';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
+import * as engine from '#lib/server/emails/engine.ts';
 import { MAX_EMBED_CHARS } from '#lib/markdown/render.ts';
 import { noteReaderHtml } from './note-html';
 import { siteScope, type Scope } from './scope';
@@ -20,6 +21,8 @@ async function shown(scope: Scope, path: string): Promise<string> {
 }
 
 beforeEach(async () => {
+	// A write counts the owner's notes in the background: no query of it lands in a page's.
+	vi.spyOn(engine, 'afterNoteCreated').mockResolvedValue();
 	owner = await createUser('Ana');
 	friend = await createUser('Rui');
 	const site = siteScope(owner);
@@ -80,6 +83,61 @@ describe('note embeds on the site', () => {
 		expect(html.match(/class="note-embed"/g)).toHaveLength(8);
 		const reads = read.mock.calls.map((call) => call[1]);
 		expect(reads.filter((path) => path === 'Pessoal/x.md')).toHaveLength(1);
+	});
+
+	it('read the folder flags once per page and the embeds of one level at once', async () => {
+		const site = siteScope(owner);
+		const names = ['A', 'B', 'C', 'D', 'E'];
+		for (const name of names)
+			await service.writeNote(site, `Nível/${name}.md`, `${name} [[Plano]]`);
+		await service.writeNote(
+			site,
+			'Nível/Todas.md',
+			`${names.map((n) => `![[${n}]]`).join('\n\n')}\n\n![[Projetos/Diário/hoje]]`
+		);
+		const note = await ws.readNote(site, 'Nível/Todas.md');
+
+		const queries = vi.spyOn(db.$client, 'unsafe');
+		const original = ws.readNote;
+		let running = 0;
+		let most = 0;
+		vi.spyOn(ws, 'readNote').mockImplementation(async (...args) => {
+			most = Math.max(most, ++running);
+			try {
+				return await original(...args);
+			} finally {
+				running--;
+			}
+		});
+		const { html } = await noteReaderHtml(site, note, [], { missingLabel: 'No note' });
+
+		expect(html.match(/class="note-embed"/g)).toHaveLength(6);
+		expect(most).toBe(6);
+		const sql = queries.mock.calls.map((call) => String(call[0]));
+		expect(sql.filter((q) => /"is_private" or "folder"\."is_protected"/.test(q))).toHaveLength(1);
+		// The flags, the host's links, and per embedded note its read and, when it has links,
+		// their resolve.
+		expect(sql).toHaveLength(1 + 1 + 6 + 5);
+	});
+
+	it('keep an embed the reader cannot open hidden, beside the ones of its level', async () => {
+		const email = (await db.select({ e: user.email }).from(user).where(eq(user.id, friend)))[0].e;
+		const [folderId] = await service.folderIdsByPath(owner, ['Projetos']);
+		await shareAccepted({ ownerId: owner, folderId, email, access: 'read' });
+		const scope = siteScope(friend);
+		const note = await ws.readNote(scope, '@Projetos/Plano.md');
+
+		const queries = vi.spyOn(db.$client, 'unsafe');
+		const { html } = await noteReaderHtml(scope, note, [], { missingLabel: 'No note' });
+
+		expect(html).toContain('Bacalhau');
+		expect(html).not.toContain('secreto');
+		expect(html).not.toContain('pessoal');
+		expect(html).toContain(
+			'<span class="wikilink-missing" title="No note">Projetos/Diário/hoje</span>'
+		);
+		const sql = queries.mock.calls.map((call) => String(call[0]));
+		expect(sql.filter((q) => /"is_private" or "folder"\."is_protected"/.test(q))).toHaveLength(1);
 	});
 
 	it('stop embedding past the text budget, and leave that note as a link', async () => {
