@@ -1987,3 +1987,9 @@ Pages: [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [not
 Issue #88. The scanner of inline footnotes (`inline-footnote.ts`) handles one more input as Obsidian does, in the development and the production build of micromark. Tests in `inline-footnote.spec.ts` cover it in both builds. The rules of [decision 0131](decisions/0131-obsidian-syntax-in-the-reader.md) do not change.
 
 Pages: none changed.
+
+## [2026-12-01] fix | Generated inputs test the reader's micromark extensions
+
+Issue #91. A new test in the Vitest `server` project (`src/lib/markdown/generated-input.spec.ts`) sends 3 060 inputs from a seeded generator through `noteLinkTargets`, `renderNote` and `analyzeNote` in micromark's development build, so an assertion of micromark on the tokens of any extension the reader uses fails CI. It also fails on an input that takes more than a second. A failure names the seed and the index of the input. It takes about 1.8 s on the development machine.
+
+Pages: [testing](operations/testing.md).
