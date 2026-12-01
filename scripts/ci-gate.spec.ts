@@ -36,7 +36,11 @@ function recordOf(blob: string) {
 }
 
 /** An API that answers the runs of the commit with `runs` and records `blob` on the runs in `recorded`. */
-function api(runs: { workflow_runs: WorkflowRun[] }, recorded: number[] = [], blob = BLOB) {
+function api(
+	runs: { total_count?: number; workflow_runs: WorkflowRun[] },
+	recorded: number[] = [],
+	blob = BLOB
+) {
 	const paths: string[] = [];
 	const call: Api = (path) => {
 		paths.push(path);
@@ -65,7 +69,7 @@ describe('the CI gate', () => {
 		expect(verdict.tested).toBe(true);
 		expect(verdict.message).toContain(`runs/${PUSH_RUN}`);
 		expect(paths).toEqual([
-			`repos/${REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&status=completed&per_page=100`,
+			`repos/${REPOSITORY}/actions/workflows/ci.yml/runs?head_sha=${SHA}&per_page=100`,
 			`repos/${REPOSITORY}/actions/runs/${PUSH_RUN}/artifacts?name=ci-workflow-${BLOB}`
 		]);
 	});
@@ -121,6 +125,28 @@ describe('the CI gate', () => {
 			expect(verdict.tested).toBe(false);
 			expect(verdict.message).toContain('No finished run');
 		}
+	});
+
+	it('refuses while a run of the commit is running again', async () => {
+		const runs = changed((run) =>
+			run.id === PULL_REQUEST_RUN ? { status: 'in_progress', conclusion: null, run_attempt: 2 } : {}
+		);
+		const verdict = await gate(context, api(runs, [PUSH_RUN]).call);
+		expect(verdict.tested).toBe(false);
+		expect(verdict.message).toContain('is running again');
+	});
+
+	it('leaves out a first attempt that is still running', async () => {
+		const runs = changed((run) =>
+			run.id === PULL_REQUEST_RUN ? { status: 'in_progress', conclusion: null } : {}
+		);
+		expect((await gate(context, api(runs, [PUSH_RUN]).call)).tested).toBe(true);
+	});
+
+	it('refuses when the runs of the commit fill more than one page', async () => {
+		const verdict = await gate(context, api({ ...runsGreen, total_count: 101 }, [PUSH_RUN]).call);
+		expect(verdict.tested).toBe(false);
+		expect(verdict.message).toContain('more runs than one page');
 	});
 
 	it('leaves out runs of other events', async () => {

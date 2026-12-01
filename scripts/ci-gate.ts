@@ -16,6 +16,7 @@ export interface WorkflowRun {
 	event: string;
 	status: string | null;
 	conclusion: string | null;
+	run_attempt: number;
 	html_url: string;
 	head_repository: { full_name: string } | null;
 }
@@ -53,20 +54,34 @@ const EVENTS = new Set(['push', 'pull_request']);
 /**
  * Whether the commit passed every check in an earlier run. The finished runs of `ci.yml` on the
  * commit, from this repository, on a push or a pull request, cancelled ones aside, must all have
- * succeeded; the newest of them must have run the same `ci.yml` as this run.
+ * succeeded; the newest of them must have run the same `ci.yml` as this run. A run that is
+ * running again was finished before, possibly as a failure, so it refuses. A first attempt still
+ * running is left out: a release pushes `main` and its tag together.
  */
 export async function gate(context: GateContext, api: Api): Promise<Verdict> {
 	const { repository, sha, runId, workflowBlob } = context;
 	const page = (await api(
-		`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${sha}&status=completed&per_page=100`
-	)) as { workflow_runs: WorkflowRun[] };
-	const runs = page.workflow_runs.filter(
+		`repos/${repository}/actions/workflows/ci.yml/runs?head_sha=${sha}&per_page=100`
+	)) as { total_count: number; workflow_runs: WorkflowRun[] };
+	if (page.total_count > page.workflow_runs.length) {
+		return {
+			tested: false,
+			message: `${sha} has more runs than one page lists: every check runs.`
+		};
+	}
+	const ours = page.workflow_runs.filter(
 		(run) =>
-			run.id !== runId &&
-			run.head_repository?.full_name === repository &&
-			EVENTS.has(run.event) &&
-			run.status === 'completed' &&
-			!NO_VERDICT.has(run.conclusion ?? '')
+			run.id !== runId && run.head_repository?.full_name === repository && EVENTS.has(run.event)
+	);
+	const rerun = ours.find((run) => run.status !== 'completed' && run.run_attempt > 1);
+	if (rerun) {
+		return {
+			tested: false,
+			message: `${rerun.html_url} on ${sha} is running again: every check runs.`
+		};
+	}
+	const runs = ours.filter(
+		(run) => run.status === 'completed' && !NO_VERDICT.has(run.conclusion ?? '')
 	);
 	if (runs.length === 0) {
 		return { tested: false, message: `No finished run of ${sha}: every check runs.` };
