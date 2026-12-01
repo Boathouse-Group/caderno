@@ -11,6 +11,7 @@
 	import { SKILLS_FOLDER } from '#lib/notes/skills.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
+	import NoteHtml from '#lib/components/notes/NoteHtml.svelte';
 	import NoteSizeButtons from '#lib/components/notes/NoteSizeButtons.svelte';
 	import type { PageProps } from './$types';
 
@@ -102,8 +103,6 @@
 		{#if data.copyPath}
 			<h2 id="default-text" class="text-2xl">{m.skills_base_default_text()}</h2>
 		{/if}
-		<!-- Sanitised on the server by the note renderer. -->
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-		<div class="prose-note prose">{@html data.html}</div>
+		<NoteHtml html={data.html} />
 	</section>
 </article>

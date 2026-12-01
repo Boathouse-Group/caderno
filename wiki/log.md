@@ -1868,6 +1868,12 @@ Pages: none.
 
 ## [2026-12-01] fix | A render time test fits a slow CI runner
 
-The first CI run of `main` for 1.2.0 failed on one test: 250 KB of short lines in one paragraph rendered in about 2 s on the development machine and about 7 s on the GitHub runner, past Vitest's 5 s default. The test checks that the render no longer overflows the call stack; its bounds are now 15 s per step and 30 s in all. The tag `v1.2.0` goes on this commit, the first green one.
+The first CI run of `main` for 1.2.0 failed on one test: 250 KB of short lines in one paragraph rendered in about 2 s on the development machine and about 7 s on the GitHub runner, past Vitest's 5 s default. The test checks that the render no longer overflows the call stack; its bounds are now 15 s per step and 30 s in all.
+
+Pages: none.
+
+## [2026-12-01] fix | The built-in skill page shows its text as notes do
+
+The second CI run of `main` for 1.2.0 failed the accessibility test at 390 px: the code block of the new Formatting section in `note-conventions` scrolls sideways, and on `/skills/<name>` a keyboard could not reach it. That page printed the skill's HTML directly, while note and history pages use the `NoteHtml` component, which gives a wide code block, table or diagram `tabindex="0"` and the hint that it scrolls. The skill page now uses `NoteHtml` too. The tag `v1.2.0` goes on the first green commit.
 
 Pages: none.
