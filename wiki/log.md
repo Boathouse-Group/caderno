@@ -1933,3 +1933,9 @@ Pages: [architecture overview](architecture/overview.md).
 Issue #79. Every CI run records the blob of its `ci.yml` as an artifact, and `gate` skips the tests on `main` or a release tag only when every finished run of the commit succeeded and the newest ran the same `ci.yml` (`scripts/ci-gate.ts`, with a unit test on recorded API responses). `image` builds without a registry login or `packages: write`; `publish-image` is the only job that pushes. The Docker layers get the cache scope `image` and are written only where a later build reads them; the cache sizes measured on 2026-12-01 are on the testing page. The rules of `main` (an up-to-date branch, no merge commits) need a settings change, written as a proposal for the owner on the testing page.
 
 Pages: [decision 0140](decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md), [decision 0136](decisions/0136-ci-tests-a-commit-once-and-builds-the-image-beside-the-tests.md), [testing](operations/testing.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-01] fix | The gate's Node.js step installs no package cache, and the rules of main are applied
+
+The first push to `main` with decision 0140 failed in `gate`: `actions/setup-node@v5` caches the `packageManager` of `package.json` by default, and `gate` installs no pnpm, so the step stopped before `scripts/ci-gate.ts` ran and nothing was published. The step now sets `package-manager-cache: false`. Pull request runs skip that step, so their CI did not show it. The rules of `main` proposed on the testing page are applied: an up-to-date branch, a linear history, and rebase merges only, after a check on a test branch that a fast-forward push of a tested head is still accepted.
+
+Pages: [testing](operations/testing.md).

@@ -85,16 +85,13 @@ Times in wall-clock minutes from the start of the run. Before: the three release
 
 The pull request run finished every check, and its whole run, in 4.9 minutes. On `main`, a commit without a green run takes about that: the slowest `e2e` shard, then the push from the cache. A commit with a green run (the usual case, a fast-forward to a tested head) takes `gate` and one image build with its push, about 2 to 3 minutes. Playwright splits the shards by test count, and the end-to-end tests took 1091 s of test time in all, 250 to 303 s per shard; the slowest files are the signed-in accessibility audit (142 s of tests, side by side after its setup), the signed-out one (88 s, its two widths side by side) and `site.e2e.ts` (66 s in 44 tests). Before the audit of #69 the signed-in and signed-out accessibility audit ran in one file, one test after the other (about 4.5 minutes in one shard), and the slowest shard took 6.5 minutes.
 
-### Proposal for the rules of main
+### The rules of main
 
-Not applied: a change to the repository's settings, for the owner to decide. Today the ruleset of `main` requires the statuses `checks`, `selfhost`, `sign-off` and `storybook` but not an up-to-date branch (`strict_required_status_checks_policy` is false), and the repository allows merge commits, squash merges and rebase merges. A pull request that is behind `main` can be merged with the button, and the result on `main` was never tested as a whole. The workflow cannot refuse it, because a status stays green when the base moves on. No untested image follows: the merge makes a new commit with no green run, which gets every check on `main` ([decision 0140](../decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md)).
+Applied on 2026-12-01. The ruleset of `main` forbids deletion and non-fast-forward pushes, requires the statuses `checks`, `selfhost`, `sign-off` and `storybook` on an up-to-date branch (`strict_required_status_checks_policy: true`), and requires a linear history (`required_linear_history`). The repository allows rebase merges only (`allow_merge_commit: false`, `allow_squash_merge: false`, `allow_rebase_merge: true`). Organization admins can bypass the ruleset, as before.
 
-The proposed change:
+Before, a pull request behind `main` could be merged with the button, and the result on `main` was never tested as a whole; a status stays green when the base moves on, so the workflow cannot refuse it.
 
-- In the ruleset of `main`, turn on "Require branches to be up to date before merging" (`strict_required_status_checks_policy: true`) and add "Require linear history" (`required_linear_history`).
-- In the repository's settings, turn off merge commits and squash merging and keep rebase merging (`allow_merge_commit: false`, `allow_squash_merge: false`, `allow_rebase_merge: true`).
-
-`main` then moves only by a fast-forward push of a tested head ([decision 0134](../decisions/0134-the-full-suite-runs-in-ci-before-main.md)) or by the rebase button. GitHub's rebase merge writes new commits even for a branch that is up to date, so it runs every check on `main` before the image. Before turning on the first rule, check that a direct fast-forward push of a head whose checks passed on its pull request is still accepted.
+`main` now moves only by a fast-forward push of a tested head ([decision 0134](../decisions/0134-the-full-suite-runs-in-ci-before-main.md)) or by the rebase button. GitHub's rebase merge writes new commits even for a branch that is up to date, so it runs every check on `main` before the image ([decision 0140](../decisions/0140-ci-trusts-only-a-current-green-run-of-the-same-workflow.md)). Checked before the rules were applied, on a test branch with the same rules and no bypass: a fast-forward push of a head whose checks passed on its pull request was accepted, and one whose checks had not passed was refused.
 
 ## Screenshots for review
 

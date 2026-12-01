@@ -110,11 +110,13 @@ jobs:
       # repository, on a pull request or a push, cancelled ones aside, succeeded and the newest
       # of them ran the same ci.yml (scripts/ci-gate.ts). main is fast-forwarded to a tested
       # branch head, so its commit is the pull request's head. A failed lookup counts as no green
-      # run. Pull requests and other branches always run every check.
+      # run. Pull requests and other branches always run every check. setup-node caches the
+      # `packageManager` of package.json by default, and this job installs no pnpm.
       - uses: actions/setup-node@v5
         if: steps.publish.outputs.publish == 'true'
         with:
           node-version: 22
+          package-manager-cache: false
       - name: A current green run of this commit
         id: tested
         if: steps.publish.outputs.publish == 'true'

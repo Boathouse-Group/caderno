@@ -28,7 +28,7 @@ The Actions cache, measured on 2026-12-01 with `gh cache list`: 189 entries, 7.9
 - A release tag on a commit whose run on `main` failed runs every check again: a flaky failure gets a new chance, a real one stops the image. A cancelled run says nothing about the code and is left out.
 - A pull request whose branch does not contain its base runs with the merged `ci.yml`. When that file differs from the head's, a fast-forward of `main` to the head runs every check.
 - A run that skips the tests takes `gate` (now with Node and a checkout, a few seconds more) and `publish-image`, as `image` did before.
-- The rules of `main` still accept a pull request that is behind `main`, and the merge button still allows merge, squash and rebase merges. The workflow cannot change that: a status stays green when the base moves on. The settings that would close it are a proposal for the owner on the [testing](../operations/testing.md#proposal-for-the-rules-of-main) page. Without them a merge commit, a squash or a rebase on `main` is a new commit with no green run, so it gets every check and no untested image is published.
+- The workflow cannot refuse a pull request that is behind `main`: a status stays green when the base moves on. The rules of `main` close it since 2026-12-01 (an up-to-date branch, a linear history, rebase merges only; see [the rules of main](../operations/testing.md#the-rules-of-main)). A rebase on `main` is still a new commit with no green run, so it gets every check and no untested image is published.
 
 ## Alternatives considered
 
