@@ -413,6 +413,29 @@ describe('every operation on the site, for every accepted name', () => {
 		}
 	});
 
+	it('takes the turn of a note that links the moved one in another Unicode form', async () => {
+		const site = siteScope(me);
+		await ws.writeNote(site, 'café.md', 'x');
+		// Stored links are as written: this one is NFD, the moved note's path is NFC.
+		await db.insert(note).values({
+			ownerId: me,
+			path: 'Index.md',
+			content: `see [[${CAFE_NFD}]]`,
+			links: [CAFE_NFD],
+			metaPending: false
+		});
+		const transaction = vi.spyOn(db, 'transaction');
+		try {
+			const moved = await ws.moveNote(site, 'café.md', 'Moved/bar.md');
+			expect(moved.updatedLinks).toEqual(['Index.md']);
+			// One transaction: the rewrite ran in the turn the keys named, with no second try.
+			expect(transaction).toHaveBeenCalledTimes(1);
+		} finally {
+			transaction.mockRestore();
+		}
+		expect((await ws.readNote(site, 'Index.md')).content).toBe('see [[Moved/bar]]');
+	});
+
 	it('normalises what it must and refuses the rest with a message the dialog shows', async () => {
 		const site = siteScope(me);
 		expect(await createOnSite('  lead and trail  ')).toContain(encodeNotePath('lead and trail.md'));

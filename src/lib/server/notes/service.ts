@@ -89,16 +89,28 @@ async function folderFlags(userId: string, q: Tx | typeof db = db): Promise<Fold
 	};
 }
 
+/** A wikilink target as the stored links are compared: in NFC, in lower case. */
+function linkMatchKey(target: string): string {
+	return target.normalize('NFC').toLowerCase();
+}
+
 /**
- * Notes whose wikilinks include any of `targets`, ignoring case and Unicode normal form like
- * the link resolver does.
+ * Notes whose wikilinks include any of the targets `wanted` selects (SQL that yields keys from
+ * `linkMatchKey`), ignoring case and Unicode normal form like the link resolver does. The one
+ * place that compares stored links, so a move's turn and its rewrite find the same notes.
  */
-function linksAny(targets: string[]): SQL {
-	const wanted = sql.join(
-		targets.map((t) => sql`${t.normalize('NFC').toLowerCase()}`),
-		sql`, `
-	);
+function linksAnyIn(wanted: SQL): SQL {
 	return sql`exists (select 1 from unnest(${note.links}) as l(target) where lower(normalize(l.target, NFC)) in (${wanted}))`;
+}
+
+/** Notes whose wikilinks include any of `targets`. */
+function linksAny(targets: string[]): SQL {
+	return linksAnyIn(
+		sql.join(
+			targets.map((t) => sql`${linkMatchKey(t)}`),
+			sql`, `
+		)
+	);
 }
 
 /**
@@ -316,7 +328,8 @@ export function holdAt(
 /**
  * The keys of the turn of a move: the live notes `moved` selects, and every live note of the
  * owner whose stored links may name one of them, read without a lock before the move's
- * transaction. It is a wider set than the move rewrites (no scope, bare names always).
+ * transaction, matching links as the move does (`linksAnyIn`). It is a wider set than the move
+ * rewrites (no scope, bare names always).
  */
 async function moveKeys(ownerId: string, moved: SQL): Promise<string[]> {
 	const live = and(eq(note.ownerId, ownerId), isNull(note.deletedAt));
@@ -325,18 +338,12 @@ async function moveKeys(ownerId: string, moved: SQL): Promise<string[]> {
 		...linkTargetsFor(r.path),
 		`${noteNameFromPath(r.path)}.md`
 	]);
-	const wanted = JSON.stringify([...new Set(targets.map((t) => t.toLowerCase()))]);
+	const wanted = JSON.stringify([...new Set(targets.map(linkMatchKey))]);
 	const linking = rows.length
 		? await db
 				.select({ id: note.id })
 				.from(note)
-				.where(
-					and(
-						live,
-						sql`exists (select 1 from unnest(${note.links}) as l(target)
-							where lower(l.target) in (select jsonb_array_elements_text(${wanted}::jsonb)))`
-					)
-				)
+				.where(and(live, linksAnyIn(sql`select jsonb_array_elements_text(${wanted}::jsonb)`)))
 		: [];
 	return [...rows, ...linking].map((r) => noteKey(r.id));
 }

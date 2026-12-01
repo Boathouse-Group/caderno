@@ -2016,4 +2016,10 @@ Pages: [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-th
 
 Issue #68, on the rebase onto `main` with migrations `0023_search_text` and `0024_note_meta_pending`. The paths migration is now `0025_note_paths_nfc`, with its snapshot and journal entry generated again. The migration changes no text and writes through the search trigger, and no code of the branch changes a note's path or text outside the turns of decision 0138, so nothing else moved. The migration counts the note and folder paths it changes and the names that take a suffix, and raises one notice with those two numbers when either is above zero. The migration connection writes a notice that starts with `caderno-migration: ` to the app log at info level and still drops every other one. A test runs it on rows that need a rename and checks the line and that it holds no path, owner or id.
 
+## [2026-12-01] fix | A move's turn matches stored links in NFC
+
+Issue #68, after a review of the pull request. `moveKeys`, which reads the notes a move takes the turn of, compared stored links in lower case only, while the move compared them in NFC and lower case. A note that links the moved note with a decomposed name (`[[café]]` written as `e` and a combining accent) was rewritten without being in the turn, the hold check failed twice and the third try skipped it. `moveKeys` now matches links in NFC as the move does, through one SQL expression shared with the move and the backlinks (`linksAnyIn`). A test moves `café.md` while `Index.md` links it in the decomposed form, and expects one transaction and `Index.md` among the rewritten notes; it ran three transactions before. The folder rename, the link fixes and the backlinks already used the shared expression or compare paths with NFC keys (`linkKey`), so nothing else changed.
+
+Pages: [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md), [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md).
+
 Pages: [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md).
