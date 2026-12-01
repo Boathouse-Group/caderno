@@ -1857,3 +1857,11 @@ Pages: [skills](features/skills.md).
 A third review found that the note page parses its note twice inside the render guard's limit: an ordinary note of 250 KB used 1996 ms of the 2000 ms on a fast machine, so on a slower server such notes would show as plain text where `main` rendered them. The limit per page is now 5 seconds. Two workers with 512 MB of heap each reached about 1.1 GB for the process at their peak; each now has 384 MB. Decision 0135 is corrected in place (it is not released yet) and no longer claims that a slow note never holds up another person's page: the queue is first in, first out, and the limits per person are [#73](https://github.com/Boathouse-Group/caderno/issues/73). The quadratic end-of-section search in `analyzeNote` goes to [#72](https://github.com/Boathouse-Group/caderno/issues/72).
 
 Pages: [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-01] setup | Release 1.2.0
+
+The minor release 1.2.0 holds batch 5: Obsidian's syntax and a short HTML allowlist in the reader, working footnote links, notes rendered in worker threads with a time limit, a Formatting section in the built-in skills, heading paths for repeated sections, and the gates rule of [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md). `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.2.0` on this commit makes CI publish the image `1.2.0`. It has no new migrations.
+
+One exception to decision 0134, for this release only: the maintainers chose not to run the full suite twice, so the branch had no pull request and no branch CI. `main` was fast-forwarded to the branch head after the local gates and three independent reviews, the CI of `main` ran the full suite, the deploy came after it was green, and the tag `v1.2.0` came last, only on that green commit. Later releases follow decision 0134 as written.
+
+Pages: none.
