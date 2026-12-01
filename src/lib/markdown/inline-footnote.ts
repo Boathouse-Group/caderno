@@ -90,7 +90,7 @@ function withCaret(events: Event[]): Event[] {
 	const footnote = events[at][1];
 	const marker = events[at + 1][1];
 	footnote.start = oneBack(footnote.start);
-	marker.start = footnote.start;
+	marker.start = { ...footnote.start };
 	data.end = oneBack(data.end);
 	if (data.end.offset === data.start.offset) events.splice(at - 2, 2);
 	return events;
