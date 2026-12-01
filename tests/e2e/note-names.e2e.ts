@@ -1,6 +1,6 @@
 import { expect, test } from './helpers/test';
 import { sql } from './helpers/database';
-import { signUp } from './helpers/flows';
+import { signIn } from './helpers/flows';
 
 /*
  * The address of a note is its path: a note opens by the address typed in the browser, and a
@@ -20,7 +20,7 @@ const typed = (path: string) => `/notes/${path.split('/').map(encodeURIComponent
 
 test('a note opens by its address and by a link, whatever its name holds', async ({ page }) => {
 	const email = `e2e-names-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 	const alerts: string[] = [];
 	page.on('dialog', (dialog) => {
 		alerts.push(dialog.message());
