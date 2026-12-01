@@ -36,8 +36,8 @@ vi.mock('#lib/server/notes/workspace.ts', async (importOriginal) => {
 	const real = await importOriginal<typeof import('#lib/server/notes/workspace.ts')>();
 	return {
 		...real,
-		listNotes: async (...args: Parameters<typeof real.listNotes>) => {
-			const notes = await real.listNotes(...args);
+		listNotePaths: async (...args: Parameters<typeof real.listNotePaths>) => {
+			const notes = await real.listNotePaths(...args);
 			hooks.read();
 			return notes;
 		}

@@ -656,6 +656,16 @@ export async function listNotes(scope: Scope, filters: ListFilters = {}): Promis
 		.limit(limit);
 }
 
+/** Every visible note's path, with no cap, for the sidebar's tree. */
+export async function listNotePaths(scope: Scope): Promise<{ path: string }[]> {
+	const flags = await folderFlags(scope.userId);
+	return db
+		.select({ path: note.path })
+		.from(note)
+		.where(visibleWhere(scope, flags))
+		.orderBy(asc(note.path));
+}
+
 export interface NoteWithContent {
 	path: string;
 	content: string;

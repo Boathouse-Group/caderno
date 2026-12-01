@@ -398,6 +398,24 @@ export async function listNotes(
 	return all.slice(0, Math.min(Math.max(filters.limit ?? 100, 1), 500));
 }
 
+/** The path of every note the person can see, own or shared, for the sidebar's tree: no cap. */
+export async function listNotePaths(scope: Scope): Promise<{ path: string }[]> {
+	const [own, shared] = await Promise.all([
+		service.listNotePaths(scope),
+		mountsForScope(scope).then((mounts) =>
+			Promise.all(
+				mounts.map(async (mount) =>
+					(await service.listNotePaths(scopeInMount(scope, mount))).map((n) => ({
+						...n,
+						path: mountPath(mount, n.path)
+					}))
+				)
+			)
+		)
+	]);
+	return [...own, ...shared.flat()].sort((a, b) => a.path.localeCompare(b.path));
+}
+
 export interface WorkspaceFolder extends service.FolderSummary {
 	/** Set on shared folders: who owns them and what the person may do. */
 	shared?: {
