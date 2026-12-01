@@ -517,9 +517,14 @@ describe('a note whose parse is cut (decision 0138)', () => {
 			.select({ id: note.id })
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.path, 'Deep.md')));
-		expect(warn).toHaveBeenCalledWith(
-			{ note: row.id, reason: 'RenderFailed', job: 'analyze' },
-			'note parse cut'
+		// The write answers after at most 2 s of parse; on a busy machine the cut comes after it.
+		await vi.waitFor(
+			() =>
+				expect(warn).toHaveBeenCalledWith(
+					{ note: row.id, reason: 'RenderFailed', job: 'analyze' },
+					'note parse cut'
+				),
+			{ timeout: 20_000, interval: 100 }
 		);
 		expect((await notes.readNote(site, 'Deep.md')).content).toBe(deep);
 		const meta = await notes.getNoteMetadata(site, 'Deep.md');
@@ -625,7 +630,8 @@ describe('pending metadata (decision 0138)', () => {
 	it("leaves another person's writes fresh while one person's slow writes wait their turn", async () => {
 		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		parseLimits.timeLimitMs = 1000;
-		parseLimits.maxWaitMs.write = 500;
+		// Room for a busy machine, and still less than the 4 slow parses one after the other.
+		parseLimits.maxWaitMs.write = 3000;
 		// The job's parses wait for a second idle worker, which a replaced worker takes a moment
 		// to be again.
 		parseLimits.maxWaitMs.background = 10_000;
@@ -645,12 +651,17 @@ describe('pending metadata (decision 0138)', () => {
 			'---\ntags: [new]\n---\n# Plan\n\n[[Recipes]]\n'
 		);
 		expect(written.version).toBe(2);
-		// The slow person runs one parse at a time, so the other worker parses this write at once.
-		expect(await stored('Plan.md', otherId)).toMatchObject({
-			tags: ['new'],
-			links: ['Recipes'],
-			pending: false
-		});
+		// The slow person runs one parse at a time, so the other worker parses this write without
+		// waiting for those parses; the write answers after at most 2 s, its parse may end later.
+		await vi.waitFor(
+			async () =>
+				expect(await stored('Plan.md', otherId)).toMatchObject({
+					tags: ['new'],
+					links: ['Recipes'],
+					pending: false
+				}),
+			{ timeout: 3500, interval: 100 }
+		);
 		await Promise.all(writes);
 		// Their texts are stored; their parses were cut (time, or no turn in time), now pending.
 		for (let i = 0; i < 4; i++) {

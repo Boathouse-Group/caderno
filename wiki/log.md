@@ -1999,3 +1999,9 @@ Pages: [testing](operations/testing.md).
 A newline inside an inline footnote `^[…]` was dropped, so the words on each side were joined ("first" and "second" became "firstsecond"); the original extension does the same. The parse now keeps it (`canContainEols` for `inlineFootnote` in `obsidian.ts`), and the reader breaks the line there, as a single newline does in the rest of the note. This changes the HTML of notes that have such footnotes: their words are no longer joined.
 
 Pages: [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-01] fix | Two pending-metadata tests wait for the parse after a write
+
+Two tests of decision 0138 in `service.spec.ts` failed on busy CI runners, in two pull requests that do not change that code: they checked the stored metadata and the "note parse cut" log right after the write, but a write answers after at most 2 s of parse and the parse may end after that. They now wait for it (`vi.waitFor`), and the test of one person's slow writes gives the other person's parse 3 s to get a worker, still less than the slow parses one after the other, so it still fails if that parse waits for them.
+
+Pages: none.
