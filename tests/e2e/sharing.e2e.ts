@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { createTokenInUi, shareFolder, signUp } from './helpers/flows';
+import { createTokenInUi, shareFolder, signIn, signUp } from './helpers/flows';
 import { existingEmailIds, firstLink, waitForEmail } from './helpers/mailpit';
 import { connectWithToken, textOf } from './helpers/mcp-client';
 
@@ -221,8 +221,8 @@ test('a share with an account waits for a yes before it reaches the notebook and
 	const friendEmail = `e2e-accept-friend-${stamp}@example.test`;
 	const ownerPage = await (await browser.newContext()).newPage();
 	const friendPage = await (await browser.newContext()).newPage();
-	await signUp(ownerPage, ownerEmail);
-	await signUp(friendPage, friendEmail);
+	await signIn(ownerPage, ownerEmail);
+	await signIn(friendPage, friendEmail);
 	const owner = await connectWithToken(serverUrl, await createTokenInUi(ownerPage, 'Owner'));
 	await owner.callTool({
 		name: 'write_note',
@@ -244,25 +244,16 @@ test('a share with an account waits for a yes before it reaches the notebook and
 		expect(firstLink(mail.text, '/shared')).toBeTruthy();
 	});
 
+	// Reading, searching and starting a session on it while it waits: sharing.spec.ts ("reaches
+	// nothing of the recipient's until they accept it").
 	await test.step('while it waits, the folder is nowhere for the friend or their assistant', async () => {
-		await friendPage.goto('/notes', { waitUntil: 'networkidle' });
+		await friendPage.goto('/notes');
 		await expect(friendPage.getByTestId('pending-shares-notice')).toBeVisible();
 		await expect(friendPage.locator('#notes-sidebar')).not.toContainText('@Viagem');
 		const friend = await connectWithToken(serverUrl, friendToken);
 		expect(textOf(await friend.callTool({ name: 'list_folders', arguments: {} }))).not.toContain(
 			'@Viagem'
 		);
-		const read = await friend.callTool({
-			name: 'read_note',
-			arguments: { path: '@Viagem/Roteiro.md' }
-		});
-		expect(read.isError).toBe(true);
-		expect(
-			textOf(await friend.callTool({ name: 'search_notes', arguments: { query: 'Lisboa' } }))
-		).toBe('(no matches)');
-		expect(
-			textOf(await friend.callTool({ name: 'start_session', arguments: { topic: 'Viagem' } }))
-		).not.toContain('@Viagem');
 		await friend.close();
 	});
 
@@ -333,8 +324,8 @@ test('a declined share shared again within 30 days waits without an email', asyn
 	const friendEmail = `e2e-decline-friend-${stamp}@example.test`;
 	const ownerPage = await (await browser.newContext()).newPage();
 	const friendPage = await (await browser.newContext()).newPage();
-	await signUp(ownerPage, ownerEmail);
-	await signUp(friendPage, friendEmail);
+	await signIn(ownerPage, ownerEmail);
+	await signIn(friendPage, friendEmail);
 	await ownerPage.goto('/notes', { waitUntil: 'networkidle' });
 	await ownerPage.getByTestId('new-folder').click();
 	const folderDialog = ownerPage.getByRole('dialog', { name: 'New folder' });
@@ -343,9 +334,7 @@ test('a declined share shared again within 30 days waits without an email', asyn
 	await expect(ownerPage).toHaveURL(/\/folder\/Casa$/);
 
 	await test.step('the friend declines; the owner sees it', async () => {
-		const before = await existingEmailIds(friendEmail);
 		await shareFromPage(ownerPage, 'Casa', friendEmail);
-		await waitForEmail(friendEmail, 30_000, before, (s) => s.includes('"Casa"'));
 		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
 		await friendPage.getByTestId('decline-share').click();
 		await friendPage.getByRole('alertdialog').getByRole('button', { name: 'Decline' }).click();
@@ -355,35 +344,15 @@ test('a declined share shared again within 30 days waits without an email', asyn
 		await expect(ownerPage.getByTestId('share-state')).toHaveText('Declined');
 	});
 
-	await test.step('shared again, and again after stopping: pending for the friend, no email', async () => {
-		const before = await existingEmailIds(friendEmail);
+	// The page's words and the email come from the same answer of the share. The decline
+	// remembered after the owner stops sharing, the 30 days and no email: sharing.spec.ts
+	// ("remembers a decline").
+	await test.step('shared again: pending for the friend, and the owner is told no email went', async () => {
 		expect(await shareFromPage(ownerPage, 'Casa', friendEmail)).toContain(
 			'did not email them again'
 		);
-		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
+		await friendPage.goto('/shared');
 		await expect(friendPage.getByTestId('pending-share')).toContainText('Casa');
-		await friendPage.getByTestId('decline-share').click();
-		await friendPage.getByRole('alertdialog').getByRole('button', { name: 'Decline' }).click();
-		await expect(friendPage.getByTestId('pending-share')).toHaveCount(0);
-
-		await ownerPage.goto('/settings/sharing', { waitUntil: 'networkidle' });
-		await ownerPage
-			.getByTestId('share-card')
-			.getByRole('button', { name: /stop sharing/i })
-			.click();
-		await ownerPage
-			.getByRole('alertdialog')
-			.getByRole('button', { name: /stop sharing/i })
-			.click();
-		await expect(ownerPage.getByTestId('share-card')).toHaveCount(0);
-		expect(await shareFromPage(ownerPage, 'Casa', friendEmail)).toContain(
-			'did not email them again'
-		);
-		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
-		await expect(friendPage.getByTestId('pending-share')).toContainText('Casa');
-		// Give a wrongly sent email time to arrive, then check none did.
-		await friendPage.waitForTimeout(3000);
-		expect(await existingEmailIds(friendEmail)).toEqual(before);
 	});
 });
 
@@ -397,8 +366,8 @@ test('sharing starts on the folder, also without scripts; axe on it and the Shar
 	const friendEmail = `e2e-share-page-friend-${stamp}@example.test`;
 	const ownerPage = await (await browser.newContext()).newPage();
 	const friendPage = await (await browser.newContext()).newPage();
-	await signUp(ownerPage, ownerEmail);
-	await signUp(friendPage, friendEmail);
+	await signIn(ownerPage, ownerEmail);
+	await signIn(friendPage, friendEmail);
 	const owner = await connectWithToken(
 		new URL('/mcp', baseURL),
 		await createTokenInUi(ownerPage, 'O')

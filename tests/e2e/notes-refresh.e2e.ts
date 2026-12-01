@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './helpers/test';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
@@ -57,7 +57,7 @@ test('the notes view refreshes when the person comes back to the tab', async ({
 	baseURL
 }) => {
 	test.setTimeout(120_000);
-	await signUp(page, `e2e-refresh-${Date.now()}@example.test`);
+	await signIn(page, `e2e-refresh-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'R'));
 	await client.callTool({
 		name: 'write_note',
@@ -127,7 +127,7 @@ test('an edit in progress keeps its text and shows the conflict at once', async 
 	baseURL
 }) => {
 	test.setTimeout(120_000);
-	await signUp(page, `e2e-refresh-edit-${Date.now()}@example.test`);
+	await signIn(page, `e2e-refresh-edit-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'E'));
 	await client.callTool({
 		name: 'write_note',
@@ -186,7 +186,7 @@ test('a new note at the path of the one being edited counts as gone, and a save 
 	baseURL
 }) => {
 	test.setTimeout(120_000);
-	await signUp(page, `e2e-refresh-same-path-${Date.now()}@example.test`);
+	await signIn(page, `e2e-refresh-same-path-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'P'));
 	await client.callTool({
 		name: 'write_note',
@@ -236,7 +236,7 @@ test('saving a note moved elsewhere before a check shows the notice and keeps th
 	baseURL
 }) => {
 	test.setTimeout(120_000);
-	await signUp(page, `e2e-refresh-save-gone-${Date.now()}@example.test`);
+	await signIn(page, `e2e-refresh-save-gone-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'G'));
 	await client.callTool({
 		name: 'write_note',
@@ -277,7 +277,7 @@ test('a refresh keeps the text typed in the search box and in the share form', a
 	baseURL
 }) => {
 	test.setTimeout(120_000);
-	await signUp(page, `e2e-refresh-typed-${Date.now()}@example.test`);
+	await signIn(page, `e2e-refresh-typed-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
 	await client.callTool({
 		name: 'write_note',

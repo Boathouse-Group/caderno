@@ -1,5 +1,5 @@
 import { expect, test } from './helpers/test';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 import { sql } from './helpers/database';
 
@@ -10,7 +10,7 @@ import { sql } from './helpers/database';
 test('a note with a link to a moved note offers to fix it', async ({ page, browser, baseURL }) => {
 	test.setTimeout(120_000);
 	const email = `e2e-moved-links-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 
 	await test.step('an agent moves a note that a private note links to', async () => {
 		const client = await connectWithToken(

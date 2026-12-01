@@ -173,8 +173,9 @@ jobs:
           retention-days: 7
 
   # The end-to-end suite in four shards, each with its own database and MailPit. Playwright splits
-  # the test files by their number of tests; a project another one depends on (`providers`) runs
-  # whole in the shard of the project that needs it (`analytics`).
+  # the test files by their number of tests (a file in parallel mode in smaller groups); a
+  # project another one depends on (`providers`, `accessibility-people`) runs whole in each shard
+  # that holds a test of the project that needs it (`analytics`, `accessibility`).
   e2e:
     needs: gate
     if: needs.gate.outputs.tested != 'true'

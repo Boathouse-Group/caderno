@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/test';
 import { CallbackServer } from './helpers/callback-server';
 import { sql } from './helpers/database';
-import { authorizeInBrowser, createTokenInUi, signUp } from './helpers/flows';
+import { authorizeInBrowser, createTokenInUi, signIn } from './helpers/flows';
 import { existingEmailIds, signInCode, waitForEmail } from './helpers/mailpit';
 import {
 	BrowserOAuthProvider,
@@ -57,7 +57,7 @@ test('an assistant gets more access with a code, and less without one, on the sa
 }) => {
 	const serverUrl = new URL('/mcp', baseURL);
 	const email = `e2e-edit-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 
 	const writerToken = await createTokenInUi(page, 'E2E setup');
 	const setup = await connectWithToken(serverUrl, writerToken);
@@ -163,7 +163,7 @@ test('a token gets more access without JavaScript, with the code on the page', a
 }) => {
 	const serverUrl = new URL('/mcp', baseURL);
 	const email = `e2e-edit-nojs-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 	const token = await createTokenInUi(page, 'E2E script', 'read');
 	expect((await seenWith(serverUrl, token, [])).tools).not.toContain('write_note');
 	await ageSessions(email);
@@ -204,7 +204,7 @@ test('a token gets more access without JavaScript, with the code on the page', a
 
 test('an edit of a revoked connection says it is gone', async ({ page }) => {
 	const email = `e2e-edit-gone-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 	await createTokenInUi(page, 'E2E gone', 'read');
 	await page.goto('/settings/connections', { waitUntil: 'networkidle' });
 	const gone = card(page, 'E2E gone');

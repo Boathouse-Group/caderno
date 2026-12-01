@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { CallbackServer } from './callback-server';
 import { existingEmailIds, firstLink, waitForEmail } from './mailpit';
 
@@ -46,6 +46,44 @@ export async function signUp(
 	const mail = await waitForEmail(email, 30_000, before);
 	await page.goto(firstLink(mail.text, '/magic-link/verify'));
 	await expect(page).toHaveURL(/\/notes/);
+	await sendDueEmails(page);
+}
+
+/**
+ * Signs up (or in) as `signUp` does, without the browser: posts the sign-in form, opens the
+ * link of its email with the page's request context, which keeps the session cookie for the
+ * page, and runs the email tick. The page is not navigated, so the next step opens a page.
+ * For tests whose subject is not the sign-in itself; those use `signUp`.
+ */
+export async function signIn(page: Page, email: string): Promise<void> {
+	const { baseURL } = test.info().project.use;
+	if (!baseURL) throw new Error('signIn needs the project baseURL');
+	// The language the browser would ask for, which a new account takes when no cookie names one.
+	const languages = await page.evaluate(() => [...navigator.languages]);
+	const acceptLanguage = languages
+		.map((l, i) => (i === 0 ? l : `${l};q=${Math.max(0.1, 1 - i / 10).toFixed(1)}`))
+		.join(',');
+	const before = await existingEmailIds(email);
+	const sent = await page.request.post('/login', {
+		form: { email },
+		// JSON, as the page's own enhanced form gets it.
+		headers: {
+			origin: new URL(baseURL).origin,
+			accept: 'application/json',
+			'accept-language': acceptLanguage,
+			'x-sveltekit-action': 'true'
+		}
+	});
+	expect(sent.ok(), `the sign-in form answered ${sent.status()}`).toBe(true);
+	expect(((await sent.json()) as { type?: string }).type).toBe('success');
+	const mail = await waitForEmail(email, 30_000, before);
+	const verified = await page.request.get(firstLink(mail.text, '/magic-link/verify'), {
+		headers: { 'accept-language': acceptLanguage },
+		maxRedirects: 0
+	});
+	expect(verified.status(), 'the sign-in link answered').toBeGreaterThanOrEqual(300);
+	expect(verified.status(), 'the sign-in link answered').toBeLessThan(400);
+	expect(verified.headers().location ?? '').not.toContain('error');
 	await sendDueEmails(page);
 }
 

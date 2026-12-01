@@ -1,13 +1,13 @@
 import { expect, test, type Browser, type Locator, type Page } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { createTokenInUi, deleteDemoFolder, shareFolder, signUp } from './helpers/flows';
+import { createTokenInUi, deleteDemoFolder, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
  * Home and favourites: "Home" at the top of the sidebar opens the notes page, whose
  * Favourites come before Recent. A star under a note's title, and on each card of Home, marks
- * and unmarks it, with or without scripts. Each person has their own favourites, and a note
- * they can no longer read never shows.
+ * and unmarks it, with or without scripts. Each person having their own favourites, and a note
+ * they can no longer read never showing, are in favourites.spec.ts.
  */
 
 async function writeNotes(page: Page, baseURL: string, notes: Record<string, string>) {
@@ -68,7 +68,7 @@ test('mark and unmark favourites from a note and from Recent, on Home', async ({
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-favourites-${Date.now()}@example.test`);
+	await signIn(page, `e2e-favourites-${Date.now()}@example.test`);
 	await writeNotes(page, baseURL!, { 'Casa/Obras.md': 'Obras.', 'Ideias.md': 'Ideias.' });
 	await page.setViewportSize({ width: 1440, height: 900 });
 
@@ -232,7 +232,7 @@ test('Home is compact: eight notes fit about a screen on a phone, long names nev
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-fav-compact-${Date.now()}@example.test`);
+	await signIn(page, `e2e-fav-compact-${Date.now()}@example.test`);
 	// Home holds exactly the eight notes below.
 	await deleteDemoFolder(page);
 	const long =
@@ -327,7 +327,7 @@ test('Home shows a short date: the folder is not cut on a phone, the date never 
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-fav-date-${Date.now()}@example.test`);
+	await signIn(page, `e2e-fav-date-${Date.now()}@example.test`);
 	const long = 'Arquivo de projetos antigos/Clientes e fornecedores de dois mil e vinte e seis';
 	await writeNotes(page, baseURL!, {
 		'Restaurante/Jantar.md': 'Jantar.',
@@ -378,60 +378,5 @@ test('Home shows a short date: the folder is not cut on a phone, the date never 
 	});
 });
 
-test('two people in a shared folder have their own favourites; a revoked share hides them', async ({
-	browser,
-	baseURL
-}) => {
-	test.setTimeout(180_000);
-	const stamp = Date.now();
-	const friendEmail = `e2e-fav-friend-${stamp}@example.test`;
-	const ownerPage = await (await browser.newContext()).newPage();
-	const friendPage = await (await browser.newContext()).newPage();
-	await signUp(ownerPage, `e2e-fav-owner-${stamp}@example.test`);
-	await writeNotes(ownerPage, baseURL!, {
-		'Viagem/Plano.md': 'Plano.',
-		'Viagem/Mala.md': 'Mala.'
-	});
-	await signUp(friendPage, friendEmail);
-
-	await test.step('the owner shares the folder and the friend accepts it', async () => {
-		await shareFolder(ownerPage, 'Viagem', friendEmail);
-		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
-		await friendPage.getByTestId('accept-share').click();
-		await expect(friendPage.getByTestId('shared-card')).toContainText('@Viagem');
-	});
-
-	await test.step('each marks a different note and sees only their own', async () => {
-		await ownerPage.goto('/notes/Viagem/Plano.md', { waitUntil: 'networkidle' });
-		await ownerPage.getByTestId('note-favourite').click();
-		await expect(ownerPage.getByTestId('note-favourite')).toHaveAttribute('aria-pressed', 'true');
-
-		await friendPage.goto('/notes/@Viagem/Mala.md', { waitUntil: 'networkidle' });
-		await friendPage.getByTestId('note-favourite').click();
-		await expect(friendPage.getByTestId('note-favourite')).toHaveAttribute('aria-pressed', 'true');
-		await friendPage.goto('/notes/@Viagem/Plano.md', { waitUntil: 'networkidle' });
-		await expect(friendPage.getByTestId('note-favourite')).toHaveAttribute('aria-pressed', 'false');
-
-		expect(await favouriteNames(ownerPage)).toEqual(['Plano']);
-		expect(await favouriteNames(friendPage)).toEqual(['Mala']);
-		await expect(favourites(friendPage)).toContainText('In @Viagem');
-	});
-
-	await test.step('when the owner stops sharing, the friend’s favourite is gone', async () => {
-		await ownerPage.goto('/settings/sharing', { waitUntil: 'networkidle' });
-		await ownerPage
-			.getByTestId('share-card')
-			.getByRole('button', { name: /stop sharing/i })
-			.click();
-		await ownerPage
-			.getByRole('alertdialog')
-			.getByRole('button', { name: /stop sharing/i })
-			.click();
-		await expect(ownerPage.getByTestId('share-card')).toHaveCount(0);
-
-		expect(await favouriteNames(friendPage)).toEqual([]);
-		await expect(friendPage.getByTestId('favourites-empty')).toBeVisible();
-		await expect(friendPage.locator('main')).not.toContainText('Mala');
-		expect(await favouriteNames(ownerPage)).toEqual(['Plano']);
-	});
-});
+// Favourites in a shared folder, each person's own and gone with the share:
+// favourites.spec.ts ("favourites in a shared folder"); the card's "In @Folder": tree.spec.ts.

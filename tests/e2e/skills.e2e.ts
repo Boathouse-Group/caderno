@@ -1,7 +1,7 @@
 import { expect, test } from './helpers/test';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { CallbackServer } from './helpers/callback-server';
-import { authorizeInBrowser, signUp } from './helpers/flows';
+import { authorizeInBrowser, signIn } from './helpers/flows';
 import {
 	BrowserOAuthProvider,
 	connect,
@@ -22,7 +22,7 @@ test('skills reach the assistant by tools, instructions and the skills extension
 	baseURL
 }) => {
 	const serverUrl = new URL('/mcp', baseURL);
-	await signUp(page, `e2e-skills-${Date.now()}@example.test`);
+	await signIn(page, `e2e-skills-${Date.now()}@example.test`);
 	const provider = new BrowserOAuthProvider(callbacks.url, 'E2E skills client');
 	const url = await startAuthorization(serverUrl, provider);
 	const cb = await authorizeInBrowser(page, callbacks, url, {
@@ -144,7 +144,7 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 	baseURL
 }) => {
 	const serverUrl = new URL('/mcp', baseURL);
-	await signUp(page, `e2e-skill-copy-${Date.now()}@example.test`);
+	await signIn(page, `e2e-skill-copy-${Date.now()}@example.test`);
 	const provider = new BrowserOAuthProvider(callbacks.url, 'E2E skill copy client');
 	const url = await startAuthorization(serverUrl, provider);
 	const cb = await authorizeInBrowser(page, callbacks, url, {

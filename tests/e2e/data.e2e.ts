@@ -1,12 +1,12 @@
 import { readFile } from 'node:fs/promises';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { expect, test } from './helpers/test';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /** Search on the site, export (zip and one note) and import of a zip of markdown files. */
 test('search, export and import', async ({ page, baseURL }) => {
-	await signUp(page, `e2e-data-${Date.now()}@example.test`);
+	await signIn(page, `e2e-data-${Date.now()}@example.test`);
 	const token = await createTokenInUi(page, 'Data script');
 	const client = await connectWithToken(new URL('/mcp', baseURL), token);
 	await client.callTool({

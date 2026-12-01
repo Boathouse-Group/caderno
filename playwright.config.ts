@@ -36,6 +36,9 @@ const providerTests = [
 	analyticsTests
 ];
 
+/** The signed-in accessibility audit, which needs the people its setup project makes. */
+const signedInAudit = '**/accessibility-signed-in.e2e.ts';
+
 /**
  * Both apps share the database, so the rate limits too, and every test signs in from the same
  * address: the suite asks for more sign-in emails per address of the client than a person ever
@@ -67,7 +70,20 @@ export default defineConfig({
 		trace: 'retain-on-failure'
 	},
 	projects: [
-		{ name: 'app', testIgnore: providerTests, use: { baseURL } },
+		{ name: 'app', testIgnore: [...providerTests, signedInAudit], use: { baseURL } },
+		// The signed-in accessibility audit: the setup makes its people once, then its tests run
+		// side by side, each with their saved sessions.
+		{
+			name: 'accessibility-people',
+			testMatch: '**/accessibility.setup.ts',
+			use: { baseURL }
+		},
+		{
+			name: 'accessibility',
+			testMatch: signedInAudit,
+			dependencies: ['accessibility-people'],
+			use: { baseURL }
+		},
 		{
 			name: 'providers',
 			testMatch: providerTests.filter((pattern) => pattern !== analyticsTests),

@@ -1,6 +1,6 @@
 import { unzipSync } from 'fflate';
 import { expect, test } from './helpers/test';
-import { createTokenInUi, signUp, startTeamTrial } from './helpers/flows';
+import { createTokenInUi, signIn, startTeamTrial } from './helpers/flows';
 import { sql } from './helpers/database';
 import { firstLink, waitForEmail } from './helpers/mailpit';
 import { connectWithToken, textOf } from './helpers/mcp-client';
@@ -23,13 +23,13 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 
 	// The trial of config/plans.e2e.json: 21 days, 4 seats.
 	await test.step('the admin starts the trial', async () => {
-		await signUp(adminPage, adminEmail);
+		await signIn(adminPage, adminEmail);
 		await startTeamTrial(adminPage, teamName);
 		const card = adminPage.getByTestId('team-card');
 		await expect(card).toContainText(teamName);
 		await expect(card).toContainText('Trial');
 		await expect(adminPage.getByTestId('team-seats')).toContainText('1 of 4 seats');
-		await adminPage.goto('/settings/plan', { waitUntil: 'networkidle' });
+		await adminPage.goto('/settings/plan');
 		await expect(adminPage.getByTestId('plan-from-team')).toContainText(teamName);
 	});
 
@@ -54,7 +54,7 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 
 	let memberToken = '';
 	await test.step('the member signs up, accepts and sees the team space', async () => {
-		await signUp(memberPage, memberEmail);
+		await signIn(memberPage, memberEmail);
 		// The old address of the team page sends someone invited to the plan page.
 		await memberPage.goto('/settings/team', { waitUntil: 'networkidle' });
 		await expect(memberPage).toHaveURL(/\/settings\/plan$/);
@@ -103,9 +103,7 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 	});
 
 	await test.step('the member downloads a note they read in the team space, one by one', async () => {
-		await memberPage.goto(`/notes/${encodeURIComponent(mount)}/Plano.md`, {
-			waitUntil: 'networkidle'
-		});
+		await memberPage.goto(`/notes/${encodeURIComponent(mount)}/Plano.md`);
 		await expect(memberPage.getByRole('link', { name: 'Download' })).toBeVisible();
 		const res = await memberPage.request.get(`/export/note/${encodeURIComponent(mount)}/Plano.md`);
 		expect(res.status()).toBe(200);
@@ -167,27 +165,20 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 			.click();
 		await adminPage.getByRole('alertdialog').getByRole('button', { name: 'Remove' }).click();
 		await expect(adminPage.getByTestId('team-member')).toHaveCount(1);
-		await adminPage.goto(`/notes/${encodeURIComponent(mount)}/Plano.md`, {
-			waitUntil: 'networkidle'
-		});
+		await adminPage.goto(`/notes/${encodeURIComponent(mount)}/Plano.md`);
 		await expect(adminPage.getByText('Abrir em março.')).toBeVisible();
-		await memberPage.goto('/settings/plan', { waitUntil: 'networkidle' });
+		await memberPage.goto('/settings/plan');
 		await expect(memberPage.getByTestId('plan-team')).toHaveCount(0);
 	});
 
+	// The space read-only after the trial, and open again after a checkout, for the notes
+	// themselves: teams.spec.ts ("the trial").
 	await test.step('when the trial ends the space is read-only, exportable, and a checkout reopens it', async () => {
 		await sql(`update team set trial_ends_at = now() - interval '1 minute' where name = $1`, [
 			teamName
 		]);
-		await adminPage.goto('/settings/team', { waitUntil: 'networkidle' });
+		await adminPage.goto('/settings/team');
 		await expect(adminPage.getByTestId('team-ended')).toBeVisible();
-		const adminToken = await createTokenInUi(adminPage, 'Admin script');
-		const admin = await connectWithToken(serverUrl, adminToken);
-		const refused = await admin.callTool({
-			name: 'write_note',
-			arguments: { path: `${mount}/Plano.md`, content: 'depois' }
-		});
-		expect(refused.isError).toBe(true);
 
 		const zip = await adminPage.request.post('/settings/team/space.zip', {
 			headers: { origin: new URL(baseURL!).origin }
@@ -202,12 +193,6 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 		await adminPage.getByTestId('team-checkout-submit').click();
 		await expect(adminPage.getByTestId('team-card')).toContainText('Team plan');
 		await expect(adminPage.getByTestId('team-seats')).toContainText('1 of 6 seats');
-		const reopened = await admin.callTool({
-			name: 'write_note',
-			arguments: { path: `${mount}/Plano.md`, content: 'depois' }
-		});
-		expect(reopened.isError).toBeFalsy();
-		await admin.close();
 	});
 
 	await test.step('the admin renames the team, and the mount follows', async () => {
@@ -219,36 +204,24 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 		await expect(adminPage.getByTestId('team-card')).toContainText(renamed);
 		await expect(adminPage.getByTestId('team-card')).toContainText(`@${renamed}`);
 		await expect(adminPage.getByTestId('team-audit')).toContainText('Renamed the team to');
-		await adminPage.goto(`/notes/${encodeURIComponent(`@${renamed}`)}/Plano.md`, {
-			waitUntil: 'networkidle'
-		});
+		await adminPage.goto(`/notes/${encodeURIComponent(`@${renamed}`)}/Plano.md`);
 		await expect(adminPage.getByTestId('note-title')).toBeVisible();
 	});
 
-	await test.step('a failed payment of the paid team: reminders, read-only on day 14, a checkout restores it', async () => {
+	// The reminders and the read-only notice by email: team-billing.spec.ts ("after a failed payment").
+	await test.step('a failed payment of the paid team: read-only on day 14, a checkout restores it', async () => {
 		const renamed = `${teamName} B`;
-		const tick = async () =>
-			expect((await adminPage.request.post('/dev/email-tick', { data: {} })).ok()).toBe(true);
 		await adminPage.goto('/settings/team', { waitUntil: 'networkidle' });
 		await expect(adminPage.getByTestId('team-billing')).toContainText('Billed monthly');
 		await adminPage.getByTestId('team-dev-fail-payment').click();
 		await expect(adminPage.getByTestId('team-billing-retry')).toBeVisible();
-		await tick();
-		const reminder = await waitForEmail(adminEmail, 30_000, new Set(), (s) =>
-			s.includes(`The payment for the team ${renamed} did not go through`)
-		);
-		expect(firstLink(reminder.text, '/settings/team')).toBeTruthy();
 
 		await sql(
 			`update subscription set payment_failed_at = now() - interval '14 days 1 hour'
 				where user_id = (select owner_user_id from team where name = $1)`,
 			[renamed]
 		);
-		await tick();
-		const notice = await waitForEmail(adminEmail, 30_000, new Set(), (s) =>
-			s.includes(`${renamed}'s team space is read-only`)
-		);
-		expect(notice.text).toContain('Nothing was deleted');
+		expect((await adminPage.request.post('/dev/email-tick', { data: {} })).ok()).toBe(true);
 		await adminPage.goto('/settings/team', { waitUntil: 'networkidle' });
 		await expect(adminPage.getByTestId('team-ended')).toContainText(
 			'The payment of the team plan did not go through'

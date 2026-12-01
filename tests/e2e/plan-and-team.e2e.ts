@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { signUp, startTeamTrial } from './helpers/flows';
+import { signIn, startTeamTrial } from './helpers/flows';
 import { firstLink, waitForEmail } from './helpers/mailpit';
 
 /**
@@ -26,7 +26,7 @@ test('the plan card offers Personal and Team; Team opens its trial and purchase 
 	test.setTimeout(180_000);
 	const stamp = Date.now();
 	const teamName = `Equipa janela ${stamp}`;
-	await signUp(page, `e2e-plan-offer-${stamp}@example.test`);
+	await signIn(page, `e2e-plan-offer-${stamp}@example.test`);
 	const found: AxeFinding[] = [];
 
 	await test.step('both ways up are in the plan card; the invitation card stays outside it', async () => {
@@ -88,7 +88,7 @@ test('without JavaScript the team offer opens on the plan page, and its trial wo
 	const stamp = Date.now();
 	const teamName = `Equipa sem JS ${stamp}`;
 	const signedIn = await browser.newContext();
-	await signUp(await signedIn.newPage(), `e2e-plan-nojs-${stamp}@example.test`);
+	await signIn(await signedIn.newPage(), `e2e-plan-nojs-${stamp}@example.test`);
 	const storageState = await signedIn.storageState();
 	await signedIn.close();
 
@@ -110,7 +110,7 @@ test('without JavaScript the team offer opens on the plan page, and its trial wo
 test('the plan page tells a refunded checkout that the payment could not be applied', async ({
 	page
 }) => {
-	await signUp(page, `e2e-plan-refused-${Date.now()}@example.test`);
+	await signIn(page, `e2e-plan-refused-${Date.now()}@example.test`);
 	await page.goto('/settings/plan?payment=refused', { waitUntil: 'networkidle' });
 	await expect(page.getByTestId('payment-refused')).toHaveText(
 		'We could not apply this payment, so we refunded it.'
@@ -126,8 +126,8 @@ test('a member sees the team in the plan card and leaves it there; only admins h
 	const memberEmail = `e2e-plan-member-${stamp}@example.test`;
 	const admin = await (await browser.newContext()).newPage();
 	const member = await (await browser.newContext()).newPage();
-	await signUp(admin, `e2e-plan-admin-${stamp}@example.test`);
-	await signUp(member, memberEmail);
+	await signIn(admin, `e2e-plan-admin-${stamp}@example.test`);
+	await signIn(member, memberEmail);
 
 	await test.step('the admin starts a trial and invites someone with an account', async () => {
 		await startTeamTrial(admin, teamName);

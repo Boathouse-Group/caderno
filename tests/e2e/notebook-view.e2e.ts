@@ -1,6 +1,6 @@
 import { expect, test, type Browser, type Locator, type Page } from './helpers/test';
-import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { axeFindings, describeFindings } from './helpers/axe';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
@@ -54,16 +54,16 @@ test('search, the recycle bin, shared and folders are pages of the notes view', 
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-notebook-view-${Date.now()}@example.test`);
+	await signIn(page, `e2e-notebook-view-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'V'));
 	await client.callTool({ name: 'write_note', arguments: { path: SHORT, content: 'Obras.' } });
 	await client.close();
 	await page.setViewportSize({ width: 1440, height: 900 });
 
-	const found: AxeFinding[] = [];
+	// Axe on each of these pages at 1440 and 390 px: accessibility-signed-in.e2e.ts.
 	await test.step('every page keeps its address and has the sidebar', async () => {
 		for (const { path, heading } of PAGES) {
-			const response = await page.goto(path, { waitUntil: 'networkidle' });
+			const response = await page.goto(path);
 			expect(response?.status(), path).toBe(200);
 			expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(path);
 			await expect(page.getByRole('heading', { level: 1 })).toContainText(heading);
@@ -72,9 +72,7 @@ test('search, the recycle bin, shared and folders are pages of the notes view', 
 			await expect(
 				page.getByTestId('site-header').getByRole('link', { name: 'Notes' })
 			).toHaveAttribute('aria-current', 'page');
-			found.push(...(await axeFindings(page, path)));
 		}
-		expect(found, describeFindings(found)).toEqual([]);
 	});
 
 	await test.step('the sidebar marks the page on screen', async () => {
@@ -137,7 +135,7 @@ test('the sidebar collapses and reopens, by button and by shortcut', async ({
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-sidebar-${Date.now()}@example.test`);
+	await signIn(page, `e2e-sidebar-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'C'));
 	await client.callTool({ name: 'write_note', arguments: { path: SHORT, content: 'Obras.' } });
 	await client.close();
@@ -410,7 +408,7 @@ test('every block of a note takes the column, and collapsing the sidebar gives i
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-sidebar-width-${Date.now()}@example.test`);
+	await signIn(page, `e2e-sidebar-width-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'W'));
 	await client.callTool({
 		name: 'write_note',
@@ -524,7 +522,7 @@ test('every block of a note takes the column, and collapsing the sidebar gives i
 });
 
 test('the note actions sit under the title, short or long', async ({ page, baseURL }) => {
-	await signUp(page, `e2e-title-actions-${Date.now()}@example.test`);
+	await signIn(page, `e2e-title-actions-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'A'));
 	for (const path of [SHORT, LONG]) {
 		await client.callTool({ name: 'write_note', arguments: { path, content: 'Texto.' } });
@@ -555,7 +553,7 @@ test('the text of a note gets bigger and smaller while reading', async ({
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-note-size-${Date.now()}@example.test`);
+	await signIn(page, `e2e-note-size-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
 	await client.callTool({
 		name: 'write_note',
@@ -619,9 +617,8 @@ test('the text of a note gets bigger and smaller while reading', async ({
 		await page.reload({ waitUntil: 'networkidle' });
 		await expect(content).toHaveCSS('font-size', '19px');
 		await page.getByTestId('note-edit').click();
-		const editor = page.getByRole('textbox', { name: 'Note text' });
-		const editorSize = await editor.evaluate((el) => getComputedStyle(el).fontSize);
-		expect(editorSize).toBe('19px');
+		// Polled: CodeMirror's theme can land a moment after its content element.
+		await expect(page.getByRole('textbox', { name: 'Note text' })).toHaveCSS('font-size', '19px');
 		await page.getByRole('button', { name: 'Cancel' }).click();
 	});
 

@@ -1,6 +1,6 @@
 import { expect, test } from './helpers/test';
 import { CallbackServer } from './helpers/callback-server';
-import { authorizeInBrowser, signUp } from './helpers/flows';
+import { authorizeInBrowser, signIn } from './helpers/flows';
 import {
 	BrowserOAuthProvider,
 	connect,
@@ -17,7 +17,7 @@ test.afterAll(() => callbacks.stop());
 
 test('history, restore, recycle bin and activity per connection', async ({ page, baseURL }) => {
 	const serverUrl = new URL('/mcp', baseURL);
-	await signUp(page, `e2e-history-${Date.now()}@example.test`);
+	await signIn(page, `e2e-history-${Date.now()}@example.test`);
 	const provider = new BrowserOAuthProvider(callbacks.url, 'E2E history client');
 	const url = await startAuthorization(serverUrl, provider);
 	const cb = await authorizeInBrowser(page, callbacks, url, {

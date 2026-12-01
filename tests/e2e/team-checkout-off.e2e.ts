@@ -1,6 +1,6 @@
 import { expect, test } from './helpers/test';
 import { sql } from './helpers/database';
-import { signUp } from './helpers/flows';
+import { signIn } from './helpers/flows';
 import { testProvider } from './helpers/test-provider';
 
 /**
@@ -63,7 +63,7 @@ test('the plan page offers no team, and the server refuses a trial or a purchase
 	baseURL
 }) => {
 	const email = `e2e-no-team-checkout-${Date.now()}@${testProvider.allowedDomain}`;
-	await signUp(page, email);
+	await signIn(page, email);
 
 	await page.goto('/settings/plan', { waitUntil: 'networkidle' });
 	await expect(page.getByTestId('plan-card')).toBeVisible();

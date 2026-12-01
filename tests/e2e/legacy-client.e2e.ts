@@ -1,7 +1,7 @@
 import { expect, test } from './helpers/test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 
 /**
  * Today's assistants (Claude, ChatGPT) speak the 2025 protocol revisions. The official
@@ -9,7 +9,7 @@ import { createTokenInUi, signUp } from './helpers/flows';
  * a write and a read.
  */
 test('a 2025-era MCP client (SDK v1) uses the connector', async ({ page, baseURL }) => {
-	await signUp(page, `e2e-legacy-${Date.now()}@example.test`);
+	await signIn(page, `e2e-legacy-${Date.now()}@example.test`);
 	const token = await createTokenInUi(page, 'Legacy client');
 
 	const client = new Client({ name: 'legacy-client', version: '1.0.0' });

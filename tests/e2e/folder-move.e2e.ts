@@ -1,5 +1,5 @@
 import { expect, test } from './helpers/test';
-import { createTokenInUi, shareFolder, signUp } from './helpers/flows';
+import { createTokenInUi, shareFolder, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 import { sql } from './helpers/database';
 
@@ -11,7 +11,7 @@ import { sql } from './helpers/database';
 test('a folder moves into another folder without scripts', async ({ page, browser, baseURL }) => {
 	test.setTimeout(120_000);
 	const email = `e2e-folder-move-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 
 	await test.step('the notebook has folders, a link and a shared folder', async () => {
 		const client = await connectWithToken(

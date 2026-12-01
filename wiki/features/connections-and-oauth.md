@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Connections and OAuth
@@ -72,7 +72,7 @@ Below the connections, the section "Connect an assistant" lets the person choose
 - The choices are every guide in `GUIDE_CLIENTS` (Claude, ChatGPT, Cursor, Claude Code, Gemini, Antigravity with its Gemini CLI section, VS Code, Codex, Perplexity, Le Chat and Gemini Enterprise), as links to `?assistant=<client>#connect-assistant`. They work without JavaScript; with it, SvelteKit keeps the focus on the link and the scroll where it is (`data-sveltekit-reset="false"`) and replaces the history entry. The page reads the choice from its address, so changing it does not load the page's server data again. The chosen link has `aria-current="true"`, the selection colour and a check mark. Claude is chosen by default, so its steps show without `?assistant=` and without JavaScript (decided 2026-11-27, owner); the last choice is not remembered.
 - The guide is the shared one (`connectionGuide` in `src/lib/onboarding/guides.ts`, rendered by `ConnectionGuide.svelte`), with the notebook's MCP address in a field to copy and in every command, and, for Gemini Enterprise, the authorization URL, its `resource` parameter, the token URL and the scopes. Its title is a level-3 heading and its sections level 4.
 - The steps that need a token or a manual client (the token steps of Antigravity, Gemini CLI and Codex, Gemini's client ID and secret, Gemini Enterprise's first step) end with a link to the form on this page ("Create a token below.", "Create an OAuth client below."), at `#token-new` and `#client-new`. Gemini's link to the Gemini Enterprise guide chooses that guide here instead of leaving the settings.
-- Proved by `tests/e2e/settings-guide.e2e.ts`: with no connection, no "Connected assistants" block and Claude's steps visible without a query (also without JavaScript); each assistant's guide with the MCP address copied, the same steps and title as `/ligar/<client>`, the links to the forms, the keyboard, the other sections still there, the choice without JavaScript, and axe at 390 and 1440 px. `tests/e2e/settings.e2e.ts` proves the other side: with a connection, the list without the link or Copy, the revoked line under it, and at the end of the page once no connection is left.
+- Proved by `tests/e2e/settings-guide.e2e.ts`: with no connection, no "Connected assistants" block and Claude's steps visible without a query (also without JavaScript); every assistant among the choices, and the guides of Claude, Claude Code and Gemini Enterprise with the MCP address copied and the same steps and title as `/ligar/<client>` (every guide comes from the same component and source on both pages), the links to the forms, the keyboard, the other sections still there, the choice without JavaScript, and axe at 390 and 1440 px. `tests/e2e/settings.e2e.ts` proves the other side: with a connection, the list without the link or Copy, the revoked line under it, and at the end of the page once no connection is left.
 
 ### Manual OAuth clients
 

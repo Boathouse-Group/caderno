@@ -236,11 +236,7 @@ for (const language of LANGUAGES) {
 	});
 }
 
-test('the comparison is in the sitemap', async ({ request }) => {
-	const sitemap = await (await request.get('/sitemap.xml')).text();
-	const paths = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => new URL(m[1]).pathname);
-	expect(paths).toContain('/comparar');
-});
+// The comparison in the sitemap of the hosted service: sitemap.spec.ts and sitemap.e2e.ts.
 
 for (const size of WIDTHS) {
 	test(`at ${size.width} px the comparison fits the width and passes axe`, async ({

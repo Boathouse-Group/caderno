@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-29
+updated: 2026-12-01
 ---
 
 # Home and favourites
@@ -10,7 +10,7 @@ updated: 2026-11-29
 
 "Home" is the first item of the notes sidebar. It opens the notebook's start page (`/notes`), which shows the person's favourites first and then the notes changed most recently. A person marks a note as a favourite with a star; favourites belong to each person, in their own notebook and in the shared folders and team space they can open.
 
-Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model and its rules are [decision 0064](../decisions/0064-favourites-per-person-follow-the-note.md); code in `src/lib/server/notes/favourites.ts`, the `favourite` table (migration `0014_favourites`), `src/lib/components/notes/FavouriteStar.svelte` and the notebook view's pages. Proved by `src/lib/server/notes/favourites.spec.ts` and `tests/e2e/favourites.e2e.ts`.
+Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model and its rules are [decision 0064](../decisions/0064-favourites-per-person-follow-the-note.md); code in `src/lib/server/notes/favourites.ts`, the `favourite` table (migration `0014_favourites`), `src/lib/components/notes/FavouriteStar.svelte` and the notebook view's pages. Proved by `src/lib/server/notes/favourites.spec.ts` (with each person's favourites in a shared folder and their end with the share), `src/lib/notes/tree.spec.ts` (a card's folder, "In @Folder" for a shared one) and `tests/e2e/favourites.e2e.ts`.
 
 ## Behaviour
 

@@ -1,7 +1,7 @@
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { signUp } from './helpers/flows';
+import { signIn } from './helpers/flows';
 
 /**
  * The guide in the settings: the person chooses the assistant and its steps appear, with the
@@ -25,6 +25,13 @@ const ASSISTANTS = [
 	{ client: 'le-chat', name: 'Le Chat' },
 	{ client: 'gemini-enterprise', name: 'Gemini Enterprise' }
 ] as const;
+
+/**
+ * The assistants whose guide is opened, copied and compared with the public page: the default
+ * one, one with a command and the one with its own address field. Every guide comes from the
+ * same component and source on both pages (`ConnectionGuide`, `connectionGuide`).
+ */
+const OPENED = ['claude', 'claude-code', 'gemini-enterprise'];
 
 const choices = (page: Page) =>
 	page.getByTestId('settings-guide').getByRole('list', { name: 'Choose your assistant' });
@@ -50,14 +57,14 @@ function addressField(scope: Locator | Page, client: string): Locator {
 	return scope.getByRole('textbox', { name: label, exact: true });
 }
 
-test('in the settings, each assistant shows its guide, the same as the public page', async ({
+test('in the settings, every assistant is a choice and its guide is the same as the public page', async ({
 	page,
 	context,
 	baseURL
 }) => {
 	test.setTimeout(180_000);
 	await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
-	await signUp(page, `e2e-settings-guide-${Date.now()}@example.test`);
+	await signIn(page, `e2e-settings-guide-${Date.now()}@example.test`);
 	const mcpUrl = new URL('/mcp', baseURL).href;
 
 	await page.goto('/settings/connections', { waitUntil: 'networkidle' });
@@ -88,9 +95,14 @@ test('in the settings, each assistant shows its guide, the same as the public pa
 		expect((await stepTexts(section)).length, "Claude's steps").toBeGreaterThan(0);
 		// With no connection, there is no revoked line either.
 		await expect(page.getByTestId('revoked-connections')).toHaveCount(0);
+		// Every assistant is a choice.
+		await expect(choices(page).getByRole('link')).toHaveCount(ASSISTANTS.length);
+		for (const { name } of ASSISTANTS) {
+			await expect(choices(page).getByRole('link', { name, exact: true })).toBeVisible();
+		}
 	});
 
-	for (const { client, name } of ASSISTANTS) {
+	for (const { client, name } of ASSISTANTS.filter((a) => OPENED.includes(a.client))) {
 		await test.step(name, async () => {
 			await page.goto('/settings/connections', { waitUntil: 'networkidle' });
 			const link = choices(page).getByRole('link', { name, exact: true });
@@ -182,7 +194,7 @@ test('in the settings, each assistant shows its guide, the same as the public pa
 });
 
 test('without JavaScript the choice still opens the guide', async ({ page, browser, baseURL }) => {
-	await signUp(page, `e2e-settings-guide-plain-${Date.now()}@example.test`);
+	await signIn(page, `e2e-settings-guide-plain-${Date.now()}@example.test`);
 	const plain = await browser.newContext({
 		baseURL,
 		storageState: await page.context().storageState(),

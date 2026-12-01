@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './helpers/test';
-import { signUp } from './helpers/flows';
+import { signIn } from './helpers/flows';
 
 /**
  * One header on every page (decision 0072): the public site and the app, signed in and signed
@@ -103,7 +103,7 @@ test('one header on every page, signed in or not, at 390 and 1440 px', async ({ 
 		}
 	}
 
-	await signUp(page, `e2e-one-header-${Date.now()}@example.test`);
+	await signIn(page, `e2e-one-header-${Date.now()}@example.test`);
 	for (const width of WIDTHS) {
 		await page.setViewportSize({ width, height: 900 });
 		for (const path of ['/', '/notes', '/settings/connections']) {

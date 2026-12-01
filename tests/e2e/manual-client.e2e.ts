@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test';
 import { expect, test } from './helpers/test';
 import { axeFindings, describeFindings } from './helpers/axe';
 import { CallbackServer } from './helpers/callback-server';
-import { authorizeInBrowser, signUp } from './helpers/flows';
+import { authorizeInBrowser, signIn } from './helpers/flows';
 import { connectWithToken, textOf } from './helpers/mcp-client';
 
 /**
@@ -86,7 +86,7 @@ test('without JavaScript the secret of a new client and of a new secret is still
 	browser,
 	baseURL
 }) => {
-	await signUp(page, `e2e-manual-client-plain-${Date.now()}@example.test`);
+	await signIn(page, `e2e-manual-client-plain-${Date.now()}@example.test`);
 	const plain = await browser.newContext({
 		baseURL,
 		storageState: await page.context().storageState(),
@@ -133,7 +133,7 @@ test('a manual OAuth client: create, authorize with PKCE and HTTP Basic, rotate,
 	baseURL
 }) => {
 	const serverUrl = new URL('/mcp', baseURL);
-	await signUp(page, `e2e-manual-client-${Date.now()}@example.test`);
+	await signIn(page, `e2e-manual-client-${Date.now()}@example.test`);
 
 	let sheet!: Sheet;
 	await test.step('create a client in the settings and see its secret once', async () => {

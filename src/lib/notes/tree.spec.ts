@@ -1,7 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, type TreeFolder } from './tree';
+import { buildTree, folderOf, type TreeFolder } from './tree';
 
 const names = (folder: TreeFolder) => folder.folders.map((f) => f.name);
+
+describe('the folder of a note', () => {
+	it('is the path above it, a shared folder by its name with the @, the top level empty', () => {
+		// Home's cards say "In {folder}" with it, for favourites and recent notes alike.
+		expect(folderOf('Casa/Obras.md')).toBe('Casa');
+		expect(folderOf('@Viagem/Mala.md')).toBe('@Viagem');
+		expect(folderOf('@Viagem/Dias/Lisboa.md')).toBe('@Viagem/Dias');
+		expect(folderOf('Ideias.md')).toBe('');
+	});
+});
 
 describe('the notes tree', () => {
 	it('always has the root Skills folder, with the built-in skills among its notes', () => {

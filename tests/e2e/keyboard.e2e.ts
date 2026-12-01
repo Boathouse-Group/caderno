@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from './helpers/test';
-import { signUp } from './helpers/flows';
+import { signIn } from './helpers/flows';
 
 /**
  * The main flows with the keyboard only: the skip link, a visible focus on every element the
@@ -16,15 +16,22 @@ async function tabTo(page: Page, target: Locator, max = 80): Promise<void> {
 	throw new Error(`Tab never reached ${target.toString()}`);
 }
 
-/** Tabs through the page and returns every focused element that shows no focus ring. */
+/**
+ * Tabs through the page and returns every focused element that shows no focus ring. One
+ * listener in the page records each stop as the focus lands on it, so the Tabs need no round
+ * trip each to read the page.
+ */
 async function unseenFocus(page: Page, steps: number): Promise<string[]> {
-	const unseen: string[] = [];
-	await page.locator('body').focus();
-	for (let i = 0; i < steps; i++) {
-		await page.keyboard.press('Tab');
-		const info = await page.evaluate(() => {
+	await page.evaluate(() => {
+		// Styles at their final value at once, so the listener reads the ring and not a transition.
+		const still = document.createElement('style');
+		still.textContent = '*, *::before, *::after { transition: none !important; }';
+		document.head.append(still);
+		const unseen: string[] = [];
+		(window as unknown as { __unseenFocus: string[] }).__unseenFocus = unseen;
+		document.addEventListener('focusin', () => {
 			const el = document.activeElement as HTMLElement | null;
-			if (!el || el === document.body) return null;
+			if (!el || el === document.body) return;
 			// The ring may sit on the element or, for a hidden input, on its card.
 			const ringed = [el, el.parentElement, el.closest('label')].some((node) => {
 				if (!node) return false;
@@ -34,11 +41,12 @@ async function unseenFocus(page: Page, steps: number): Promise<string[]> {
 			});
 			const editor = el.closest('.cm-editor') !== null;
 			const name = `${el.tagName.toLowerCase()} "${(el.innerText || el.getAttribute('aria-label') || el.getAttribute('name') || '').trim().slice(0, 40)}"`;
-			return { ringed: ringed || editor, name };
+			if (!ringed && !editor) unseen.push(name);
 		});
-		if (info && !info.ringed) unseen.push(info.name);
-	}
-	return unseen;
+	});
+	await page.locator('body').focus();
+	for (let i = 0; i < steps; i++) await page.keyboard.press('Tab');
+	return page.evaluate(() => (window as unknown as { __unseenFocus: string[] }).__unseenFocus);
 }
 
 test('the skip link is the first stop and jumps to the content', async ({ page }) => {
@@ -56,7 +64,7 @@ test('every element the Tab key reaches shows where the focus is', async ({ page
 		await page.goto(path, { waitUntil: 'networkidle' });
 		expect.soft(await unseenFocus(page, 30), path).toEqual([]);
 	}
-	await signUp(page, `e2e-keys-focus-${Date.now()}@example.test`);
+	await signIn(page, `e2e-keys-focus-${Date.now()}@example.test`);
 	for (const path of [
 		'/notes',
 		'/settings/connections',
@@ -79,8 +87,8 @@ test('sign in by keyboard', async ({ page }) => {
 });
 
 test('create, write and delete a note by keyboard', async ({ page }) => {
-	await signUp(page, `e2e-keys-notes-${Date.now()}@example.test`);
-	await page.waitForLoadState('networkidle');
+	await signIn(page, `e2e-keys-notes-${Date.now()}@example.test`);
+	await page.goto('/notes', { waitUntil: 'networkidle' });
 
 	await test.step('a new note from the button, the name typed, Enter', async () => {
 		const button = page.getByTestId('new-note');

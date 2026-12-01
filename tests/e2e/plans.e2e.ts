@@ -1,6 +1,6 @@
 import { strToU8, zipSync } from 'fflate';
 import { expect, test } from './helpers/test';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken, textOf } from './helpers/mcp-client';
 import { waitForEmail } from './helpers/mailpit';
 
@@ -11,7 +11,7 @@ import { waitForEmail } from './helpers/mailpit';
  */
 test('note limit, warnings and the simulated upgrade', async ({ page, baseURL }) => {
 	const email = `e2e-plans-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 	const files: Record<string, Uint8Array> = {};
 	for (let i = 1; i <= 28; i++) files[`Arquivo/nota ${i}.md`] = strToU8(`# Nota ${i}`);
 	await page.goto('/settings/data', { waitUntil: 'networkidle' });

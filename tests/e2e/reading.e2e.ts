@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
 import { CallbackServer } from './helpers/callback-server';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { BrowserOAuthProvider, connectWithToken, startAuthorization } from './helpers/mcp-client';
 
 /**
@@ -101,7 +101,7 @@ test('a note reads at 15 px in one typeface, with bullets, task lists and wide d
 	baseURL
 }) => {
 	test.setTimeout(240_000);
-	await signUp(page, `e2e-reading-${Date.now()}@example.test`);
+	await signIn(page, `e2e-reading-${Date.now()}@example.test`);
 	const serverUrl = new URL('/mcp', baseURL);
 	const client = await connectWithToken(serverUrl, await createTokenInUi(page, 'R'));
 	await client.callTool({ name: 'write_note', arguments: { path: 'Leitura/Guia.md', content } });

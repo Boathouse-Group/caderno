@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from './helpers/test';
 import { axeFindings, describeFindings } from './helpers/axe';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
@@ -70,7 +70,7 @@ test('a blocked image, its link, and the note layout at 390 and 1440 px', async 
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-note-layout-${Date.now()}@example.test`);
+	await signIn(page, `e2e-note-layout-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'S'));
 	await client.callTool({ name: 'write_note', arguments: { path: 'Casa/Obras.md', content } });
 	await client.close();

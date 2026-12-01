@@ -1,7 +1,7 @@
 import { expect, test, type Page } from './helpers/test';
 import { axeFindings, describeFindings, type AxeFinding } from './helpers/axe';
-import { createTokenInUi, signUp } from './helpers/flows';
-import { usableWidth } from './helpers/layout';
+import { createTokenInUi, signIn } from './helpers/flows';
+import { reviewScreenshot, usableWidth } from './helpers/layout';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
@@ -51,7 +51,7 @@ test('every signed-in page has the same width, and settings fields keep theirs',
 	baseURL
 }) => {
 	test.setTimeout(240_000);
-	await signUp(page, `e2e-page-width-${Date.now()}@example.test`);
+	await signIn(page, `e2e-page-width-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'P'));
 	await client.callTool({ name: 'write_note', arguments: { path: NOTE, content: 'Obras.' } });
 	await client.close();
@@ -71,7 +71,7 @@ test('every signed-in page has the same width, and settings fields keep theirs',
 			// Centred in the width the page lays out in, which the scrollbar's room has narrowed.
 			expect((await pageBox(page)).left, path).toBe(((await usableWidth(page)) - 1280) / 2);
 			const name = path.replace(/[^a-z]+/gi, '-').replace(/^-|-$/g, '');
-			await page.screenshot({ path: test.info().outputPath(`${name}-1440.png`), fullPage: true });
+			await reviewScreenshot(page, `${name}-1440.png`);
 		}
 	});
 

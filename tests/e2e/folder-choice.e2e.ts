@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page, type Route } from './helpers/test';
 import { axeFindings, describeFindings } from './helpers/axe';
-import { createTokenInUi, signUp } from './helpers/flows';
+import { createTokenInUi, signIn } from './helpers/flows';
 import { BrowserOAuthProvider, connectWithToken, startAuthorization } from './helpers/mcp-client';
 
 /**
@@ -32,7 +32,7 @@ test('folder choice: search, the five recent folders, chosen ones stay, and no J
 	baseURL
 }) => {
 	test.setTimeout(180_000);
-	await signUp(page, `e2e-folder-choice-${Date.now()}@example.test`);
+	await signIn(page, `e2e-folder-choice-${Date.now()}@example.test`);
 	const client = await connectWithToken(
 		new URL('/mcp', baseURL),
 		await createTokenInUi(page, 'Writer')

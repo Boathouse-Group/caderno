@@ -1,6 +1,6 @@
 import { expect, test } from './helpers/test';
 import { CallbackServer } from './helpers/callback-server';
-import { authorizeInBrowser, signUp, waitForCallbackPage } from './helpers/flows';
+import { authorizeInBrowser, signIn, waitForCallbackPage } from './helpers/flows';
 import { waitForEmail } from './helpers/mailpit';
 import {
 	BrowserOAuthProvider,
@@ -24,7 +24,7 @@ test.afterAll(() => callbacks.stop());
 test('connections, API tokens, private and protected folders', async ({ page, baseURL }) => {
 	const serverUrl = new URL('/mcp', baseURL);
 	const email = `e2e-settings-${Date.now()}@example.test`;
-	await signUp(page, email);
+	await signIn(page, email);
 
 	const first = new BrowserOAuthProvider(callbacks.url, 'E2E settings client');
 	await test.step('connect an assistant and write a few notes', async () => {

@@ -1,12 +1,13 @@
 import { expect, test, type Page } from './helpers/test';
 import { sql } from './helpers/database';
-import { createTokenInUi, signUp, startTeamTrial } from './helpers/flows';
+import { createTokenInUi, signIn, startTeamTrial } from './helpers/flows';
+import { reviewScreenshot } from './helpers/layout';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
  * At 390 px wide, in pt-PT: no page scrolls sideways, nothing is cut off, every control is
- * at least 44 px in both directions, and the editor works. Each page leaves a full-page
- * screenshot in the test output for review.
+ * at least 44 px in both directions, and the editor works. With E2E_SCREENSHOTS set, each
+ * page leaves a full-page screenshot in the test output for review.
  */
 
 const PHONE = { width: 390, height: 844 };
@@ -59,7 +60,7 @@ async function check(page: Page, path: string, label = path): Promise<void> {
 	expect.soft(width, `${label} scrolls sideways`).toBeLessThanOrEqual(usable);
 	expect.soft(await smallTargets(page), `${label} small targets`).toEqual([]);
 	const slug = label.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '') || 'home';
-	await page.screenshot({ path: test.info().outputPath(`phone-${slug}.png`), fullPage: true });
+	await reviewScreenshot(page, `phone-${slug}.png`);
 }
 
 test.use({ viewport: PHONE, locale: 'pt-PT' });
@@ -103,10 +104,10 @@ test('the page to delete the account fits a phone, also for a person who sees a 
 		(await sql<{ id: string }>('select id from "user" where email = $1', [address]))[0].id;
 	// The setup helpers read English labels.
 	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'en', url: baseURL! }]);
-	await signUp(page, guest);
+	await signIn(page, guest);
 	await context.clearCookies();
 	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'en', url: baseURL! }]);
-	await signUp(page, email);
+	await signIn(page, email);
 	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'pt-pt', url: baseURL! }]);
 
 	await check(page, '/settings/data/delete', 'delete account');
@@ -134,7 +135,7 @@ test('the notebook and the settings fit a phone, and the editor works', async ({
 	test.setTimeout(300_000);
 	// The setup helpers read English labels.
 	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'en', url: baseURL! }]);
-	await signUp(page, `e2e-phone-${Date.now()}@example.test`);
+	await signIn(page, `e2e-phone-${Date.now()}@example.test`);
 	const token = await createTokenInUi(page, 'Telemóvel');
 	await context.addCookies([{ name: 'PARAGLIDE_LOCALE', value: 'pt-pt', url: baseURL! }]);
 	const client = await connectWithToken(new URL('/mcp', baseURL), token);
@@ -199,7 +200,7 @@ test('the notebook and the settings fit a phone, and the editor works', async ({
 			PHONE.width
 		);
 		expect(await smallTargets(page)).toEqual([]);
-		await page.screenshot({ path: test.info().outputPath('phone-editor.png'), fullPage: true });
+		await reviewScreenshot(page, 'phone-editor.png');
 		const save = page.locator('form[action="?/save"] button[type="submit"]');
 		await save.scrollIntoViewIfNeeded();
 		await save.click();
@@ -214,6 +215,6 @@ test('the notebook and the settings fit a phone, and the editor works', async ({
 		expect(box.x).toBeGreaterThanOrEqual(0);
 		expect(box.x + box.width).toBeLessThanOrEqual(PHONE.width);
 		expect(await smallTargets(page)).toEqual([]);
-		await page.screenshot({ path: test.info().outputPath('phone-dialog.png') });
+		await reviewScreenshot(page, 'phone-dialog.png', false);
 	});
 });
