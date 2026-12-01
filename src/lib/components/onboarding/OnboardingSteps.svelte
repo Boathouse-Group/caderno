@@ -5,7 +5,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { GUIDE_CLIENTS } from '#lib/onboarding/clients.ts';
-	import { GUIDE_NAMES } from '#lib/onboarding/guides.ts';
+	import { guideName } from '#lib/onboarding/guides.ts';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
 	import CopyField from '#lib/components/ui/CopyField.svelte';
@@ -34,7 +34,7 @@
 	// settings, whose guide also links to the forms for a token or a manual client.
 	const guides = GUIDE_CLIENTS.filter((client) => client !== 'gemini-enterprise').map((client) => ({
 		client,
-		label: GUIDE_NAMES[client],
+		label: guideName(client),
 		href: `${resolve('/settings/connections')}?assistant=${client}#connect-assistant`
 	}));
 </script>

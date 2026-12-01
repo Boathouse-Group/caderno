@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { PUBLIC_ROUTES } from '#lib/components/site/public-routes.ts';
-import { GUIDE_CLIENTS } from '#lib/onboarding/clients.ts';
+import { GUIDE_CLIENTS, RENAMED_GUIDES } from '#lib/onboarding/clients.ts';
 import { TEMPLATES } from '#lib/server/onboarding/templates.ts';
 import { HOSTED_ONLY, NOT_IN_SITEMAP, robotsTxt, sitemapPaths, sitemapXml } from './sitemap';
 
@@ -23,6 +23,8 @@ describe('the sitemap', () => {
 		const paths = sitemapPaths(true);
 		for (const client of GUIDE_CLIENTS) expect(paths).toContain(`/ligar/${client}`);
 		for (const name of TEMPLATES) expect(paths).toContain(`/modelos/${name}`);
+		// An old guide address only redirects, so it is not a page to index.
+		for (const old of Object.keys(RENAMED_GUIDES)) expect(paths).not.toContain(`/ligar/${old}`);
 	});
 
 	it('leaves out the legal pages and the comparison on a self-hosted install', () => {

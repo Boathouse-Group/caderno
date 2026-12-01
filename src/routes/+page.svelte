@@ -29,7 +29,7 @@
 	import Card from '#lib/components/ui/Card.svelte';
 	import Highlighted from '#lib/components/site/Highlighted.svelte';
 	import HomeLine from '#lib/components/site/HomeLine.svelte';
-	import { SITE_GUIDES, SOURCE_URL } from '#lib/components/site/links.ts';
+	import { siteGuides, SOURCE_URL } from '#lib/components/site/links.ts';
 	import {
 		HOME_LONG_LINE,
 		HOME_SHORT_LINE,
@@ -423,11 +423,11 @@
 			<p class="max-w-2xl text-lg text-ink-soft">{m.home_clients_lead()}</p>
 		</div>
 		<ul class="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-5">
-			{#each SITE_GUIDES as guide (guide.client)}
+			{#each siteGuides() as guide (guide.client)}
 				<li>
 					<a
 						href={resolve('/ligar/[client]', { client: guide.client })}
-						title={m.site_guide_link({ client: guide.name })}
+						title={guide.label}
 						class="flex h-full min-h-11 flex-col gap-2 rounded-card border border-line bg-surface p-5 shadow-card transition-colors hover:bg-wash"
 					>
 						<span class="font-display text-2xl font-semibold">{guide.name}</span>

@@ -1,5 +1,6 @@
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import type { GuideClient } from './clients.ts';
 
 /**
@@ -30,7 +31,13 @@ export interface GuideSection {
 export interface Guide {
 	client: GuideClient;
 	name: string;
+	/** The page's heading and title. */
+	title: string;
+	/** The page's meta description. */
+	description: string;
 	intro: string;
+	/** When the steps were last checked against the assistant's documentation, as a sentence. */
+	checked?: string;
 	/** A limit of the assistant itself that the reader should know before starting. */
 	notice?: string;
 	/** The connector address is a field of its own (Gemini Enterprise) rather than the top box. */
@@ -54,38 +61,87 @@ export interface GuideContext {
 	oauth: GuideOAuth | null;
 }
 
-/** The display name of each assistant with a guide. */
-export const GUIDE_NAMES: Record<GuideClient, string> = {
+/** The display names of the assistants with a guide; the terminal agents' guide has its own. */
+const NAMES: Record<Exclude<GuideClient, 'terminal-agents'>, string> = {
 	claude: 'Claude',
 	chatgpt: 'ChatGPT',
 	cursor: 'Cursor',
 	'claude-code': 'Claude Code',
 	gemini: 'Gemini',
 	antigravity: 'Antigravity',
-	vscode: 'VS Code',
+	'github-copilot': 'GitHub Copilot',
 	codex: 'Codex',
 	perplexity: 'Perplexity',
-	'le-chat': 'Le Chat',
+	'mistral-vibe': 'Mistral Vibe',
 	'gemini-enterprise': 'Gemini Enterprise'
 };
+
+/** The name of a guide, in the current language: the assistant's name. */
+export function guideName(client: GuideClient): string {
+	return client === 'terminal-agents' ? m.guide_terminal_name() : NAMES[client];
+}
+
+/** The label of a link to a guide, in the current language. */
+export function guideLinkLabel(client: GuideClient): string {
+	return client === 'terminal-agents'
+		? m.guide_terminal_link()
+		: m.site_guide_link({ client: NAMES[client] });
+}
+
+/** The day each guide's steps were last checked against the assistant's documentation. */
+export const GUIDE_CHECKED: Partial<Record<GuideClient, string>> = {
+	'github-copilot': '2026-12-01',
+	'mistral-vibe': '2026-12-01',
+	'terminal-agents': '2026-12-01'
+};
+
+/** The sentence with the day a guide was last checked, in the current language. */
+function checkedSentence(day: string | undefined): string | undefined {
+	if (!day) return undefined;
+	const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'long', timeZone: 'UTC' }).format(
+		new Date(`${day}T00:00:00Z`)
+	);
+	return m.guide_checked({ date });
+}
 
 /** The name the configuration snippets give the server: the app's name, as a slug. */
 export const guideServerName = () => PUBLIC_APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '-');
 
-/** The server's name for forms that accept no spaces or special characters (Le Chat). */
+/** The server's name for forms that accept no spaces or special characters (Vibe Work). */
 const plainServerName = () => PUBLIC_APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '');
 
 const step = (text: string, create?: GuideCreate): GuideStep =>
 	create ? { text, create } : { text };
 
+const json = (value: unknown) => JSON.stringify(value, null, 2);
+
 /** The guide for one assistant, in the current language. */
-export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: GuideContext): Guide {
+export function connectionGuide(client: GuideClient, context: GuideContext): Guide {
+	const name = guideName(client);
+	const app = PUBLIC_APP_NAME;
+	const titled = client === 'terminal-agents';
+	const guide = guideBody(client, name, context);
+	const checked = checkedSentence(GUIDE_CHECKED[client]);
+	return {
+		...guide,
+		title: titled ? m.guide_terminal_title({ app }) : m.guide_title({ client: name, app }),
+		description: titled ? m.guide_terminal_meta({ app }) : m.guide_meta({ client: name, app }),
+		...(checked ? { checked } : {})
+	};
+}
+
+type GuideBody = Omit<Guide, 'title' | 'description' | 'checked'>;
+
+function guideBody(
+	client: GuideClient,
+	name: string,
+	{ connectorUrl, oauth }: GuideContext
+): GuideBody {
 	const app = PUBLIC_APP_NAME;
 	const serverName = guideServerName();
-	const name = GUIDE_NAMES[client];
 	const intro = m.guide_intro({ client: name });
 	const antigravityConfig = (entry: Record<string, unknown>) =>
-		JSON.stringify({ mcpServers: { [serverName]: entry } }, null, 2);
+		json({ mcpServers: { [serverName]: entry } });
 
 	switch (client) {
 		case 'claude':
@@ -206,20 +262,62 @@ export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: Gu
 					}
 				]
 			};
-		case 'vscode':
+		case 'github-copilot':
 			return {
 				client,
 				name,
 				intro,
-				notice: m.guide_vscode_notice(),
+				notice: m.guide_copilot_notice(),
 				sections: [
 					{
+						title: 'VS Code',
 						steps: [
 							step(m.guide_vscode_1()),
 							step(m.guide_vscode_2({ name: serverName })),
 							step(m.guide_vscode_3()),
 							step(m.guide_common_signin({ app }))
 						]
+					},
+					{
+						title: 'Copilot CLI',
+						steps: [step(m.guide_cc_1())],
+						command: `copilot mcp add --transport http ${serverName} ${connectorUrl}`,
+						after: [
+							step(m.guide_copilot_cli_2({ name: serverName })),
+							step(m.guide_common_signin({ app })),
+							step(m.guide_copilot_cli_note())
+						]
+					},
+					{
+						title: 'Visual Studio',
+						steps: [
+							step(m.guide_copilot_vs_1()),
+							step(m.guide_copilot_vs_2({ name: serverName })),
+							step(m.guide_copilot_vs_3()),
+							step(m.guide_common_signin({ app }))
+						]
+					},
+					{
+						title: m.guide_copilot_editors_title(),
+						intro: m.guide_copilot_editors_note(),
+						steps: [
+							step(m.guide_token_create({ app }), 'token'),
+							step(m.guide_copilot_editors_1()),
+							step(m.guide_copilot_editors_2())
+						],
+						command: json({
+							servers: {
+								[serverName]: {
+									url: connectorUrl,
+									requestInit: { headers: { Authorization: 'Bearer <token>' } }
+								}
+							}
+						})
+					},
+					{
+						title: m.guide_copilot_cloud_title(),
+						intro: m.guide_copilot_cloud(),
+						steps: []
 					}
 				]
 			};
@@ -280,20 +378,100 @@ export function connectionGuide(client: GuideClient, { connectorUrl, oauth }: Gu
 					}
 				]
 			};
-		case 'le-chat':
+		case 'mistral-vibe':
 			return {
 				client,
 				name,
-				intro,
-				notice: m.guide_lechat_notice(),
+				intro: m.guide_vibe_intro(),
+				notice: m.guide_vibe_notice(),
 				sections: [
 					{
+						title: 'Vibe Work',
+						intro: m.guide_vibe_work_note(),
 						steps: [
-							step(m.guide_lechat_1()),
-							step(m.guide_lechat_2({ name: plainServerName() })),
-							step(m.guide_lechat_3()),
+							step(m.guide_vibe_work_1()),
+							step(m.guide_vibe_work_2({ name: plainServerName() })),
+							step(m.guide_vibe_work_3()),
 							step(m.guide_common_signin({ app }))
 						]
+					},
+					{
+						title: 'Vibe Code',
+						intro: m.guide_vibe_code_note(),
+						steps: [step(m.guide_cc_1())],
+						command: `vibe mcp add ${serverName} --url ${connectorUrl}`,
+						after: [
+							step(m.guide_vibe_code_2({ app })),
+							step(m.guide_vibe_code_3({ name: serverName }))
+						]
+					}
+				]
+			};
+		case 'terminal-agents':
+			return {
+				client,
+				name,
+				intro: m.guide_terminal_intro(),
+				sections: [
+					{
+						title: m.guide_terminal_any_title(),
+						intro: m.guide_terminal_any_note({ app }),
+						steps: [
+							step(m.guide_terminal_any_1()),
+							step(m.guide_terminal_any_2()),
+							step(m.guide_common_signin({ app }))
+						]
+					},
+					{
+						title: m.guide_token_title(),
+						intro: m.guide_terminal_token_note(),
+						steps: [step(m.guide_token_create({ app }), 'token'), step(m.guide_terminal_token_1())],
+						command: 'Authorization: Bearer <token>'
+					},
+					{
+						title: 'OpenCode',
+						intro: m.guide_opencode_note(),
+						steps: [step(m.guide_opencode_1())],
+						command: json({
+							mcp: { servers: { [serverName]: { type: 'remote', url: connectorUrl } } }
+						}),
+						after: [
+							step(m.guide_opencode_2({ name: serverName })),
+							step(m.guide_common_signin({ app }))
+						]
+					},
+					{
+						title: 'Oh My Pi (omp)',
+						intro: m.guide_omp_note(),
+						steps: [step(m.guide_omp_1())],
+						command: json({ mcpServers: { [serverName]: { type: 'http', url: connectorUrl } } }),
+						after: [step(m.guide_omp_2({ name: serverName })), step(m.guide_common_signin({ app }))]
+					},
+					{
+						title: 'Pi',
+						intro: m.guide_pi_note(),
+						steps: [step(m.guide_pi_1())],
+						command: json({ mcpServers: { [serverName]: { url: connectorUrl } } }),
+						after: [step(m.guide_pi_2({ name: serverName })), step(m.guide_common_signin({ app }))]
+					},
+					{
+						title: 'Hermes Agent',
+						steps: [step(m.guide_hermes_1())],
+						command: [
+							'mcp_servers:',
+							`  ${serverName}:`,
+							`    url: "${connectorUrl}"`,
+							'    auth: oauth'
+						].join('\n'),
+						after: [
+							step(m.guide_hermes_2({ name: serverName })),
+							step(m.guide_common_signin({ app }))
+						]
+					},
+					{
+						title: m.guide_herdr_title(),
+						intro: m.guide_herdr({ app }),
+						steps: []
 					}
 				]
 			};

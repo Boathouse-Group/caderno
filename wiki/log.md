@@ -2044,3 +2044,9 @@ Visible changes:
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.3.0` on this commit makes CI publish the image `1.3.0`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
 
 Pages: none.
+
+## [2026-12-01] feature | Guides named after the assistants, and a guide for terminal coding agents
+
+Issue [#95](https://github.com/Boathouse-Group/caderno/issues/95). The Le Chat guide became Mistral Vibe (`/ligar/mistral-vibe`: Vibe Work on the web and Vibe Code, "formerly Le Chat" once), the VS Code guide became GitHub Copilot (`/ligar/github-copilot`: VS Code, Copilot CLI, Visual Studio, a token for JetBrains, Xcode and Eclipse, and the cloud agent's OAuth limit), and a new guide covers terminal coding agents (`/ligar/terminal-agents`: any agent, a token, OpenCode, Oh My Pi, Pi, Hermes Agent and herdr). The old addresses redirect with 308. These three guides show the day their steps were checked against the official documentation, 2026-12-01, from a research pass on the vendors' own pages; no client was tried against the app.
+
+Pages: [onboarding](features/onboarding.md), [connections and OAuth](features/connections-and-oauth.md), [public site](features/public-site.md).

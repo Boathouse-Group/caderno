@@ -28,8 +28,13 @@
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import ScopeFields from '#lib/components/ScopeFields.svelte';
 	import ConnectionGuide from '#lib/components/guides/ConnectionGuide.svelte';
-	import { GUIDE_CLIENTS, isGuideClient, type GuideClient } from '#lib/onboarding/clients.ts';
-	import { connectionGuide, GUIDE_NAMES } from '#lib/onboarding/guides.ts';
+	import {
+		GUIDE_CLIENTS,
+		isGuideClient,
+		renamedGuide,
+		type GuideClient
+	} from '#lib/onboarding/clients.ts';
+	import { connectionGuide, guideName } from '#lib/onboarding/guides.ts';
 	import RadioCard from '#lib/components/ui/RadioCard.svelte';
 	import { Textarea } from '@ui-sdk/svelte/textarea';
 	import Alert from '#lib/components/ui/Alert.svelte';
@@ -176,13 +181,14 @@
 	const revoked = $derived(data.connections.filter((c) => c.status === 'revoked'));
 
 	/**
-	 * The assistant whose guide is open, from `?assistant=`, Claude without one: plain links, so
+	 * The assistant whose guide is open, from `?assistant=` (an old guide name opens the guide
+	 * that replaced it), Claude without one: plain links, so
 	 * the choice works without JavaScript, and the page's server data is not loaded again when
 	 * it changes.
 	 */
 	const chosen = $derived.by((): GuideClient => {
 		const value = page.url.searchParams.get('assistant') ?? '';
-		return isGuideClient(value) ? value : 'claude';
+		return isGuideClient(value) ? value : (renamedGuide(value) ?? 'claude');
 	});
 	const guide = $derived(connectionGuide(chosen, data.guide));
 	const choiceHref = (client: GuideClient) =>
@@ -356,7 +362,7 @@
 						]}
 					>
 						{#if current}<Check aria-hidden="true" class="size-4" strokeWidth={2.5} />{/if}
-						{GUIDE_NAMES[client]}
+						{guideName(client)}
 					</a>
 					<!-- eslint-enable svelte/no-navigation-without-resolve -->
 				</li>

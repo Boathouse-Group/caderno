@@ -151,6 +151,15 @@ test('a starter template that does not count toward the plan, and the connection
 	await page.goto('/ligar/claude-code');
 	await expect(page.locator('pre')).toContainText('claude mcp add --transport http');
 	expect((await page.request.get('/ligar/unknown')).status()).toBe(404);
+	// The guides that were renamed keep their old addresses, as permanent redirects.
+	for (const [old, renamed] of [
+		['le-chat', 'mistral-vibe'],
+		['vscode', 'github-copilot']
+	]) {
+		const response = await page.request.get(`/ligar/${old}`, { maxRedirects: 0 });
+		expect(response.status()).toBe(308);
+		expect(response.headers()['location']).toBe(`/ligar/${renamed}`);
+	}
 });
 
 test('the welcome email is a service message; with consent, the first-note email can be unsubscribed', async ({

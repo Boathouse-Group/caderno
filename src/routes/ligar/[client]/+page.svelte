@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import PlayCircle from '@lucide/svelte/icons/circle-play';
 	import { m } from '#lib/paraglide/messages.js';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -10,13 +9,12 @@
 
 	let { data }: PageProps = $props();
 
-	const app = PUBLIC_APP_NAME;
 	const guide = $derived(connectionGuide(data.client, data.guide));
 </script>
 
 <svelte:head>
-	<title>{m.guide_title({ client: guide.name, app })}</title>
-	<meta name="description" content={m.guide_meta({ client: guide.name, app })} />
+	<title>{guide.title}</title>
+	<meta name="description" content={guide.description} />
 </svelte:head>
 
 {#snippet video()}

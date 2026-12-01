@@ -1,7 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
-	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import { m } from '#lib/paraglide/messages.js';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
@@ -10,8 +9,9 @@
 	import type { Guide, GuideCreate, GuideStep } from '#lib/onboarding/guides.ts';
 
 	/**
-	 * One assistant's guide, the same on the public page and in the settings: its title and
-	 * intro, the assistant's own limits, then each section with its steps, command and fields.
+	 * One assistant's guide, the same on the public page and in the settings: its title, intro
+	 * and check date, the assistant's own limits, then each section with its steps, command and
+	 * fields.
 	 */
 	interface Props {
 		guide: Guide;
@@ -35,7 +35,6 @@
 		createHref
 	}: Props = $props();
 
-	const app = PUBLIC_APP_NAME;
 	/** The guide is the whole page, rather than a part of the settings. */
 	const standalone = $derived(level === 1);
 
@@ -88,9 +87,12 @@
 		class={standalone ? 'text-4xl text-balance sm:text-5xl' : 'text-2xl'}
 		data-testid="guide-title"
 	>
-		{m.guide_title({ client: guide.name, app })}
+		{guide.title}
 	</svelte:element>
 	<p class={['text-ink-soft', standalone ? 'text-xl' : 'text-lg']}>{guide.intro}</p>
+	{#if guide.checked}
+		<p class="text-ink-muted" data-testid="guide-checked">{guide.checked}</p>
+	{/if}
 </svelte:element>
 
 {#if guide.notice}

@@ -11,7 +11,7 @@ import { signIn } from './helpers/flows';
  * page opens straight on this guide, with Claude chosen.
  */
 
-/** Every assistant with a guide, with its display name (GUIDE_CLIENTS and GUIDE_NAMES). */
+/** Every assistant with a guide, with its display name (GUIDE_CLIENTS and guideName). */
 const ASSISTANTS = [
 	{ client: 'claude', name: 'Claude' },
 	{ client: 'chatgpt', name: 'ChatGPT' },
@@ -19,10 +19,11 @@ const ASSISTANTS = [
 	{ client: 'claude-code', name: 'Claude Code' },
 	{ client: 'gemini', name: 'Gemini' },
 	{ client: 'antigravity', name: 'Antigravity' },
-	{ client: 'vscode', name: 'VS Code' },
+	{ client: 'github-copilot', name: 'GitHub Copilot' },
 	{ client: 'codex', name: 'Codex' },
 	{ client: 'perplexity', name: 'Perplexity' },
-	{ client: 'le-chat', name: 'Le Chat' },
+	{ client: 'mistral-vibe', name: 'Mistral Vibe' },
+	{ client: 'terminal-agents', name: 'Terminal coding agents' },
 	{ client: 'gemini-enterprise', name: 'Gemini Enterprise' }
 ] as const;
 

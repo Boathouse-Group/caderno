@@ -26,17 +26,18 @@ const landings: [path: string, h1: RegExp][] = [
 	['/modelos/llm-wiki', /LLM Wiki/]
 ];
 
-/** The assistants with a guide (SITE_GUIDES), in their order. */
+/** The assistants with a guide (SITE_GUIDE_CLIENTS), in their order. */
 const GUIDES: [name: string, client: string][] = [
 	['Claude', 'claude'],
 	['ChatGPT', 'chatgpt'],
 	['Cursor', 'cursor'],
 	['Gemini', 'gemini'],
 	['Antigravity', 'antigravity'],
-	['VS Code', 'vscode'],
+	['GitHub Copilot', 'github-copilot'],
 	['Codex', 'codex'],
 	['Perplexity', 'perplexity'],
-	['Le Chat', 'le-chat']
+	['Mistral Vibe', 'mistral-vibe'],
+	['Terminal coding agents', 'terminal-agents']
 ];
 
 test('the homepage speaks pt-PT with the validated title and the footer', async ({

@@ -5,7 +5,7 @@
 	import Logo from '#lib/components/ui/Logo.svelte';
 	import LocaleSwitch from '#lib/components/LocaleSwitch.svelte';
 	import SourceLink from './SourceLink.svelte';
-	import { SITE_GUIDES, SOURCE_URL } from './links';
+	import { siteGuides, SOURCE_URL } from './links';
 
 	interface Props {
 		/**
@@ -69,7 +69,7 @@
 		{
 			title: m.site_footer_connect(),
 			links: [
-				...SITE_GUIDES.map((g) => ({
+				...siteGuides().map((g) => ({
 					href: resolve('/ligar/[client]', { client: g.client }),
 					label: g.name
 				})),

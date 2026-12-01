@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { expect } from 'storybook/test';
 	import preview from '#storybook/preview.ts';
 	import type { GuideClient } from '#lib/onboarding/clients.ts';
 	import { connectionGuide, type GuideContext } from '#lib/onboarding/guides.ts';
@@ -43,7 +44,13 @@
 	</div>
 {/snippet}
 
-<Story name="Claude, public page">
+<Story
+	name="Claude, public page"
+	play={async ({ canvas }) => {
+		// A guide with no check date shows none.
+		await expect(canvas.queryByTestId('guide-checked')).toBeNull();
+	}}
+>
 	{#snippet template(args)}{@render guidePage(args, 'claude')}{/snippet}
 </Story>
 <Story name="ChatGPT, in the settings">
@@ -54,6 +61,30 @@
 </Story>
 <Story name="Gemini Enterprise, with fields">
 	{#snippet template(args)}{@render guidePage(args, 'gemini-enterprise', true)}{/snippet}
+</Story>
+<Story
+	name="GitHub Copilot, with a section per surface and its check date"
+	play={async ({ canvas }) => {
+		await expect(canvas.getByTestId('guide-checked')).toHaveTextContent(
+			connectionGuide('github-copilot', CONTEXT).checked ?? ''
+		);
+		await expect(canvas.getAllByTestId('guide-section')).toHaveLength(5);
+	}}
+>
+	{#snippet template(args)}{@render guidePage(args, 'github-copilot')}{/snippet}
+</Story>
+<Story name="Mistral Vibe, in the settings">
+	{#snippet template(args)}{@render guidePage(args, 'mistral-vibe', true)}{/snippet}
+</Story>
+<Story
+	name="Terminal coding agents, with its own title"
+	play={async ({ canvas }) => {
+		const guide = connectionGuide('terminal-agents', CONTEXT);
+		await expect(canvas.getByTestId('guide-title')).toHaveTextContent(guide.title);
+		await expect(canvas.getByTestId('guide-checked')).toHaveTextContent(guide.checked ?? '');
+	}}
+>
+	{#snippet template(args)}{@render guidePage(args, 'terminal-agents')}{/snippet}
 </Story>
 <Story name="English" globals={{ locale: 'en' }}>
 	{#snippet template(args)}{@render guidePage(args, 'cursor')}{/snippet}
