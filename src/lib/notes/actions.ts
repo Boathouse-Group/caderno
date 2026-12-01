@@ -19,6 +19,8 @@ export type NoteActionCode =
 	| 'private_share'
 	| 'share_overlap'
 	| 'too_long'
+	| 'dot_name'
+	| 'invisible'
 	| 'limit'
 	| 'limit_shared'
 	| 'storage_full'
@@ -68,6 +70,10 @@ export function noteActionMessage(error: NoteActionError, kind: 'note' | 'folder
 		case 'too_long':
 			// A long note name keeps the name's message; for a folder the place is the cause.
 			return kind === 'note' ? m.notes_action_name() : m.notes_action_too_long();
+		case 'dot_name':
+			return m.notes_action_name_dot();
+		case 'invisible':
+			return m.notes_action_name_invisible();
 		case 'limit':
 			return m.limit_notes({ max: error.max ?? 0 });
 		case 'limit_shared':

@@ -55,7 +55,8 @@ export function siteScope(userId: string): Scope {
  * `hidden` a folder that holds content the caller cannot see or change, `mount_root` the
  * root of a mounted folder, `across` a move between two notebooks, `private_share` a shared
  * folder moved under a private one, `share_overlap` a move that nests two shares with the
- * same person, `too_long` a path over the cap.
+ * same person, `too_long` a path over the cap, `dot_name` a new name that starts with a dot,
+ * `invisible` a new name with control or invisible characters.
  */
 export type NoteErrorReason =
 	| 'access'
@@ -69,10 +70,17 @@ export type NoteErrorReason =
 	| 'across'
 	| 'private_share'
 	| 'share_overlap'
-	| 'too_long';
+	| 'too_long'
+	| 'dot_name'
+	| 'invisible';
 
-/** The longest folder path, and the longest note path without its `.md`. */
+/** The longest folder path, and the longest note path without its `.md`, in characters. */
 export const MAX_PATH_LENGTH = 512;
+
+/** Length in characters (code points), the way the path cap counts. */
+export function charLength(text: string): number {
+	return [...text].length;
+}
 
 export class NoteError extends Error {
 	constructor(
@@ -95,17 +103,22 @@ export class NoteError extends Error {
 }
 
 /**
- * Normalises a user or agent supplied path. Adds `.md` when missing.
- * Rejects empty segments, `.` and `..`, and control characters.
+ * Normalises a user or agent supplied path, to address a note that exists or a new one.
+ * Unicode NFC, `.md` added when missing and written in lower case. Rejects empty segments,
+ * `.` and `..`, control characters and broken Unicode. A new path is checked further by
+ * `assertNewPath`, which holds the length cap too, so a stored path always opens.
  */
 export function normalizeNotePath(input: string): string {
 	const path = normalizeFolderPath(input);
 	if (!path) throw new NoteError('invalid_path', 'A note path is required');
-	return /\.md$/i.test(path) ? path : `${path}.md`;
+	return /\.md$/i.test(path) ? `${path.slice(0, -3)}.md` : `${path}.md`;
 }
 
 export function normalizeFolderPath(input: string): string {
+	// A lone surrogate cannot be stored: the database would keep another character.
+	if (/\p{Cs}/u.test(input)) throw new NoteError('invalid_path', 'Invalid path: broken Unicode');
 	const trimmed = input
+		.normalize('NFC')
 		.trim()
 		.replace(/\\/g, '/')
 		.replace(/^\/+|\/+$/g, '');
@@ -120,11 +133,86 @@ export function normalizeFolderPath(input: string): string {
 			throw new NoteError('invalid_path', `Invalid path: "${input}"`);
 		}
 	}
-	const path = segments.join('/');
-	if (path.length > MAX_PATH_LENGTH) {
+	return segments.join('/');
+}
+
+/* Written as code points: the characters themselves would be invisible in this file. */
+const cp = (...codes: number[]) => String.fromCodePoint(...codes);
+
+/** The tag letters of a region code, as a subdivision flag writes them. */
+const tags = (code: string) => [...code].map((c) => cp(0xe0000 + c.charCodeAt(0))).join('');
+/**
+ * The subdivision flags emoji keyboards offer (England, Scotland, Wales): a black flag, the
+ * region code in tag letters, a cancel tag. No other text may hide in tag characters.
+ */
+const TAG_FLAG = new RegExp(
+	`${cp(0x1f3f4)}(?:${['gbeng', 'gbsct', 'gbwls'].map(tags).join('|')})${cp(0xe007f)}`,
+	'gu'
+);
+/**
+ * One emoji or text presentation selector (VS15, VS16) right after a visible character that
+ * is not ASCII, or in a keycap (a digit, VS16, the enclosing keycap).
+ */
+const VARIATION = new RegExp(
+	`(?<=[^\\p{DI}\\s\\p{ASCII}])[${cp(0xfe0e)}${cp(0xfe0f)}]|(?<=[0-9])${cp(0xfe0f)}(?=${cp(0x20e3)})`,
+	'gu'
+);
+/** One zero-width joiner or non-joiner between two visible characters that are not ASCII. */
+const JOINER = new RegExp(
+	`(?<=[^\\p{DI}\\s\\p{ASCII}])[${cp(0x200c)}${cp(0x200d)}](?=[^\\p{DI}\\s\\p{ASCII}])`,
+	'gu'
+);
+/**
+ * Controls, line and paragraph separators, noncharacters, format characters and every other
+ * character Unicode lets a renderer hide (zero-width space, direction marks and overrides, tag
+ * characters, variation selectors, fillers), once the uses above are taken out.
+ */
+const INVISIBLE =
+	/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}\p{Noncharacter_Code_Point}\p{Default_Ignorable_Code_Point}]/u;
+/** Characters that draw nothing, for a name that would look blank. */
+const BLANK = new RegExp(`^[\\s${cp(0x2800)}]*$`, 'u');
+
+function hidesText(segment: string): boolean {
+	const shown = segment.replace(TAG_FLAG, cp(0x1f3f4)).replace(VARIATION, '').replace(JOINER, '');
+	return INVISIBLE.test(shown) || BLANK.test(shown);
+}
+
+/**
+ * The rules for a path that a create, move or rename is about to give a note or a folder,
+ * on top of `normalizeNotePath`: at most 512 characters (without `.md` for a note), and no
+ * new segment that starts with a dot (Obsidian hides such files and the import leaves them
+ * out) or hides text (control and invisible characters). Folders in `existing` are already
+ * there, so their names are not checked again: a path stored before these rules still opens,
+ * moves, takes new notes and is deleted.
+ */
+export function assertNewPath(
+	path: string,
+	kind: 'note' | 'folder',
+	existing: ReadonlySet<string> = new Set()
+): void {
+	if (charLength(kind === 'note' ? path.replace(/\.md$/, '') : path) > MAX_PATH_LENGTH) {
 		throw new NoteError('invalid_path', 'Path is too long', 'too_long');
 	}
-	return path;
+	const segments = path.split('/');
+	const fresh = segments.filter(
+		(_, i) => i === segments.length - 1 || !existing.has(segments.slice(0, i + 1).join('/'))
+	);
+	if (fresh.some((s) => s.startsWith('.'))) {
+		throw new NoteError(
+			'invalid_path',
+			`Invalid path: "${path}". A name cannot start with a dot.`,
+			'dot_name'
+		);
+	}
+	const last = fresh.length - 1;
+	const names = fresh.map((s, i) => (kind === 'note' && i === last ? s.replace(/\.md$/, '') : s));
+	if (names.some(hidesText)) {
+		throw new NoteError(
+			'invalid_path',
+			`Invalid path: ${JSON.stringify(path)}. A name cannot hold control or invisible characters.`,
+			'invisible'
+		);
+	}
 }
 
 export function parentFolder(path: string): string {

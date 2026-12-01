@@ -59,6 +59,8 @@ import {
 	MAX_PATH_LENGTH,
 	NoteError,
 	ancestorFolders,
+	assertNewPath,
+	charLength,
 	isWithin,
 	normalizeFolderPath,
 	normalizeNotePath,
@@ -87,13 +89,16 @@ async function folderFlags(userId: string, q: Tx | typeof db = db): Promise<Fold
 	};
 }
 
-/** Notes whose wikilinks include any of `targets`, ignoring case like the link resolver does. */
+/**
+ * Notes whose wikilinks include any of `targets`, ignoring case and Unicode normal form like
+ * the link resolver does.
+ */
 function linksAny(targets: string[]): SQL {
 	const wanted = sql.join(
-		targets.map((t) => sql`${t.toLowerCase()}`),
+		targets.map((t) => sql`${t.normalize('NFC').toLowerCase()}`),
 		sql`, `
 	);
-	return sql`exists (select 1 from unnest(${note.links}) as l(target) where lower(l.target) in (${wanted}))`;
+	return sql`exists (select 1 from unnest(${note.links}) as l(target) where lower(normalize(l.target, NFC)) in (${wanted}))`;
 }
 
 /**
@@ -418,6 +423,26 @@ async function noteHeadings(
 		);
 	}
 	return a.headings;
+}
+
+/**
+ * Checks a path a create, move or rename is about to give (`assertNewPath`), against the
+ * folders above it that exist already, whose names stay as they are.
+ */
+async function assertNewPathIn(
+	tx: Tx,
+	userId: string,
+	path: string,
+	kind: 'note' | 'folder'
+): Promise<void> {
+	const above = ancestorFolders(kind === 'note' ? path : `${path}/_`);
+	const rows = above.length
+		? await tx
+				.select({ path: folder.path })
+				.from(folder)
+				.where(and(eq(folder.ownerId, userId), inArray(folder.path, above)))
+		: [];
+	assertNewPath(path, kind, new Set(rows.map((r) => r.path)));
 }
 
 export async function ensureFolders(tx: Tx, userId: string, ...notePaths: string[]): Promise<void> {
@@ -1115,6 +1140,7 @@ export async function writeNote(
 				opts.expectedId !== undefined
 			)
 				throw notFound(path);
+			await assertNewPathIn(tx, scope.userId, path, 'note');
 			const demo = Boolean(opts.demo) && !scope.agent;
 			const template = (Boolean(opts.template) && !scope.agent) || demo;
 			if (!template) await assertCanCreateNote(scope.userId, tx);
@@ -1514,6 +1540,9 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 		const keys = () => moveKeys(scope.userId, eq(note.path, from));
 		return await transactionIn(keys, async (tx, turn) => {
 			const flags = await folderFlags(scope.userId, tx);
+			// A place the caller cannot see answers as missing before its names are judged.
+			if (!canSeePath(scope, flags, to)) throw notFound(to);
+			await assertNewPathIn(tx, scope.userId, to, 'note');
 			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn });
 		});
 	} catch (err) {
@@ -1633,6 +1662,7 @@ export async function createFolder(scope: Scope, rawPath: string): Promise<{ pat
 	return db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
 		if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
+		await assertNewPathIn(tx, scope.userId, path, 'folder');
 		assertWritable(scope, flags, folderProbe(path));
 		const [existing] = await tx
 			.select({ id: folder.id })
@@ -1709,11 +1739,11 @@ async function assertFitsPathCap(
 		.where(and(eq(note.ownerId, userId), isNotNull(note.deletedAt), startsWith(`${from}/`)));
 	// Note paths count without their `.md`, as `normalizeNotePath` counts them.
 	const longest = Math.max(
-		...folders.map((f) => f.path.length),
-		...notes.map((n) => n.path.length - 3),
+		...folders.map((f) => charLength(f.path)),
+		...notes.map((n) => charLength(n.path) - 3),
 		(binned?.longest ?? 0) - 3
 	);
-	if (to.length - from.length + longest > MAX_PATH_LENGTH) {
+	if (charLength(to) - charLength(from) + longest > MAX_PATH_LENGTH) {
 		throw new NoteError('invalid_path', 'In that place a path gets too long', 'too_long');
 	}
 }
@@ -1835,6 +1865,7 @@ export async function renameFolder(
 			let flags = await folderFlags(scope.userId, tx);
 			const folders = await lockFolderTree(tx, scope, flags, from);
 			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);
+			await assertNewPathIn(tx, scope.userId, to, 'folder');
 			assertWritable(scope, flags, folderProbe(from));
 			assertWritable(scope, flags, folderProbe(to));
 			const [clash] = await tx

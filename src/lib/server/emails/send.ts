@@ -3,6 +3,7 @@ import { eq, sql, type SQL } from 'drizzle-orm';
 import { ORIGIN } from '$app/env/private';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { m } from '#lib/paraglide/messages.js';
+import { encodeNotePath } from '#lib/notes/href.ts';
 import { db } from '#lib/server/db/index.ts';
 import { emailLog, emailPreference, user } from '#lib/server/db/schema.ts';
 import { layout } from '#lib/server/emails.ts';
@@ -143,7 +144,7 @@ export function absoluteUrl(path: string): string {
 }
 
 export function noteUrl(path: string): string {
-	return absoluteUrl(`/notes/${encodeURI(path)}`);
+	return absoluteUrl(`/notes/${encodeNotePath(path)}`);
 }
 
 /** Where each email's single button leads. */
@@ -153,7 +154,7 @@ function actionPath(id: EmailId, params: Params): string {
 		A2: '/ligar/claude',
 		A3: '/ligar/claude',
 		A4: '/notes',
-		A5: typeof params.path === 'string' ? `/notes/${encodeURI(params.path)}` : '/notes',
+		A5: typeof params.path === 'string' ? `/notes/${encodeNotePath(params.path)}` : '/notes',
 		A6: '/notes',
 		A7: '/folder/Skills',
 		A8: '/settings/sharing',

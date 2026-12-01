@@ -1939,6 +1939,8 @@
 	"notes_delete_folder_body_share": "Every note in \"{name}\", sub-folders included, goes to the recycle bin of the folder's owner, who can restore them.",
 	"notes_delete_folder_body_team": "Every note in \"{name}\", sub-folders included, goes to the team's recycle bin. Team admins can restore them.",
 	"notes_action_name": "That name cannot be used. Leave out / \\ [ ] | # ^ and do not start with an at sign (@).",
+	"notes_action_name_dot": "A name cannot start with a dot. Obsidian hides such notes and an import leaves them out.",
+	"notes_action_name_invisible": "That name has invisible or control characters. Type it again without them.",
 	"notes_action_exists_note": "A note with that name is already in this folder.",
 	"notes_action_exists_folder": "A folder with that name is already here.",
 	"notes_action_not_found": "This note or folder is gone. Reload the page.",

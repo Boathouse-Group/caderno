@@ -2005,3 +2005,9 @@ Pages: [notes and folders](features/notes-and-folders.md).
 Two tests of decision 0138 in `service.spec.ts` failed on busy CI runners, in two pull requests that do not change that code: they checked the stored metadata and the "note parse cut" log right after the write, but a write answers after at most 2 s of parse and the parse may end after that. They now wait for it (`vi.waitFor`), and the test of one person's slow writes gives the other person's parse 3 s to get a worker, still less than the slow parses one after the other, so it still fails if that parse waits for them.
 
 Pages: none.
+
+## [2026-12-01] decision | Note names, and the addresses that reach them
+
+Issue #68. A test of every special character, Unicode form, length, route-like name and encoding, through every operation, found NFD and NFC twins, `.MD` paths, a cap that counted `.md` sometimes, broken Unicode and invisible characters accepted, dot names lost by an import, a folder named `__data.json` without its page, and email links cut at a `?`. The rules and fixes are [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md), with migration `0023_note_paths_nfc` for stored paths. From issue #70 it settles the count of the 512 cap.
+
+Pages: [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md), [notes and folders](features/notes-and-folders.md), [export and import](features/export-import.md), [MCP connector](features/mcp-connector.md), [architecture](architecture/overview.md), [index](index.md).

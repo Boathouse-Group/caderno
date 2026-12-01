@@ -19,14 +19,14 @@ Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export
 ### Export
 
 - **Full export**: a zip file with all live notes of the person as markdown files, in their folder structure, inside one folder named `notebook-<date>`. The recycle bin and folders shared by others are not included (they belong to their owner). The button posts a form: `/export/notebook.zip` answers only a POST from the site, never a link or an image elsewhere, and at most 10 exports an hour per person ([decision 0045](../decisions/0045-exports-are-form-posts.md)). The team space and its audit log export the same way.
-- **Single note**: the markdown of one note ("Download" on the note page).
+- **Single note**: the markdown of one note ("Download" on the note page), its file name encoded as RFC 8187 asks, so any name the note may have arrives whole.
 - **PDF**: "Print" on the note page; the header, the notes list and the buttons are hidden in print.
 
 ### Import
 
 - A zip of markdown files, in their folder structure, becomes notes and folders. One folder wrapping everything (as exports and most zip tools make) is dropped.
 - Existing notes are kept by default; with "Replace notes that already exist" they get the imported text as a new version.
-- Other files (images, `.obsidian/`, `__MACOSX/`, names a note cannot have) are left out and listed after the import.
+- Other files (images, `.obsidian/`, names a note cannot have) are left out and listed after the import. A markdown file whose name or folder starts with a dot is listed too; `__MACOSX/` and macOS `._` files are left out without a word. File names follow the rules of note names: NFC, `.md` in lower case ([decision 0137](../decisions/0137-note-names-and-the-addresses-that-reach-them.md)).
 - Limits against zip bombs: 50 MB unpacked in total and 5000 files; above them the import stops before writing anything. The page states the smaller of 50 MB and the server's request limit (`BODY_SIZE_LIMIT`, `52M` in every deployment, [decision 0048](../decisions/0048-self-hosted-port-and-body-size.md)).
 - A note above the note cap (256 KB, [decision 0042](../decisions/0042-a-byte-cap-per-note.md)) is left out and named after the import; the rest is imported.
 - At most 10 imports an hour per person ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)).

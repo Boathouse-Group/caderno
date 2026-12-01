@@ -16,6 +16,18 @@ export const IMPORT_LIMITS = {
 	fileBytes: MAX_NOTE_BYTES
 };
 
+/**
+ * A download's file name as an RFC 8187 `filename*` value: percent-encoded UTF-8, with the
+ * characters `encodeURIComponent` leaves but the header's grammar does not allow (`' ( ) *`).
+ */
+export function attachmentName(filename: string): string {
+	const value = encodeURIComponent(filename).replace(
+		/['()*]/g,
+		(c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`
+	);
+	return `attachment; filename*=UTF-8''${value}`;
+}
+
 /** Room in a request for the multipart form around the zip. */
 const FORM_OVERHEAD = 64 * 1024;
 
@@ -81,7 +93,7 @@ function stripCommonRoot(paths: string[]): (path: string) => string {
 	const roots = new Set(paths.map((p) => (p.includes('/') ? p.split('/')[0] : '')));
 	if (roots.size !== 1 || roots.has('')) return (p) => p;
 	const [root] = roots;
-	return (p) => p.slice(root.length + 1);
+	return (p) => (p.startsWith(`${root}/`) ? p.slice(root.length + 1) : p);
 }
 
 /**
@@ -122,10 +134,19 @@ export async function importZip(
 	}
 
 	const result: ImportResult = { created: 0, updated: 0, skipped: 0, ignored: [], tooLarge: [] };
-	const visible = (n: string) => !n.startsWith('__MACOSX/') && !/(^|\/)\./.test(n);
+	// macOS adds `__MACOSX/` and `._` files to zips: never notes, never listed.
+	const macOnly = (n: string) => n.startsWith('__MACOSX/') || /(^|\/)\._/.test(n);
+	const hidden = (n: string) => /(^|\/)\./.test(n);
+	const visible = (n: string) => !macOnly(n) && !hidden(n);
 	const names = Object.keys(files).filter(visible);
 	const big = oversized.filter(visible);
+	// A name that starts with a dot is hidden (as in Obsidian) and no note may have one; a
+	// markdown file under such a name is left out and listed, never dropped without a word.
+	const hiddenNotes = [...Object.keys(files), ...oversized].filter(
+		(n) => !macOnly(n) && hidden(n) && /\.md$/i.test(n)
+	);
 	const strip = stripCommonRoot([...names, ...big]);
+	for (const name of hiddenNotes.sort()) result.ignored.push(strip(name));
 	for (const name of big.sort()) {
 		if (/\.md$/i.test(name)) result.tooLarge.push(strip(name));
 		else result.ignored.push(strip(name));

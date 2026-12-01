@@ -1939,6 +1939,8 @@
 	"notes_delete_folder_body_share": "Todas as notas de \"{name}\", também as das sub-pastas, vão para a reciclagem de quem é dono da pasta, que as pode restaurar.",
 	"notes_delete_folder_body_team": "Todas as notas de \"{name}\", também as das sub-pastas, vão para a reciclagem da equipa. Os administradores da equipa podem restaurá-las.",
 	"notes_action_name": "Esse nome não serve. Tira / \\ [ ] | # ^ e não comeces por arroba (@).",
+	"notes_action_name_dot": "Um nome não pode começar por um ponto. O Obsidian esconde essas notas e uma importação deixa-as de fora.",
+	"notes_action_name_invisible": "Esse nome tem caracteres invisíveis ou de controlo. Escreve-o outra vez sem eles.",
 	"notes_action_exists_note": "Já há uma nota com esse nome nesta pasta.",
 	"notes_action_exists_folder": "Já há uma pasta com esse nome aqui.",
 	"notes_action_not_found": "Esta nota ou pasta já não existe. Recarrega a página.",

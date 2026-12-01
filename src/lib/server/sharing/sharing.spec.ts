@@ -587,7 +587,10 @@ describe('text other people choose', () => {
 		await service.writeNote(siteScope(owner), 'Projetos/Pláybook.md', 'b');
 		await service.writeNote(siteScope(owner), 'Projetos/Diário/Playbook.md', 'c');
 		const paths = (await sharedSkills(siteScope(friend)))[0].playbooks.map((p) => p.path);
-		expect(paths.sort()).toEqual(['@Projetos/Pláybook.md', '@Projetos/Sub/PLAYBOOK.md']);
+		// Paths are stored in NFC, which writes the Kelvin sign as K (decision 0137).
+		expect(paths.sort()).toEqual(
+			['@Projetos/Pláybook.md', '@Projetos/Sub/PLAYBOOK.md'].map((p) => p.normalize('NFC'))
+		);
 	});
 
 	it('fences the index note of a shared folder as data, whoever wrote it', async () => {

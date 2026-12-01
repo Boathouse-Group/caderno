@@ -173,7 +173,8 @@ export const actions: Actions = {
 					err.code === 'limit' ||
 					err.code === 'storage_full')
 			) {
-				return setError(form, 'title', err.code);
+				const why = err.reason === 'dot_name' || err.reason === 'invisible' ? err.reason : err.code;
+				return setError(form, 'title', why);
 			}
 			throw err;
 		}

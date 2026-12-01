@@ -166,9 +166,9 @@ export function noteNameFromPath(path: string): string {
 	return file.replace(/\.md$/i, '');
 }
 
-/** What a wikilink target is matched by: the path without `.md`, in lower case. */
+/** What a wikilink target is matched by: the path without `.md`, in NFC and lower case. */
 export function linkKey(target: string): string {
-	return target.trim().replace(/\.md$/i, '').toLowerCase();
+	return target.normalize('NFC').trim().replace(/\.md$/i, '').toLowerCase();
 }
 
 /**

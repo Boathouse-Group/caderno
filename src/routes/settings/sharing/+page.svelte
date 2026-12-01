@@ -165,7 +165,7 @@
 										{...props}
 										type={undefined}
 										href={resolve('/(notebook)/folder/[...path]', {
-											path: `@${encodeURIComponent(r.mount)}`
+											path: `@${encodeNotePath(r.mount)}`
 										})}
 									>
 										{m.shared_open()}

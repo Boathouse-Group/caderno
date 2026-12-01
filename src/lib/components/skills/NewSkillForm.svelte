@@ -37,6 +37,10 @@
 			<Input name="title" maxlength={80} required class="max-w-field" bind:value={$form.title} />
 			{#if $errors.title?.includes('storage_full')}
 				<FieldError match>{m.storage_full()}</FieldError>
+			{:else if $errors.title?.includes('dot_name')}
+				<FieldError match>{m.notes_action_name_dot()}</FieldError>
+			{:else if $errors.title?.includes('invisible')}
+				<FieldError match>{m.notes_action_name_invisible()}</FieldError>
 			{:else if $errors.title}
 				<FieldError match>{m.skills_new_name_invalid()}</FieldError>
 			{/if}

@@ -16,6 +16,7 @@
 	} from '@ui-sdk/svelte/alert-dialog';
 	import type { DialogContentState } from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
+	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { askFirst, type Question } from '#lib/confirm.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -155,7 +156,7 @@
 										{...props}
 										type={undefined}
 										href={resolve('/(notebook)/folder/[...path]', {
-											path: `@${encodeURIComponent(mt.mount)}`
+											path: `@${encodeNotePath(mt.mount)}`
 										})}
 									>
 										{m.shared_open()}
