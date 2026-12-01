@@ -176,6 +176,13 @@
       "when": 1796119555217,
       "tag": "0024_note_meta_pending",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1796123200788,
+      "tag": "0025_note_paths_nfc",
+      "breakpoints": true
     }
   ]
 }

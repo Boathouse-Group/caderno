@@ -2,13 +2,17 @@ import { isRedirect } from '@sveltejs/kit';
 import { strToU8, unzipSync, zipSync } from 'fflate';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { readFileSync } from 'node:fs';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { and, eq, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { encodeNotePath, folderHref, noteHref } from '#lib/notes/href.ts';
 import { noteActionMessage } from '#lib/notes/actions.ts';
-import { db } from '#lib/server/db/index.ts';
+import { db, runMigrations } from '#lib/server/db/index.ts';
+import { logger } from '#lib/server/logger.ts';
 import { folder, note, user } from '#lib/server/db/schema.ts';
 import { noteUrl } from '#lib/server/emails/send.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
@@ -620,7 +624,7 @@ describe('the connector tools, for every accepted name', () => {
 });
 
 describe('the migration of paths stored before the rules', () => {
-	const migration = readFileSync('drizzle/0023_note_paths_nfc.sql', 'utf8');
+	const migration = readFileSync('drizzle/0025_note_paths_nfc.sql', 'utf8');
 	const pathsOf = async (ownerId: string) => ({
 		folders: (await db.select({ p: folder.path }).from(folder).where(eq(folder.ownerId, ownerId)))
 			.map((r) => r.p)
@@ -673,6 +677,55 @@ describe('the migration of paths stored before the rules', () => {
 
 		await db.execute(sql.raw(migration));
 		expect(await pathsOf(twins)).toEqual(after);
+	});
+
+	it('logs the numbers of paths it changed and renamed, and no path, owner or id', async () => {
+		await db.execute(sql.raw(migration));
+		const twins = await createUser('Rui');
+		await db.insert(folder).values([
+			{ ownerId: twins, path: 'Café' },
+			{ ownerId: twins, path: CAFE_NFD_UPPER }
+		]);
+		await db.insert(note).values([
+			{ ownerId: twins, path: 'Café/a.md', content: 'nfc' },
+			{ ownerId: twins, path: `${CAFE_NFD_UPPER}/a.md`, content: 'nfd' },
+			{ ownerId: twins, path: 'Plan.md', content: 'lower' },
+			{ ownerId: twins, path: 'Plan.MD', content: 'upper' }
+		]);
+		const dir = await mkdtemp(path.join(os.tmpdir(), 'note-paths-'));
+		const config = { migrationsFolder: dir, migrationsTable: 'note_paths_probe_migrations' };
+		const info = vi.spyOn(logger, 'info').mockImplementation(() => {});
+		try {
+			await mkdir(path.join(dir, 'meta'));
+			await writeFile(
+				path.join(dir, 'meta', '_journal.json'),
+				JSON.stringify({
+					version: '7',
+					dialect: 'postgresql',
+					entries: [
+						{ idx: 0, version: '7', when: Date.now(), tag: '0000_paths', breakpoints: true }
+					]
+				})
+			);
+			await writeFile(path.join(dir, '0000_paths.sql'), migration);
+			await runMigrations(config);
+			const lines = info.mock.calls.map((call) => call.map(String).join(' '));
+			expect(lines).toEqual([
+				'caderno-migration: note and folder paths: 3 changed, 2 renamed to a free name'
+			]);
+			for (const secret of ['Café', 'Plan', twins, 'nfd'])
+				expect(lines.join()).not.toContain(secret);
+
+			// Nothing left to change: the second run is silent.
+			info.mockClear();
+			await db.execute(sql.raw(`drop table drizzle."${config.migrationsTable}"`));
+			await runMigrations(config);
+			expect(info).not.toHaveBeenCalled();
+		} finally {
+			info.mockRestore();
+			await db.execute(sql.raw(`drop table if exists drizzle."${config.migrationsTable}"`));
+			await rm(dir, { recursive: true, force: true });
+		}
 	});
 
 	it('never moves a note into another folder, with or without folder rows', async () => {

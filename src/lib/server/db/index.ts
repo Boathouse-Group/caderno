@@ -3,6 +3,7 @@ import type { MigrationConfig } from 'drizzle-orm/migrator';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { DATABASE_URL } from '$app/env/private';
+import { logger } from '#lib/server/logger.ts';
 import * as schema from './schema';
 
 const client = postgres(DATABASE_URL, { onnotice: () => {} });
@@ -49,6 +50,17 @@ export async function closeDatabase(): Promise<void> {
 /** The migrations' `lock_timeout` in milliseconds: how long one waits for a lock. */
 export const MIGRATION_LOCK_TIMEOUT_MS = 5_000;
 
+/**
+ * The start of a notice a migration raises to report what it did: the migration connection
+ * writes such a notice to the log, and drops every other one. A message holds counts only, never
+ * a path, an owner or an id.
+ */
+export const MIGRATION_NOTICE_PREFIX = 'caderno-migration: ';
+
+function logMigrationNotice(notice: { message?: string }): void {
+	if (notice.message?.startsWith(MIGRATION_NOTICE_PREFIX)) logger.info(notice.message);
+}
+
 /** SQLSTATE `lock_not_available`, which a statement fails with when its lock times out. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
@@ -65,14 +77,15 @@ function hasCode(error: unknown, code: string): boolean {
  * They run on a connection of their own with `lock_timeout`, so a migration that cannot get its
  * lock fails the start instead of queueing every later query on that table behind it. The
  * pending migrations share one transaction, so a failure applies none. The app's pool has no
- * lock timeout.
+ * lock timeout. A notice that starts with `MIGRATION_NOTICE_PREFIX` goes to the log; the others
+ * are dropped.
  */
 export async function runMigrations(
 	config: MigrationConfig = { migrationsFolder: 'drizzle' }
 ): Promise<void> {
 	const migrations = postgres(DATABASE_URL, {
 		max: 1,
-		onnotice: () => {},
+		onnotice: logMigrationNotice,
 		connection: { lock_timeout: MIGRATION_LOCK_TIMEOUT_MS }
 	});
 	try {

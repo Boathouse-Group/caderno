@@ -2008,6 +2008,12 @@ Pages: none.
 
 ## [2026-12-01] decision | Note names, and the addresses that reach them
 
-Issue #68. A test of every special character, Unicode form, length, route-like name and encoding, through every operation, found NFD and NFC twins, `.MD` paths, a cap that counted `.md` sometimes, broken Unicode and invisible characters accepted, dot names lost by an import, a folder named `__data.json` without its page, and email links cut at a `?`. The rules and fixes are [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md), with migration `0023_note_paths_nfc` for stored paths. From issue #70 it settles the count of the 512 cap.
+Issue #68. A test of every special character, Unicode form, length, route-like name and encoding, through every operation, found NFD and NFC twins, `.MD` paths, a cap that counted `.md` sometimes, broken Unicode and invisible characters accepted, dot names lost by an import, a folder named `__data.json` without its page, and email links cut at a `?`. The rules and fixes are [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md), with migration `0025_note_paths_nfc` for stored paths. From issue #70 it settles the count of the 512 cap.
 
 Pages: [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md), [notes and folders](features/notes-and-folders.md), [export and import](features/export-import.md), [MCP connector](features/mcp-connector.md), [architecture](architecture/overview.md), [index](index.md).
+
+## [2026-12-01] fix | The paths migration logs the numbers of paths it changed
+
+Issue #68, on the rebase onto `main` with migrations `0023_search_text` and `0024_note_meta_pending`. The paths migration is now `0025_note_paths_nfc`, with its snapshot and journal entry generated again. The migration changes no text and writes through the search trigger, and no code of the branch changes a note's path or text outside the turns of decision 0138, so nothing else moved. The migration counts the note and folder paths it changes and the names that take a suffix, and raises one notice with those two numbers when either is above zero. The migration connection writes a notice that starts with `caderno-migration: ` to the app log at info level and still drops every other one. A test runs it on rows that need a rename and checks the line and that it holds no path, owner or id.
+
+Pages: [decision 0137](decisions/0137-note-names-and-the-addresses-that-reach-them.md).

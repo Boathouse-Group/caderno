@@ -3,7 +3,9 @@
 -- folder part of notes) whose new form is already a folder, or holds a folder or a note, of the
 -- same owner takes " (2)", " (3)"… after its name, so nothing moves into another folder (a
 -- private or shared one included). A live note whose new path a live note has takes the same
--- suffix. Running it again changes nothing.
+-- suffix. Running it again changes nothing. It ends with one notice that holds two numbers and
+-- no path, owner or id: the note and folder paths it changed, and the names that took a suffix
+-- (the migration connection of the app logs a notice that starts with `caderno-migration: `).
 DO $$
 DECLARE
 	r record;
@@ -13,7 +15,17 @@ DECLARE
 	ext text;
 	target text;
 	n int;
+	changed int;
+	renamed int := 0;
 BEGIN
+	-- Every path in another form changes, and none in the form changes (the rounds below touch
+	-- only paths that hold a segment in another form), so the numbers are known before the rounds.
+	SELECT
+		(SELECT count(*) FROM folder WHERE path IS NOT NFC NORMALIZED)
+		+ (SELECT count(*) FROM note
+			WHERE path IS NOT NFC NORMALIZED OR (path ~* '\.md$' AND path !~ '\.md$'))
+	INTO changed;
+
 	-- Folders, from the first segment in another form: a folder row (seen as the folder part of
 	-- `<path>/x`) or the folder part of a note with no row there (a note in the recycle bin of a
 	-- deleted folder, mostly). That folder takes its new name and carries every folder row and
@@ -47,6 +59,7 @@ BEGIN
 			n := n + 1;
 			target := base || ' (' || n || ')';
 		END LOOP;
+		IF n > 1 THEN renamed := renamed + 1; END IF;
 		UPDATE folder SET path = target || substr(path, length(old_prefix) + 1)
 		WHERE owner_id = r.owner_id
 			AND (path = old_prefix OR starts_with(path, old_prefix || '/'));
@@ -76,6 +89,7 @@ BEGIN
 			n := n + 1;
 			target := base || ' (' || n || ')' || ext;
 		END LOOP;
+		IF n > 1 THEN renamed := renamed + 1; END IF;
 		UPDATE note SET path = target WHERE id = r.id;
 	END LOOP;
 
@@ -87,4 +101,9 @@ BEGIN
 	SET first_agent_note_path = regexp_replace(normalize(first_agent_note_path, NFC), '\.md$', '.md', 'i')
 	WHERE first_agent_note_path IS NOT NFC NORMALIZED
 		OR (first_agent_note_path ~* '\.md$' AND first_agent_note_path !~ '\.md$');
+
+	IF changed > 0 OR renamed > 0 THEN
+		RAISE NOTICE 'caderno-migration: note and folder paths: % changed, % renamed to a free name',
+			changed, renamed;
+	END IF;
 END $$;
