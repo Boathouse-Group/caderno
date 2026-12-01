@@ -1901,3 +1901,9 @@ Pages: [testing](operations/testing.md), [connections and OAuth](features/connec
 The inline footnote scanner leaves one more input as plain text. A new test runs the scanner in the production build of micromark too, which Vitest does not load.
 
 Pages: none.
+
+## [2026-12-01] setup | Release 1.2.1
+
+The patch release 1.2.1 holds the fix to the inline footnote scanner in the entry above. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.2.1` on this commit makes CI publish the image `1.2.1`. It has no new migrations. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
+
+Pages: none.
