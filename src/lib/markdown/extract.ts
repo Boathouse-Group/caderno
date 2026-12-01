@@ -8,7 +8,11 @@ import { parse as parseYaml } from 'yaml';
 import type { Root } from 'mdast';
 
 const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
-export const WIKILINK = /\[\[([^\]|#\n]+)(?:#([^\]|\n]*))?(?:\|([^\]\n]*))?\]\]/g;
+/**
+ * `[[target#heading|alias]]`. No part holds `[`, as in Obsidian, so a `[[` left open stops at
+ * the next `[` instead of running to the end of the line from each `[[`.
+ */
+export const WIKILINK = /\[\[([^[\]|#\n]+)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
 export const INLINE_TAG = /(?:^|[\s(])#([\p{L}_][\p{L}\p{N}_\-/]*)/gu;
 
 export interface Heading {

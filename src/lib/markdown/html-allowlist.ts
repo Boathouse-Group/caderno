@@ -28,10 +28,57 @@ const ALLOWED: Record<string, readonly string[]> = {
 /** Tags that are blocks: only where blocks may stand (the note, a quote, a list item). */
 const BLOCK_TAGS = new Set(['details', 'summary']);
 
-/** A comment, or a start or end tag as CommonMark writes them. */
-const TOKEN =
-	/<!--[\s\S]*?-->|<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[^\s"'>/=]+(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/g;
-const ATTRIBUTE = /([^\s"'>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+/**
+ * A start or end tag as CommonMark writes them, tried at a `<` (sticky). Attribute names are
+ * CommonMark's, so a `<` ends them: in a block of HTML, `<a <a <a …` fails at the second `<`
+ * instead of reading to the end of the block from each `<a`.
+ */
+const TAG =
+	/<(\/?)([A-Za-z][A-Za-z0-9-]*)((?:\s+[A-Za-z_:][\w.:-]*(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s"'=<>`]+))?)*)\s*(\/?)>/y;
+const ATTRIBUTE = /([A-Za-z_:][\w.:-]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+const COMMENT_START = '<!--';
+const COMMENT_END = '-->';
+
+/**
+ * The comments (`<!-- … -->`) and tags of a piece of HTML, in order. Each `-->` is looked for
+ * once: after a `<!--` that finds none, every later `<!--` is text without looking again.
+ */
+function* htmlTokens(
+	value: string
+): Generator<{ start: number; whole: string; comment: boolean; match?: RegExpExecArray }> {
+	let commentsClose = true;
+	for (let at = value.indexOf('<'); at !== -1; at = value.indexOf('<', at + 1)) {
+		if (value.startsWith(COMMENT_START, at)) {
+			const end = commentsClose ? value.indexOf(COMMENT_END, at + COMMENT_START.length) : -1;
+			if (end === -1) {
+				commentsClose = false;
+				continue;
+			}
+			const whole = value.slice(at, end + COMMENT_END.length);
+			yield { start: at, whole, comment: true };
+			at = end + COMMENT_END.length - 1;
+			continue;
+		}
+		TAG.lastIndex = at;
+		const match = TAG.exec(value);
+		if (!match) continue;
+		yield { start: at, whole: match[0], comment: false, match };
+		at += match[0].length - 1;
+	}
+}
+
+/** The text of a piece of HTML without its comments. */
+function withoutHtmlComments(value: string): string {
+	let out = '';
+	let last = 0;
+	for (const token of htmlTokens(value)) {
+		if (!token.comment) continue;
+		out += value.slice(last, token.start);
+		last = token.start + token.whole.length;
+	}
+	return out + value.slice(last);
+}
 
 type Token =
 	| { kind: 'open'; name: string; attributes: Record<string, string | true>; source: string }
@@ -59,15 +106,14 @@ function tokensOf(node: Html, inFlow: boolean): Token[] {
 	const text = (end: number) => {
 		if (end > last) tokens.push({ kind: 'text', value: value.slice(last, end) });
 	};
-	for (const match of value.matchAll(TOKEN)) {
-		const start = match.index;
-		const [whole, slash, rawName, attributes, selfClosing] = match;
-		if (whole.startsWith('<!--')) {
+	for (const { start, whole, comment, match } of htmlTokens(value)) {
+		if (comment || !match) {
 			// A comment hides its text, as in HTML.
 			text(start);
 			last = start + whole.length;
 			continue;
 		}
+		const [, slash, rawName, attributes, selfClosing] = match;
 		const name = rawName.toLowerCase();
 		if (name === 'br') {
 			if (slash) continue;
@@ -202,7 +248,7 @@ function rewrite(parent: Parent): void {
 		const own = tokensOf(child, inFlow);
 		if (inFlow && own.every((t) => t.kind === 'text')) {
 			// A block of HTML with no allowed tag: its text as written, in a paragraph of its own.
-			const value = child.value.replace(/<!--[\s\S]*?-->/g, '');
+			const value = withoutHtmlComments(child.value);
 			if (value.trim()) {
 				tokens.push({
 					kind: 'node',
@@ -211,7 +257,7 @@ function rewrite(parent: Parent): void {
 			}
 			continue;
 		}
-		tokens.push(...own);
+		for (const token of own) tokens.push(token);
 	}
 	const built = build(pair(tokens));
 	parent.children = inFlow ? wrapRuns(built) : built;

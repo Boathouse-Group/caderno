@@ -6,7 +6,6 @@ import { builtInCopyOf } from '#lib/server/skills/skills.ts';
 import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
-import { renderNote } from '#lib/markdown/render.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
@@ -23,7 +22,7 @@ import {
 	repairMovedLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
-import { noteRenderContext } from '#lib/server/notes/note-html.ts';
+import { noteReaderHtml } from '#lib/server/notes/note-html.ts';
 import {
 	favouriteSchema,
 	isStaleNoteId,
@@ -72,14 +71,12 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
 	const analysis = analyzeNote(note.content, note.path);
 	const wikilinks = analysis.links.map((l) => l.target);
-	const context = await noteRenderContext(scope, note.path, note.content, wikilinks);
-	// The note's wikilinks, the ones a move can leave behind.
-	const links = new Map(wikilinks.map((target) => [target, context.resolved.get(target) ?? null]));
-	const html = renderNote(note.content, {
-		...context.options,
+	const { html, resolved } = await noteReaderHtml(scope, note, wikilinks, {
 		missingLabel: m.notes_missing_link(),
 		title: analysis.title
 	});
+	// The note's wikilinks, the ones a move can leave behind.
+	const links = new Map(wikilinks.map((target) => [target, resolved.get(target) ?? null]));
 	// Links to notes that moved, among the ones that open nothing: free when there are none.
 	const moved = await movedLinks(scope, note.path, links);
 

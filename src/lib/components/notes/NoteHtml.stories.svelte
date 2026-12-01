@@ -3,12 +3,14 @@
 	import preview from '#storybook/preview.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { renderNote } from '#lib/markdown/render.ts';
+	import { rendererWords } from '#lib/markdown/words.ts';
 	import NoteHtml from './NoteHtml.svelte';
 
 	/** The HTML as the server sends it: the same renderer, in the browser. */
 	const html = (markdown: string) =>
 		renderNote(markdown, {
-			resolveLink: (target) => (target === 'Orçamento' ? '#orcamento' : null)
+			resolveLink: (target) => (target === 'Orçamento' ? '#orcamento' : null),
+			words: rendererWords()
 		});
 
 	const NOTE = `## Decisões

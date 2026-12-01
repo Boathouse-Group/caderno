@@ -33,6 +33,42 @@ function devHttps(): Plugin {
 	};
 }
 
+/** The render worker's source, and its file at the root of the server output. */
+const RENDER_WORKER_SOURCE = 'src/lib/server/render/render-worker.ts';
+const RENDER_WORKER_OUTPUT = 'render-worker.js';
+
+/**
+ * The render worker ([decision 0135](wiki/decisions/0135-notes-render-in-a-worker-with-a-time-limit.md))
+ * as one more entry of the server build, the way adapter-node adds its own: `render-worker.js`
+ * at the root of the server output, which the adapter copies to `build/server/`. The pool names
+ * the worker by its source file (`./render-worker.ts`, which Node runs as it is in development
+ * and tests); each server chunk that holds that name gets the built file's path from itself.
+ */
+function renderWorker(): Plugin {
+	return {
+		name: 'render-worker',
+		apply: 'build',
+		config: () => ({
+			environments: {
+				ssr: {
+					build: {
+						rolldownOptions: {
+							input: { 'render-worker': path.resolve(RENDER_WORKER_SOURCE) }
+						}
+					}
+				}
+			}
+		}),
+		applyToEnvironment: (environment) => environment.name === 'ssr',
+		renderChunk(code, chunk) {
+			const source = `./${path.basename(RENDER_WORKER_SOURCE)}`;
+			if (!code.includes(source)) return null;
+			const built = path.posix.relative(path.posix.dirname(chunk.fileName), RENDER_WORKER_OUTPUT);
+			return code.replaceAll(source, built.startsWith('.') ? built : `./${built}`);
+		}
+	};
+}
+
 /**
  * Only CI's image build has the token. Then the client's source maps are emitted (hidden: no
  * `sourceMappingURL` comment), uploaded for the release by `uploadClientMaps` and deleted by the
@@ -91,6 +127,7 @@ export default defineConfig({
 	environments: { ssr: { build: { sourcemap: false } } },
 	plugins: [
 		devHttps(),
+		renderWorker(),
 		...(emitSourceMaps ? [uploadClientMaps()] : []),
 		tailwindcss(),
 		// Gives each build its release (SENTRY_RELEASE, else the git commit). With

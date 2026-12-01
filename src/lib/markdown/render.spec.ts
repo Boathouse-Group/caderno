@@ -1,7 +1,13 @@
 import { describe, expect, it } from 'vitest';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import { analyzeNote } from './extract';
+import { withoutComments } from './obsidian';
 import { MAX_EMBED_CHARS, noteLinkTargets, renderNote, type EmbeddedNote } from './render';
+import { rendererWords } from './words';
 
-const options = { resolveLink: () => null, imageLabel: 'External image not shown' };
+const words = rendererWords();
+const options = { resolveLink: () => null, imageLabel: 'External image not shown', words };
 
 describe('images in notes', () => {
 	it('become a placeholder with their alt text, never an image that loads', () => {
@@ -53,7 +59,8 @@ describe('images in notes', () => {
 	it('stay as images where asked (emails the company writes)', () => {
 		const html = renderNote('![Logo](https://example.com/logo.png)', {
 			resolveLink: () => null,
-			images: 'keep'
+			images: 'keep',
+			words
 		});
 		expect(html).toContain('<img src="https://example.com/logo.png" alt="Logo">');
 	});
@@ -122,7 +129,8 @@ describe('footnotes (#62)', () => {
 	it('link the same way in a document (legal and docs pages, emails)', () => {
 		const html = renderNote('Text[^1] and again[^1].\n\n[^1]: The note.', {
 			resolveLink: () => null,
-			flavour: 'document'
+			flavour: 'document',
+			words
 		});
 		expect(html).toContain('id="user-content-fn-1"');
 		expect(html).not.toContain('user-content-user-content-');
@@ -132,11 +140,11 @@ describe('footnotes (#62)', () => {
 	it('say their words in the language asked for, in notes and documents', () => {
 		const md = 'Text[^1] and again[^1].\n\n[^1]: The note.';
 		for (const flavour of ['note', 'document'] as const) {
-			const pt = renderNote(md, { ...options, flavour, locale: 'pt-pt' });
+			const pt = renderNote(md, { ...options, flavour, words: rendererWords('pt-pt') });
 			expect(pt, flavour).toContain('id="user-content-footnote-label">Notas de rodapé</h2>');
 			expect(pt, flavour).toContain('aria-label="Voltar à referência 1"');
 			expect(pt, flavour).toContain('aria-label="Voltar à referência 1-2"');
-			const en = renderNote(md, { ...options, flavour, locale: 'en' });
+			const en = renderNote(md, { ...options, flavour, words: rendererWords('en') });
 			expect(en, flavour).toContain('id="user-content-footnote-label">Footnotes</h2>');
 			expect(en, flavour).toContain('aria-label="Back to reference 1"');
 			expect(en, flavour).toContain('aria-label="Back to reference 1-2"');
@@ -551,7 +559,8 @@ describe('documents (legal and docs pages, emails)', () => {
 	it('keep the rendering they always had', () => {
 		const html = renderNote('Line one\nline two ==x== <u>u</u> #tag', {
 			resolveLink: () => null,
-			flavour: 'document'
+			flavour: 'document',
+			words
 		});
 		expect(html).toBe('<p>Line one\nline two ==x== u #tag</p>');
 	});
@@ -583,12 +592,110 @@ function notesWith(notes: Record<string, string>, onResolve: (note: string) => v
 
 describe('time: no input makes a render slow', () => {
 	/** Renders `markdown` and fails when it takes longer than a CI machine ever needs. */
-	function renderFast(markdown: string): string {
+	function renderFast(markdown: string, limit = 3000): string {
 		const start = performance.now();
 		const html = renderNote(markdown, options);
-		expect(performance.now() - start).toBeLessThan(3000);
+		expect(performance.now() - start).toBeLessThan(limit);
 		return html;
 	}
+
+	/** The same for the link targets, which the page collects before rendering. */
+	function targetsFast(markdown: string, limit = 3000) {
+		const start = performance.now();
+		const targets = noteLinkTargets(markdown, 'Here.md');
+		expect(performance.now() - start).toBeLessThan(limit);
+		return targets;
+	}
+
+	/** About 250 KB of `unit`, the size of a long note. */
+	function fill(unit: string, before = ''): string {
+		return before + unit.repeat(Math.floor((250 * 1024 - before.length) / unit.length));
+	}
+
+	// Each case below took from 3 s to minutes at this size, or threw, before its fix.
+
+	it('reads unclosed inline footnotes once (more than 100 s before)', () => {
+		// `^[[`: no two pieces of plain text touch, so micromark's own merging of them, which
+		// is slow on some long paragraphs, does not hide what this case measures.
+		const html = renderFast(fill('^[['));
+		expect(html).toContain('^[[^[[');
+		expect(html).not.toContain('data-footnote-ref');
+		expect(targetsFast(fill('^[[')).links).toEqual([]);
+	});
+
+	it('keeps inline footnotes with brackets inside them, nested ones and a depth limit', () => {
+		const html = renderNote('One^[a [b] c] two^[x ^[y] z] three', options);
+		expect(html).toContain('a [b] c');
+		expect(html.match(/data-footnote-ref/g)).toHaveLength(3);
+		const deep = renderNote(`a${'^['.repeat(6)}b${']'.repeat(6)}`, options);
+		expect(deep.match(/data-footnote-ref/g)).toHaveLength(4);
+		expect(deep).toContain('^[^[b]]');
+		const open = renderNote('Open ^[a ^[b] and ^[c', options);
+		expect(open.match(/data-footnote-ref/g)).toHaveLength(1);
+		expect(open).toContain('Open ^[a');
+		expect(open).toContain('and ^[c');
+	});
+
+	it('matches the tags of a block of HTML once (24 s before)', () => {
+		const html = renderFast(fill('<a ', '<div>\n'));
+		expect(html).toContain('&#x3C;div>');
+		expect(targetsFast(fill('<a ', '<div>\n')).links).toEqual([]);
+	});
+
+	it('looks for the end of an HTML comment once (3.3 s before)', () => {
+		const html = renderFast(fill('<!-- a ', '<div>\n'));
+		expect(html).toContain('&#x3C;!-- a');
+		expect(renderNote('<div>\n<!-- hidden --> shown <!-- open', options)).toBe(
+			'<p>&#x3C;div><br>\nshown &#x3C;!-- open</p>'
+		);
+	});
+
+	it('walks the code spans once when it hides comments (3.5 s before)', () => {
+		const text = fill('`a` %% ');
+		const tree = unified().use(remarkParse).parse(text);
+		const start = performance.now();
+		const stripped = withoutComments(tree, text);
+		expect(performance.now() - start).toBeLessThan(500);
+		expect(stripped?.startsWith('`a`  `a` ')).toBe(true);
+		expect(stripped).not.toContain('%%');
+		expect(renderFast(text)).toContain('<code>a</code>');
+		expect(renderNote('`%%` a %%hidden%% b', options)).toBe('<p><code>%%</code> a  b</p>');
+	});
+
+	it('renders a long paragraph of short lines (the call stack overflowed before)', () => {
+		const lines = renderFast(fill('a\n'), 10_000);
+		expect(lines.match(/<br>/g)?.length).toBeGreaterThan(100_000);
+		expect(targetsFast(fill('a\n'), 10_000).links).toEqual([]);
+		expect(renderNote('a\nb\r\nc [x\ny](https://e.example)', options)).toBe(
+			'<p>a<br>\nb<br>\nc <a href="https://e.example">x<br>\ny</a></p>'
+		);
+	});
+
+	it('trims the words beside an embed once (about 14 s before)', () => {
+		const box: EmbeddedNote = {
+			path: 'Box.md',
+			href: '/notes/Box.md',
+			content: 'boxed',
+			resolveLink: () => null
+		};
+		const start = performance.now();
+		const html = renderNote(`![[Box]]${' '.repeat(250 * 1024)}x`, { ...options, embed: () => box });
+		expect(performance.now() - start).toBeLessThan(3000);
+		expect(html).toContain('<p>boxed</p>');
+		expect(html).toContain('<p>x</p>');
+	});
+
+	it('stops an unclosed wikilink or embed at the next one (17 s and 39 s before)', () => {
+		const links = renderFast(fill('[[a '));
+		expect(links).toContain('[[a [[a');
+		const embeds = renderFast(fill('![[a '));
+		expect(embeds).toContain('![[a ![[a');
+		expect(targetsFast(fill('[[a ')).links).toEqual([]);
+		expect(targetsFast(fill('![[a ')).embeds).toEqual([]);
+		const start = performance.now();
+		expect(analyzeNote(fill('[[a ')).links).toEqual([]);
+		expect(performance.now() - start).toBeLessThan(3000);
+	});
 
 	it('reads a paragraph of unclosed dollars once, whatever its length', () => {
 		const html = renderFast('Prices $5 and '.repeat(8600));

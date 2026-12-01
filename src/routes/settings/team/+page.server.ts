@@ -2,7 +2,7 @@ import { error, fail, isActionFailure, redirect } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
-import { renderNote } from '#lib/markdown/render.ts';
+import { noteLogId, renderInWorker } from '#lib/server/render/note-render.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { addMonths } from '#lib/server/billing/subscription.ts';
 import { devToolsEnabled } from '#lib/server/dev-tools.ts';
@@ -117,12 +117,14 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		team: mine,
 		seatChange,
 		members: members.map((mm) => ({ ...mm, you: mm.userId === userId })),
-		skills: teamSkills.map((k) => ({
-			name: k.name,
-			description: k.description,
-			path: k.path,
-			html: renderNote(k.body, { resolveLink: () => null })
-		})),
+		skills: await Promise.all(
+			teamSkills.map(async (k) => ({
+				name: k.name,
+				description: k.description,
+				path: k.path,
+				html: await renderInWorker(k.body, { logId: noteLogId(k.path ?? `skill:${k.name}`) })
+			}))
+		),
 		admin: {
 			invitations: await listTeamInvitations(userId),
 			trash: await listTeamTrash(userId),

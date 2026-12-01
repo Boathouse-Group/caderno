@@ -2,7 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { analyzeNote } from '#lib/markdown/extract.ts';
-import { renderNote } from '#lib/markdown/render.ts';
+import { noteLogId, renderInWorker } from '#lib/server/render/note-render.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
@@ -44,7 +44,7 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies }) => 
 			shown: {
 				version: shown.version,
 				createdAt: shown.createdAt,
-				html: renderNote(shown.content, { resolveLink: () => null })
+				html: await renderInWorker(shown.content, { logId: noteLogId(path) })
 			},
 			/** A version reads at the size this browser chose for notes. */
 			noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE))

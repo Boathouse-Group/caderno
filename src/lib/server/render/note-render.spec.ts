@@ -1,0 +1,176 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderNote } from '#lib/markdown/render.ts';
+import { contextOptions, type NoteContext } from '#lib/markdown/render-data.ts';
+import { rendererWords } from '#lib/markdown/words.ts';
+import { logger } from '#lib/server/logger.ts';
+import {
+	noteLogId,
+	plainNoteHtml,
+	RENDER_TIME_LIMIT_MS,
+	RenderBudget,
+	renderInWorker
+} from './note-render';
+import { RenderFailed, RenderPool, RenderTimeout } from './pool';
+
+/**
+ * A note no render finishes in time: 250 KB of HTML comments that never close, which micromark
+ * reads to the end of the paragraph from each of them.
+ */
+const hostile = 'a <!-- '.repeat(36_000);
+
+const context: NoteContext = {
+	path: 'Work/Plan.md',
+	notes: new Map([
+		[
+			'Work/Plan.md',
+			{
+				content: '',
+				links: new Map([
+					['Menu', { path: 'Work/Menu.md', href: '/notes/Work/Menu.md' }],
+					['Secret', null]
+				])
+			}
+		],
+		[
+			'Work/Menu.md',
+			{
+				content: '## Dishes\n\nCod ^[with *oil*] and [[Secret]]',
+				links: new Map([['Secret', null]])
+			}
+		]
+	])
+};
+
+afterEach(() => {
+	vi.restoreAllMocks();
+});
+
+describe('notes render in a worker', () => {
+	it('give the same HTML as the renderer itself', async () => {
+		const note = [
+			'# Plan',
+			'> [!tip]- Fold',
+			'> body $x^2$ and ==mark==',
+			'',
+			'See [[Menu#Dishes]], [[Secret]] and #tag^[inline]',
+			'',
+			'![[Menu]]',
+			'',
+			'<details><summary>More</summary>',
+			'',
+			'```js\nconst a = 1;\n```',
+			'',
+			'</details>'
+		].join('\n');
+		const page = { title: 'Plan', missingLabel: 'No note' };
+		const html = await renderInWorker(note, { ...page, context, locale: 'pt-pt', logId: 'test' });
+		expect(html).toBe(
+			renderNote(note, { ...contextOptions(context), ...page, words: rendererWords('pt-pt') })
+		);
+		expect(html).toContain('class="note-embed"');
+		expect(html).toContain('Notas de rodapé');
+	});
+
+	it('show a note that runs out of time as plain text, without holding up the server', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		// Start a worker first, so the time measured is the render's.
+		await renderInWorker('warm', { logId: 'warm' });
+		let ticks = 0;
+		const timer = setInterval(() => ticks++, 50);
+		const start = performance.now();
+		const html = await renderInWorker(hostile, {
+			locale: 'en',
+			logId: noteLogId('Shared/Hostile.md')
+		});
+		const elapsed = performance.now() - start;
+		clearInterval(timer);
+		expect(html).toBe(plainNoteHtml(hostile, 'en'));
+		expect(html).toContain('This note could not be formatted, so it shows as plain text.');
+		expect(elapsed).toBeGreaterThanOrEqual(RENDER_TIME_LIMIT_MS - 50);
+		expect(elapsed).toBeLessThan(RENDER_TIME_LIMIT_MS + 3000);
+		// The event loop kept running while the worker rendered.
+		expect(ticks).toBeGreaterThan(RENDER_TIME_LIMIT_MS / 50 / 2);
+		expect(warn).toHaveBeenCalledTimes(1);
+		expect(warn).toHaveBeenCalledWith(
+			{ note: noteLogId('Shared/Hostile.md'), reason: 'RenderTimeout' },
+			'note shown as plain text'
+		);
+		expect(JSON.stringify(warn.mock.calls)).not.toContain('Hostile');
+		// The worker that ran out of time was replaced: the next note renders.
+		expect(await renderInWorker('**next**', { logId: 'next' })).toBe(
+			'<p><strong>next</strong></p>'
+		);
+	});
+
+	it('show a note whose render throws as plain text, in the reader language', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		// Quotes nested 20 000 deep overflow the call stack of the renderer's tree walks.
+		const deep = `${'>'.repeat(20_000)} <b>&`;
+		const html = await renderInWorker(deep, { locale: 'pt-pt', logId: 'deep' });
+		expect(html).toBe(plainNoteHtml(deep, 'pt-pt'));
+		expect(html).toContain(
+			'<p class="note-render-fallback" role="note">Não foi possível formatar esta nota, por isso aparece como texto simples.</p>'
+		);
+		expect(html).toContain('&#60;b&#62;&#38;</div>');
+		expect(warn).toHaveBeenCalledWith(
+			{ note: 'deep', reason: 'RenderFailed' },
+			'note shown as plain text'
+		);
+	});
+
+	it('share one time limit between the steps of a page', async () => {
+		const budget = new RenderBudget(RENDER_TIME_LIMIT_MS);
+		await expect(
+			budget.run({ kind: 'targets', notes: [{ path: 'x.md', content: hostile }] })
+		).rejects.toBeInstanceOf(RenderTimeout);
+		await expect(
+			budget.run({ kind: 'targets', notes: [{ path: 'x.md', content: 'a' }] })
+		).rejects.toBeInstanceOf(RenderTimeout);
+	});
+});
+
+describe('the render pool', () => {
+	it('keeps rendering on its other worker while one runs out of time', async () => {
+		const pool = new RenderPool({
+			size: 2,
+			resourceLimits: { maxOldGenerationSizeMb: 256 },
+			maxWaitMs: 10_000
+		});
+		try {
+			const job = {
+				kind: 'render' as const,
+				content: hostile,
+				context: { notes: new Map() },
+				words: { words: rendererWords('en') }
+			};
+			let slowDone = false;
+			const slow = pool.run(job, 3000).finally(() => (slowDone = true));
+			const quick = await pool.run(
+				{ kind: 'targets', notes: [{ path: 'c.md', content: '[[Other]] ![[Box]]' }] },
+				3000
+			);
+			// The other worker answered while the first one was still busy.
+			expect(slowDone).toBe(false);
+			expect(quick.result).toEqual([{ links: ['Other', 'Box'], embeds: ['Box'] }]);
+			await expect(slow).rejects.toBeInstanceOf(RenderTimeout);
+		} finally {
+			await pool.close();
+		}
+	});
+
+	it('fails a job whose worker cannot start, and the jobs waiting with it', async () => {
+		const pool = new RenderPool({
+			size: 1,
+			resourceLimits: {},
+			maxWaitMs: 10_000,
+			file: new URL('./no-such-worker.ts', import.meta.url)
+		});
+		try {
+			await expect(pool.run({ kind: 'targets', notes: [] }, 1000)).rejects.toBeInstanceOf(
+				RenderFailed
+			);
+		} finally {
+			await pool.close();
+		}
+	});
+});

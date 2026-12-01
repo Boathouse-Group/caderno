@@ -439,6 +439,17 @@
 		font-size: 0.875em;
 	}
 
+	/* A note the renderer could not format: a line that says so, then its text as written. */
+	& :where(.note-render-fallback) {
+		font-size: 0.875em;
+		color: var(--color-ink-muted);
+	}
+
+	& :where(.note-plain) {
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
+	}
+
 	/* A query or Bases block: what it asks, under a line that says its results are not shown. */
 	& :where(.query-block) {
 		margin-block: 1.25em;

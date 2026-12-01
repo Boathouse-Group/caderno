@@ -4,8 +4,8 @@ import { createUser } from '../../../../tests/helpers/users';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
-import { MAX_EMBED_CHARS, renderNote } from '#lib/markdown/render.ts';
-import { noteRenderContext } from './note-html';
+import { MAX_EMBED_CHARS } from '#lib/markdown/render.ts';
+import { noteReaderHtml } from './note-html';
 import { siteScope, type Scope } from './scope';
 import * as service from './service';
 import * as ws from './workspace';
@@ -16,8 +16,7 @@ let friend: string;
 /** The note as the reader page renders it for this scope. */
 async function shown(scope: Scope, path: string): Promise<string> {
 	const note = await ws.readNote(scope, path);
-	const context = await noteRenderContext(scope, note.path, note.content);
-	return renderNote(note.content, { ...context.options, missingLabel: 'No note' });
+	return (await noteReaderHtml(scope, note, [], { missingLabel: 'No note' })).html;
 }
 
 beforeEach(async () => {

@@ -1,5 +1,5 @@
 import { error, redirect } from '@sveltejs/kit';
-import { renderNote } from '#lib/markdown/render.ts';
+import { noteLogId, renderInWorker } from '#lib/server/render/note-render.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { appPaths } from '#lib/paths.ts';
@@ -22,7 +22,7 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies, depen
 	return {
 		name: skill.name,
 		description: skill.description,
-		html: renderNote(skill.body, { resolveLink: () => null }),
+		html: await renderInWorker(skill.body, { logId: noteLogId(`skill:${skill.name}`) }),
 		/** The person's copy, which the assistants get instead of this text. */
 		copyPath: copy?.path ?? null,
 		/** Set by "Back to the default" on the copy, which brings the person here. */

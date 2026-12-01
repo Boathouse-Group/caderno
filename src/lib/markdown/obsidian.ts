@@ -3,6 +3,7 @@ import type {
 	Link,
 	ListItem,
 	Nodes,
+	Parent,
 	PhrasingContent,
 	Root,
 	RootContent
@@ -12,13 +13,13 @@ import { SKIP, visit } from 'unist-util-visit';
 import { toString } from 'mdast-util-to-string';
 import { slug } from 'github-slugger';
 import type {} from 'remark-highlight-mark';
-import { inlineFootnote } from 'micromark-extension-inline-footnote';
 import { inlineFootnoteFromMarkdown } from 'mdast-util-inline-footnote';
 import { mathFromMarkdown } from 'mdast-util-math';
 import { INLINE_TAG } from './extract.ts';
 import { allowHtml } from './html-allowlist.ts';
+import { inlineFootnote } from './inline-footnote.ts';
 import { obsidianMath } from './math-text.ts';
-import { noteElement } from './note-node.ts';
+import { noteElement, replaceChild } from './note-node.ts';
 
 /**
  * Obsidian's syntax in the reader (decision 0131): highlights, inline footnotes, math and
@@ -30,9 +31,13 @@ import { noteElement } from './note-node.ts';
 /** The id every element of a note gets in front of its own, from the sanitiser's clobber rule. */
 export const ID_PREFIX = 'user-content-';
 
-/** A wikilink as the reader shows it: `[[target#heading|alias]]`, `![[…]]` for an embed. */
-const WIKILINK = /(!?)\[\[([^\]|#\n]*)(?:#([^\]|\n]*))?(?:\|([^\]\n]*))?\]\]/g;
-const EMBED = /!\[\[([^\]|#\n]*)(?:#([^\]|\n]*))?(?:\|([^\]\n]*))?\]\]/g;
+/**
+ * A wikilink as the reader shows it: `[[target#heading|alias]]`, `![[…]]` for an embed. No part
+ * holds `[`, as in Obsidian, so a `[[` left open stops at the next one instead of running to
+ * the end of the line from each of them.
+ */
+const WIKILINK = /(!?)\[\[([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
+const EMBED = /!\[\[([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
 /** A file other than a note (`image.png`): its embed is out of scope and stays as it was. */
 const FILE = /\.(?!md$)[A-Za-z0-9]{1,5}$/i;
 const CALLOUT = /^\[!([\w-]+)\]([+-]?)[ \t]*/;
@@ -185,11 +190,14 @@ export function withoutComments(tree: Root, source: string): string | null {
 			literal.push([start, end]);
 		}
 	});
+	// The marks come in order of position: the literal nodes are walked once, in step.
+	literal.sort((a, b) => a[0] - b[0]);
+	let next = 0;
 	const marks: number[] = [];
 	for (let at = source.indexOf('%%'); at !== -1; at = source.indexOf('%%', at)) {
-		const inside = literal.find(([start, end]) => at >= start && at < end);
-		if (inside) {
-			at = inside[1];
+		while (next < literal.length && literal[next][1] <= at) next++;
+		if (next < literal.length && literal[next][0] <= at) {
+			at = literal[next][1];
 			continue;
 		}
 		marks.push(at);
@@ -316,7 +324,7 @@ function inlineFootnotes(tree: Root): void {
 		});
 		parent.children[index] = { type: 'footnoteReference', identifier, label: identifier };
 	});
-	tree.children.push(...definitions);
+	for (const definition of definitions) tree.children.push(definition);
 }
 
 interface BlockData {
@@ -337,6 +345,10 @@ function setBlockId(node: Nodes, id: string): void {
  * own after a block (a list, a quote, a table) it names that block.
  */
 function blockIds(tree: Root): void {
+	/** The paragraphs left empty, taken out of their parents once the walk is over. */
+	const emptied = new Map<Parent, Set<Nodes>>();
+	/** For each of them, the block before it that is not one of them. */
+	const before = new Map<Nodes, Nodes | undefined>();
 	visit(tree, 'paragraph', (node, index, parent) => {
 		if (!parent || index === undefined) return;
 		const last = node.children.at(-1);
@@ -346,14 +358,20 @@ function blockIds(tree: Root): void {
 		last.value = last.value.slice(0, match.index).trimEnd();
 		if (!last.value) node.children.pop();
 		if (!hasWords(node.children)) {
-			const previous = parent.children[index - 1];
-			parent.children.splice(index, 1);
-			if (previous) setBlockId(previous, match[1]);
-			return [SKIP, index];
+			const gone = emptied.get(parent) ?? new Set();
+			emptied.set(parent, gone.add(node));
+			const previous: Nodes | undefined = parent.children[index - 1];
+			const owner = previous && before.has(previous) ? before.get(previous) : previous;
+			before.set(node, owner);
+			if (owner) setBlockId(owner, match[1]);
+			return SKIP;
 		}
 		const owner = parent.type === 'listItem' && parent.children[0] === node ? parent : node;
 		setBlockId(owner, match[1]);
 	});
+	for (const [parent, gone] of emptied) {
+		parent.children = parent.children.filter((child) => !gone.has(child));
+	}
 }
 
 /** ` ```query ` and ` ```base ` blocks: their text, under a line that says what is missing. */
@@ -434,13 +452,42 @@ function tagChip(tag: string): PhrasingContent {
 	};
 }
 
+/**
+ * Runs `split` on every text node of the tree outside embedded notes (and, without `inLinks`,
+ * outside the words of a link), and puts what it returns in the node's place. Each parent's
+ * children are rebuilt in one pass, and the nodes `split` makes are not walked again.
+ */
+function splitTexts(
+	tree: Root,
+	split: (value: string) => PhrasingContent[] | null,
+	inLinks = false
+): void {
+	const made = new Set<Nodes>();
+	visit(tree, (node: Nodes) => {
+		if (isEmbedBox(node) || made.has(node)) return SKIP;
+		if (!('children' in node)) return;
+		if (!inLinks && (node.type === 'link' || node.type === 'linkReference')) return;
+		let changed = false;
+		const children: Nodes[] = [];
+		for (const child of node.children as Nodes[]) {
+			const parts = child.type === 'text' ? split(child.value) : null;
+			if (!parts) {
+				children.push(child);
+				continue;
+			}
+			changed = true;
+			for (const part of parts) {
+				if (part.type !== 'text') made.add(part);
+				children.push(part);
+			}
+		}
+		if (changed) node.children = children as never;
+	});
+}
+
 /** Wikilinks and inline tags in the words of the note. */
 function linksAndTags(tree: Root, options: ObsidianOptions): void {
-	visit(tree, (node: Nodes, index, parent) => {
-		if (isEmbedBox(node)) return SKIP;
-		if (node.type !== 'text' || !parent || index === undefined) return;
-		if (parent.type === 'link' || parent.type === 'linkReference') return;
-		const value = node.value;
+	splitTexts(tree, (value) => {
 		const found: { start: number; end: number; nodes: PhrasingContent[] }[] = [];
 		for (const match of value.matchAll(WIKILINK)) {
 			const nodes = wikilinkNodes(match, options);
@@ -456,23 +503,44 @@ function linksAndTags(tree: Root, options: ObsidianOptions): void {
 			if (next < linked && found[next].start < end) continue;
 			found.push({ start, end, nodes: [tagChip(match[1])] });
 		}
-		if (found.length === 0) return;
+		if (found.length === 0) return null;
 		found.sort((a, b) => a.start - b.start);
 		const parts: PhrasingContent[] = [];
 		let last = 0;
 		for (const f of found) {
 			if (f.start > last) parts.push({ type: 'text', value: value.slice(last, f.start) });
-			parts.push(...f.nodes);
+			for (const node of f.nodes) parts.push(node);
 			last = f.end;
 		}
 		if (last < value.length) parts.push({ type: 'text', value: value.slice(last) });
-		// Not `splice(index, 1, ...parts)`: tens of thousands of parts overflow the call stack.
-		const after = parent.children.splice(index + 1);
-		parent.children[index] = parts[0];
-		for (const part of parts.slice(1)) parent.children.push(part as never);
-		for (const child of after) parent.children.push(child as never);
-		return [SKIP, index + parts.length];
+		return parts;
 	});
+}
+
+/**
+ * A line ending inside a paragraph is a line break, as in Obsidian with "strict line breaks"
+ * off (what remark-breaks does, without its `splice(…, ...nodes)`, which overflows the call
+ * stack on a paragraph of many short lines).
+ */
+export function remarkLineBreaks() {
+	return (tree: Root) =>
+		splitTexts(
+			tree,
+			(value) => {
+				if (!value.includes('\n') && !value.includes('\r')) return null;
+				const parts: PhrasingContent[] = [];
+				let last = 0;
+				for (const match of value.matchAll(/\r?\n|\r/g)) {
+					if (match.index > last)
+						parts.push({ type: 'text', value: value.slice(last, match.index) });
+					parts.push({ type: 'break' });
+					last = match.index + match[0].length;
+				}
+				if (last < value.length) parts.push({ type: 'text', value: value.slice(last) });
+				return parts;
+			},
+			true
+		);
 }
 
 /**
@@ -543,7 +611,8 @@ function section(tree: Root, heading: string | undefined): RootContent[] | null 
 		end++;
 	}
 	const shown = tree.children.slice(start, end);
-	return [...shown, ...notes.filter((n) => !shown.includes(n))];
+	const inShown = new Set(shown);
+	return [...shown, ...notes.filter((n) => !inShown.has(n))];
 }
 
 /**
@@ -559,9 +628,10 @@ function embeds(tree: Root, options: ObsidianOptions): void {
 		let changed = false;
 		const flush = () => {
 			const first = run[0];
-			if (first?.type === 'text') first.value = first.value.replace(/^\s+/, '');
+			// `trimEnd`, not `/\s+$/`, which tries every space of a long run from each of them.
+			if (first?.type === 'text') first.value = first.value.trimStart();
 			const last = run.at(-1);
-			if (last?.type === 'text') last.value = last.value.replace(/\s+$/, '');
+			if (last?.type === 'text') last.value = last.value.trimEnd();
 			if (hasWords(run)) out.push({ type: 'paragraph', children: run });
 			run = [];
 		};
@@ -601,7 +671,7 @@ function embeds(tree: Root, options: ObsidianOptions): void {
 		}
 		if (!changed) return;
 		flush();
-		parent.children.splice(index, 1, ...out);
+		replaceChild(parent, index, out);
 		return [SKIP, index + out.length];
 	});
 }

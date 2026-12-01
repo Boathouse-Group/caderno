@@ -2,7 +2,6 @@ import { unified, type Plugin } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkGfm from 'remark-gfm';
 import remarkFrontmatter from 'remark-frontmatter';
-import remarkBreaks from 'remark-breaks';
 import { remarkHighlightMark } from 'remark-highlight-mark';
 import remarkRehype from 'remark-rehype';
 import rehypeKatex from 'rehype-katex';
@@ -12,15 +11,15 @@ import rehypeStringify from 'rehype-stringify';
 import { refractor } from 'refractor/all';
 import { SKIP, visit } from 'unist-util-visit';
 import { toString } from 'mdast-util-to-string';
-import type { PhrasingContent, Root } from 'mdast';
+import type { Image, ImageReference, Nodes, PhrasingContent, Root } from 'mdast';
 import type { Element, ElementContent, Root as HastRoot } from 'hast';
-import { m } from '#lib/paraglide/messages.js';
-import type { Locale } from '#lib/paraglide/runtime.js';
 import { WIKILINK } from './extract.ts';
+import { replaceChild } from './note-node.ts';
 import {
 	CALLOUT_KINDS,
 	HEADING_ID_PREFIX,
 	ID_PREFIX,
+	remarkLineBreaks,
 	remarkObsidian,
 	remarkObsidianComments,
 	remarkObsidianSyntax,
@@ -49,6 +48,40 @@ export const MAX_EMBED_DEPTH = 3;
 export const MAX_EMBEDS = 30;
 export const MAX_EMBED_CHARS = 256 * 1024;
 
+/**
+ * The words the renderer writes, in the reader's language (`rendererWords` in `words.ts`).
+ * They come in as plain text, so that the renderer imports no translations and runs as it is
+ * in the render worker (decision 0135). `{host}` and `{n}` mark where a value goes.
+ */
+export interface RendererWords {
+	/** An image's placeholder. */
+	imageHidden: string;
+	/** The link that opens a blocked image, with `{host}`. */
+	imageOpen: string;
+	/** Read out after that link's words. */
+	newTab: string;
+	/** The line over a query or Bases block. */
+	queryHidden: string;
+	/** The heading over the footnotes, for screen readers. */
+	footnotes: string;
+	/** A footnote's back link, with `{n}`. */
+	footnoteBack: string;
+}
+
+const NO_WORDS: RendererWords = {
+	imageHidden: '',
+	imageOpen: '',
+	newTab: '',
+	queryHidden: '',
+	footnotes: '',
+	footnoteBack: ''
+};
+
+/** `template` with `value` where `{name}` stands. */
+function fill(template: string, name: string, value: string): string {
+	return template.split(`{${name}}`).join(value);
+}
+
 export interface RenderOptions {
 	/**
 	 * `note` (the default): the notebook's content, with Obsidian's syntax (decision 0131) and
@@ -60,10 +93,10 @@ export interface RenderOptions {
 	path?: string;
 	/** The note an embed names, or null when the reader can open none. Without it, embeds are missing links. */
 	embed?: (target: string) => EmbeddedNote | null;
-	/** The words over a query or Bases block; by default in the language of the request. */
+	/** The renderer's own words, in the reader's language. */
+	words: RendererWords;
+	/** The words over a query or Bases block, instead of `words.queryHidden`. */
 	queryLabel?: string;
-	/** The language of the footnotes' words; by default the language of the request. */
-	locale?: Locale;
 	/**
 	 * Returns the href of the note a wikilink target points to, or null when the reader can open
 	 * no such note (missing or hidden from them, never told apart).
@@ -248,10 +281,13 @@ function imageLink(url: string | undefined, options: RenderOptions): PhrasingCon
 		type: 'link',
 		url: parsed.href,
 		children: [
-			{ type: 'text', value: options.imageLinkLabel?.(host) ?? m.notes_image_open({ host }) },
+			{
+				type: 'text',
+				value: options.imageLinkLabel?.(host) ?? fill(options.words.imageOpen, 'host', host)
+			},
 			{
 				type: 'emphasis',
-				children: [{ type: 'text', value: ` ${options.newTabLabel ?? m.notes_new_tab()}` }],
+				children: [{ type: 'text', value: ` ${options.newTabLabel ?? options.words.newTab}` }],
 				data: { hName: 'span', hProperties: { className: ['sr-only'] } }
 			}
 		],
@@ -264,6 +300,10 @@ function imageLink(url: string | undefined, options: RenderOptions): PhrasingCon
 			}
 		}
 	};
+}
+
+function isImage(node: Nodes): node is Image | ImageReference {
+	return node.type === 'image' || node.type === 'imageReference';
 }
 
 /**
@@ -283,14 +323,12 @@ const remarkNoteSyntax: Plugin<[RenderOptions], Root> = (options) => (tree) => {
 	}
 
 	if (options.images !== 'keep') {
-		const label = options.imageLabel ?? m.notes_image_hidden();
+		const label = options.imageLabel ?? options.words.imageHidden;
 		const definitions = new Map<string, string>();
 		visit(tree, 'definition', (node) => {
 			definitions.set(node.identifier.toLowerCase(), node.url);
 		});
-		visit(tree, (node, index, parent) => {
-			if ((node.type !== 'image' && node.type !== 'imageReference') || !parent) return;
-			if (index === undefined) return;
+		const hide = (node: Image | ImageReference): PhrasingContent[] => {
 			const alt = (node.alt ?? '').trim();
 			const placeholder: PhrasingContent = {
 				type: 'emphasis',
@@ -302,11 +340,17 @@ const remarkNoteSyntax: Plugin<[RenderOptions], Root> = (options) => (tree) => {
 			};
 			const url = node.type === 'image' ? node.url : definitions.get(node.identifier.toLowerCase());
 			const link = imageLink(url, options);
-			const replacement = link
-				? [placeholder, { type: 'text' as const, value: ' ' }, link]
-				: [placeholder];
-			parent.children.splice(index, 1, ...replacement);
-			return [SKIP, index + replacement.length];
+			return link ? [placeholder, { type: 'text', value: ' ' }, link] : [placeholder];
+		};
+		// Each parent's children are rebuilt once, however many images it holds.
+		visit(tree, (node) => {
+			if (!('children' in node) || !node.children.some(isImage)) return;
+			const children: Nodes[] = [];
+			for (const child of node.children as Nodes[]) {
+				if (!isImage(child)) children.push(child);
+				else for (const part of hide(child)) children.push(part);
+			}
+			node.children = children as never;
 		});
 	}
 
@@ -352,7 +396,7 @@ const remarkNoteSyntax: Plugin<[RenderOptions], Root> = (options) => (tree) => {
 		}
 		if (parts.length === 0) return;
 		if (last < value.length) parts.push({ type: 'text', value: value.slice(last) });
-		parent.children.splice(index, 1, ...parts);
+		replaceChild(parent, index, parts);
 		return [SKIP, index + parts.length];
 	});
 };
@@ -429,19 +473,15 @@ const rehypeFragmentLinks: Plugin<[{ footnotesOnly?: boolean }?], HastRoot> =
 	};
 
 /**
- * The words of the footnotes, in the reader's language (or `locale`): the heading over them,
- * read by screen readers only, and the label of each back link (`1`, or `1-2` for the second
- * reference to the same footnote, as remark-rehype numbers them).
+ * The words of the footnotes: the heading over them, read by screen readers only, and the
+ * label of each back link (`1`, or `1-2` for the second reference to the same footnote, as
+ * remark-rehype numbers them).
  */
-function footnoteLabels(locale: Locale | undefined) {
-	const options = locale ? { locale } : undefined;
+function footnoteLabels(words: RendererWords) {
 	return {
-		footnoteLabel: m.notes_footnotes({}, options),
+		footnoteLabel: words.footnotes,
 		footnoteBackLabel: (reference: number, rereference: number) =>
-			m.notes_footnote_back(
-				{ n: `${reference + 1}${rereference > 1 ? `-${rereference}` : ''}` },
-				options
-			)
+			fill(words.footnoteBack, 'n', `${reference + 1}${rereference > 1 ? `-${rereference}` : ''}`)
 	};
 }
 
@@ -483,7 +523,7 @@ function obsidianOptions(options: RenderOptions, state: EmbedState): ObsidianOpt
 		resolveLink: options.resolveLink,
 		path: options.path,
 		missingLabel: options.missingLabel,
-		queryLabel: options.queryLabel ?? m.notes_query_hidden(),
+		queryLabel: options.queryLabel ?? options.words.queryHidden,
 		embed: (target): Embedded | null => {
 			const note = options.embed?.(target) ?? null;
 			if (!note) return null;
@@ -551,7 +591,7 @@ function remarkNote(options: RenderOptions, state: EmbedState) {
 		.use(remarkObsidianComments)
 		.use(remarkNoteSyntax, options)
 		.use(remarkObsidian, obsidianOptions(options, state))
-		.use(remarkBreaks);
+		.use(remarkLineBreaks);
 }
 
 function noteTree(content: string, options: RenderOptions, state: EmbedState): Root {
@@ -575,7 +615,7 @@ export function renderNote(content: string, options: RenderOptions): string {
 			.use(remarkFrontmatter, ['yaml'])
 			.use(remarkNoteSyntax, options)
 			// Ids get their prefix once, from the sanitiser (issue #62).
-			.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.locale) })
+			.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.words) })
 			.use(rehypeSanitize, schema)
 			.use(rehypeFragmentLinks, { footnotesOnly: true })
 			.use(rehypeTaskLabels)
@@ -586,7 +626,7 @@ export function renderNote(content: string, options: RenderOptions): string {
 	}
 	const file = remarkNote(options, firstState(options.path))
 		// Ids get their prefix once, from the sanitiser (issue #62).
-		.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.locale) })
+		.use(remarkRehype, { clobberPrefix: '', ...footnoteLabels(options.words) })
 		.use(rehypeKatex, { output: 'mathml', strict: 'ignore' })
 		.use(rehypeSlug, { prefix: HEADING_ID_PREFIX })
 		.use(rehypeSanitize, noteSchema)
@@ -613,6 +653,8 @@ export function noteLinkTargets(
 		content,
 		{
 			path,
+			// The words do not change which targets a note names.
+			words: NO_WORDS,
 			resolveLink: (target) => {
 				links.add(target);
 				return null;

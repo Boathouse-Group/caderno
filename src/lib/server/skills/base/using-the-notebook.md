@@ -26,6 +26,7 @@ The person shares this markdown notebook with you. They read and edit the same n
 - Prefer `edit_note` over `write_note`. Append to a section instead of rewriting the note.
 - Always pass `expected_version` from your last read. If the call fails with `conflict`, read again and redo the change: the person may have edited it meanwhile.
 - Keep the index note of the folder up to date when you add an important note.
+- Format notes with what the reader shows: callouts, embeds, footnotes, highlights and the rest are in the Formatting section of the `note-conventions` skill.
 - Never try to work around `read_only`: the person protected that note or folder on purpose.
 
 ## Skills

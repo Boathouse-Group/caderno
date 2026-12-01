@@ -32,6 +32,17 @@ export function noteElement(
 	return { type: 'noteElement', data: { hName, hProperties }, children };
 }
 
+/**
+ * Puts `nodes` in the place of the child at `index`: `splice(index, 1, ...nodes)` without the
+ * spread, which overflows the call stack with tens of thousands of nodes.
+ */
+export function replaceChild(parent: Parent, index: number, nodes: RootContent[]): void {
+	const after = parent.children.splice(index);
+	after.shift();
+	for (const node of nodes) parent.children.push(node);
+	for (const node of after) parent.children.push(node);
+}
+
 /** Elements we build that hold blocks. */
 const BLOCK_ELEMENTS = new Set(['details', 'div']);
 

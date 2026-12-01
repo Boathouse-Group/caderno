@@ -1,20 +1,22 @@
 import { noteHref } from '#lib/notes/href.ts';
+import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH } from '#lib/markdown/render.ts';
+import type { LinkTarget, NoteContext, ReadNote, RenderWords } from '#lib/markdown/render-data.ts';
 import {
-	MAX_EMBED_CHARS,
-	MAX_EMBED_DEPTH,
-	noteLinkTargets,
-	type EmbeddedNote,
-	type RenderOptions
-} from '#lib/markdown/render.ts';
+	logPlainNote,
+	plainNoteHtml,
+	RenderBudget,
+	renderInWorker
+} from '#lib/server/render/note-render.ts';
+import { isRenderError } from '#lib/server/render/pool.ts';
+import { getLocale } from '#lib/paraglide/runtime.js';
 import { NoteError, type Scope } from './scope';
 import { readNote, resolveLinks } from './workspace';
 
 /** Notes one page reads for its embeds, the note itself aside. */
 export const MAX_EMBEDDED_NOTES = 20;
 
-interface Read {
-	content: string;
-	links: Map<string, string | null>;
+function targetOf(path: string | null): LinkTarget | null {
+	return path ? { path, href: noteHref(path) } : null;
 }
 
 /**
@@ -26,74 +28,103 @@ interface Read {
  * is embedded, and their text adds up to `MAX_EMBED_CHARS` at most; past that, and for a loop,
  * an embed is a link.
  *
+ * The targets of each note come from the render worker (decision 0135), one call per level of
+ * embeds: the notes a level embeds are read in the order the level names them.
+ *
  * `targets` are resolved too, so the caller gets them in the same map (`resolved`).
  */
 export async function noteRenderContext(
 	scope: Scope,
 	path: string,
 	content: string,
-	targets: string[] = []
-): Promise<{
-	resolved: Map<string, string | null>;
-	options: Pick<RenderOptions, 'path' | 'resolveLink' | 'embed'>;
-}> {
-	const read = new Map<string, Read | null>();
+	targets: string[],
+	budget: RenderBudget
+): Promise<{ resolved: Map<string, string | null>; context: NoteContext }> {
+	const notes = new Map<string, ReadNote | null>();
+	let resolved = new Map<string, string | null>();
 	/** Notes read but left out for the text budget: they stay links, and are not read again. */
 	const overBudget = new Set<string>();
 	let chars = 0;
 
-	async function load(notePath: string, text: string, depth: number, extra: string[] = []) {
-		const refs = noteLinkTargets(text, notePath);
-		const links = await resolveLinks(scope, notePath, [
-			...new Set([...extra, ...refs.links, ...refs.embeds])
-		]);
-		read.set(notePath, { content: text, links });
-		if (depth >= MAX_EMBED_DEPTH) return;
-		for (const target of refs.embeds) {
-			const embedded = links.get(target);
-			if (!embedded || read.has(embedded) || overBudget.has(embedded)) continue;
-			if (read.size > MAX_EMBEDDED_NOTES) continue;
-			read.set(embedded, null);
-			try {
-				const note = await readNote(scope, embedded);
-				if (chars + note.content.length > MAX_EMBED_CHARS) {
-					read.delete(embedded);
-					overBudget.add(embedded);
-					continue;
+	let level = [{ path, content }];
+	for (let depth = 0; level.length > 0; depth++) {
+		const refs = await budget.run({ kind: 'targets', notes: level });
+		const next: { path: string; content: string }[] = [];
+		const embedded: { from: Map<string, string | null>; targets: string[] }[] = [];
+		for (const [i, note] of level.entries()) {
+			const extra = depth === 0 ? targets : [];
+			const links = await resolveLinks(scope, note.path, [
+				...new Set([...extra, ...refs[i].links, ...refs[i].embeds])
+			]);
+			if (depth === 0) resolved = links;
+			notes.set(note.path, {
+				content: note.content,
+				links: new Map([...links].map(([target, found]) => [target, targetOf(found)]))
+			});
+			embedded.push({ from: links, targets: refs[i].embeds });
+		}
+		if (depth >= MAX_EMBED_DEPTH) break;
+		for (const { from, targets: embeds } of embedded) {
+			for (const target of embeds) {
+				const found = from.get(target);
+				if (!found || notes.has(found) || overBudget.has(found)) continue;
+				if (notes.size > MAX_EMBEDDED_NOTES) continue;
+				// Gone (null) until it is read.
+				notes.set(found, null);
+				try {
+					const note = await readNote(scope, found);
+					if (chars + note.content.length > MAX_EMBED_CHARS) {
+						notes.delete(found);
+						overBudget.add(found);
+						continue;
+					}
+					chars += note.content.length;
+					next.push({ path: found, content: note.content });
+				} catch (err) {
+					if (!(err instanceof NoteError)) throw err;
 				}
-				chars += note.content.length;
-				await load(embedded, note.content, depth + 1);
-			} catch (err) {
-				if (!(err instanceof NoteError)) throw err;
 			}
 		}
+		level = next;
 	}
+	return { resolved, context: { path, notes } };
+}
 
-	function optionsFor(notePath: string) {
-		const links = read.get(notePath)?.links;
-		const resolveLink = (target: string) => {
-			const found = links?.get(target);
-			return found ? noteHref(found) : null;
+/**
+ * The HTML of a note page for this reader, rendered in the render worker within the page's
+ * time limit (decision 0135), and where the note's `targets` go. A note that runs out of time
+ * or fails to render shows as plain text; its `targets` are then resolved without it.
+ */
+export async function noteReaderHtml(
+	scope: Scope,
+	note: { id: string; path: string; content: string },
+	targets: string[],
+	words: Omit<RenderWords, 'words'>
+): Promise<{ html: string; resolved: Map<string, string | null> }> {
+	const budget = new RenderBudget();
+	let context: NoteContext;
+	let resolved: Map<string, string | null>;
+	try {
+		({ context, resolved } = await noteRenderContext(
+			scope,
+			note.path,
+			note.content,
+			targets,
+			budget
+		));
+	} catch (err) {
+		if (!isRenderError(err)) throw err;
+		logPlainNote(err, note.id);
+		return {
+			html: plainNoteHtml(note.content, getLocale()),
+			resolved: await resolveLinks(scope, note.path, [...new Set(targets)])
 		};
-		const embed = (target: string): EmbeddedNote | null => {
-			const found = links?.get(target);
-			if (!found) return null;
-			const note = read.get(found);
-			// Resolved but not read: past the limits (a link), or gone since (missing).
-			if (note === null) return null;
-			return {
-				path: found,
-				href: noteHref(found),
-				content: note?.content,
-				...(note ? optionsFor(found) : { resolveLink: () => null })
-			};
-		};
-		return { path: notePath, resolveLink, embed };
 	}
-
-	await load(path, content, 0, targets);
-	return {
-		resolved: read.get(path)?.links ?? new Map<string, string | null>(),
-		options: optionsFor(path)
-	};
+	const html = await renderInWorker(note.content, {
+		...words,
+		context,
+		logId: note.id,
+		budget
+	});
+	return { html, resolved };
 }

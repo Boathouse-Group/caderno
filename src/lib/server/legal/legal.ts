@@ -1,6 +1,7 @@
 import { SUPPORT_EMAIL } from '$app/env/private';
 import { analyzeNote } from '#lib/markdown/extract.ts';
 import { renderNote } from '#lib/markdown/render.ts';
+import { rendererWords } from '#lib/markdown/words.ts';
 import { plansEnabled } from '#lib/server/plans/plans.ts';
 
 const files = import.meta.glob<string>('../../content/*/*/*.md', {
@@ -69,7 +70,7 @@ export function legalPage(
 			flavour: 'document',
 			resolveLink: () => null,
 			title,
-			locale: textLocale
+			words: rendererWords(textLocale)
 		})
 	};
 }

@@ -22,6 +22,7 @@ describe('the build output check', () => {
 		build = mkdtempSync(path.join(tmpdir(), 'check-build-'));
 		write('client/_app/immutable/entry/app.js', 'console.log(1);');
 		write('server/index.js', 'export {};');
+		write('server/render-worker.js', 'export {};');
 	});
 
 	afterEach(() => rmSync(build, { recursive: true, force: true }));
@@ -65,6 +66,15 @@ describe('the build output check', () => {
 		expect(checkBuild(build).sort()).toEqual([
 			`client${path.sep}_app${path.sep}immutable${path.sep}chunks${path.sep}a.js: it holds a PostHog project key`,
 			`server${path.sep}chunks${path.sep}env.js: it holds a PostHog project key`
+		]);
+	});
+
+	it('finds the render worker missing, or started from its source file', () => {
+		rmSync(path.join(build, 'server/render-worker.js'));
+		write('server/chunks/pool.js', 'new Worker(new URL("./render-worker.ts", import.meta.url));');
+		expect(checkBuild(build).sort()).toEqual([
+			`server${path.sep}chunks${path.sep}pool.js: it starts the render worker from its source file`,
+			`server${path.sep}render-worker.js: the render worker is missing from the build output`
 		]);
 	});
 

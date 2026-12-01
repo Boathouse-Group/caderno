@@ -2050,6 +2050,7 @@
 	"notes_query_hidden": "The results of this query are not shown here.",
 	"notes_footnotes": "Footnotes",
 	"notes_footnote_back": "Back to reference {n}",
+	"notes_render_fallback": "This note could not be formatted, so it shows as plain text.",
 	"data_import_too_large_notes": [
 		{
 			"declarations": ["input count", "input kb", "local countPlural = count: plural"],
