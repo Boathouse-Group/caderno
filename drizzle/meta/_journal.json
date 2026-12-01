@@ -169,6 +169,13 @@
       "when": 1796105963928,
       "tag": "0023_search_text",
       "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1796119555217,
+      "tag": "0024_note_meta_pending",
+      "breakpoints": true
     }
   ]
 }

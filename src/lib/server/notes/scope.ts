@@ -35,6 +35,14 @@ export interface Scope {
 	agent: boolean;
 }
 
+/**
+ * The person a scope acts for, as the worker pool counts them (decision 0138): the person who
+ * acts in a shared folder or a team space, or the owner. A connection is its person.
+ */
+export function personOf(scope: Scope): string {
+	return scope.actorId ?? scope.userId;
+}
+
 export function siteScope(userId: string): Scope {
 	return { userId, connectionId: null, canWrite: true, folderPaths: null, agent: false };
 }

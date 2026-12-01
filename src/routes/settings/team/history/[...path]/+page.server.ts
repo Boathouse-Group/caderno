@@ -1,8 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
-import { analyzeNote } from '#lib/markdown/extract.ts';
-import { noteLogId, renderInWorker } from '#lib/server/render/note-render.ts';
+import { versionPage } from '#lib/server/render/note-parse.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
@@ -34,17 +33,18 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies }) => 
 		const { path, versions } = await listTeamNoteVersions(me, params.path);
 		const requested = Number(url.searchParams.get('v') ?? versions[0]?.version);
 		const shown = await getTeamNoteVersion(me, params.path, requested);
+		const { title, html } = await versionPage(shown.content, path, me);
 		return {
 			path,
 			notePath: `@${team.mount}/${path}`,
-			title: analyzeNote(shown.content, path).title,
+			title,
 			versions,
 			current: versions[0]?.version ?? 0,
 			ended: team.state === 'ended',
 			shown: {
 				version: shown.version,
 				createdAt: shown.createdAt,
-				html: await renderInWorker(shown.content, { logId: noteLogId(path) })
+				html
 			},
 			/** A version reads at the size this browser chose for notes. */
 			noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE))

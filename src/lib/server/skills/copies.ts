@@ -1,5 +1,4 @@
 import { and, eq, inArray, isNull, notExists } from 'drizzle-orm';
-import { splitFrontmatter } from '#lib/markdown/extract.ts';
 import { db } from '#lib/server/db/index.ts';
 import { note, operationRun, team } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -24,7 +23,8 @@ export async function returnUnchangedCopies(owners?: string[]): Promise<number> 
 			ownerId: note.ownerId,
 			path: note.path,
 			content: note.content,
-			version: note.version
+			version: note.version,
+			frontmatter: note.frontmatter
 		})
 		.from(note)
 		.where(
@@ -38,7 +38,8 @@ export async function returnUnchangedCopies(owners?: string[]): Promise<number> 
 	let returned = 0;
 	for (const row of rows) {
 		const name = byPath.get(row.path);
-		const copied = splitFrontmatter(row.content).frontmatter[DEFAULT_VERSION_KEY] != null;
+		// The front matter the last write stored: the server parses no note here (decision 0138).
+		const copied = row.frontmatter[DEFAULT_VERSION_KEY] != null;
 		if (!name || !copied || !sameAsDefault(name, row.content)) continue;
 		try {
 			// The version check leaves a copy the person changed since it was read.

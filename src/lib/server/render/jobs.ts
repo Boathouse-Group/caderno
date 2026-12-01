@@ -1,3 +1,4 @@
+import type { NoteAnalysis } from '#lib/markdown/extract.ts';
 import type { NoteContext, RenderWords } from '#lib/markdown/render-data.ts';
 import type { RendererWords } from '#lib/markdown/render.ts';
 
@@ -20,11 +21,24 @@ export type RenderJob =
 			content: string;
 			context: NoteContext;
 			words: RenderWords;
+	  }
+	| {
+			/** A note's front matter, tags, links, headings and title (`analyzeNote`). */
+			kind: 'analyze';
+			path: string;
+			content: string;
+	  }
+	| {
+			/** A note as plain text, for a search excerpt (`plainText`). */
+			kind: 'plain';
+			content: string;
 	  };
 
 export type RenderResult<J extends RenderJob> = J extends { kind: 'targets' }
 	? { links: string[]; embeds: string[] }[]
-	: string;
+	: J extends { kind: 'analyze' }
+		? NoteAnalysis
+		: string;
 
 /** What the worker sends back: ready once it has loaded, then one answer per job. */
 export type WorkerMessage =

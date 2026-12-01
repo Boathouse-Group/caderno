@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
+import '#lib/markdown/extract.ts';
+import '#lib/markdown/plain.ts';
 import '#lib/markdown/render.ts';
 import { NO_CONTEXT, type NoteContext, type RenderWords } from '#lib/markdown/render-data.ts';
 import { rendererWords } from '#lib/markdown/words.ts';
@@ -16,14 +18,18 @@ import { RenderPool, RenderTimeout } from './pool.ts';
  */
 export const RENDER_TIME_LIMIT_MS = 15_000;
 
-/** Two workers: one note that runs out of time holds one of them, never every page. */
-export const RENDER_WORKERS = 2;
+/**
+ * Two workers for renders and parses together (decision 0138): one note that runs out of time
+ * holds one of them, never every page. Both busy on dense notes of 250 KB take about 0.9 GB
+ * beside the main process, which must stay within the deployment's memory limit.
+ */
+export const WORKERS = 2;
 
 /**
  * Memory per worker. 250 KB of dense markdown (36 000 links in a paragraph) needs more than
  * 256 MB and less than 384 MB; a worker past it dies and the note shows as plain text.
  */
-const RESOURCE_LIMITS = { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 32 };
+export const RESOURCE_LIMITS = { maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 32 };
 
 /** How long a page waits for a free worker before it shows the note as plain text. */
 const MAX_WAIT_MS = 10_000;
@@ -32,18 +38,18 @@ const POOL = Symbol.for('caderno.renderPool');
 type WithPool = typeof globalThis & { [POOL]?: RenderPool };
 
 /*
- * This module imports the renderer it never calls, so that in development a change to the
- * renderer loads this module again; the new copy stops the workers of the previous one, which
- * run the old code, and the next render starts new ones.
+ * This module imports the markdown modules the worker runs and never calls them, so that in
+ * development a change to them loads this module again; the new copy stops the workers of the
+ * previous one, which run the old code, and the next job starts new ones.
  */
 void (globalThis as WithPool)[POOL]?.close();
 (globalThis as WithPool)[POOL] = undefined;
 
-/** The server's render pool, started at the first render. */
-function renderPool(): RenderPool {
+/** The server's one pool for renders and parses, started at the first job. */
+export function workerPool(): RenderPool {
 	const global = globalThis as WithPool;
 	global[POOL] ??= new RenderPool({
-		size: RENDER_WORKERS,
+		size: WORKERS,
 		resourceLimits: RESOURCE_LIMITS,
 		maxWaitMs: MAX_WAIT_MS
 	});
@@ -53,15 +59,18 @@ function renderPool(): RenderPool {
 /** The worker time one page has left for its note, over the steps of its render. */
 export class RenderBudget {
 	#left: number;
+	readonly #owner?: string;
 
-	constructor(ms = RENDER_TIME_LIMIT_MS) {
+	/** `owner` is the person the page is for: one running job per person (`RunOptions`). */
+	constructor(ms = RENDER_TIME_LIMIT_MS, owner?: string) {
 		this.#left = ms;
+		this.#owner = owner;
 	}
 
 	async run<J extends RenderJob>(job: J): Promise<RenderResult<J>> {
 		if (this.#left <= 0) throw new RenderTimeout('no render time left');
 		try {
-			const { result, ms } = await renderPool().run(job, this.#left);
+			const { result, ms } = await workerPool().run(job, this.#left, { owner: this.#owner });
 			this.#left -= ms;
 			return result;
 		} catch (err) {
@@ -106,6 +115,8 @@ export interface WorkerRenderOptions extends Omit<RenderWords, 'words'> {
 	logId: string;
 	/** The page's worker time, when an earlier step already used some. */
 	budget?: RenderBudget;
+	/** The person the page is for, when no `budget` is given. */
+	owner?: string;
 }
 
 /**
@@ -118,7 +129,7 @@ export async function renderInWorker(
 ): Promise<string> {
 	const locale = options.locale ?? getLocale();
 	try {
-		return await (options.budget ?? new RenderBudget()).run({
+		return await (options.budget ?? new RenderBudget(undefined, options.owner)).run({
 			kind: 'render',
 			content,
 			context: options.context ?? NO_CONTEXT,

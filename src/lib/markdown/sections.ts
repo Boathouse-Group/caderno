@@ -168,7 +168,12 @@ function subsetsNearestFirst(items: number[]): number[][] {
 
 /** The headings of a note, each with the `section` value that chooses it. */
 export function sectionOutline(content: string): OutlineEntry[] {
-	const index = new SectionIndex(analyzeNote(content).headings);
+	return outlineOf(analyzeNote(content).headings);
+}
+
+/** `sectionOutline` from the headings `analyzeNote` found. */
+export function outlineOf(headings: Heading[]): OutlineEntry[] {
+	const index = new SectionIndex(headings);
 	return index.headings.map(({ depth, text, line }, i) => ({
 		depth,
 		text,
@@ -182,7 +187,12 @@ export function sectionOutline(content: string): OutlineEntry[] {
  * heading path such as `2026-11-29 > Detail`. Throws when it chooses no section or several.
  */
 export function findSection(content: string, value: string): Heading {
-	const index = new SectionIndex(analyzeNote(content).headings);
+	return sectionIn(analyzeNote(content).headings, value);
+}
+
+/** `findSection` among the headings `analyzeNote` found. */
+export function sectionIn(headings: Heading[], value: string): Heading {
+	const index = new SectionIndex(headings);
 	const found = index.match(value);
 	if (found.length === 1) return index.headings[found[0]];
 	if (found.length === 0) {

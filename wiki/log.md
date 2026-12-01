@@ -1957,3 +1957,21 @@ Pages: none changed.
 The test that renders 250 KB of unclosed wikilinks and embeds took about 2 s on the development machine and 5.1 s on a GitHub runner, past Vitest's 5 s default. Its own bounds per step stay; the test as a whole gets 30 s, as the short-lines test has.
 
 Pages: none.
+
+## [2026-12-01] decision | Notes are parsed in a worker too
+
+Issue #72. The parse that reads a note's front matter, title, tags, links and headings (`analyzeNote`) and the plain text of a search excerpt ran on the event loop, and some notes of 250 KB held it for seconds (33 s for unclosed inline comments, 14.5 s for a front matter of YAML tags). They now run in a second pool of 2 worker threads with 15 seconds per parse; writes parse before their transaction; a cut parse stores no front matter, tags or links and logs one line; readers that need only the front matter or the tags use the stored columns; the end-of-section search is linear, and two regular expressions with quadratic time on long runs (trailing spaces in the skills' comparison, trailing newlines in the edits) trim by hand ([decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md)). The architecture overview also had 512 MB of heap per render worker, which the code lowered to 384 MB; corrected.
+
+Pages: [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-01] fix | Pending note metadata and one worker pool
+
+Issue #72, after a review of decision 0138. A busy parse pool erased the front matter, tags and links of another person's ordinary write, a search queued its excerpts ahead of writes, four workers went over the memory limit, moves and restores parsed inside their transactions, and a note whose links were lost was never rewritten by a move. Now renders and parses share one pool of 2 workers with a queue in priority order (writes, reads, excerpts, the background job), measured at 955 MB of peak resident size with both workers busy on dense notes against 1 744 MB for two pools; a cut parse stores the text and keeps the last metadata, marked pending (`note.meta_pending`, migration `0024_note_meta_pending`); no change inside a transaction parses; a step of the tick parses pending notes with a doubling wait; moves and the links fix rewrite pending notes from their text; `get_note_metadata` says `metadataPending`, and the outline and section errors ask to try again later. Decision 0138 was not released and is updated in place.
+
+Pages: [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-01] fix | Writes store first and parse after the commit
+
+Issue #72, after a second review of decision 0138. Parallel `edit_note` calls on one note failed with `conflict`, one person's pending notes delayed another person's for many ticks, a folder rename read and locked every pending note once per moved note, and a refused write was parsed. Now a write stores its text inside its locked transaction with the metadata pending and the links of its text, parses after the commit and stores the metadata with a version check; a section edit parses first and section edits of a note take turns; the pool runs one job per person at a time; the job serves one note per owner per turn within a time budget and stops after 5 tries until the next write; a link rewrite that leaves the front matter keeps the metadata; a read whose parse finishes stores it; a team admin's restore parses after the team's transaction; the starter notes are parsed once on the event loop. A folder rename of 400 notes measures as on `main`. Migration `0023` blocks writes to notes while it builds its index, stated for large instances.
+
+Pages: [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md).

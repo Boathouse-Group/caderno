@@ -5,7 +5,10 @@ import { builtInSkillHref, noteHref } from '#lib/notes/href.ts';
 import { builtInCopyOf } from '#lib/server/skills/skills.ts';
 import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
-import { analyzeNote, noteDescription } from '#lib/markdown/extract.ts';
+import { noteDescription } from '#lib/markdown/extract.ts';
+import { analyzeInWorker, cutAnalysis } from '#lib/server/render/note-parse.ts';
+import { parseStored } from '#lib/server/notes/reparse.ts';
+import { plainNoteHtml } from '#lib/server/render/note-render.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
@@ -69,12 +72,19 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	}
 
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
-	const analysis = analyzeNote(note.content, note.path);
+	// Parsed in a parse worker (decision 0138), which also stores a pending note's metadata. A
+	// note whose parse is cut would not render in time either, so it shows as plain text at
+	// once, with its file name as the title.
+	const parse = await parseStored(note, { logId: note.id, owner: locals.user.id });
+	const parsed = 'result' in parse ? parse.result : null;
+	const analysis = parsed ?? cutAnalysis(note.path);
 	const wikilinks = analysis.links.map((l) => l.target);
-	const { html, resolved } = await noteReaderHtml(scope, note, wikilinks, {
-		missingLabel: m.notes_missing_link(),
-		title: analysis.title
-	});
+	const { html, resolved } = parsed
+		? await noteReaderHtml(scope, note, wikilinks, {
+				missingLabel: m.notes_missing_link(),
+				title: analysis.title
+			})
+		: { html: plainNoteHtml(note.content), resolved: new Map<string, string | null>() };
 	// The note's wikilinks, the ones a move can leave behind.
 	const links = new Map(wikilinks.map((target) => [target, resolved.get(target) ?? null]));
 	// Links to notes that moved, among the ones that open nothing: free when there are none.
@@ -120,7 +130,9 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			html,
 			movedLinks: moved,
 			/** A copy of a built-in skill: "Back to the default", and whether the default changed since. */
-			builtInCopy: isSharedPath(note.path) ? null : builtInCopyOf(note.path, note.content)
+			builtInCopy: isSharedPath(note.path)
+				? null
+				: builtInCopyOf(note.path, note.content, analysis.frontmatter)
 		},
 		/** The size of the note's text as this browser last left it, so the first HTML has it. */
 		noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE)),
@@ -200,7 +212,15 @@ export const actions: Actions = {
 		let name: string;
 		try {
 			const note = await readNote(scope, params.path);
-			const copy = isSharedPath(note.path) ? null : builtInCopyOf(note.path, note.content);
+			const frontmatter = isSharedPath(note.path)
+				? null
+				: (
+						await analyzeInWorker(note.content, note.path, {
+							logId: note.id,
+							owner: locals.user.id
+						})
+					)?.frontmatter;
+			const copy = frontmatter ? builtInCopyOf(note.path, note.content, frontmatter) : null;
 			if (!copy) error(404, 'not_found');
 			name = copy.name;
 			await deleteNote(scope, note.path);

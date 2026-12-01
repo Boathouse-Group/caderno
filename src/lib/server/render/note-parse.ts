@@ -1,0 +1,141 @@
+import {
+	noteNameFromPath,
+	splitFrontmatterBlock,
+	type NoteAnalysis
+} from '#lib/markdown/extract.ts';
+import { logger } from '#lib/server/logger.ts';
+import type { RenderJob, RenderResult } from './jobs.ts';
+import { noteLogId, plainNoteHtml, renderInWorker, workerPool } from './note-render.ts';
+import { isRenderError, type Priority } from './pool.ts';
+
+/**
+ * Notes are parsed in worker threads too (decision 0138): the parse that reads a note's front
+ * matter, title, tags, links and headings, and the plain text of a search excerpt. micromark
+ * and the YAML parser take seconds on some notes of 250 KB, and a note anyone can write must
+ * never hold up the server for other people. Parses share the render's workers
+ * (`workerPool`); the queue serves writes first, then reads, then search excerpts, then the
+ * background job.
+ */
+export const parseLimits = {
+	/** Worker time per parse; past it, or when it throws, the caller does without it. */
+	timeLimitMs: 15_000,
+	/** Worker time per search excerpt, which has the note's markdown to fall back on. */
+	excerptTimeLimitMs: 3_000,
+	/**
+	 * How long a job waits for a free worker. A write waits longest; when it still finds none,
+	 * its note's metadata stays pending until the background job parses it.
+	 */
+	maxWaitMs: { write: 30_000, read: 10_000, excerpt: 3_000, background: 2_000 } satisfies Record<
+		Priority,
+		number
+	>
+};
+
+export interface ParseOptions {
+	/** The note's id, or `noteLogId` of its path, for the log line when the parse is cut. */
+	logId: string;
+	/** Where the parse waits in the queue; `read` by default. */
+	priority?: Priority;
+	/** The worker time; `parseLimits.timeLimitMs` unless a test needs less. */
+	timeLimitMs?: number;
+	/** No log line when the parse is cut: the caller writes its own. */
+	quiet?: boolean;
+	/** The person the parse is for: one running job per person (`RunOptions`). */
+	owner?: string;
+}
+
+/** A parse's result, or why it was cut: the error's name (`RenderTimeout`, `RenderBusy`…). */
+export type Parsed<T> = { result: T } | { cut: string };
+
+async function parse<J extends RenderJob>(
+	job: J,
+	options: ParseOptions
+): Promise<Parsed<RenderResult<J>>> {
+	const priority = options.priority ?? 'read';
+	try {
+		const { result } = await workerPool().run(
+			job,
+			options.timeLimitMs ??
+				(priority === 'excerpt' ? parseLimits.excerptTimeLimitMs : parseLimits.timeLimitMs),
+			{ priority, maxWaitMs: parseLimits.maxWaitMs[priority], owner: options.owner }
+		);
+		return { result };
+	} catch (err) {
+		if (!isRenderError(err)) throw err;
+		const reason = (err as Error).name;
+		if (!options.quiet) {
+			logger.warn({ note: options.logId, reason, job: job.kind }, 'note parse cut');
+		}
+		return { cut: reason };
+	}
+}
+
+/** `analyzeNote` in a worker, or why it was cut. */
+export function analyzeParsed(
+	content: string,
+	path: string,
+	options: ParseOptions
+): Promise<Parsed<NoteAnalysis>> {
+	return parse({ kind: 'analyze', path, content }, options);
+}
+
+/** `analyzeNote` in a worker; null when the parse was cut. */
+export async function analyzeInWorker(
+	content: string,
+	path: string,
+	options: ParseOptions
+): Promise<NoteAnalysis | null> {
+	const parsed = await analyzeParsed(content, path, options);
+	return 'result' in parsed ? parsed.result : null;
+}
+
+/** What a write stores beside a note's text. */
+export interface NoteMeta {
+	frontmatter: Record<string, unknown>;
+	tags: string[];
+	/** Wikilink targets as written, each once. */
+	links: string[];
+}
+
+/** The front matter, tags and link targets of a note's analysis, as a write stores them. */
+export function metaOf(analysis: NoteAnalysis): NoteMeta {
+	return {
+		frontmatter: analysis.frontmatter,
+		tags: analysis.tags,
+		links: [...new Set(analysis.links.map((l) => l.target))]
+	};
+}
+
+/**
+ * What a note is taken to hold when its parse was cut: no front matter, tags, links or
+ * headings, and the file name as its title.
+ */
+export function cutAnalysis(path: string): NoteAnalysis {
+	return { frontmatter: {}, tags: [], links: [], headings: [], title: noteNameFromPath(path) };
+}
+
+/**
+ * A page of a note's version: its title from the parse, and its HTML from the render worker.
+ * A version whose parse is cut would not render in time either, so it shows as plain text at
+ * once, with its file name as the title.
+ */
+export async function versionPage(
+	content: string,
+	path: string,
+	owner: string
+): Promise<{ title: string; html: string }> {
+	const logId = noteLogId(path);
+	const parsed = await analyzeInWorker(content, path, { logId, owner });
+	if (!parsed) return { title: cutAnalysis(path).title, html: plainNoteHtml(content) };
+	return { title: parsed.title, html: await renderInWorker(content, { logId, owner }) };
+}
+
+/**
+ * `plainText` in a worker, for a search excerpt, behind writes and reads in the queue and with
+ * a shorter wait and time limit. When the parse is cut, the note's text after its front matter,
+ * markdown and all.
+ */
+export async function plainInWorker(content: string, options: ParseOptions): Promise<string> {
+	const parsed = await parse({ kind: 'plain', content }, { priority: 'excerpt', ...options });
+	return 'result' in parsed ? parsed.result : splitFrontmatterBlock(content).body.trim();
+}

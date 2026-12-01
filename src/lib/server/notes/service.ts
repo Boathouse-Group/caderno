@@ -33,9 +33,11 @@ import {
 	excerptParts,
 	MATCH_END,
 	MATCH_START,
-	plainText,
 	type ExcerptPart
 } from '#lib/markdown/plain.ts';
+import { metaOf, plainInWorker, type NoteMeta } from '#lib/server/render/note-parse.ts';
+import { noteLogId } from '#lib/server/render/note-render.ts';
+import { parseStored } from './reparse';
 import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
@@ -46,16 +48,12 @@ import {
 	noteNameFromPath,
 	sliceLines,
 	spliceLines,
-	splitFrontmatter,
+	splitFrontmatterBlock,
+	trimNewlinesEnd,
 	WIKILINK,
 	type Heading
 } from '#lib/markdown/extract.ts';
-import {
-	findSection,
-	SectionError,
-	sectionOutline,
-	type OutlineEntry
-} from '#lib/markdown/sections.ts';
+import { outlineOf, SectionError, sectionIn, type OutlineEntry } from '#lib/markdown/sections.ts';
 import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
 import {
 	MAX_PATH_LENGTH,
@@ -65,6 +63,7 @@ import {
 	normalizeFolderPath,
 	normalizeNotePath,
 	parentFolder,
+	personOf,
 	siteScope,
 	type Scope
 } from './scope';
@@ -260,13 +259,77 @@ async function loadVisible(
 	return row;
 }
 
-function derived(content: string, path: string) {
-	const a = analyzeNote(content, path);
-	return {
-		frontmatter: a.frontmatter,
-		tags: a.tags,
-		links: [...new Set(a.links.map((l) => l.target))]
-	};
+export type { NoteMeta } from '#lib/server/render/note-parse.ts';
+
+/**
+ * The metadata columns a change of text sets inside its transaction (decision 0138). With
+ * `meta` (known without a parse: a link rewrite that leaves the front matter as it was), those.
+ * Without it the metadata is pending: the front matter and tags stay as they were, and the link
+ * targets are the ones the wikilink pattern finds in the text, so moves and backlinks find the
+ * note before its parse. The write parses the text after its commit (`parseWritten`); the
+ * background job parses what is still pending.
+ */
+function metaColumns(content: string, meta: NoteMeta | null = null) {
+	const job = { metaAttempts: 0, metaRetryAt: null };
+	if (meta) return { ...meta, metaPending: false, ...job };
+	return { links: linkTargetsInText(content), metaPending: true, ...job };
+}
+
+/**
+ * After a write's commit: parses the text it stored in a worker, at the write priority, and
+ * stores the metadata if the note still has that version. A parse that is cut leaves the note
+ * pending for the background job; the write has stored its text either way.
+ */
+export async function parseWritten(
+	scope: Scope,
+	row: { id: string; path: string; content: string; version: number }
+): Promise<void> {
+	try {
+		await parseStored(
+			{ ...row, metaPending: true },
+			{ logId: row.id, priority: 'write', owner: personOf(scope) }
+		);
+	} catch (err) {
+		logger.warn({ err, note: row.id }, 'note metadata not stored');
+	}
+}
+
+/** Shipped starter texts, parsed once on the event loop: they are ours, never a person's. */
+const shippedMeta = new Map<string, NoteMeta>();
+
+function shippedNoteMeta(path: string, content: string): NoteMeta {
+	const key = `${path}\0${content}`;
+	let meta = shippedMeta.get(key);
+	if (!meta) {
+		meta = metaOf(analyzeNote(content, path));
+		shippedMeta.set(key, meta);
+	}
+	return meta;
+}
+
+/** What the outline and section errors ask when a note's parse is cut. */
+const TRY_LATER = 'Try again in a few minutes.';
+
+/**
+ * The headings of a note, from its parse in a worker, to find a `section` in. A parse that
+ * finishes stores the metadata of a pending note. A parse that is cut is an error that says to
+ * try again later, and what to do when it fails again.
+ */
+async function noteHeadings(
+	scope: Scope,
+	row: Pick<NoteRow, 'id' | 'path' | 'content' | 'version' | 'metaPending'>,
+	instead: string,
+	priority: 'read' | 'write' = 'read'
+): Promise<Heading[]> {
+	const parsed = await parseStored(row, { logId: row.id, priority, owner: personOf(scope) });
+	const a = 'result' in parsed ? parsed.result : null;
+	if (!a) {
+		throw new NoteError(
+			'invalid_request',
+			`The headings of "${row.path}" could not be read now: the server is busy, or the note is too slow or too deeply nested to parse. ${TRY_LATER} If it fails again, ${instead}`
+		);
+	}
+	return a.headings;
 }
 
 export async function ensureFolders(tx: Tx, userId: string, ...notePaths: string[]): Promise<void> {
@@ -346,12 +409,17 @@ function isUniqueViolation(err: unknown): boolean {
 	return (err as { code?: string })?.code === '23505' || cause?.code === '23505';
 }
 
+/**
+ * Stores `content` as the note's new version, with its metadata pending unless `meta` gives it
+ * (`metaColumns`). Nothing here waits for a worker: the caller parses after its commit.
+ */
 export async function updateContent(
 	tx: Tx,
 	scope: Scope,
 	row: NoteRow,
 	content: string,
-	kind: 'update' | 'restore' = 'update'
+	kind: 'update' | 'restore' = 'update',
+	meta: NoteMeta | null = null
 ): Promise<NoteRow> {
 	assertNoteSize(content);
 	// Only a change that makes the note longer can meet the storage cap.
@@ -361,7 +429,7 @@ export async function updateContent(
 		.update(note)
 		.set({
 			content,
-			...derived(content, row.path),
+			...metaColumns(content, meta),
 			version: row.version + 1,
 			updatedAt: new Date()
 		})
@@ -381,6 +449,8 @@ export interface ReadResult {
 	updatedAt: Date;
 	/** The note itself is protected (folders can also protect it; see getNoteMetadata). */
 	isProtected: boolean;
+	/** The stored metadata waits for a parse (decision 0138). */
+	metaPending: boolean;
 	section?: string;
 	/** Each heading with the `section` value that chooses it alone (null when none can). */
 	outline?: OutlineEntry[];
@@ -399,21 +469,24 @@ export async function readNote(
 		path: row.path,
 		version: row.version,
 		updatedAt: row.updatedAt,
-		isProtected: row.isProtected
+		isProtected: row.isProtected,
+		metaPending: row.metaPending
 	};
 	if (opts.outline) {
-		return { ...base, content: '', outline: sectionOutline(row.content) };
+		const headings = await noteHeadings(scope, row, 'read the whole note instead.');
+		return { ...base, content: '', outline: outlineOf(headings) };
 	}
 	if (opts.section) {
-		const h = sectionOrThrow(row.content, opts.section);
+		const headings = await noteHeadings(scope, row, 'read the whole note instead.');
+		const h = sectionOrThrow(headings, opts.section);
 		return { ...base, section: h.text, content: sliceLines(row.content, h.line, h.endLine) };
 	}
 	return { ...base, content: row.content };
 }
 
-function sectionOrThrow(content: string, heading: string): Heading {
+function sectionOrThrow(headings: Heading[], heading: string): Heading {
 	try {
-		return findSection(content, heading);
+		return sectionIn(headings, heading);
 	} catch (err) {
 		if (err instanceof SectionError) throw new NoteError('invalid_request', err.message);
 		throw err;
@@ -468,6 +541,9 @@ export interface NoteWithContent {
 	content: string;
 	updatedAt: Date;
 	version: number;
+	/** The front matter and tags the last write stored, so a reader never parses the note. */
+	frontmatter: Record<string, unknown>;
+	tags: string[];
 }
 
 /**
@@ -504,7 +580,9 @@ export async function notesWithContent(
 			path: note.path,
 			content: note.content,
 			updatedAt: note.updatedAt,
-			version: note.version
+			version: note.version,
+			frontmatter: note.frontmatter,
+			tags: note.tags
 		})
 		.from(note)
 		.where(and(...conds))
@@ -601,6 +679,12 @@ export interface NoteMetadata {
 	links: string[];
 	backlinks: string[];
 	headings: Pick<Heading, 'depth' | 'text' | 'line'>[];
+	/**
+	 * The note could not be parsed now: `headings` is empty, and `frontmatter`, `tags` and
+	 * `links` are the ones an earlier write stored, possibly out of date or empty. Asking again
+	 * later may give them.
+	 */
+	metadataPending: boolean;
 	size: number;
 	createdAt: Date;
 	updatedAt: Date;
@@ -610,6 +694,15 @@ export interface NoteMetadata {
 /** Targets a wikilink to `path` may use: the bare name, or the path with or without `.md`. */
 function linkTargetsFor(path: string): string[] {
 	return [...new Set([noteNameFromPath(path), path.replace(/\.md$/i, ''), path])];
+}
+
+/**
+ * The wikilink targets in a note's text, each once, found the way `rewriteLinks` finds them:
+ * the stored links of a note whose metadata is pending. Unlike the parse it also counts a link
+ * inside code, which the rewrite changes too.
+ */
+function linkTargetsInText(content: string): string[] {
+	return [...new Set(Array.from(content.matchAll(WIKILINK), (m) => m[1].trim()))];
 }
 
 /**
@@ -730,10 +823,14 @@ export function fixMovedLinks(
 	moved: MovedTarget[],
 	bareOpens: Set<string>
 ): string {
-	return moved.reduce((text, m) => {
-		const bareName = !linkKey(m.target).includes('/');
-		return rewriteLinks(text, m.from, m.to, { bareName, bareAsPath: !bareOpens.has(m.to) });
-	}, content);
+	return moved.reduce(
+		(text, m) => rewriteLinks(text, m.from, m.to, fixOptions(m, bareOpens)),
+		content
+	);
+}
+
+function fixOptions(m: MovedTarget, bareOpens: Set<string>): LinkRewrite {
+	return { bareName: !linkKey(m.target).includes('/'), bareAsPath: !bareOpens.has(m.to) };
 }
 
 /**
@@ -753,12 +850,13 @@ export async function repairMovedLinks(
 			'access'
 		);
 	}
-	return db.transaction(async (tx) => {
+	const result = await db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
 		assertWritable(scope, flags, path, row);
-		const targets = [...new Set(analyzeNote(row.content, row.path).links.map((l) => l.target))];
-		const plain = targets.filter((t) => !t.trim().startsWith('@'));
+		// The stored link targets, the ones a move searches: a pending note's are the targets the
+		// wikilink pattern finds in its text, which the rewrite reads the same way.
+		const plain = row.links.filter((t) => !t.trim().startsWith('@'));
 		const resolved = await resolveLinkTargets(scope, plain, tx);
 		const moved = await movedLinkTargets(
 			scope,
@@ -766,11 +864,20 @@ export async function repairMovedLinks(
 			tx
 		);
 		const bare = moved.filter((m) => !linkKey(m.target).includes('/')).map((m) => m.to);
-		const content = fixMovedLinks(row.content, moved, await bareNameOpens(scope, bare, tx));
-		if (content === row.content) return { path, fixed: 0, version: row.version };
-		const updated = await updateContent(tx, scope, row, content);
-		return { path, fixed: moved.length, version: updated.version };
+		const bareOpens = await bareNameOpens(scope, bare, tx);
+		const content = fixMovedLinks(row.content, moved, bareOpens);
+		if (content === row.content) return { path, fixed: 0, version: row.version, row: null };
+		const meta = rewriteMeta(row, content, (stored) =>
+			moved.reduce(
+				(list, m) => rewriteLinkTargets(list, m.from, m.to, fixOptions(m, bareOpens)),
+				stored
+			)
+		);
+		const updated = await updateContent(tx, scope, row, content, 'update', meta);
+		return { path, fixed: moved.length, version: updated.version, row: updated };
 	});
+	if (result.row?.metaPending) await parseWritten(scope, result.row);
+	return { path: result.path, fixed: result.fixed, version: result.version };
 }
 
 export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<NoteMetadata> {
@@ -782,15 +889,18 @@ export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<No
 		.from(note)
 		.where(and(visibleWhere(scope, flags), linksAny(linkTargetsFor(path))))
 		.orderBy(asc(note.path));
-	const a = analyzeNote(row.content, row.path);
+	// The note's own metadata from its parse now, stored when it was pending; when that parse is
+	// cut, what the last write stored and no headings, marked pending.
+	const parsed = await parseStored(row, { logId: row.id, owner: personOf(scope) });
+	const a = 'result' in parsed ? parsed.result : null;
+	const meta = a ? metaOf(a) : { frontmatter: row.frontmatter, tags: row.tags, links: row.links };
 	return {
 		path: row.path,
 		version: row.version,
-		frontmatter: row.frontmatter,
-		tags: row.tags,
-		links: row.links,
+		...meta,
 		backlinks: backlinks.map((b) => b.path).filter((p) => p !== row.path),
-		headings: a.headings.map(({ depth, text, line }) => ({ depth, text, line })),
+		headings: (a?.headings ?? []).map(({ depth, text, line }) => ({ depth, text, line })),
+		metadataPending: !a,
 		size: Buffer.byteLength(row.content),
 		createdAt: row.createdAt,
 		updatedAt: row.updatedAt,
@@ -829,8 +939,11 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 		.limit(Math.min(Math.max(limit, 1), 100));
 	if (rows.length === 0) return [];
 	// The excerpt comes from the note as a person reads it (no front matter, no markdown
-	// symbols); PostgreSQL picks the fragments and marks the matches, as the search matched.
-	const texts = rows.map((r) => plainText(r.content));
+	// symbols); PostgreSQL picks the fragments and marks the matches, as the search matched. The
+	// plain text comes from a parse worker, or is the markdown when that parse is cut.
+	const texts = await Promise.all(
+		rows.map((r) => plainInWorker(r.content, { logId: noteLogId(r.path), owner: personOf(scope) }))
+	);
 	const marked = await db.execute<{ i: number; h: string }>(sql`
 		select (x.ord - 1)::int as i,
 			${withoutSearchMarks(sql`ts_headline('simple', ${searchText(sql`x.t`)}, ${tsq}, ${HEADLINE_OPTIONS})`)} as h
@@ -881,7 +994,9 @@ export async function writeNote(
 	const path = normalizeNotePath(rawPath);
 	assertNoteSize(content);
 	try {
-		const result = await db.transaction(async (tx) => {
+		// The text is stored with its metadata pending, then parsed after the commit, so no
+		// database connection waits for a worker and a refused write parses nothing.
+		const { row, ...result } = await db.transaction(async (tx) => {
 			const flags = await folderFlags(scope.userId, tx);
 			// A path the caller cannot see (a private folder, outside the connection's folders)
 			// answers as a missing note, so a write never tells that the folder exists.
@@ -895,7 +1010,7 @@ export async function writeNote(
 			if (existing) {
 				checkVersion(existing, opts.expectedVersion, opts.expectedId);
 				const updated = await updateContent(tx, scope, existing, content);
-				return { path, version: updated.version, created: false };
+				return { path, version: updated.version, created: false, row: updated };
 			}
 			if (
 				(opts.expectedVersion !== undefined && opts.expectedVersion !== 0) ||
@@ -916,12 +1031,14 @@ export async function writeNote(
 					content,
 					isTemplate: template,
 					isDemo: demo,
-					...derived(content, path)
+					// No front matter or tags until the parse.
+					...metaColumns(content)
 				})
 				.returning();
 			await recordVersion(tx, scope, created, 'create');
-			return { path, version: created.version, created: true };
+			return { path, version: created.version, created: true, row: created };
 		});
+		await parseWritten(scope, row);
 		if (result.created) {
 			afterNoteCreated(scope.userId).catch((err: unknown) =>
 				logger.warn({ err }, 'plan emails not checked')
@@ -938,10 +1055,12 @@ export async function writeNote(
 
 /**
  * Creates starter notes on the site (a starter vault, or the Demo folder with `demo`) in one
- * transaction, with the rules `writeNote` applies to a new template note there: the parse, a
- * version each, the storage cap and no note limit. A path that has a note keeps it. The storage
- * cap stops at the first note that does not fit, keeping those before it. The notes get
- * timestamps in their order, so the last one leads the recent notes. Returns the paths created.
+ * transaction, with the rules `writeNote` applies to a new template note there: a version
+ * each, the storage cap and no note limit. The notes are shipped texts only: their metadata is
+ * parsed once on the event loop (`shippedNoteMeta`), never through the workers. A path that has
+ * a note keeps it. The storage cap stops at the first note that does not fit, keeping those
+ * before it. The notes get timestamps in their order, so the last one leads the recent notes.
+ * Returns the paths created.
  */
 export async function createTemplateNotes(
 	userId: string,
@@ -953,6 +1072,7 @@ export async function createTemplateNotes(
 	for (const n of wanted) assertNoteSize(n.content);
 	if (wanted.length === 0) return { created: [], storageFull: false };
 	const demo = Boolean(opts.demo);
+	const parsed = wanted.map((n) => ({ ...n, meta: shippedNoteMeta(n.path, n.content) }));
 	const result = await db.transaction(async (tx) => {
 		const existing = await tx
 			.select({ path: note.path })
@@ -970,9 +1090,9 @@ export async function createTemplateNotes(
 			.for('update');
 		const taken = new Set(existing.map((r) => r.path));
 		const use = await storageUse(userId, tx);
-		const fitting: typeof wanted = [];
+		const fitting: typeof parsed = [];
 		let storageFull = false;
-		for (const n of wanted) {
+		for (const n of parsed) {
 			if (taken.has(n.path)) continue;
 			const bytes = Buffer.byteLength(n.content, 'utf8');
 			if (!fitsStorage(use, bytes, { create: true })) {
@@ -998,7 +1118,7 @@ export async function createTemplateNotes(
 						isDemo: demo,
 						createdAt: at,
 						updatedAt: at,
-						...derived(n.content, n.path)
+						...metaColumns(n.content, n.meta)
 					};
 				})
 			)
@@ -1025,10 +1145,18 @@ export interface EditInput {
 	expectedVersion?: number;
 }
 
-export function applyEdit(current: string, input: EditInput): string {
+/**
+ * The note's text after the edit. An edit with a `section` needs the note's `headings`, from
+ * its parse (`noteHeadings`).
+ */
+export function applyEdit(current: string, input: EditInput, headings?: Heading[]): string {
 	const { operation, content } = input;
+	const section = (value: string): Heading => {
+		if (!headings) throw new Error('applyEdit needs the headings to find a section');
+		return sectionOrThrow(headings, value);
+	};
 	if (operation === 'replace' && input.oldText !== undefined) {
-		const region = input.section ? sectionOrThrow(current, input.section) : null;
+		const region = input.section ? section(input.section) : null;
 		const text = region ? sliceLines(current, region.line, region.endLine) : current;
 		const count = text.split(input.oldText).length - 1;
 		if (input.oldText === '' || count === 0) {
@@ -1043,56 +1171,128 @@ export function applyEdit(current: string, input: EditInput): string {
 		return region ? spliceLines(current, region.line, region.endLine, replaced) : replaced;
 	}
 	if (input.section) {
-		const h = sectionOrThrow(current, input.section);
+		const h = section(input.section);
 		if (operation === 'replace') {
 			const headingLine = sliceLines(current, h.line, h.line);
 			return spliceLines(
 				current,
 				h.line,
 				h.endLine,
-				`${headingLine}\n${content.replace(/\n+$/, '')}\n`
+				`${headingLine}\n${trimNewlinesEnd(content)}\n`
 			);
 		}
 		if (operation === 'prepend') {
 			const headingLine = sliceLines(current, h.line, h.line);
-			return spliceLines(current, h.line, h.line, `${headingLine}\n${content.replace(/\n+$/, '')}`);
+			return spliceLines(current, h.line, h.line, `${headingLine}\n${trimNewlinesEnd(content)}`);
 		}
-		const sectionText = sliceLines(current, h.line, h.endLine).replace(/\n+$/, '');
-		return spliceLines(
-			current,
-			h.line,
-			h.endLine,
-			`${sectionText}\n${content.replace(/\n+$/, '')}\n`
-		);
+		const sectionText = trimNewlinesEnd(sliceLines(current, h.line, h.endLine));
+		return spliceLines(current, h.line, h.endLine, `${sectionText}\n${trimNewlinesEnd(content)}\n`);
 	}
 	if (operation === 'replace') {
 		throw new NoteError('invalid_request', 'replace needs old_text, or a section to replace');
 	}
 	if (operation === 'prepend') {
-		const { frontmatterBlock, body } = splitFrontmatter(current);
+		const { frontmatterBlock, body } = splitFrontmatterBlock(current);
 		const block =
 			frontmatterBlock && !frontmatterBlock.endsWith('\n')
 				? `${frontmatterBlock}\n`
 				: frontmatterBlock;
-		return `${block}${content.replace(/\n+$/, '')}\n${body}`;
+		return `${block}${trimNewlinesEnd(content)}\n${body}`;
 	}
 	const sep = current === '' || current.endsWith('\n') ? '' : '\n';
 	return `${current}${sep}${content}`;
 }
 
+/**
+ * How many times a section edit starts again when another change came between the parse of the
+ * note's headings and its transaction.
+ */
+const SECTION_EDIT_ATTEMPTS = 5;
+
+/** The section edits under way in this process, one chain per note. */
+const sectionEdits = new Map<string, Promise<unknown>>();
+
+/** Runs `fn` after the earlier calls with the same `key` in this process. */
+async function oneAtATime<T>(key: string, fn: () => Promise<T>): Promise<T> {
+	const run = (sectionEdits.get(key) ?? Promise.resolve()).then(fn);
+	const tail = run.catch(() => undefined);
+	sectionEdits.set(key, tail);
+	try {
+		return await run;
+	} finally {
+		if (sectionEdits.get(key) === tail) sectionEdits.delete(key);
+	}
+}
+
+/**
+ * An edit. It reads, changes and stores the note in one transaction that locks the row, so
+ * parallel edits of a note take turns, as any write does; the parse comes after the commit
+ * (`parseWritten`). A section edit needs the note's headings first, from a parse before its
+ * transaction: section edits of a note take turns in this process, and one whose note changed
+ * meanwhile (another process, or an edit without a section) reads and parses it again.
+ */
 export async function editNote(
 	scope: Scope,
 	rawPath: string,
 	input: EditInput
 ): Promise<WriteResult> {
 	const path = normalizeNotePath(rawPath);
+	const done = input.section
+		? await oneAtATime(`${scope.userId}\0${path}`, () => editSection(scope, path, input))
+		: await storeEdit(scope, path, input);
+	if (!done) throw new Error('an edit without a section always stores');
+	await parseWritten(scope, done.row);
+	return done.result;
+}
+
+async function editSection(scope: Scope, path: string, input: EditInput) {
+	for (let attempt = 1; ; attempt++) {
+		const flags = await folderFlags(scope.userId);
+		const read = await loadVisible(scope, flags, path);
+		assertWritable(scope, flags, path, read);
+		checkVersion(read, input.expectedVersion);
+		const headings = await noteHeadings(
+			scope,
+			read,
+			'edit it with old_text and no section, or write the whole note.',
+			'write'
+		);
+		const done = await storeEdit(scope, path, input, {
+			headings,
+			id: read.id,
+			version: read.version
+		});
+		if (done) return done;
+		if (attempt === SECTION_EDIT_ATTEMPTS) {
+			throw new NoteError('conflict', `"${path}" kept changing during the edit. Try again.`);
+		}
+	}
+}
+
+/**
+ * The edit's transaction. With `parsed`, the headings of the note `parsed.id` at
+ * `parsed.version`: when the note is another one or has another version now, it stores nothing
+ * and returns null.
+ */
+async function storeEdit(
+	scope: Scope,
+	path: string,
+	input: EditInput,
+	parsed?: { headings: Heading[]; id: string; version: number }
+): Promise<{ result: WriteResult; row: NoteRow } | null> {
 	return db.transaction(async (tx) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const row = await loadVisible(scope, flags, path, tx, true);
 		assertWritable(scope, flags, path, row);
 		checkVersion(row, input.expectedVersion);
-		const updated = await updateContent(tx, scope, row, applyEdit(row.content, input));
-		return { path, version: updated.version, created: false };
+		if (parsed && (row.id !== parsed.id || row.version !== parsed.version)) return null;
+		const updated = await updateContent(
+			tx,
+			scope,
+			row,
+			applyEdit(row.content, input, parsed?.headings)
+		);
+		return { result: { path, version: updated.version, created: false }, row: updated };
 	});
 }
 
@@ -1130,23 +1330,72 @@ export function rewriteLinks(
 	content: string,
 	oldPath: string,
 	newPath: string,
-	opts: { bareName: boolean; bareAsPath?: boolean } = { bareName: true }
+	opts: LinkRewrite = { bareName: true }
 ): string {
+	const move = movedTarget(oldPath, newPath, opts);
+	return content.replace(WIKILINK, (whole, target: string, heading?: string, alias?: string) => {
+		const replacement = move(target);
+		if (replacement === null) return whole;
+		return `[[${replacement}${heading !== undefined ? `#${heading}` : ''}${alias !== undefined ? `|${alias}` : ''}]]`;
+	});
+}
+
+interface LinkRewrite {
+	bareName: boolean;
+	bareAsPath?: boolean;
+}
+
+/** The new target of a link target that names `oldPath`, or null for a link that stays. */
+function movedTarget(
+	oldPath: string,
+	newPath: string,
+	opts: LinkRewrite
+): (target: string) => string | null {
 	const oldKey = linkKey(oldPath);
 	const oldName = linkKey(noteNameFromPath(oldPath));
 	const newName = noteNameFromPath(newPath);
 	const newNoExt = newPath.replace(/\.md$/i, '');
-	return content.replace(WIKILINK, (whole, target: string, heading?: string, alias?: string) => {
+	return (target) => {
 		// Matched like `linkResolver` matches; a `.md` the person wrote stays.
 		const key = linkKey(target);
 		const ext = /\.md\s*$/i.test(target) ? '.md' : '';
-		let replacement: string | null = null;
-		if (key === oldKey) replacement = `${newNoExt}${ext}`;
-		else if (opts.bareName && key === oldName && !key.includes('/'))
-			replacement = `${opts.bareAsPath ? newNoExt : newName}${ext}`;
-		if (replacement === null) return whole;
-		return `[[${replacement}${heading !== undefined ? `#${heading}` : ''}${alias !== undefined ? `|${alias}` : ''}]]`;
-	});
+		if (key === oldKey) return `${newNoExt}${ext}`;
+		if (opts.bareName && key === oldName && !key.includes('/')) {
+			return `${opts.bareAsPath ? newNoExt : newName}${ext}`;
+		}
+		return null;
+	};
+}
+
+/**
+ * The stored link targets of a note after `rewriteLinks` with the same arguments, each once:
+ * a link rewrite inside a transaction stores them at once, while the rest of the note's
+ * metadata waits for the background job.
+ */
+function rewriteLinkTargets(
+	targets: string[],
+	oldPath: string,
+	newPath: string,
+	opts: LinkRewrite
+): string[] {
+	const move = movedTarget(oldPath, newPath, opts);
+	return [...new Set(targets.map((t) => move(t) ?? t))];
+}
+
+/**
+ * The metadata a link rewrite stores without a parse: when the note is not pending and its
+ * front matter block is the same, the stored front matter and tags with the stored link
+ * targets `rewrite` gives. Null otherwise: the note is then pending (`metaColumns`).
+ */
+function rewriteMeta(
+	row: NoteRow,
+	content: string,
+	rewrite: (targets: string[]) => string[]
+): NoteMeta | null {
+	if (row.metaPending) return null;
+	const before = splitFrontmatterBlock(row.content).frontmatterBlock;
+	if (splitFrontmatterBlock(content).frontmatterBlock !== before) return null;
+	return { frontmatter: row.frontmatter, tags: row.tags, links: rewrite(row.links) };
 }
 
 export interface MoveResult {
@@ -1230,6 +1479,8 @@ async function moveInTx(
 	const bareName = bareNames && sameName.length === 0;
 	const targets = linkTargetsFor(from).filter((t) => t !== oldName || bareName);
 	if (bareName) targets.push(`${oldName}.md`);
+	// The notes whose stored links name the note. A pending note's stored links are the targets
+	// the wikilink pattern finds in its text, the ones the rewrite changes (`metaColumns`).
 	const linking = targets.length
 		? await tx
 				.select()
@@ -1244,9 +1495,14 @@ async function moveInTx(
 	for (const other of linking) {
 		const source = other.id === moved.id ? moved : other;
 		if (!isWritable(scope, flags, source)) continue;
-		const rewritten = rewriteLinks(source.content, from, to, { bareName, bareAsPath });
+		const rewrite = { bareName, bareAsPath };
+		const rewritten = rewriteLinks(source.content, from, to, rewrite);
 		if (rewritten !== source.content) {
-			await updateContent(tx, scope, source, rewritten);
+			// No parse inside the move: a rewrite that changes the front matter waits for the job.
+			const meta = rewriteMeta(source, rewritten, (stored) =>
+				rewriteLinkTargets(stored, from, to, rewrite)
+			);
+			await updateContent(tx, scope, source, rewritten, 'update', meta);
 			updatedLinks.push(source.path);
 		}
 	}

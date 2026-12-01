@@ -367,7 +367,7 @@ export function buildMcpServer(
 		{
 			title: 'Note details',
 			description:
-				'Metadata of a note without its content: front matter, tags, outgoing links, backlinks, headings, size, version and dates. Outgoing links are in two lists. links.resolved has the paths of the notes that the links open for you. links.unresolved has the link targets as written that open no note for you: the note does not exist or you cannot see it, and the result does not tell you which.',
+				'Metadata of a note without its content: front matter, tags, outgoing links, backlinks, headings, size, version and dates. Outgoing links are in two lists. links.resolved has the paths of the notes that the links open for you. links.unresolved has the link targets as written that open no note for you: the note does not exist or you cannot see it, and the result does not tell you which. When metadataPending is true, the note could not be parsed now: headings is empty, and front matter, tags and links can be out of date or empty. Ask again in a few minutes.',
 			inputSchema: z.object({ path }),
 			annotations: READ_ONLY
 		},

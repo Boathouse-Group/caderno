@@ -9,7 +9,14 @@ import {
 } from '#lib/server/db/schema.ts';
 import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
-import { ensureFolders, recordVersion, updateContent, type NoteRow, type Tx } from './service';
+import {
+	ensureFolders,
+	parseWritten,
+	recordVersion,
+	updateContent,
+	type NoteRow,
+	type Tx
+} from './service';
 
 type Q = Tx | typeof db;
 
@@ -122,15 +129,20 @@ export async function getVersion(
 	return v;
 }
 
-/** Makes an old version the current content again, as a new version. Nothing is lost. */
+/**
+ * Makes an old version the current content again, as a new version. Nothing is lost. The note's
+ * metadata is pending until the parse after the commit (`parseWritten`): on its own it parses
+ * then; inside a caller's transaction the caller does, with the `restored` row.
+ */
 export async function restoreVersion(
 	userId: string,
 	rawPath: string,
 	version: number,
 	opts: RestoreOptions = {}
-): Promise<{ version: number }> {
+): Promise<{ version: number; restored: NoteRow }> {
 	const path = normalizeNotePath(rawPath);
-	return inTransaction(opts.tx, async (tx) => {
+	const scope = actorScope(userId, opts.actorId);
+	const restored = await inTransaction(opts.tx, async (tx) => {
 		const [row] = await tx
 			.select()
 			.from(note)
@@ -138,15 +150,15 @@ export async function restoreVersion(
 			.for('update');
 		if (!row) throw new NoteError('not_found', `Note not found: "${path}"`);
 		const old = await getVersion(userId, path, version, tx);
-		const updated = await updateContent(
-			tx,
-			actorScope(userId, opts.actorId),
-			row,
-			old.content,
-			'restore'
-		);
-		return { version: updated.version };
+		return updateContent(tx, scope, row, old.content, 'restore');
 	});
+	if (!opts.tx) await parseWritten(scope, restored);
+	return { version: restored.version, restored };
+}
+
+/** The parse after the commit of a restore made inside a caller's transaction. */
+export function parseRestored(restored: NoteRow, actorId?: string): Promise<void> {
+	return parseWritten(actorScope(restored.ownerId, actorId), restored);
 }
 
 export interface TrashedNote {

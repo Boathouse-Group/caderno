@@ -28,6 +28,26 @@ export function isRenderError(err: unknown): boolean {
 	return err instanceof RenderTimeout || err instanceof RenderFailed || err instanceof RenderBusy;
 }
 
+/**
+ * Who waits for a job, in the order the queue serves them: a write first (what it stores
+ * stays), then a page or a tool that reads a note, then a search excerpt, then the background
+ * job. Jobs of the same priority wait in the order they came.
+ */
+export const PRIORITIES = ['write', 'read', 'excerpt', 'background'] as const;
+export type Priority = (typeof PRIORITIES)[number];
+
+export interface RunOptions {
+	/** How long the job may wait for a free worker; by default the pool's `maxWaitMs`. */
+	maxWaitMs?: number;
+	/** Where it waits in the queue; `read` by default. */
+	priority?: Priority;
+	/**
+	 * The person the job is for. A person has at most one running job: their next job waits,
+	 * and other people's jobs behind it go first. No owner, no such limit.
+	 */
+	owner?: string;
+}
+
 export interface PoolOptions {
 	/** How many workers render at once. */
 	size: number;
@@ -42,6 +62,9 @@ export interface PoolOptions {
 interface Queued {
 	job: RenderJob;
 	timeoutMs: number;
+	/** The index of its priority in `PRIORITIES`: lower is served first. */
+	rank: number;
+	owner?: string;
 	resolve: (value: { result: unknown; ms: number }) => void;
 	reject: (err: Error) => void;
 	wait?: ReturnType<typeof setTimeout>;
@@ -60,9 +83,10 @@ interface Slot {
 }
 
 /**
- * A few workers and a queue. A job runs on a free worker with a time limit that starts when
- * the worker takes it; past the limit the worker is stopped and replaced, and the job fails
- * with `RenderTimeout`. One slow job holds one worker, so the others keep serving.
+ * A few workers and a queue in priority order. A job runs on a free worker with a time limit
+ * that starts when the worker takes it; past the limit the worker is stopped and replaced, and
+ * the job fails with `RenderTimeout`. One slow job holds one worker, so the others keep serving,
+ * and a person with a job running waits for it before the next one starts.
  */
 export class RenderPool {
 	#slots: Slot[] = [];
@@ -75,16 +99,28 @@ export class RenderPool {
 		this.#options = options;
 	}
 
-	/** Runs `job` within `timeoutMs` of worker time; resolves with its result and that time. */
+	/** How many workers are running now, busy or idle. */
+	get workers(): number {
+		return this.#slots.length;
+	}
+
+	/**
+	 * Runs `job` within `timeoutMs` of worker time; resolves with its result and that time. It
+	 * waits for a free worker at most `maxWaitMs`, by default the pool's, behind the jobs of a
+	 * higher priority.
+	 */
 	run<J extends RenderJob>(
 		job: J,
-		timeoutMs: number
+		timeoutMs: number,
+		options: RunOptions = {}
 	): Promise<{ result: RenderResult<J>; ms: number }> {
 		if (this.#closed) return Promise.reject(new RenderFailed('the render pool is closed'));
 		return new Promise((resolve, reject) => {
 			const queued: Queued = {
 				job,
 				timeoutMs,
+				rank: PRIORITIES.indexOf(options.priority ?? 'read'),
+				owner: options.owner,
 				resolve: resolve as Queued['resolve'],
 				reject
 			};
@@ -93,8 +129,10 @@ export class RenderPool {
 				if (at === -1) return;
 				this.#queue.splice(at, 1);
 				reject(new RenderBusy('no render worker was free in time'));
-			}, this.#options.maxWaitMs);
-			this.#queue.push(queued);
+			}, options.maxWaitMs ?? this.#options.maxWaitMs);
+			// Ahead of the first job of a lower priority.
+			const at = this.#queue.findIndex((other) => other.rank > queued.rank);
+			this.#queue.splice(at === -1 ? this.#queue.length : at, 0, queued);
 			this.#fill();
 			this.#dispatch();
 		});
@@ -176,10 +214,18 @@ export class RenderPool {
 		if (this.#queue.length > 0) this.#fill();
 	}
 
+	/** The first queued job whose owner has no job running, or -1. */
+	#next(): number {
+		const busy = new Set(this.#slots.map((slot) => slot.running?.owner));
+		return this.#queue.findIndex((q) => q.owner === undefined || !busy.has(q.owner));
+	}
+
 	#dispatch(): void {
 		for (const slot of this.#slots) {
-			if (!slot.ready || slot.running || this.#queue.length === 0) continue;
-			const queued = this.#queue.shift() as Queued;
+			if (!slot.ready || slot.running) continue;
+			const at = this.#next();
+			if (at === -1) return;
+			const queued = this.#queue.splice(at, 1)[0];
 			clearTimeout(queued.wait);
 			const id = ++this.#nextId;
 			const running: Running = {

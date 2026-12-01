@@ -10,7 +10,7 @@ import {
 } from '#lib/server/render/note-render.ts';
 import { isRenderError } from '#lib/server/render/pool.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
-import { NoteError, type Scope } from './scope';
+import { NoteError, personOf, type Scope } from './scope';
 import { readNote, resolveLinks } from './workspace';
 
 /** Notes one page reads for its embeds, the note itself aside. */
@@ -107,7 +107,7 @@ export async function noteReaderHtml(
 	targets: string[],
 	words: Omit<RenderWords, 'words'>
 ): Promise<{ html: string; resolved: Map<string, string | null> }> {
-	const budget = new RenderBudget();
+	const budget = new RenderBudget(undefined, personOf(scope));
 	let context: NoteContext;
 	let resolved: Map<string, string | null>;
 	try {

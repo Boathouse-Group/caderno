@@ -1,5 +1,10 @@
 import { createHash } from 'node:crypto';
-import { splitFrontmatter, noteNameFromPath } from '#lib/markdown/extract.ts';
+import {
+	noteNameFromPath,
+	splitFrontmatter,
+	splitFrontmatterBlock,
+	trimNewlinesEnd
+} from '#lib/markdown/extract.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
 import {
@@ -75,11 +80,16 @@ function firstParagraph(body: string): string {
 	return (paragraph ?? '').replace(/\s+/g, ' ').slice(0, 300);
 }
 
+/**
+ * A skill from its note. `frontmatter` is what the note's last write stored, or the parse of a
+ * shipped file: the server never parses a note's YAML outside a parse worker (decision 0138).
+ */
 function fromContent(
 	content: string,
-	fallbackName: string
+	fallbackName: string,
+	frontmatter: Record<string, unknown>
 ): Pick<Skill, 'name' | 'description' | 'body' | 'defaultVersion'> {
-	const { frontmatter, body } = splitFrontmatter(content);
+	const { body } = splitFrontmatterBlock(content);
 	const name =
 		typeof frontmatter.name === 'string' && frontmatter.name.trim()
 			? skillSlug(frontmatter.name)
@@ -103,7 +113,7 @@ function versionOf(content: string): string {
 const baseEntries = Object.entries(baseFiles)
 	.map(([file, content]) => {
 		const skill: Skill = {
-			...fromContent(content, noteNameFromPath(file)),
+			...fromContent(content, noteNameFromPath(file), splitFrontmatter(content).frontmatter),
 			kind: 'base',
 			folder: null,
 			path: null,
@@ -148,10 +158,15 @@ export function newerDefault(
 
 /** Text as compared with a shipped file: line endings and trailing whitespace do not count. */
 export function comparableText(text: string): string {
-	return text
-		.replace(/\r\n?/g, '\n')
-		.replace(/[ \t]+$/gm, '')
-		.replace(/\n+$/, '');
+	// By hand: the pattern /[ \t]+$/gm takes quadratic time on a long run of spaces.
+	return trimNewlinesEnd(text.replace(/\r\n?/g, '\n').split('\n').map(trimSpacesEnd).join('\n'));
+}
+
+/** `line` without its trailing spaces and tabs. */
+function trimSpacesEnd(line: string): string {
+	let end = line.length;
+	while (end > 0 && (line[end - 1] === ' ' || line[end - 1] === '\t')) end--;
+	return line.slice(0, end);
 }
 
 /** Comparable text without the `default-version` line that `baseCopyContent` adds. */
@@ -211,8 +226,13 @@ export function sameAsDefault(name: string, content: string): boolean {
 	if (!entry) return false;
 	const text = withoutDefaultVersion(comparableText(content));
 	if (text === comparableText(entry.content)) return true;
-	const version = fromContent(content, name).defaultVersion;
-	return version !== null && earlierDefaultHash(name, version) === sha256(text);
+	// Only a text that is an earlier shipped file, apart from that line, has its front matter
+	// read: the YAML of any other text could take seconds (decision 0138).
+	const hash = sha256(text);
+	const versions = Object.hasOwn(EARLIER_DEFAULTS, name) ? EARLIER_DEFAULTS[name] : {};
+	if (!Object.values(versions).includes(hash)) return false;
+	const version = fromContent(content, name, splitFrontmatter(content).frontmatter).defaultVersion;
+	return version !== null && earlierDefaultHash(name, version) === hash;
 }
 
 /** The folder a skill note applies to: '' for `Skills/x.md`, 'Work' for `Work/Skills/x.md`. */
@@ -231,7 +251,7 @@ async function notebookSkills(scope: Scope): Promise<Skill[]> {
 		const folder = skillFolderOf(n.path);
 		if (folder === null) continue;
 		own.push({
-			...fromContent(n.content, noteNameFromPath(n.path)),
+			...fromContent(n.content, noteNameFromPath(n.path), n.frontmatter),
 			kind: folder === '' ? 'user' : 'folder',
 			folder: folder === '' ? null : folder,
 			path: n.path,
@@ -345,9 +365,13 @@ export interface BuiltInCopy {
  * The built-in skill a note replaces, as `listSkills` decides it: a general skill
  * (`Skills/<file>.md`) whose name is a built-in skill's. Null for any other note.
  */
-export function builtInCopyOf(path: string, content: string): BuiltInCopy | null {
+export function builtInCopyOf(
+	path: string,
+	content: string,
+	frontmatter: Record<string, unknown>
+): BuiltInCopy | null {
 	if (skillFolderOf(path) !== '') return null;
-	const skill = fromContent(content, noteNameFromPath(path));
+	const skill = fromContent(content, noteNameFromPath(path), frontmatter);
 	const base = baseSkills.find((b) => b.name === skill.name);
 	return base ? { name: base.name, newerDefault: newerDefault(skill, base) } : null;
 }
@@ -362,7 +386,7 @@ export async function skillsFolder(
 ): Promise<{ builtIn: Skill[]; copies: (BuiltInCopy & { path: string })[] }> {
 	const notes = await notesWithContent(scope, { folder: SKILLS_FOLDER, limit: 500 });
 	const copies = notes.flatMap((n) => {
-		const copy = builtInCopyOf(n.path, n.content);
+		const copy = builtInCopyOf(n.path, n.content, n.frontmatter);
 		return copy ? [{ ...copy, path: n.path }] : [];
 	});
 	return {

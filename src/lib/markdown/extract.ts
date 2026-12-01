@@ -37,6 +37,16 @@ export interface NoteParts {
 	body: string;
 }
 
+/**
+ * The front matter block (fences included, or '') and the body after it, without reading the
+ * YAML: some YAML takes seconds to parse, so the server parses it only in a worker thread.
+ */
+export function splitFrontmatterBlock(content: string): Omit<NoteParts, 'frontmatter'> {
+	const match = FRONTMATTER.exec(content);
+	if (!match) return { frontmatterBlock: '', body: content };
+	return { frontmatterBlock: match[0], body: content.slice(match[0].length) };
+}
+
 export function splitFrontmatter(content: string): NoteParts {
 	const match = FRONTMATTER.exec(content);
 	if (!match) return { frontmatter: {}, frontmatterBlock: '', body: content };
@@ -104,11 +114,17 @@ export function analyzeNote(content: string, path = ''): NoteAnalysis {
 		}
 	});
 
+	// A section ends before the next heading of its depth or less: one pass with the headings
+	// still open, so a note of many headings takes linear time.
+	const open: Heading[] = [];
+	for (const h of headings) {
+		while (open.length && open[open.length - 1].depth >= h.depth) {
+			(open.pop() as Heading).endLine = h.line - 1;
+		}
+		open.push(h);
+	}
 	const lineCount = content.split('\n').length;
-	headings.forEach((h, i) => {
-		const next = headings.slice(i + 1).find((o) => o.depth <= h.depth);
-		h.endLine = next ? next.line - 1 : lineCount;
-	});
+	for (const h of open) h.endLine = lineCount;
 
 	const fmTitle = typeof frontmatter.title === 'string' ? frontmatter.title : undefined;
 	const h1 = headings.find((h) => h.depth === 1)?.text;
@@ -173,6 +189,16 @@ export function linkResolver(paths: string[]): (target: string) => string | null
 		const key = linkKey(target);
 		return byPath.get(key) ?? (key.includes('/') ? null : (byName.get(key) ?? null));
 	};
+}
+
+/**
+ * `text` without its trailing newlines. By hand: the pattern /\n+$/ tries every newline of a
+ * long run from each of them, which takes seconds on a note of 250 KB.
+ */
+export function trimNewlinesEnd(text: string): string {
+	let end = text.length;
+	while (end > 0 && text[end - 1] === '\n') end--;
+	return text.slice(0, end);
 }
 
 export function sliceLines(content: string, from: number, to: number): string {

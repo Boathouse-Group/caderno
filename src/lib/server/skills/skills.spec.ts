@@ -186,12 +186,24 @@ describe('start_session', () => {
 		const pick = (paths: string[]) =>
 			pickIndexNote(
 				'P/Rest',
-				paths.map((path) => ({ path, content: '' }))
+				paths.map((path) => ({ path, tags: [], frontmatter: {} }))
 			)?.path;
 		expect(pick(['P/Rest/a.md', 'P/Rest/Rest.md'])).toBe('P/Rest/Rest.md');
 		expect(pick(['P/Rest/a.md', 'P/Rest/00 - Rest.md'])).toBe('P/Rest/00 - Rest.md');
 		expect(pick(['P/Rest/a.md', 'P/Rest/README.md'])).toBe('P/Rest/README.md');
 		expect(pick(['P/Rest/a.md', 'P/Rest/sub/Rest.md'])).toBeUndefined();
+		// A map of content, by the tags and front matter its last write stored.
+		const candidates: { path: string; tags: string[]; frontmatter: Record<string, unknown> }[] = [
+			{ path: 'P/Rest/a.md', tags: [], frontmatter: {} },
+			{ path: 'P/Rest/b.md', tags: ['MOC'], frontmatter: {} }
+		];
+		expect(pickIndexNote('P/Rest', candidates)?.path).toBe('P/Rest/b.md');
+		candidates[1].tags = [];
+		expect(pickIndexNote('P/Rest', candidates)).toBeUndefined();
+		expect(
+			pickIndexNote('P/Rest', [{ path: 'P/Rest/c.md', tags: [], frontmatter: { type: 'moc' } }])
+				?.path
+		).toBe('P/Rest/c.md');
 	});
 
 	it('returns the index, the folder rules and recent notes in one call', async () => {

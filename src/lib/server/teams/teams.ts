@@ -25,6 +25,7 @@ import {
 	getVersion,
 	listTrash,
 	listVersions,
+	parseRestored,
 	restoreFromTrash,
 	restoreVersion,
 	type VersionSummary
@@ -1325,7 +1326,7 @@ export async function restoreTeamNoteVersion(
 	path: string,
 	version: number
 ): Promise<{ version: number }> {
-	return db.transaction(async (tx) => {
+	const { restored } = await db.transaction(async (tx) => {
 		const m = await adminOf(adminId, tx, true);
 		assertCanRestore(m);
 		return restoreVersion(m.t.ownerUserId, ownerPathOf(m, path), version, {
@@ -1333,6 +1334,8 @@ export async function restoreTeamNoteVersion(
 			tx
 		});
 	});
+	await parseRestored(restored, adminId);
+	return { version: restored.version };
 }
 
 /**

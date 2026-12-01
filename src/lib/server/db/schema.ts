@@ -68,6 +68,16 @@ export const note = pgTable(
 			.array()
 			.notNull()
 			.default(sql`'{}'::text[]`),
+		/**
+		 * The parse of the stored text was cut, or not run yet (decision 0138): `frontmatter`,
+		 * `tags` and `links` are the last ones parsed, or empty, until the background job parses
+		 * the note again.
+		 */
+		metaPending: boolean('meta_pending').notNull().default(false),
+		/** How many times the background job's parse of this text was cut. */
+		metaAttempts: integer('meta_attempts').notNull().default(0),
+		/** When the background job tries a pending note again; null for at once. */
+		metaRetryAt: timestamp('meta_retry_at', { withTimezone: true }),
 		/** Agents can read but not write. */
 		isProtected: boolean('is_protected').notNull().default(false),
 		/** Came from a starter vault: never counts toward the note limit. */
@@ -94,7 +104,11 @@ export const note = pgTable(
 		index('note_owner_size_idx').on(t.ownerId, t.sizeBytes),
 		index('note_search_idx').using('gin', t.search),
 		index('note_tags_idx').using('gin', t.tags),
-		index('note_links_idx').using('gin', t.links)
+		index('note_links_idx').using('gin', t.links),
+		// The few notes the background job has to parse again.
+		index('note_meta_pending_idx')
+			.on(t.metaRetryAt)
+			.where(sql`${t.metaPending}`)
 	]
 );
 

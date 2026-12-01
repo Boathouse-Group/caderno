@@ -1,4 +1,4 @@
-import { analyzeNote, noteNameFromPath } from '#lib/markdown/extract.ts';
+import { noteNameFromPath } from '#lib/markdown/extract.ts';
 import { fold, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import {
 	listSkills,
@@ -23,6 +23,13 @@ import {
 } from './workspace';
 
 const INDEX_NAMES = ['index', 'readme', 'moc', 'home', 'inicio', 'indice'];
+
+/** A note `pickIndexNote` weighs, with what its last write stored. */
+interface IndexCandidate {
+	path: string;
+	tags: string[];
+	frontmatter: Record<string, unknown>;
+}
 
 /** A folder's own name: "Restaurante" for "Projetos/Restaurante", "Equipa" for the mount "@Equipa". */
 function lastSegment(path: string): string {
@@ -62,22 +69,19 @@ export function matchFolder(topic: string, folders: string[]): string | null {
 }
 
 /** The index note of a folder: one named like the folder, "00 - Name", index/README/MOC, or tagged moc. */
-export function pickIndexNote(
-	folder: string,
-	notes: { path: string; content: string }[]
-): { path: string; content: string } | undefined {
+export function pickIndexNote<T extends IndexCandidate>(folder: string, notes: T[]): T | undefined {
 	const direct = notes.filter((n) => n.path.slice(0, n.path.lastIndexOf('/')) === folder);
 	const folderName = fold(lastSegment(folder));
-	const score = (n: { path: string; content: string }): number => {
+	const score = (n: T): number => {
 		const name = fold(noteNameFromPath(n.path));
 		if (name === folderName) return 0;
 		if (/^0+\s*-\s*/.test(name) && name.replace(/^0+\s*-\s*/, '') === folderName) return 0;
 		if (/^0+\s*-\s*/.test(name)) return 1;
 		if (INDEX_NAMES.includes(name)) return 2;
-		const a = analyzeNote(n.content, n.path);
+		// The tags and front matter the last write stored: a session start parses no note.
 		if (
-			a.tags.some((t) => fold(t) === 'moc') ||
-			(typeof a.frontmatter.type === 'string' && fold(a.frontmatter.type) === 'moc')
+			n.tags.some((t) => fold(t) === 'moc') ||
+			(typeof n.frontmatter.type === 'string' && fold(n.frontmatter.type) === 'moc')
 		) {
 			return 3;
 		}

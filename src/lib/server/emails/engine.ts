@@ -5,6 +5,7 @@ import { runBillingTick } from '#lib/server/billing/subscription.ts';
 import { logger } from '#lib/server/logger.ts';
 import { plansConfig } from '#lib/server/plans/config.ts';
 import { countNotes, getPlan } from '#lib/server/plans/plans.ts';
+import { reparsePendingNotes } from '#lib/server/notes/reparse.ts';
 import { pruneExpired } from '#lib/server/retention.ts';
 import { closeEndedTrials } from '#lib/server/teams/trial.ts';
 import { flowSettings, HOUR_MS, type EmailId } from './flows';
@@ -75,6 +76,12 @@ export async function runEmailTick(now = new Date(), userId?: string): Promise<n
 			if (Object.values(pruned).some((n) => n > 0)) {
 				logger.debug({ pruned }, 'expired rows deleted');
 			}
+			return 0;
+		});
+		// The notes whose metadata is pending (decision 0138), a few at a time.
+		await step('note metadata', async () => {
+			const r = await reparsePendingNotes(now);
+			if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
 			return 0;
 		});
 	}
