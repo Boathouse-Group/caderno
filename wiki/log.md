@@ -1915,3 +1915,9 @@ Pages: none.
 Follow-up changes: the migration give-up message names no number (migration 0023 waits 1 s, the others 5 s); `start_session` cuts its topic to the limit before it searches; the limit counts code points; the dump size of the plain column and the removal of the `db:push` script are in decision 0141.
 
 Pages: [decision 0141](decisions/0141-the-search-column-is-set-by-a-trigger.md), [MCP connector](features/mcp-connector.md), [export and import](features/export-import.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [Kubernetes](operations/kubernetes.md), [index](index.md).
+
+## [2026-12-01] setup | Release 1.2.2
+
+The patch release 1.2.2 holds the change to the search column in the entry above, with migration 0023. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.2.2` on this commit makes CI publish the image `1.2.2`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
+
+Pages: none.
