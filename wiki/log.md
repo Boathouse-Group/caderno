@@ -1877,3 +1877,9 @@ Pages: none.
 The second CI run of `main` for 1.2.0 failed the accessibility test at 390 px: the code block of the new Formatting section in `note-conventions` scrolls sideways, and on `/skills/<name>` a keyboard could not reach it. That page printed the skill's HTML directly, while note and history pages use the `NoteHtml` component, which gives a wide code block, table or diagram `tabindex="0"` and the hint that it scrolls. The skill page now uses `NoteHtml` too. The tag `v1.2.0` goes on the first green commit.
 
 Pages: none.
+
+## [2026-12-01] fix | The note render gets 15 seconds
+
+A measurement on the hosted service's node, with the 1.2.0 image and the deployment's limit of half a CPU, gave 6.2 s for an ordinary note of 100 KB and 18.6 s for one of 250 KB (targets and render), about ten times the development machine. With a limit of 5 s, notes over about 75 KB would have shown as plain text. The page limit is now 15 s, and the hosted deployment's CPU limit goes from half a CPU to 1.5, so the worker gets a whole core while the main thread answers. Both choices are marked for the owner's review. Decision 0135 is corrected in place, as it is not released yet. Keeping the rendered HTML per version is [#77](https://github.com/Boathouse-Group/caderno/issues/77) and the render's cost against 1.1.1 is [#78](https://github.com/Boathouse-Group/caderno/issues/78).
+
+Pages: [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [index](index.md).

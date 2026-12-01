@@ -14,7 +14,7 @@ import { RenderPool, RenderTimeout } from './pool.ts';
  * `RENDER_TIME_LIMIT_MS` of worker time for its note; past it, or when the render throws, the
  * page shows the note as plain text under a notice.
  */
-export const RENDER_TIME_LIMIT_MS = 5000;
+export const RENDER_TIME_LIMIT_MS = 15_000;
 
 /** Two workers: one note that runs out of time holds one of them, never every page. */
 export const RENDER_WORKERS = 2;

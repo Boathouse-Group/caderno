@@ -100,7 +100,7 @@ describe('notes render in a worker', () => {
 		expect(await renderInWorker('**next**', { logId: 'next' })).toBe(
 			'<p><strong>next</strong></p>'
 		);
-	}, 20_000);
+	}, 40_000);
 
 	it('show a note whose render throws as plain text, in the reader language', async () => {
 		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
@@ -126,7 +126,7 @@ describe('notes render in a worker', () => {
 		await expect(
 			budget.run({ kind: 'targets', notes: [{ path: 'x.md', content: 'a' }] })
 		).rejects.toBeInstanceOf(RenderTimeout);
-	}, 20_000);
+	}, 40_000);
 });
 
 describe('the render pool', () => {
