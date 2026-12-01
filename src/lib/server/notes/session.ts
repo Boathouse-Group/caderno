@@ -12,6 +12,7 @@ import {
 } from '#lib/server/skills/skills.ts';
 import { fence } from '#lib/server/mcp/fence.ts';
 import type { Scope } from './scope';
+import { MAX_SEARCH_CHARS } from './service';
 import {
 	isSharedPath,
 	listFolders,
@@ -125,7 +126,8 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 	const general = skills.filter((s) => s.kind !== 'folder');
 	const folder = matchFolder(topic, folderPaths);
 	if (!folder) {
-		const hits = topic.trim() ? await searchNotes(scope, topic, 5).catch(() => []) : [];
+		const text = [...topic].slice(0, MAX_SEARCH_CHARS).join('');
+		const hits = text.trim() ? await searchNotes(scope, text, 5).catch(() => []) : [];
 		return {
 			topic,
 			folder: null,

@@ -162,6 +162,13 @@
       "when": 1796045191001,
       "tag": "0022_stripe",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1796105963928,
+      "tag": "0023_search_text",
+      "breakpoints": true
     }
   ]
 }

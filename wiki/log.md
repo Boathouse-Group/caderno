@@ -1907,3 +1907,11 @@ Pages: none.
 The patch release 1.2.1 holds the fix to the inline footnote scanner in the entry above. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example` and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.2.1` on this commit makes CI publish the image `1.2.1`. It has no new migrations. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
 
 Pages: none.
+
+## [2026-12-01] fix | The search column is set by a trigger, and search text has a limit
+
+`note.search` is now a plain column that the trigger `note_search_set` sets from `searchText` on every insert and on every update that sets the path, the text or the column, and the search excerpt reads the same `searchText` ([decision 0141](decisions/0141-the-search-column-is-set-by-a-trigger.md), taken on 2026-12-01). Migration 0023 drops the column's generation expression, which changes only the catalogue and keeps the stored values and the index, under a 1 s lock wait; on the development server it held its lock on `note` for about 100 ms with 8,000 and with 25,000 notes, where dropping and adding the column held it for 52 s with 8,000. Search text is at most 1000 characters, in `search_notes` and in the notes service; the site sends the first 200 characters of its search box.
+
+Follow-up changes: the migration give-up message names no number (migration 0023 waits 1 s, the others 5 s); `start_session` cuts its topic to the limit before it searches; the limit counts code points; the dump size of the plain column and the removal of the `db:push` script are in decision 0141.
+
+Pages: [decision 0141](decisions/0141-the-search-column-is-set-by-a-trigger.md), [MCP connector](features/mcp-connector.md), [export and import](features/export-import.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md), [Kubernetes](operations/kubernetes.md), [index](index.md).

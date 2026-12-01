@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Export and import
@@ -12,7 +12,7 @@ A person can take their notes out and bring notes in without leaving markdown, a
 
 Deleting the account was built 2026-11-29 ([decision 0104](../decisions/0104-a-person-deletes-their-own-account-in-the-settings.md); `/settings/data/delete`, `/account-deleted`, `src/lib/server/account/deletion.ts`), proved by `src/routes/settings/data/delete/delete-account.spec.ts`, `scripts/account-deletion.spec.ts` and `tests/e2e/delete-account.e2e.ts`.
 
-Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export/notebook.zip`, `/export/note/<path>`), proved by `tests/e2e/data.e2e.ts` and `src/lib/server/notes/transfer.spec.ts`. Site search (`/search`, magnifier in the header) was built in the same change; it uses the same index as `search_notes` and covers shared folders the person accepted. Its excerpts are plain text with the matches highlighted, as described for `search_notes` in the [MCP connector](mcp-connector.md), and a hit whose note has a `description` shows it in muted text under the note's name ([decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)).
+Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export/notebook.zip`, `/export/note/<path>`), proved by `tests/e2e/data.e2e.ts` and `src/lib/server/notes/transfer.spec.ts`. Site search (`/search`, magnifier in the header) was built in the same change; it uses the same index as `search_notes` and covers shared folders the person accepted. It searches for the first 200 characters of the search box, within the search text limit of 1000 characters that `search_notes` has. Its excerpts are plain text with the matches highlighted, as described for `search_notes` in the [MCP connector](mcp-connector.md), and a hit whose note has a `description` shows it in muted text under the note's name ([decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)).
 
 ## Behaviour
 

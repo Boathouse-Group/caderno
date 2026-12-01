@@ -28,7 +28,7 @@ Then open `https://notes.example.com/setup` and enter the setup code ([decision 
 
 ## Upgrades
 
-A new image tag and a restart (`helm upgrade` with the new chart, or `--set image.tag=X.Y.Z`): the app applies the migrations when it starts. Back up both volumes first (see "Backups"). With `strategy: Recreate` the old pod has stopped before the new one starts, so only a session from outside the app (a `psql` session left inside a transaction, a backup) can hold a lock a migration needs. A migration waits for it at most 5 s; then none is applied, the log shows `Database migrations gave up: one waited more than 5s for a lock another session holds`, the container ends with code 1, and Kubernetes restarts it with a growing back-off (`CrashLoopBackOff`) until an attempt gets its locks ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)).
+A new image tag and a restart (`helm upgrade` with the new chart, or `--set image.tag=X.Y.Z`): the app applies the migrations when it starts. Back up both volumes first (see "Backups"). With `strategy: Recreate` the old pod has stopped before the new one starts, so only a session from outside the app (a `psql` session left inside a transaction, a backup) can hold a lock a migration needs. A migration waits for it at most 5 s; then none is applied, the log shows `Database migrations gave up: one waited longer than its lock timeout for a lock another session holds`, the container ends with code 1, and Kubernetes restarts it with a growing back-off (`CrashLoopBackOff`) until an attempt gets its locks ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)).
 
 ## Client addresses and request size
 

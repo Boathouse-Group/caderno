@@ -32,7 +32,6 @@
 		"storybook:dev-server": "storybook dev --port 6190 --exact-port --host 0.0.0.0",
 		"build-storybook": "storybook build --output-dir storybook-static",
 		"wiki:lint": "node scripts/wiki-lint.ts",
-		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
 		"db:migrate": "drizzle-kit migrate",
 		"db:studio": "drizzle-kit studio",

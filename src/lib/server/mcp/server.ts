@@ -5,6 +5,7 @@ import { ORIGIN } from '$app/env/private';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/workspace.ts';
+import { MAX_SEARCH_CHARS } from '#lib/server/notes/service.ts';
 import { countedConnection, recordUsage } from '#lib/server/notes/history.ts';
 import { noteUsageLine } from '#lib/server/plans/plans.ts';
 import { sendFlowEmail } from '#lib/server/emails/engine.ts';
@@ -390,6 +391,7 @@ export function buildMcpServer(
 				query: z
 					.string()
 					.min(1)
+					.max(MAX_SEARCH_CHARS)
 					.describe('Words to search. Use quotes for a phrase, - to exclude a word.'),
 				limit: z.number().int().min(1).max(100).optional()
 			}),

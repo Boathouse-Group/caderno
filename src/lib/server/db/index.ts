@@ -80,7 +80,7 @@ export async function runMigrations(
 	} catch (error) {
 		if (!hasCode(error, LOCK_NOT_AVAILABLE)) throw error;
 		throw new Error(
-			`Database migrations gave up: one waited more than ${MIGRATION_LOCK_TIMEOUT_MS / 1000}s for a lock another session holds. None was applied, and the server does not start; the next start tries again.`,
+			`Database migrations gave up: one waited longer than its lock timeout for a lock another session holds. None was applied, and the server does not start; the next start tries again.`,
 			{ cause: error }
 		);
 	} finally {

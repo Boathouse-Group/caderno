@@ -25,6 +25,7 @@ import {
 import { afterNoteCreated } from '#lib/server/emails/engine.ts';
 import { logger } from '#lib/server/logger.ts';
 import { folder, note, noteVersion, share } from '#lib/server/db/schema.ts';
+import { searchText, withoutSearchMarks } from '#lib/server/db/search-text.ts';
 import { isLockedPath, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import {
@@ -810,6 +811,9 @@ export interface SearchHit {
 export async function searchNotes(scope: Scope, query: string, limit = 20): Promise<SearchHit[]> {
 	const q = query.trim();
 	if (!q) throw new NoteError('invalid_request', 'Search text is required');
+	if ([...q].length > MAX_SEARCH_CHARS) {
+		throw new NoteError('invalid_request', `Search text is at most ${MAX_SEARCH_CHARS} characters`);
+	}
 	const flags = await folderFlags(scope.userId);
 	const tsq = sql`websearch_to_tsquery('simple', ${q})`;
 	const rows = await db
@@ -828,7 +832,8 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	// symbols); PostgreSQL picks the fragments and marks the matches, as the search matched.
 	const texts = rows.map((r) => plainText(r.content));
 	const marked = await db.execute<{ i: number; h: string }>(sql`
-		select (x.ord - 1)::int as i, ts_headline('simple', x.t, ${tsq}, ${HEADLINE_OPTIONS}) as h
+		select (x.ord - 1)::int as i,
+			${withoutSearchMarks(sql`ts_headline('simple', ${searchText(sql`x.t`)}, ${tsq}, ${HEADLINE_OPTIONS})`)} as h
 		from unnest(array[${sql.join(
 			texts.map((t) => sql`${t}`),
 			sql`, `
@@ -844,6 +849,9 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 		};
 	});
 }
+
+/** The longest search text, in characters. */
+export const MAX_SEARCH_CHARS = 1000;
 
 /** Two short fragments around the matches, each match between the plain-text markers. */
 const HEADLINE_OPTIONS = `MaxFragments=2, MaxWords=25, MinWords=8, StartSel=${MATCH_START}, StopSel=${MATCH_END}, FragmentDelimiter=" … "`;

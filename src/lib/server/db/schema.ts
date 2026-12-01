@@ -75,9 +75,12 @@ export const note = pgTable(
 		/** Came from the Demo folder of a new account (also `isTemplate`): not the person's own for onboarding. */
 		isDemo: boolean('is_demo').notNull().default(false),
 		version: integer('version').notNull().default(1),
-		search: tsvector('search').generatedAlwaysAs(
-			sql`to_tsvector('simple', coalesce(path, '') || ' ' || coalesce(content, ''))`
-		),
+		/**
+		 * `to_tsvector('simple', searchText(path || ' ' || content))`, set by the trigger
+		 * `note_search_set` (migration 0023) on every insert and on every update that sets `path`,
+		 * `content` or `search`, whatever value the write gives it.
+		 */
+		search: tsvector('search'),
 		/** Bytes of `content`, summed per owner for the storage cap. */
 		sizeBytes: integer('size_bytes').generatedAlwaysAs(sql`octet_length(content)`),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),

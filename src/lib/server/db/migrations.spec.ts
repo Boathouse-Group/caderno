@@ -83,7 +83,7 @@ describe('runMigrations', () => {
 
 		expect(failure).toBeInstanceOf(Error);
 		expect((failure as Error).message).toMatch(
-			/^Database migrations gave up: one waited more than 5s for a lock/
+			/^Database migrations gave up: one waited longer than its lock timeout for a lock/
 		);
 		expect(waited).toBeGreaterThanOrEqual(4_900);
 		expect(waited).toBeLessThan(9_000);
