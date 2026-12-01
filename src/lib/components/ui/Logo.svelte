@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import type { ClassValue } from 'svelte/elements';
-	import { MARK } from '#lib/brand.ts';
+	import { MARK, MARK_LINE_VIEWBOX } from '#lib/brand.ts';
 
 	interface Props {
 		size?: 'sm' | 'md' | 'lg';
@@ -32,7 +32,7 @@
 	<!-- The drawing of the 100 × 100 mark, cropped to its line. -->
 	<svg
 		aria-hidden="true"
-		viewBox="4 28 92 46"
+		viewBox={MARK_LINE_VIEWBOX}
 		fill="none"
 		stroke-width={MARK.strokeWidth}
 		stroke-linecap="round"

@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { flushSync, onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { afterNavigate, invalidate } from '$app/navigation';
-	import { page } from '$app/state';
+	import { afterNavigate, beforeNavigate, invalidate, onNavigate } from '$app/navigation';
+	import { navigating, page } from '$app/state';
 	import House from '@lucide/svelte/icons/house';
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
@@ -36,7 +36,9 @@
 		type SidebarState
 	} from '#lib/notes/sidebar.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
+	import NoteLoading from '#lib/components/notes/NoteLoading.svelte';
 	import NoteTree from '#lib/components/notes/NoteTree.svelte';
+	import { rendersNote, waitsForNote } from '#lib/notes/loading.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -64,6 +66,20 @@
 	afterNavigate(() => {
 		listOpen = false;
 	});
+
+	// On the way to a note, the column shows the loading state until its page is about to be put in
+	// place, before `navigating` ends (see `waitsForNote`). `onNavigate` runs at that point, before
+	// SvelteKit restores the scroll and the focus. On a phone the list closes when a note is the
+	// target, so the loading state is not left off screen.
+	let arrived = $state(false);
+	beforeNavigate(({ to }) => {
+		arrived = false;
+		if (rendersNote(to?.route.id)) listOpen = false;
+	});
+	onNavigate(() => {
+		arrived = true;
+	});
+	const opening = $derived(waitsForNote(navigating.to?.route.id, arrived));
 
 	// What assistants and other people change shows without a reload: see `refresh.ts`.
 	const noteWatch = provideNoteWatch();
@@ -395,10 +411,12 @@
 
 	<!-- Moving inside the view, only this column rises into place (layout.css); the sidebar stays. -->
 	<div bind:this={column} class="min-w-0" data-page-transition-inner>
-		<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
-		{#key note ?? skill ?? folder}
-			{@render children()}
-		{/key}
+		<NoteLoading loading={opening}>
+			<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
+			{#key note ?? skill ?? folder}
+				{@render children()}
+			{/key}
+		</NoteLoading>
 	</div>
 </div>
 

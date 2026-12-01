@@ -23,6 +23,12 @@ export const MARK: Mark = {
 };
 
 /**
+ * The mark cropped to its line, at its full width: the logo in the header and the footers, the
+ * README's header and the loading state of a note.
+ */
+export const MARK_LINE_VIEWBOX = '4 28 92 46';
+
+/**
  * The crop of the loop: the same drawing, unchanged, zoomed on the loop and the first step, with
  * a thicker line. The favicon (16 and 32 px), the app icon and the manifest icons.
  */

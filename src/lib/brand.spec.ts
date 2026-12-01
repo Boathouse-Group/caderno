@@ -11,6 +11,7 @@ import {
 	LOGO_LINE,
 	MARK,
 	MARK_CROP,
+	MARK_LINE_VIEWBOX,
 	type LineDrawing
 } from './brand.ts';
 
@@ -56,11 +57,24 @@ describe('the Passagem mark', () => {
 		};
 		for (const [file, hand] of Object.entries(colours)) {
 			const svg = read(file);
-			expect(svg, file).toContain('viewBox="4 28 92 46"');
+			expect(svg, file).toContain(`viewBox="${MARK_LINE_VIEWBOX}"`);
 			expect(svg, file).toContain(`d="${MARK.hand}" fill="none" stroke="${hand}"`);
 			expect(svg, file).toContain(`d="${MARK.steps}" fill="none" stroke="${BRAND_COLOURS.sky}"`);
 			expect(svg, file).toContain(`stroke-width="${MARK.strokeWidth}"`);
 		}
+	});
+
+	it("keeps the line's crop inside the box and around the drawing from its first to its last point", () => {
+		const [x, y, width, height] = MARK_LINE_VIEWBOX.split(' ').map(Number);
+		expect(x).toBeGreaterThanOrEqual(0);
+		expect(y).toBeGreaterThanOrEqual(0);
+		expect(x + width).toBeLessThanOrEqual(100);
+		expect(y + height).toBeLessThanOrEqual(100);
+		const half = MARK.strokeWidth / 2;
+		const first = Number(/^M(\d+)/.exec(MARK.hand)![1]);
+		const last = Number(/(\d+)$/.exec(MARK.steps)![1]);
+		expect(x).toBeLessThanOrEqual(first - half);
+		expect(x + width).toBeGreaterThanOrEqual(last + half);
 	});
 
 	it('crops the same drawing for the small sizes: its source, the favicon and the app icon', () => {

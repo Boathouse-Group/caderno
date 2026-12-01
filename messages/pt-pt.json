@@ -707,6 +707,7 @@
 	"notes_gone": "Esta nota foi movida ou apagada noutro sítio.",
 	"notes_gone_link": "Ir para as notas",
 	"notes_missing_link": "Nenhuma nota que possas abrir corresponde a este link.",
+	"notes_loading": "A carregar a nota…",
 	"notes_link_moved": "Esta nota tem um link para \"{old}\", que passou para {#link}{new}{/link}.",
 	"notes_links_moved": "{count} links desta nota apontam para notas que mudaram de sítio.",
 	"notes_fix_link": "Corrigir o link",

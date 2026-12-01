@@ -6,6 +6,7 @@
 let text = $state('');
 let ready = false;
 let timer: ReturnType<typeof setTimeout> | undefined;
+let waiting: string | undefined;
 
 export const live = {
 	get text() {
@@ -24,5 +25,23 @@ export function announce(message: string): void {
 	// Emptying the region first makes the same message read out again.
 	text = '';
 	clearTimeout(timer);
-	timer = setTimeout(() => (text = message.trim()), 100);
+	const line = message.trim();
+	waiting = line;
+	timer = setTimeout(() => {
+		waiting = undefined;
+		text = line;
+	}, 100);
+}
+
+/**
+ * Takes a message back once it no longer holds: one still waiting to be read out is cancelled,
+ * and one in the region is emptied. A different message is left alone.
+ */
+export function clearAnnouncement(message: string): void {
+	const line = message.trim();
+	if (waiting === line) {
+		clearTimeout(timer);
+		waiting = undefined;
+	}
+	if (text === line) text = '';
 }

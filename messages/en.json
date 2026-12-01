@@ -707,6 +707,7 @@
 	"notes_gone": "This note was moved or deleted somewhere else.",
 	"notes_gone_link": "Go to your notes",
 	"notes_missing_link": "No note you can open matches this link.",
+	"notes_loading": "Loading the note…",
 	"notes_link_moved": "This note links to \"{old}\", which moved to {#link}{new}{/link}.",
 	"notes_links_moved": "{count} links in this note point to notes that moved.",
 	"notes_fix_link": "Fix the link",

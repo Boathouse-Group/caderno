@@ -2112,6 +2112,30 @@ Issue [#73](https://github.com/Boathouse-Group/caderno/issues/73). The new rules
 
 Pages: [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [decision 0142](decisions/0142-turns-between-people-and-bounded-parse-work.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [index](index.md).
 
+## [2026-12-01] feature | The loading state of a note
+
+Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110), first step: the loading state, before the browser render exists. `NoteLoading.svelte` takes a loading state and marks its region `aria-busy`. Past 300 ms it shows the logo's mark drawing itself in a loop, with "A carregar a nota…" ("Loading the note…") under it, in place of the old page, and announces that text once through the app's live region. With reduced motion the mark stands still. Today the notebook layout passes it the pending navigation to a note or a built-in skill. A first load shows nothing, since the server sends the page only once the note is rendered.
+
+Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).
+
+## [2026-12-01] fix | The loading state of a note ends when the page is in place
+
+Review of the loading state of a note ([#110](https://github.com/Boathouse-Group/caderno/issues/110)). The new page used to stay hidden until `navigating` ended, which is after SvelteKit restores the scroll and follows a link's heading, so a slow note opened at the top. The column now waits for a note only while the page on screen is the one the navigation started from (`waitsForNote`), and the new page is visible when SvelteKit scrolls. A note that arrives while the loading text waits in the live region cancels it, and one that arrives after it was read out takes it from the region (`clearAnnouncement`). The focus moves to the loading state when it hides the page that held it. The line's crop of the mark has a name in `brand.ts` (`MARK_LINE_VIEWBOX`), checked by `brand.spec.ts` and used by the logo too. A new end-to-end test, `tests/e2e/note-loading.e2e.ts`, delays the data of a note and checks the scroll after going back and the heading of a link.
+
+Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).
+
+## [2026-12-01] fix | The old page keeps its place under the loading state
+
+Second review of the loading state of a note ([#110](https://github.com/Boathouse-Group/caderno/issues/110)). The old page used to be `hidden`, so the document was only as tall as the loader when SvelteKit captured the scroll of the history entry, and Back returned to the top. The old page now stays in the layout, invisible (`visibility: hidden`) and `inert`, and the loading state is `position: sticky` in a layer as tall as that page, so it is in view wherever the person had scrolled. The focus rule and the announcement stay as they were. The column also compares the path and query of the page on screen (`pageKey`) and not the URL object, so a hash change or a shallow state during a navigation no longer ends the wait early. The end-to-end test leaves a scrolled note for a slow one, goes Back and checks the scroll.
+
+Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).
+
+## [2026-12-01] fix | The loading state of a note follows SvelteKit's arrival signal
+
+Third review of the loading state of a note ([#110](https://github.com/Boathouse-Group/caderno/issues/110)). Comparing the page on screen with the one the navigation started from never ended the wait for a navigation to the address already on screen, so the loading state stayed until after SvelteKit restored the scroll and the focus. The layout now clears an `arrived` flag in `beforeNavigate` and sets it in `onNavigate`, which runs before the new page is put in place (`waitsForNote` takes the flag, and `pageKey` is gone). For screen readers, `aria-busy` moved to the note content alone, the visible line is `aria-hidden`, and the loading state is a named group (`aria-label`); when the focus moves to it, the live region stays quiet so the line is heard once. On a phone the note list closes in `beforeNavigate` when the target is a note. The end-to-end test scopes its locators to the note's title and content, since the sidebar also lists the note.
+
+Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).
+
 ## [2026-12-02] fix | The linearity tests run a small part of their inputs
 
 The tests of the inline constructs took too long on the CI runner and slowed the tests beside them. `render.spec.ts` now reads 5 constructs at 8 KB and 32 KB, and `linear-inline.spec.ts` compares 1,540 generated inputs instead of 12,300. A new script, `scripts/inline-linearity.ts`, runs every construct at larger sizes and all the generated inputs; it is not part of the test suite. The inputs live in `src/lib/markdown/linear-inline-cases.ts`.

@@ -1,7 +1,7 @@
 ---
 status: in-progress
 phase: v1
-updated: 2026-11-30
+updated: 2026-12-01
 ---
 
 # Design system
@@ -19,7 +19,7 @@ Progress (2026-11-26): the tokens, the base layer and the look of the ui-sdk par
 - Light mode only.
 - Lots of negative space.
 - Big text and short sentences, easy for non-technical people.
-- Thin lines and small corners; no pills, no hard shadows, nothing that moves on hover. The only motion is the short page transition and what moves with its time and curve: disclosures and the notes sidebar (see Page transitions).
+- Thin lines and small corners; no pills, no hard shadows, nothing that moves on hover. The only motion is the short page transition and what moves with its time and curve: disclosures and the notes sidebar (see Page transitions). Besides those, the mark of a note's loading state draws itself in a loop while a slow note is on its way ([notes and folders](notes-and-folders.md#loading-state)).
 - Colour appears in actions, tags and a few large sky patches; the page stays white and calm. The homepage has one dark band, ink with white text and a sun accent ([decision 0065](../decisions/0065-hero-mini-demo-and-the-dark-band.md)).
 
 ### Tokens
@@ -104,6 +104,7 @@ The owner's choice, option 2 of a demo, "Subir" ([decision 0069](../decisions/00
 - **Reduced motion** starts none, and a browser without the View Transitions API swaps at once, as before.
 - **Implementation:** `onNavigate` in `src/routes/+layout.svelte` calls `document.startViewTransition` and marks `<html>` with `data-page-transition` (`section` or `inner`, from `src/lib/components/site/page-transition.ts`); `layout.css` names `#main` and `.nav-marker` for a section, `[data-page-transition-inner]` inside one, and holds the durations and the curve (`--page-transition-duration`, `--page-transition-ease`). `tests/e2e/page-transition.e2e.ts` checks it.
 - **Disclosures** move with the same duration and curve: a native `details` marked `data-animated` grows and fades in over 300 ms and closes in 120 ms, in CSS only (`::details-content`, `interpolate-size: allow-keywords`), and opens at once with reduced motion or where the browser lacks `::details-content`. The homepage's questions use it ([public site](public-site.md)).
+- **The loading state of a note** (`NoteLoading.svelte`) draws the mark in a loop of 2 s on the same curve, with `stroke-dashoffset` on paths of `pathLength="1"`: the hand, then the steps, a pause, then both wipe away from the start. It shows only after 300 ms, and with reduced motion the mark stands still, drawn whole ([notes and folders](notes-and-folders.md#loading-state)).
 - **The notes sidebar** collapses and opens with the same duration and curve, both ways, animating transform and opacity only: its grid column changes between 18 rem and 2.5 rem at once, the panel slides 15.5 rem and fades in a CSS transition (and leaves the layout at the end of a collapse, with `transition-behavior: allow-discrete`), and the note column slides from where it was in a Web Animation with the panel's time and curve; the notebook grid clips what overhangs its sides meanwhile. It moves only after a toggle on the page (`data-sidebar-motion`), never on load, and changes at once with reduced motion ([notes and folders](notes-and-folders.md)).
 
 ### Accessibility
@@ -115,7 +116,7 @@ WCAG 2.1 AA, checked by axe on every page ([decision 0038](../decisions/0038-acc
 - **Skip link.** The first Tab stop on every page, "Saltar para o conteúdo", visible on focus, jumps to `<main id="main">`.
 - **Touch targets.** On a phone every control is at least 44 × 44 px: buttons of both sizes, fields, header icons, the language switch, links in lists, the footer, the note tree (36 px rows from 1024 px, where the sidebar is for a pointer) and breadcrumbs. A checkbox's label stretches over its whole row. Links inside sentences are exempt.
 - **Dialogs** are ui-sdk Dialogs and Alert Dialogs in the browser's top layer (`role="dialog"` or `role="alertdialog"`, `aria-modal`, named by their title and described by their description): the page behind is `inert` and does not scroll, Tab stays inside, Escape closes, and the focus goes back to the button that opened them.
-- **Live regions.** One polite region in the root layout (`live.svelte.ts`) reads out what appears after a page has loaded: a success Alert announces its text there. An error Alert has `role="alert"`, an info Alert is plain text. Messages that change in place (the search result count, a saved setting) sit in a `role="status"` element that stays on the page.
+- **Live regions.** One polite region in the root layout (`live.svelte.ts`) reads out what appears after a page has loaded: a success Alert announces its text there. An error Alert has `role="alert"`, an info Alert is plain text. Messages that change in place (the search result count, a saved setting) sit in a `role="status"` element that stays on the page. A note on its way makes its content `aria-busy`, and its loading state, once it shows, is heard once: through the same live region, or, when the focus was in the old page (which is then invisible and inert), from the loading state that takes the focus and is named by the same line, with the live region left quiet.
 - **Phone layout.** Nothing scrolls sideways at 390 px: long words in notes wrap, and wide tables, code blocks and diagrams scroll inside their own box, which takes keyboard focus when it overflows. A wide diagram or table also gets a line below it saying it scrolls ([visuals](visuals.md)). A narrow table fills the text column at every width.
 - **Language.** `<html lang>` is `pt-PT` or `en`; the language switch in the footer is a disclosure of links whose button is named by the visible label and its own text (WCAG 2.5.3), each language named in its own with its own `lang` and `hreflang`, the current one marked by `aria-current` and a check mark, and works without JavaScript.
 - **Icons** are `aria-hidden`; an icon-only control has an `aria-label`, and the note's actions a tooltip with the same words. The email logo is decorative, with `alt=""`: the name sits next to it as text ([emails](emails.md)).
