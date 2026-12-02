@@ -63,9 +63,10 @@ export const init: ServerInit = async () => {
 	if (building) return;
 	// Half a Stripe configuration stops the start before anything is applied.
 	checkStripeKeys();
+	// First, so a process that is refused for another auth secret migrates nothing.
+	await holdProcessLock();
 	await runMigrations();
 	logger.info('database migrations applied');
-	await holdProcessLock();
 	const renamed = await normalizeStoredMountNames();
 	if (renamed) logger.info({ renamed }, 'mount names brought to the safe form');
 	const returned = await returnUnchangedCopiesOnce();

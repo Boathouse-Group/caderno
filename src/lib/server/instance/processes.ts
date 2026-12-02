@@ -1,13 +1,16 @@
 import { hkdfSync } from 'node:crypto';
 import postgres from 'postgres';
 import { AUTH_SECRET_FROM_FILE, BETTER_AUTH_SECRET, DATABASE_URL } from '$app/env/private';
+import { KEEPALIVE_PARAMETERS } from '#lib/server/db/keepalive.ts';
+import { logger } from '#lib/server/logger.ts';
 
 /**
  * Every app process holds a shared session advisory lock (`PROCESS_LOCK_ID`, a number of its
  * auth secret) for as long as it runs, on a connection of its own. Other processes on the same
  * database see it in `pg_locks`. (`PROCESS_LOCK_ID`, 0) orders the starts. The lock tells what
- * it can: a connection that breaks loses it, and the server keeps the lock of a process that
- * died until it notices the broken connection.
+ * it can: a connection that breaks loses it, and `otherProcessRuns` takes it again; the server
+ * keeps the lock of a process that died until its keepalive probes (`KEEPALIVE_PARAMETERS`) find
+ * the connection gone.
  */
 export const PROCESS_LOCK_ID = 7_100_406;
 
@@ -26,8 +29,19 @@ export class AnotherAuthSecret extends Error {
 	}
 }
 
-let holder: postgres.Sql | null = null;
-let holderPid: number | null = null;
+/** What this process holds: its connection, the backend that has the lock, and the lock's keys. */
+interface Held {
+	sql: postgres.Sql;
+	pid: number;
+	lockId: number;
+	mine: number;
+}
+
+// On `globalThis`, so a reload of this module in `vite dev` finds the connection it left
+// instead of leaking it and seeing its own lock as another process's.
+const SLOT = Symbol.for('caderno.process-lock');
+const slots = globalThis as unknown as Record<symbol, Held | null | undefined>;
+const held = (): Held | null => slots[SLOT] ?? null;
 
 interface ProcessOptions {
 	secret?: string;
@@ -47,10 +61,15 @@ export async function holdProcessLock({
 	secretFromFile = AUTH_SECRET_FROM_FILE,
 	lockId = PROCESS_LOCK_ID
 }: ProcessOptions = {}): Promise<void> {
-	if (holder) return;
+	if (held()) return;
 	const mine = secretNumber(secret);
 	// One connection that stays open: the lock lives as long as it does.
-	const sql = postgres(DATABASE_URL, { max: 1, max_lifetime: null, onnotice: () => {} });
+	const sql = postgres(DATABASE_URL, {
+		max: 1,
+		max_lifetime: null,
+		onnotice: () => {},
+		connection: KEEPALIVE_PARAMETERS
+	});
 	try {
 		const pid = await sql.begin(async (tx) => {
 			await tx`select pg_advisory_xact_lock(${lockId}::int, 0)`;
@@ -66,33 +85,59 @@ export async function holdProcessLock({
 				select pg_advisory_lock_shared(${lockId}::int, ${mine}::int), pg_backend_pid() as pid`;
 			return row.pid;
 		});
-		holder = sql;
-		holderPid = pid;
+		slots[SLOT] = { sql, pid, lockId, mine };
 	} catch (error) {
 		await sql.end();
 		throw error;
 	}
 }
 
+/**
+ * Takes the lock again when its connection broke and postgres.js opened a new one, which holds
+ * nothing. Tries a second time when the first query met the dead connection.
+ */
+async function keepLock(current: Held): Promise<void> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			const [row] = await current.sql<{ held: boolean; pid: number }[]>`
+				select exists (
+					select 1 from pg_locks
+					where locktype = 'advisory' and objsubid = 2 and granted and pid = pg_backend_pid()
+						and database = (select oid from pg_database where datname = current_database())
+						and classid = ${current.lockId}::oid and objid = ${current.mine}::oid
+				) as held, pg_backend_pid() as pid`;
+			if (!row.held) {
+				await current.sql`select pg_advisory_lock_shared(${current.lockId}::int, ${current.mine}::int)`;
+				logger.warn('the process lock was lost with its connection and is held again');
+			}
+			current.pid = row.pid;
+			return;
+		} catch (error) {
+			if (attempt >= 2 || held() !== current) throw error;
+		}
+	}
+}
+
 /** Whether another app process on this database holds its lock now. */
 export async function otherProcessRuns(lockId = PROCESS_LOCK_ID): Promise<boolean> {
-	const sql = holder ?? postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
+	const current = held();
+	if (current) await keepLock(current);
+	const sql = current?.sql ?? postgres(DATABASE_URL, { max: 1, onnotice: () => {} });
 	try {
 		const [row] = await sql<{ n: number }[]>`
 			select count(*)::int as n from pg_locks
 			where locktype = 'advisory' and objsubid = 2 and granted
 				and database = (select oid from pg_database where datname = current_database())
-				and classid = ${lockId}::oid and objid <> 0 and pid <> ${holderPid ?? 0}`;
+				and classid = ${lockId}::oid and objid <> 0 and pid <> ${current?.pid ?? 0}`;
 		return row.n > 0;
 	} finally {
-		if (sql !== holder) await sql.end();
+		if (!current) await sql.end();
 	}
 }
 
 /** Lets go of this process's lock and its connection. */
 export async function releaseProcessLock(): Promise<void> {
-	const sql = holder;
-	holder = null;
-	holderPid = null;
-	await sql?.end({ timeout: 2 });
+	const current = held();
+	slots[SLOT] = null;
+	await current?.sql.end({ timeout: 2 });
 }

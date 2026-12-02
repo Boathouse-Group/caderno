@@ -11,7 +11,7 @@ How any install goes back to the previous release after an upgrade, in a known n
 
 ## Compose
 
-Run next to `compose.yaml`. With the https profile, add `--profile https` to the two `docker compose` commands that start containers.
+Run next to `compose.yaml`. With the https profile, add `--profile https` to the `docker compose up` command of step 3.
 
 1. Back up both volumes and check the backup ([self-hosting](../features/self-hosting.md#backups)).
 2. Set `CADERNO_VERSION` in `.env` to the previous release, for example `CADERNO_VERSION=1.4.0`.

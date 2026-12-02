@@ -14,21 +14,8 @@ async function stored(userId: string) {
 	return row;
 }
 
-it('stores a language change after another process changed the language', async () => {
-	const userId = await createUser();
-	await setEmailLocale(userId, 'en');
-	expect((await stored(userId)).locale).toBe('en');
-
-	// Another app process stores the other language.
-	await db
-		.update(emailPreference)
-		.set({ locale: 'pt-pt' })
-		.where(eq(emailPreference.userId, userId));
-
-	await setEmailLocale(userId, 'en');
-	expect((await stored(userId)).locale).toBe('en');
-});
-
+// The request path that calls it, across two requests with a change by another process between
+// them, is tested in src/hooks.locale.spec.ts.
 it('writes the row only when the language changes', async () => {
 	const userId = await createUser();
 	await setEmailLocale(userId, 'pt-pt');

@@ -6,6 +6,7 @@ import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { axeFindings, describeFindings } from '../e2e/helpers/axe';
 import { checksumSql, GENERATE_SQL, NOTES_PER_PERSON, PEOPLE, personEmail } from './generated-data';
+import { RUNBOOK } from './runbook';
 
 /** Each step of the wizard passes the accessibility audit (WCAG 2.1 AA). */
 async function expectAccessible(page: Page, label: string): Promise<void> {
@@ -371,29 +372,6 @@ test('the backup of both volumes restores into an empty install', async ({ page 
 	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 	await expect.poll(appLog).toContain(adminEmail);
 });
-
-/** The restore of wiki/operations/restore.md for Compose, as written there, step by step. */
-const RUNBOOK = {
-	stop: 'docker compose stop app',
-	keepHashes:
-		'docker compose exec -T db pg_dump -U notebook -d notebook --data-only --inserts --on-conflict-do-nothing -t deleted_account > deleted-accounts.sql',
-	restore: [
-		'docker compose exec -T db createdb -U notebook notebook_restore',
-		'docker compose exec -T db pg_restore -U notebook -d notebook_restore --exit-on-error < caderno-db.dump'
-	],
-	check: `docker compose exec -T db psql -U notebook -d notebook_restore -c 'select count(*) as people from "user"' -c 'select count(*) as notes, max(updated_at) as last_write from note'`,
-	switch: `docker compose exec -T db psql -U notebook -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE notebook RENAME TO notebook_before_restore' -c 'ALTER DATABASE notebook_restore RENAME TO notebook'`,
-	redelete: [
-		'docker compose exec -T db psql -U notebook -d notebook -v ON_ERROR_STOP=1 < deleted-accounts.sql',
-		'docker compose run --rm --no-deps -T app node scripts/delete-account.ts --redelete-from-hashes',
-		'docker compose run --rm --no-deps -T app node scripts/delete-account.ts --redelete-from-hashes --delete'
-	],
-	start: 'docker compose up -d --wait',
-	cleanUp: [
-		'rm deleted-accounts.sql',
-		`docker compose exec -T db psql -U notebook -d postgres -c 'DROP DATABASE notebook_before_restore'`
-	]
-};
 
 /** Runs SQL in the install's database, and answers what psql prints, one row per line. */
 function psql(sql: string, database = 'notebook'): string {

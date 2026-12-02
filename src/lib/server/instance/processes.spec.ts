@@ -93,6 +93,36 @@ describe('the process lock', () => {
 		await otherProcess(secretA);
 		expect(await otherProcessRuns()).toBe(true);
 	});
+
+	it('takes its lock again when its connection was terminated', async () => {
+		await holdProcessLock({ secret: secretA, secretFromFile: true });
+		expect(await holders(secretA)).toBe(1);
+
+		// A database restart or a terminated backend ends the connection; postgres.js opens a new one
+		// quietly, which holds nothing.
+		const admin = postgres(url, { max: 1, onnotice: () => {} });
+		others.push(admin);
+		await admin`
+			select pg_terminate_backend(pid) from pg_locks
+			where locktype = 'advisory' and objsubid = 2 and classid = ${PROCESS_LOCK_ID}::oid
+				and objid = ${secretNumber(secretA)}::oid`;
+		await vi.waitFor(async () => expect(await holders(secretA)).toBe(0));
+
+		// The check sees this process again and does not count it as another one.
+		expect(await otherProcessRuns()).toBe(false);
+		expect(await holders(secretA)).toBe(1);
+		await otherProcess(secretA);
+		expect(await otherProcessRuns()).toBe(true);
+	});
+
+	it('holds one connection when the module is loaded again', async () => {
+		await holdProcessLock({ secret: secretA, secretFromFile: true });
+		vi.resetModules();
+		const reloaded = await import('./processes.ts');
+		await reloaded.holdProcessLock({ secret: secretA, secretFromFile: true });
+		expect(await holders(secretA)).toBe(1);
+		expect(await reloaded.otherProcessRuns()).toBe(false);
+	});
 });
 
 describe('saving the instance settings', () => {

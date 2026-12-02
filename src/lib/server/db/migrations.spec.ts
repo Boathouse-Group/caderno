@@ -4,13 +4,15 @@ import path from 'node:path';
 import { sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { db, MIGRATION_LOCK_TIMEOUT_MS, runMigrations } from './index';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { logger } from '#lib/server/logger.ts';
+import { db, MIGRATION_LOCK_TIMEOUT_MS, MIGRATIONS_LOCK_ID, runMigrations } from './index';
 
 const TABLE = 'lock_timeout_probe';
 const MIGRATIONS_TABLE = 'lock_timeout_probe_migrations';
 const TOGETHER_TABLE = 'migrations_together_probe';
 const TOGETHER_MIGRATIONS_TABLE = 'migrations_together_probe_migrations';
+const KEEPALIVE_MIGRATIONS_TABLE = 'migrations_keepalive_probe_migrations';
 
 const holder = postgres(loadEnv('test', process.cwd(), '').DATABASE_URL, {
 	max: 1,
@@ -137,6 +139,42 @@ describe('runMigrations', () => {
 		);
 		expect(applied).toHaveLength(1);
 	}, 30_000);
+
+	it('logs the wait and fails the start after the bound when another process keeps the migrations lock', async () => {
+		const info = vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+		await holder`select pg_advisory_lock(${MIGRATIONS_LOCK_ID}::bigint)`;
+		const started = Date.now();
+		try {
+			await expect(runMigrations(config(), 400)).rejects.toThrow(
+				/^Database migrations did not start: another process held the migrations lock for more than 0\.4 s/
+			);
+		} finally {
+			await holder`select pg_advisory_unlock(${MIGRATIONS_LOCK_ID}::bigint)`;
+		}
+		expect(Date.now() - started).toBeLessThan(4_000);
+		expect(info).toHaveBeenCalledWith('waiting for another process to finish its migrations');
+		info.mockRestore();
+	}, 20_000);
+
+	it('runs the migrations on a connection with the keepalive parameters', async () => {
+		const probe = await migrationFolder([
+			`DO $$ BEGIN
+				IF current_setting('tcp_keepalives_idle') !~ '^30(s)?$'
+					OR current_setting('tcp_keepalives_interval') !~ '^10(s)?$'
+					OR current_setting('tcp_keepalives_count') <> '3' THEN
+					RAISE EXCEPTION 'keepalive parameters not set';
+				END IF;
+			END $$;`
+		]);
+		try {
+			await expect(
+				runMigrations({ migrationsFolder: probe, migrationsTable: KEEPALIVE_MIGRATIONS_TABLE })
+			).resolves.toBeUndefined();
+		} finally {
+			await rm(probe, { recursive: true, force: true });
+			await db.execute(sql.raw(`drop table if exists drizzle."${KEEPALIVE_MIGRATIONS_TABLE}"`));
+		}
+	});
 
 	it('leaves the app pool without a lock timeout', async () => {
 		const [row] = await db.execute<{ lock_timeout: string }>(sql`show lock_timeout`);

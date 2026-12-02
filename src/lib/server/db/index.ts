@@ -4,6 +4,7 @@ import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { DATABASE_URL } from '$app/env/private';
 import { logger } from '#lib/server/logger.ts';
+import { KEEPALIVE_PARAMETERS } from './keepalive';
 import * as schema from './schema';
 
 const client = postgres(DATABASE_URL, { onnotice: () => {} });
@@ -16,7 +17,11 @@ export const db = drizzle(client, { schema });
  * needs, and many locks at once cannot exhaust the app's pool. Nothing connects until the
  * first lock.
  */
-const lockClient = postgres(DATABASE_URL, { max: 4, onnotice: () => {} });
+const lockClient = postgres(DATABASE_URL, {
+	max: 4,
+	onnotice: () => {},
+	connection: KEEPALIVE_PARAMETERS
+});
 
 /**
  * Runs `fn` while this process holds the session advisory lock (`first`, `second`), on a
@@ -44,25 +49,28 @@ export async function withAdvisoryLock<T>(
 
 /**
  * Runs `fn` as `withAdvisoryLock` does when no other session holds the lock, and answers null
- * at once when one does.
+ * once the lock is found taken. The lock sits on a connection opened for this call and closed
+ * after it, which releases the lock. A long `fn` therefore never takes a connection from the
+ * lock pool, which the waits in `withAdvisoryLock` need.
  */
 export async function withAdvisoryLockIfFree<T>(
 	first: number,
 	second: number,
 	fn: () => Promise<T>
 ): Promise<T | null> {
-	const conn = await lockClient.reserve();
+	const conn = postgres(DATABASE_URL, {
+		max: 1,
+		max_lifetime: null,
+		onnotice: () => {},
+		connection: KEEPALIVE_PARAMETERS
+	});
 	try {
 		const [lock] = await conn<{ ok: boolean }[]>`
 			select pg_try_advisory_lock(${first}::int, ${second}::int) as ok`;
 		if (!lock?.ok) return null;
-		try {
-			return await fn();
-		} finally {
-			await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
-		}
+		return await fn();
 	} finally {
-		conn.release();
+		await conn.end({ timeout: 2 });
 	}
 }
 
@@ -88,6 +96,19 @@ function logMigrationNotice(notice: { message?: string }): void {
 /** The session advisory lock that lets one process at a time run the migrations. */
 export const MIGRATIONS_LOCK_ID = 7_100_404;
 
+/** How long a process waits for another process's migrations before its start fails. */
+export const MIGRATION_LOCK_WAIT_MS = 120_000;
+
+class MigrationWaitTimeout extends Error {
+	constructor(waitedMs: number, cause: unknown) {
+		super(
+			`Database migrations did not start: another process held the migrations lock for more than ${waitedMs / 1000} s. None was applied, and the server does not start; the next start tries again.`,
+			{ cause }
+		);
+		this.name = 'MigrationWaitTimeout';
+	}
+}
+
 /** SQLSTATE `lock_not_available`, which a statement fails with when its lock times out. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
@@ -107,25 +128,39 @@ function hasCode(error: unknown, code: string): boolean {
  * lock timeout. A notice that starts with `MIGRATION_NOTICE_PREFIX` goes to the log; the others
  * are dropped.
  *
- * Processes that start together take turns under `MIGRATIONS_LOCK_ID`: the next one waits,
- * without the lock timeout, until the one before has ended, then reads what is still pending.
- * The lock ends with the connection.
+ * Processes that start together take turns under `MIGRATIONS_LOCK_ID`: the next one logs that
+ * it waits, waits up to `lockWaitMs` (not under the migrations' lock timeout) until the one
+ * before has ended, then reads what is still pending. After that wait it fails the start, so
+ * the platform restarts it and the wait shows. The lock ends with the connection, which is
+ * never retired between taking the lock and the end of the migrations.
  */
 export async function runMigrations(
-	config: MigrationConfig = { migrationsFolder: 'drizzle' }
+	config: MigrationConfig = { migrationsFolder: 'drizzle' },
+	lockWaitMs: number = MIGRATION_LOCK_WAIT_MS
 ): Promise<void> {
 	const migrations = postgres(DATABASE_URL, {
 		max: 1,
+		max_lifetime: null,
 		onnotice: logMigrationNotice,
-		connection: { lock_timeout: MIGRATION_LOCK_TIMEOUT_MS }
+		connection: { ...KEEPALIVE_PARAMETERS, lock_timeout: MIGRATION_LOCK_TIMEOUT_MS }
 	});
 	try {
-		await migrations`select set_config('lock_timeout', '0', false)`;
-		await migrations`select pg_advisory_lock(${MIGRATIONS_LOCK_ID}::bigint)`;
-		await migrations`select set_config('lock_timeout', ${`${MIGRATION_LOCK_TIMEOUT_MS}ms`}, false)`;
+		const [first] = await migrations<{ ok: boolean }[]>`
+			select pg_try_advisory_lock(${MIGRATIONS_LOCK_ID}::bigint) as ok`;
+		if (!first.ok) {
+			logger.info('waiting for another process to finish its migrations');
+			await migrations`select set_config('lock_timeout', ${`${lockWaitMs}ms`}, false)`;
+			try {
+				await migrations`select pg_advisory_lock(${MIGRATIONS_LOCK_ID}::bigint)`;
+			} catch (error) {
+				if (!hasCode(error, LOCK_NOT_AVAILABLE)) throw error;
+				throw new MigrationWaitTimeout(lockWaitMs, error);
+			}
+			await migrations`select set_config('lock_timeout', ${`${MIGRATION_LOCK_TIMEOUT_MS}ms`}, false)`;
+		}
 		await migrate(drizzle(migrations), config);
 	} catch (error) {
-		if (!hasCode(error, LOCK_NOT_AVAILABLE)) throw error;
+		if (error instanceof MigrationWaitTimeout || !hasCode(error, LOCK_NOT_AVAILABLE)) throw error;
 		throw new Error(
 			`Database migrations gave up: one waited longer than its lock timeout for a lock another session holds. None was applied, and the server does not start; the next start tries again.`,
 			{ cause: error }

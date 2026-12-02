@@ -20,8 +20,8 @@ const noteText = (i: string, j: string) =>
 
 /**
  * One transaction that writes the data. Every fifth note sits in the folder "Shared", which
- * each person shares with the next one, who accepted it; every tenth note is in the recycle
- * bin. Each note has `VERSIONS_PER_NOTE` versions, the last one with the note's text.
+ * each person shares with the next one, who accepted it; notes 10 and 20 of each person are in
+ * the recycle bin. Each note has `VERSIONS_PER_NOTE` versions, the last one with the note's text.
  */
 export const GENERATE_SQL = `
 begin;
