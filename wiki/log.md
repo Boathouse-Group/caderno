@@ -2144,3 +2144,29 @@ Part of the release 1.4.0 fixes. A value parsed from a note can hold a character
 - Tests: "stores nothing the database cannot hold from a parse" (the parse, the job and the fill), "goes on with the pass when one note cannot be stored" (the pending pass and the fill) and "logs the note's id and no note text when the store after a write fails".
 
 Pages: [decision 0148](decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md), [index](index.md).
+
+## [2026-12-02] setup | Release 1.4.0
+
+The minor release 1.4.0 holds the speed and fairness work of Batch 6:
+
+- One person holds at most one render worker, the queue takes turns between people in rounds, and the parse work after a write is bounded (#93, [decision 0142](decisions/0142-turns-between-people-and-bounded-parse-work.md)).
+- A slow note holds up only its reader: a text that ran out of time is remembered for its person for 5 minutes, one slow note does not take both workers, the team settings render within one budget, and some inline constructs render in linear time (#73, [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), migration `0026`).
+- The embeds of a note page are read 4 at a time, a page draws at most 2000 formulas, and three rare inputs render as in Obsidian (#67, [decision 0143](decisions/0143-formula-limit-and-parallel-embed-reads.md)).
+- The cost of a job in a render worker is measured, and the worker heap limits hold when the process sets its own heap size (#82, [decision 0144](decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)).
+- Search excerpts come from plain text stored at write time, and a value with a character the database cannot store no longer stops the background job (#80, [decision 0148](decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md), migration `0027`).
+
+Visible changes:
+
+- A ` ```math ` fence shows as a code block, as in Obsidian; before, it showed as display math.
+- A `<details>` with no end tag shows its tag as text, and a `summary` outside a `details` keeps its words without its tags; before, a stray `summary` element showed.
+- Past 2000 formulas on one page, the rest show as code.
+- `[[#Energy $E=mc^2$]]` links to its heading. A heading with math gets its id from the formula's source, so an old link to the old fragment no longer jumps to it.
+- A note that ran out of time shows as plain text at once for the same person for 5 minutes; before, every view waited up to 15 s.
+- A change that waits more than 60 s for its note's turn stores nothing and shows "A note is busy with another change. Nothing was changed. Try again in a moment."; a zip import lists such notes apart.
+- Search excerpts are plain text. After the upgrade, an older note shows the text after its front matter until the background job fills it, and `search_notes` escapes the stars and backslashes of the note.
+
+Migrations `0026` (a new table and its index) and `0027` (a nullable column and a trigger) were rehearsed on a copy of the development database: 96 ms in one transaction, `note` locked for about 8 ms, a second run applied nothing, and the queries of 1.3.1 work on the new schema.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.4.0` on this commit makes CI publish the image `1.4.0`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
+
+Pages: none.
