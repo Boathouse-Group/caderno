@@ -19,6 +19,11 @@ const LONG_INPUTS = 60;
 const LONG_MAX = 600;
 /** Far above what any of these inputs takes; a slower one is a scan that went wrong. */
 const MAX_MS_PER_INPUT = 1000;
+/**
+ * The whole run: about 2.5 s here and twice that on a CI runner. The bound that matters is the
+ * one per input above; this only keeps a slow runner from ending the test early.
+ */
+const TEST_TIMEOUT_MS = 60_000;
 
 /**
  * The characters our extensions and the ones the reader configures react to, and a few pieces
@@ -94,23 +99,27 @@ const words = rendererWords();
 const options = { resolveLink: () => null, imageLabel: 'External image not shown', words };
 
 describe('generated inputs', () => {
-	it('go through the parser, the reader and the note analysis', () => {
-		const inputs = generate(SEED);
-		const failures: string[] = [];
-		inputs.forEach((markdown, index) => {
-			const where = `seed ${SEED.toString(16)}, input ${index}`;
-			const started = performance.now();
-			try {
-				noteLinkTargets(markdown, 'Here.md');
-				renderNote(markdown, options);
-				analyzeNote(markdown, 'Here.md');
-			} catch (error) {
-				failures.push(`${where}: ${String(error).split('\n')[0]}`);
-				return;
-			}
-			const ms = performance.now() - started;
-			if (ms > MAX_MS_PER_INPUT) failures.push(`${where}: ${Math.round(ms)} ms`);
-		});
-		expect(failures.slice(0, 10)).toEqual([]);
-	});
+	it(
+		'go through the parser, the reader and the note analysis',
+		() => {
+			const inputs = generate(SEED);
+			const failures: string[] = [];
+			inputs.forEach((markdown, index) => {
+				const where = `seed ${SEED.toString(16)}, input ${index}`;
+				const started = performance.now();
+				try {
+					noteLinkTargets(markdown, 'Here.md');
+					renderNote(markdown, options);
+					analyzeNote(markdown, 'Here.md');
+				} catch (error) {
+					failures.push(`${where}: ${String(error).split('\n')[0]}`);
+					return;
+				}
+				const ms = performance.now() - started;
+				if (ms > MAX_MS_PER_INPUT) failures.push(`${where}: ${Math.round(ms)} ms`);
+			});
+			expect(failures.slice(0, 10)).toEqual([]);
+		},
+		TEST_TIMEOUT_MS
+	);
 });
