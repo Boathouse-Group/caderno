@@ -232,11 +232,12 @@ export default defineConfig({
 	// reloads the page halfway through a session when a route first imports one. Add new ones here.
 	// The PostHog SDK too: the browser loads it only with PUBLIC_POSTHOG_KEY. And CodeMirror, which
 	// the note editor imports only when it opens. And the parts the browser's render worker loads
-	// when a note needs them (decision 0149).
+	// when a note needs them (decision 0149), and the YAML reader of a version's title (decision 0151).
 	optimizeDeps: {
 		include: [
 			'refractor/core',
 			'rehype-katex',
+			'yaml',
 			'@codemirror/commands',
 			'@codemirror/lang-markdown',
 			'@codemirror/language',
