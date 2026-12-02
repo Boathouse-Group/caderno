@@ -1,6 +1,7 @@
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
+import { holdProcessLock, releaseProcessLock } from '#lib/server/instance/processes.ts';
 import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import { analyzeNote } from '#lib/markdown/extract.ts';
 import { plainText } from '#lib/markdown/plain.ts';
@@ -669,6 +670,10 @@ describe('a note whose parse is cut (decision 0138)', () => {
 describe('pending metadata (decision 0138)', () => {
 	const limits = structuredClone(parseLimits);
 
+	// The job's lock sits on the connection of the process lock.
+	beforeAll(() => holdProcessLock({ secret: 'n'.repeat(64), secretFromFile: false }));
+	afterAll(releaseProcessLock);
+
 	/** The stored metadata of one of the test person's notes. */
 	async function stored(path: string, owner = userId) {
 		const [row] = await db
@@ -1221,7 +1226,7 @@ describe('pending metadata (decision 0138)', () => {
 		expect(await stored('Race.md')).toMatchObject({ pending: true, attempts: 2 });
 	});
 
-	it('parses a pending note once and counts one try when two processes run the job at the same time', async () => {
+	it('parses a pending note once and counts one try when two passes of the job start at the same time', async () => {
 		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		await notes.writeNote(site, 'Twice.md', '#t');
 		await markPending('Twice.md');

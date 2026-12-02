@@ -47,33 +47,6 @@ export async function withAdvisoryLock<T>(
 	}
 }
 
-/**
- * Runs `fn` as `withAdvisoryLock` does when no other session holds the lock, and answers null
- * once the lock is found taken. The lock sits on a connection opened for this call and closed
- * after it, which releases the lock. A long `fn` therefore never takes a connection from the
- * lock pool, which the waits in `withAdvisoryLock` need.
- */
-export async function withAdvisoryLockIfFree<T>(
-	first: number,
-	second: number,
-	fn: () => Promise<T>
-): Promise<T | null> {
-	const conn = postgres(DATABASE_URL, {
-		max: 1,
-		max_lifetime: null,
-		onnotice: () => {},
-		connection: KEEPALIVE_PARAMETERS
-	});
-	try {
-		const [lock] = await conn<{ ok: boolean }[]>`
-			select pg_try_advisory_lock(${first}::int, ${second}::int) as ok`;
-		if (!lock?.ok) return null;
-		return await fn();
-	} finally {
-		await conn.end({ timeout: 2 });
-	}
-}
-
 /** Closes the pools, letting running queries finish for up to two seconds. */
 export async function closeDatabase(): Promise<void> {
 	await Promise.all([client.end({ timeout: 2 }), lockClient.end({ timeout: 2 })]);

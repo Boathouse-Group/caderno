@@ -2351,7 +2351,7 @@ Points 1 to 5 of [#101](https://github.com/Boathouse-Group/caderno/issues/101), 
 - The background parse after the tick runs under its own lock, in one process at a time.
 - More than one app process needs the auth secret and every setting in the environment, with no settings volume. A process lock refuses a settings-file secret beside a process with another secret, and a settings save while another process runs.
 - Point 5 needed no change: a pinned `ORIGIN` needs no address proof, and a save beside another process is refused first.
-- The hosted service runs two replicas with anti-affinity, a PodDisruptionBudget and a rolling update, from manifests outside this repository. The replicas cover deploys and the loss or drain of a node, and not a failure of the site or of the hardware both nodes depend on, which the encrypted off-site backup copy covers.
+- The hosted service is to run two replicas with anti-affinity, a PodDisruptionBudget and a rolling update, from manifests outside this repository. The replicas will cover deploys and the loss or drain of a node, and not a failure of the site or of the hardware both nodes depend on, which the encrypted off-site backup copy covers.
 
 New tests: the concurrent case in `migrations.spec.ts`, `send.spec.ts`, the concurrent pass in `service.spec.ts`, the lock assertion in `engine.spec.ts`, `processes.spec.ts`, and `AUTH_SECRET_FROM_FILE` in `settings-file.spec.ts`.
 
@@ -2380,11 +2380,20 @@ Pages: [restore](operations/restore.md), [rollback](operations/rollback.md).
 ## [2026-12-02] fix | The findings of the review of the batch 7 changes
 
 - The process lock is checked and taken again when its connection broke (a restart of the database, a terminated backend), and its connection lives on `globalThis`, so a reload in development does not leak it.
-- The connections that hold advisory locks (the process lock, the migrations, the lock pool and the reparse lock) set TCP keepalives, so a dead peer frees its locks within about a minute. The migration connection is never retired.
+- The connections that hold advisory locks (the process lock, the migrations and the lock pool) set TCP keepalives, so a dead peer frees its locks within about a minute. The migration connection is never retired.
 - The migration lock is tried first, a wait is logged and ends after 2 minutes with a failed start. The process lock is taken before the migrations.
-- The reparse lock sits on a connection of its own, not on the lock pool.
+- The reparse lock stays off the lock pool.
 - `hooks.locale.spec.ts` replaces the language test that passed on `main` too. `hooks.order.spec.ts`, `locks.spec.ts` and `restore-runbook.spec.ts` are new.
 - The restore page: the people count leaves out team spaces, the order of the release for step 6, how to resolve a refusal with the app stopped, a security context for the Helm pod, a wait that works when no pod is left, the generated data's numbers and tables. The rollback page names the one command that starts containers.
 - Compose and the chart do not support more than one process as shipped. The wording about the hosted service's replicas no longer names hardware.
 
 Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [restore](operations/restore.md), [rollback](operations/rollback.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md), [testing](operations/testing.md).
+
+## [2026-12-02] fix | The process lock is kept by a timer and carries the reparse lock
+
+- A process checks every 30 s that it still holds its process lock and takes it again when it does not, so after a restart of the database or a terminated backend another process cannot save settings, and one with another file secret cannot start, for longer than that. Before, the lock came back only when the process saved settings itself. The timer is `unref`ed, one per process on the `globalThis` slot, and cleared at shutdown.
+- The connection of the process lock sets a `statement_timeout` of 5 s, so a check on a half-open connection after a failover ends; a check that fails leaves the lock marked lost until the next one succeeds.
+- The reparse lock is taken and released on the process lock's connection, so a tick opens no connection (it opened one every minute, about 1,440 a day) and the pass runs on the normal pool. A process whose lock connection is lost skips the pass for that tick.
+- [Decision 0152](decisions/0152-the-app-runs-more-than-one-process.md): the connection count now says what the code does (the process lock, which also carries the reparse lock), and the two replicas of the hosted service are planned, not running: the manifests are prepared and not applied. The same change is made in the [hosted service](operations/hosted-service.md) page and in the entries above.
+
+Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md).
