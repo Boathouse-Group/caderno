@@ -10,6 +10,7 @@ import {
 	MAX_EMBED_CHARS,
 	MAX_FORMULAS,
 	noteLinkTargets,
+	noteRenderNeeds,
 	renderNote,
 	type EmbeddedNote
 } from './render';
@@ -297,6 +298,26 @@ describe("Obsidian's syntax in notes (#61)", () => {
 		expect(html).toContain('<code class="language-js"><span class="token keyword">const</span>');
 		expect(html).toContain('<code class="language-mermaid">graph TD; A-->B\n</code>');
 		expect(html).toContain('<code class="language-nolang">x\n</code>');
+	});
+
+	it.each(['constructor', '__proto__', 'toString', 'hasOwnProperty'])(
+		'renders an inner fence named %s in Markdown as one with an unknown language',
+		(name) => {
+			const note = (language: string) =>
+				renderNote(`\`\`\`\`markdown\n\`\`\`${language}\nx\n\`\`\`\n\`\`\`\`\n`, options);
+			// Prism names the block's class after the first word of the name, in lower case.
+			const word = /[a-z][\w-]*/i.exec(name)?.[0].toLowerCase() ?? '';
+			const same = note(name).replaceAll(name, 'nolang').replaceAll(word, 'nolang');
+			expect(same).toBe(note('nolang'));
+			expect(same).toContain('token code-block language-nolang');
+		}
+	);
+
+	it('tells that a Markdown block needs the languages of the fences inside it', () => {
+		const { languages } = noteRenderNeeds(
+			'````md\n```rust\nlet a = 1;\n```\n```C++\nint a;\n```\n```\nplain\n```\n````\n\n```python\nx\n```'
+		);
+		expect(languages.sort()).toEqual(['cpp', 'md', 'python', 'rust']);
 	});
 
 	it('shows a task with any mark as checked', () => {

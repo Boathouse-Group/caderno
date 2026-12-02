@@ -2170,3 +2170,15 @@ Migrations `0026` (a new table and its index) and `0027` (a nullable column and 
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.4.0` on this commit makes CI publish the image `1.4.0`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit and before the tag.
 
 Pages: none.
+
+## [2026-12-02] decision | The browser renderer and its build
+
+Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110), third step. The renderer moved to `render-core.ts`, which takes KaTeX and Prism as engines; `render.ts` gives it both on the server, and the server's HTML is unchanged. `src/lib/markdown/browser/` runs the same `renderNote` in a module worker from this origin, with `renderInBrowser` for the next step, which wires the pages. Vite builds the worker as ES modules: the first chunk is 297 KB raw and 98 KB gzip, KaTeX loads with math (124 KB gzip), and each Prism language loads in a chunk of its own with the languages that change it on the server, which `scripts/refractor-languages.ts` computes and checks. Two packages resolve to their `worker` build in the client. A corpus of 16 notes gives the same HTML as the server, byte for byte, from the built worker under Node and from the worker in Chromium; a render past its time limit stops the worker. No page uses it yet, and the Content-Security-Policy is unchanged.
+
+Pages: [decision 0149](decisions/0149-the-browser-renderer-and-its-build.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-02] fix | The browser renderer after review
+
+Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110). The server's HTML is unchanged, except that a code block inside a Markdown fence named like an object property now renders as an unknown language instead of failing, on the server and in the browser. `stopBrowserRenderer` settles the running render as `aborted`, and an aborted call that waits leaves the queue at once. A Markdown block lists the languages of its fences ahead, so a note with them renders once, and the time limit counts all runs together. The closures check compares how each language colours a mixed sample and that each closure is closed. A reply the worker cannot read fails the render at once, and a job that throws fails its call without stopping the queue. The decision names the risk of a tab left open across a deploy.
+
+Pages: [decision 0149](decisions/0149-the-browser-renderer-and-its-build.md), [architecture overview](architecture/overview.md).

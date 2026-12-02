@@ -9,6 +9,12 @@ import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { loadEnv, type Plugin } from 'vite';
 import { uploadBuiltSourceMaps } from './scripts/sentry-upload.ts';
+import {
+	browserRendererWorker,
+	refractorLanguagesModule,
+	serverRenderCommand,
+	workerBuildAliases
+} from './scripts/browser-renderer.ts';
 
 /**
  * `vite dev` over HTTPS on every interface, for a review from another machine at an https
@@ -125,9 +131,14 @@ export default defineConfig({
 	build: { sourcemap: emitSourceMaps ? 'hidden' : undefined },
 	// SvelteKit would otherwise emit the server's maps too, and nothing reads them.
 	environments: { ssr: { build: { sourcemap: false } } },
+	// The browser's render worker (decision 0149): ES modules, with Prism's languages as a
+	// module made at build time, and the worker builds of two packages that need the DOM.
+	worker: browserRendererWorker(),
+	resolve: { alias: workerBuildAliases() },
 	plugins: [
 		devHttps(),
 		renderWorker(),
+		refractorLanguagesModule(),
 		...(emitSourceMaps ? [uploadClientMaps()] : []),
 		tailwindcss(),
 		// Gives each build its release (SENTRY_RELEASE, else the git commit). With
@@ -196,9 +207,12 @@ export default defineConfig({
 	// Each ui-sdk entry the app imports, so the dev server optimises them at start and never
 	// reloads the page halfway through a session when a route first imports one. Add new ones here.
 	// The PostHog SDK too: the browser loads it only with PUBLIC_POSTHOG_KEY. And CodeMirror, which
-	// the note editor imports only when it opens.
+	// the note editor imports only when it opens. And the parts the browser's render worker loads
+	// when a note needs them (decision 0149).
 	optimizeDeps: {
 		include: [
+			'refractor/core',
+			'rehype-katex',
 			'@codemirror/commands',
 			'@codemirror/lang-markdown',
 			'@codemirror/language',
@@ -232,9 +246,11 @@ export default defineConfig({
 					browser: {
 						enabled: true,
 						provider: playwright(),
-						instances: [{ browser: 'chromium', headless: true }]
+						instances: [{ browser: 'chromium', headless: true }],
+						commands: { serverRender: serverRenderCommand }
 					},
-					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
+					// `*.browser.spec.ts`: tests of browser code that is not a component.
+					include: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/**/*.browser.{test,spec}.ts'],
 					exclude: ['src/lib/server/**']
 				}
 			},
@@ -249,7 +265,7 @@ export default defineConfig({
 						'scripts/**/*.{test,spec}.{js,ts}',
 						'tests/e2e/helpers/**/*.spec.ts'
 					],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}'],
+					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}', 'src/**/*.browser.{test,spec}.ts'],
 					globalSetup: ['./tests/setup/database.ts'],
 					setupFiles: ['./tests/setup/mail.ts', './tests/setup/stripe.ts'],
 					fileParallelism: false
