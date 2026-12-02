@@ -199,4 +199,5 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Directory listing](operations/directory-listing.md): readiness for the Claude and ChatGPT directories, listing texts and test cases, and what a Google Connected Console listing would need.
 - [Owner review](operations/owner-review.md): the state of v1 for the owner's review, the ui-sdk migration and redesign on `main`, the PM decisions to check and what is missing.
 - [Kubernetes](operations/kubernetes.md): the Helm chart, how to install it, pin settings and check it offline.
+- [Restore](operations/restore.md): the restore of a database from a dump for Compose, Helm and the hosted service, into a new database with a switch, the accounts deleted since the dump deleted again, the checks, and how long a tested restore of generated data took.
 - [Hosted service](operations/hosted-service.md): how caderno.io is run, the configuration it sets and why, error reports, product analytics, the tick, backups and deleting an account on request.

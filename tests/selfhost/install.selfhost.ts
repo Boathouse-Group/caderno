@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { expect, test, type Page } from '@playwright/test';
 import { axeFindings, describeFindings } from '../e2e/helpers/axe';
+import { checksumSql, GENERATE_SQL, NOTES_PER_PERSON, PEOPLE, personEmail } from './generated-data';
 
 /** Each step of the wizard passes the accessibility audit (WCAG 2.1 AA). */
 async function expectAccessible(page: Page, label: string): Promise<void> {
@@ -15,8 +16,10 @@ async function expectAccessible(page: Page, label: string): Promise<void> {
 /**
  * From a clean copy of the repository, the documented single command brings up the app and
  * its database, and the setup wizard leads to a signed-in admin. Nothing else answers before
- * that, and afterwards a stranger cannot sign up on the invite-only instance. Last, the
- * documented backup of both volumes restores into an empty install.
+ * that, and afterwards a stranger cannot sign up on the invite-only instance. Then the
+ * documented backup of both volumes restores into an empty install. Last, a dump of generated
+ * people and notes restores into a new database by the restore runbook, the accounts deleted
+ * after the dump are deleted again, and a restored person signs in and reads a note.
  *
  * The image is built from the copy with the override compose.build.yaml, the documented build
  * from source, so the test runs the code under test and never the published image.
@@ -68,9 +71,10 @@ function hostEnvironment(): NodeJS.ProcessEnv {
 	);
 }
 
-function run(command: string, args: string[], timeout = 60_000): string {
+function run(command: string, args: string[], timeout = 60_000, input?: string): string {
 	return execFileSync(command, args, {
 		cwd: dir,
+		input,
 		env: {
 			// A clean machine: only what Docker itself needs, none of the app's variables
 			// (CI sets PUBLIC_APP_NAME, SMTP_HOST and others for the other jobs).
@@ -366,4 +370,135 @@ test('the backup of both volumes restores into an empty install', async ({ page 
 	await page.getByRole('button', { name: 'Send me a code' }).click();
 	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
 	await expect.poll(appLog).toContain(adminEmail);
+});
+
+/** The restore of wiki/operations/restore.md for Compose, as written there, step by step. */
+const RUNBOOK = {
+	stop: 'docker compose stop app',
+	keepHashes:
+		'docker compose exec -T db pg_dump -U notebook -d notebook --data-only --inserts --on-conflict-do-nothing -t deleted_account > deleted-accounts.sql',
+	restore: [
+		'docker compose exec -T db createdb -U notebook notebook_restore',
+		'docker compose exec -T db pg_restore -U notebook -d notebook_restore --exit-on-error < caderno-db.dump'
+	],
+	check: `docker compose exec -T db psql -U notebook -d notebook_restore -c 'select count(*) as people from "user"' -c 'select count(*) as notes, max(updated_at) as last_write from note'`,
+	switch: `docker compose exec -T db psql -U notebook -d postgres -v ON_ERROR_STOP=1 -c 'ALTER DATABASE notebook RENAME TO notebook_before_restore' -c 'ALTER DATABASE notebook_restore RENAME TO notebook'`,
+	redelete: [
+		'docker compose exec -T db psql -U notebook -d notebook -v ON_ERROR_STOP=1 < deleted-accounts.sql',
+		'docker compose run --rm --no-deps -T app node scripts/delete-account.ts --redelete-from-hashes',
+		'docker compose run --rm --no-deps -T app node scripts/delete-account.ts --redelete-from-hashes --delete'
+	],
+	start: 'docker compose up -d --wait',
+	cleanUp: [
+		'rm deleted-accounts.sql',
+		`docker compose exec -T db psql -U notebook -d postgres -c 'DROP DATABASE notebook_before_restore'`
+	]
+};
+
+/** Runs SQL in the install's database, and answers what psql prints, one row per line. */
+function psql(sql: string, database = 'notebook'): string {
+	const args = ['compose', 'exec', '-T', 'db', 'psql', '-U', 'notebook', '-d', database];
+	return run('docker', [...args, '-v', 'ON_ERROR_STOP=1', '-q', '-A', '-t'], 300_000, sql);
+}
+
+/** The text of the last email the app wrote to its log for `email` (personal-use mode). */
+function lastEmailTo(email: string): string | undefined {
+	const lines = appLog()
+		.split('\n')
+		.filter((line) => line.includes(`"to":"${email}"`));
+	const line = lines.at(-1);
+	return line ? (JSON.parse(line.slice(line.indexOf('{'))) as { text: string }).text : undefined;
+}
+
+const seconds = (started: number) => Math.round((performance.now() - started) / 100) / 10;
+
+test('a dump of generated data restores into a new database by the runbook, and the app serves it', async ({
+	page
+}) => {
+	test.setTimeout(15 * 60_000);
+	psql(GENERATE_SQL);
+	const deleted = ['gen-3', 'gen-5'];
+	const before = psql(checksumSql());
+	const beforeWithoutDeleted = psql(checksumSql(deleted));
+
+	run('sh', ['-c', BACKUP[0]], 300_000);
+	const dumpBytes = Number(run('sh', ['-c', 'wc -c < caderno-db.dump']).trim());
+	// Two people delete their accounts after the dump.
+	for (const id of deleted) {
+		const email = personEmail(Number(id.slice(4)));
+		run(
+			'docker',
+			[
+				'compose',
+				'exec',
+				'-T',
+				'app',
+				'node',
+				'scripts/delete-account.ts',
+				'--email',
+				email,
+				'--delete'
+			],
+			120_000
+		);
+	}
+
+	const started = performance.now();
+	run('sh', ['-c', RUNBOOK.stop], 120_000);
+	run('sh', ['-c', RUNBOOK.keepHashes], 120_000);
+	run('sh', ['-c', RUNBOOK.restore[0]], 120_000);
+	const restoreStarted = performance.now();
+	run('sh', ['-c', RUNBOOK.restore[1]], 600_000);
+	const restoreSeconds = seconds(restoreStarted);
+	const checked = run('sh', ['-c', RUNBOOK.check], 120_000);
+	expect(checked).toContain('people');
+	// The restored database holds what the live one held at the dump.
+	expect(psql(checksumSql(), 'notebook_restore')).toBe(before);
+	run('sh', ['-c', RUNBOOK.switch], 120_000);
+	run('sh', ['-c', RUNBOOK.redelete[0]], 120_000);
+	expect(run('sh', ['-c', RUNBOOK.redelete[1]], 120_000)).toContain('2 account(s) to delete again');
+	expect(run('sh', ['-c', RUNBOOK.redelete[2]], 120_000)).toContain('Deleted 2 account(s) again.');
+	run('sh', ['-c', RUNBOOK.start], 300_000);
+	await expect
+		.poll(() => status(`${publicURL}/healthz`), { timeout: 180_000, intervals: [1000] })
+		.toBe(200);
+	const runbookSeconds = seconds(started);
+	const textMegabytes = psql(
+		`select round(sum(octet_length(content)) / 1048576.0) from note where owner_id like 'gen-%' union all select round(sum(octet_length(v.content)) / 1048576.0) from note_version v join note n on n.id = v.note_id where n.owner_id like 'gen-%'`
+	)
+		.trim()
+		.split('\n');
+	console.log(
+		`restore of ${PEOPLE} people, ${PEOPLE * NOTES_PER_PERSON} notes (${textMegabytes[0]} MB) and their versions (${textMegabytes[1]} MB): dump ${Math.round(dumpBytes / 1024 / 1024)} MB, pg_restore ${restoreSeconds} s, runbook from stop to healthy ${runbookSeconds} s`
+	);
+
+	// Everything else is as it was at the dump, and the accounts deleted after it are gone again.
+	expect(psql(checksumSql(deleted))).toBe(beforeWithoutDeleted);
+	expect(psql(`select count(*) from "user" where id in ('gen-3', 'gen-5')`).trim()).toBe('0');
+
+	// The app serves the restored data: a person signs in and reads a note.
+	await page.goto(`${publicURL}/login`);
+	await page.getByLabel('Your email').fill(personEmail(7));
+	await page.getByRole('button', { name: 'Send me a code' }).click();
+	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+	await expect.poll(() => lastEmailTo(personEmail(7))).toBeTruthy();
+	const code = /^(\d{6})$/m.exec(lastEmailTo(personEmail(7))!)?.[1];
+	expect(code, 'the sign-in code is in the email').toBeTruthy();
+	await page.getByLabel('Code from the email').fill(code!);
+	await page.getByTestId('sign-in-code-submit').click();
+	await expect(page).toHaveURL(new RegExp(`${publicURL}/notes`));
+	await page.goto(`${publicURL}/notes/Note%201.md`);
+	await expect(page.getByRole('heading', { name: 'Note 1 of person 7' }).first()).toBeVisible();
+	// A person whose account was deleted again gets no sign-in email.
+	const refusals = () =>
+		appLog().split('sign-in email not sent: sign-ups are by invitation').length;
+	const refusedBefore = refusals();
+	await page.context().clearCookies();
+	await page.goto(`${publicURL}/login`);
+	await page.getByLabel('Your email').fill(personEmail(3));
+	await page.getByRole('button', { name: 'Send me a code' }).click();
+	await expect(page.getByRole('heading', { name: 'Check your email' })).toBeVisible();
+	await expect.poll(refusals).toBe(refusedBefore + 1);
+
+	for (const command of RUNBOOK.cleanUp) run('sh', ['-c', command], 120_000);
 });

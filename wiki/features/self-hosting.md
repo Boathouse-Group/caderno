@@ -93,6 +93,8 @@ docker compose run --rm --no-deps -T app tar -x -f - -C /data < caderno-data.tar
 docker compose up -d
 ```
 
+To restore only the database of an install that still runs, into a new database next to the live one, with the accounts deleted since the dump deleted again, follow the [restore runbook](../operations/restore.md).
+
 Avoid a backup during an upgrade: `pg_dump` holds locks that a migration waits for ("A migration that cannot get a lock" above). `pnpm test:selfhost` runs these commands as written and checks that the restored install has its setup done, its name and its admin's account ([testing](../operations/testing.md)).
 
 ## Open questions

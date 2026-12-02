@@ -2356,3 +2356,9 @@ Points 1 to 5 of [#101](https://github.com/Boathouse-Group/caderno/issues/101), 
 New tests: the concurrent case in `migrations.spec.ts`, `send.spec.ts`, the concurrent pass in `service.spec.ts`, the lock assertion in `engine.spec.ts`, `processes.spec.ts`, and `AUTH_SECRET_FROM_FILE` in `settings-file.spec.ts`.
 
 Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-02] setup | A restore runbook and a restore test
+
+[#126](https://github.com/Boathouse-Group/caderno/issues/126). The new [restore](operations/restore.md) page gives the restore of a database from a dump for Compose and Helm, and the order for the hosted service: stop the app, keep the hashes of the accounts deleted since the dump, restore into a new database, check it, switch by renaming, delete those accounts again while the app is still stopped, start the app, check, clean up. `pnpm test:selfhost` now runs the Compose steps as written on generated data (200 people, 5 000 notes with 3 versions each, shared folders, notes in the recycle bin, two accounts deleted after the dump). Locally the dump was 34 MB, `pg_restore` took 3.9 s and the runbook 12.3 s from the stop until the app was healthy. The Helm commands follow the same steps and have not run against a cluster.
+
+Pages: [restore](operations/restore.md), [testing](operations/testing.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).

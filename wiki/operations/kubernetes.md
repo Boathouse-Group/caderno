@@ -62,7 +62,7 @@ kubectl exec -i statefulset/notes-notebook-postgresql -- pg_restore -U notebook 
 kubectl scale deployment/notes-notebook --replicas=1
 ```
 
-With `externalDatabase.url`, back up and restore that database with its own tools.
+With `externalDatabase.url`, back up and restore that database with its own tools. To restore only the database of a release that still runs, into a new database, with the accounts deleted since the dump deleted again, follow the [restore runbook](restore.md).
 
 ## Checks
 
