@@ -53,24 +53,30 @@ export const renderedHtml = new RenderedHtml();
 /**
  * The inputs whose render timed out or failed in this tab, so a page that shows one again (Back,
  * Forward, a link to the same note) shows the plain text at once and does not wait out the time
- * limit again. Bounded like the renders; a reload of the tab starts it afresh.
+ * limit again, with the title the render read before it failed. Bounded like the renders; a
+ * reload of the tab starts it afresh.
  */
 export class FailedRenders {
-	readonly #keys = new Set<string>();
+	readonly #kept = new Map<string, string | undefined>();
 
 	constructor(readonly size = KEPT_RENDERS) {}
 
 	has(key: string): boolean {
-		return this.#keys.has(key);
+		return this.#kept.has(key);
 	}
 
-	/** Remembers `key`; past `size` the oldest goes. */
-	add(key: string): void {
-		this.#keys.delete(key);
-		this.#keys.add(key);
-		for (const oldest of this.#keys) {
-			if (this.#keys.size <= this.size) break;
-			this.#keys.delete(oldest);
+	/** The title kept for a failed `key`, when the render read one. */
+	titleOf(key: string): string | undefined {
+		return this.#kept.get(key);
+	}
+
+	/** Remembers `key` and its title; past `size` the oldest goes. */
+	add(key: string, title?: string): void {
+		this.#kept.delete(key);
+		this.#kept.set(key, title);
+		for (const oldest of this.#kept.keys()) {
+			if (this.#kept.size <= this.size) break;
+			this.#kept.delete(oldest);
 		}
 	}
 }

@@ -136,6 +136,56 @@ describe('renderInBrowser', () => {
 		});
 	});
 
+	describe('the title a page asks for', () => {
+		/** The worker answers the job with `replies`, in order. */
+		function answer(...replies: object[]) {
+			vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
+				this: Worker,
+				job: { id: number }
+			) {
+				queueMicrotask(() => {
+					for (const reply of replies) {
+						this.dispatchEvent(new MessageEvent('message', { data: { id: job.id, ...reply } }));
+					}
+				});
+			});
+		}
+		const text = { ...input('Fine.'), titleOf: 'Note.md' };
+
+		it('comes with the HTML, from the one parse of the render, with the heading left out', async () => {
+			await expect(
+				renderInBrowser({ ...input('# A title\n\nWords.'), titleOf: 'Note.md' })
+			).resolves.toEqual({ status: 'rendered', html: '<p>Words.</p>', title: 'A title' });
+		});
+
+		it('stays with a render that fails after the worker read it', async () => {
+			answer({ type: 'working' }, { type: 'title', title: 'Plan' }, { type: 'failed', error: 'X' });
+			await expect(renderInBrowser(text)).resolves.toEqual({
+				status: 'failed',
+				phase: 'work',
+				error: 'X',
+				title: 'Plan'
+			});
+		});
+
+		it('stays with a render that runs out of time after the worker read it', async () => {
+			answer({ type: 'working' }, { type: 'title', title: 'Plan' });
+			await expect(renderInBrowser(text, { timeLimitMs: 50 })).resolves.toEqual({
+				status: 'timed-out',
+				phase: 'work',
+				title: 'Plan'
+			});
+		});
+
+		it('is left out of a render that ran out of time before the worker read it', async () => {
+			answer({ type: 'working' });
+			await expect(renderInBrowser(text, { timeLimitMs: 50 })).resolves.toEqual({
+				status: 'timed-out',
+				phase: 'work'
+			});
+		});
+	});
+
 	it('fails a call whose job throws, and the queue goes on', async () => {
 		const add = vi.spyOn(Worker.prototype, 'addEventListener');
 		add.mockImplementationOnce(() => {

@@ -52,4 +52,15 @@ describe('FailedRenders', () => {
 		expect(failed.has('b')).toBe(true);
 		expect(failed.has('c')).toBe(true);
 	});
+
+	it('keeps the title the render read before it failed, when there is one', () => {
+		const failed = new FailedRenders(2);
+		failed.add('a', 'Plan');
+		failed.add('b');
+		expect(failed.titleOf('a')).toBe('Plan');
+		expect(failed.titleOf('b')).toBeUndefined();
+		// Failing again without a title keeps none.
+		failed.add('a');
+		expect(failed.titleOf('a')).toBeUndefined();
+	});
 });

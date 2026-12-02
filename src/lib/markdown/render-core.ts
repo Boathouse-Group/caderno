@@ -722,8 +722,12 @@ function obsidianOptions(options: RenderOptions, state: EmbedState): ObsidianOpt
 	};
 }
 
-/** A note parsed, with the syntax that needs no other note turned into what the reader shows. */
-function prepareTree(content: string, options: RenderOptions): Root {
+/**
+ * A note parsed, with the syntax that needs no other note turned into what the reader shows.
+ * With `readTitle`, the title is read from this parse, before the passes change the tree, and
+ * set on `options.title` for the pass that leaves the leading heading out.
+ */
+function prepareTree(content: string, options: RenderOptions, readTitle?: TitleReader): Root {
 	const processor = unified()
 		.use(remarkParse)
 		.use(remarkGfm)
@@ -734,7 +738,10 @@ function prepareTree(content: string, options: RenderOptions): Root {
 		.use(remarkObsidianComments)
 		.use(remarkNoteSyntax, options)
 		.use(remarkObsidianBlocks, { queryLabel: options.queryLabel ?? options.words.queryHidden });
-	return processor.runSync(processor.parse(content), content);
+	const parsed = processor.parse(content);
+	// The note pass reads `options.title` when it runs, after this line.
+	if (readTitle) options.title = readTitle(parsed);
+	return processor.runSync(parsed, content);
 }
 
 /**
@@ -860,7 +867,15 @@ export function renderNote(content: string, options: RenderOptions): string {
 export interface TargetOptions {
 	title?: string;
 	words?: RendererWords;
+	/**
+	 * Reads the title from the note's own parse, so that one parse gives the title and the
+	 * render. The leading heading that holds it is then left out, and `title` is not used.
+	 */
+	readTitle?: TitleReader;
 }
+
+/** Reads the title a note's parse gives. */
+export type TitleReader = (parsed: Root) => string;
 
 /**
  * The link and embed targets a note's text names, as the renderer will ask for them (markdown
@@ -874,7 +889,7 @@ export function noteLinkTargets(
 	path?: string,
 	page: TargetOptions = {}
 ): { links: string[]; embeds: string[] } {
-	return linkTargets(keepPrepared(content, path, page), path);
+	return linkTargets(keepPrepared(content, path, page).tree, path);
 }
 
 /**
@@ -904,7 +919,11 @@ export function noteTargetParts(content: string, title?: string): TargetParts {
 }
 
 /** A note's tree, prepared as its render will prepare it and kept for that render. */
-function keepPrepared(content: string, path: string | undefined, page: TargetOptions): Root {
+function keepPrepared(
+	content: string,
+	path: string | undefined,
+	page: TargetOptions
+): { tree: Root; title?: string } {
 	const options: RenderOptions = {
 		path,
 		title: page.title,
@@ -913,7 +932,7 @@ function keepPrepared(content: string, path: string | undefined, page: TargetOpt
 		resolveLink: () => null
 	};
 	makeRoom(content.length);
-	const tree = prepareTree(content, options);
+	const tree = prepareTree(content, options, page.readTitle);
 	const key = preparedKey(content, options);
 	if (key !== null) {
 		const old = prepared.get(key);
@@ -921,7 +940,7 @@ function keepPrepared(content: string, path: string | undefined, page: TargetOpt
 		prepared.set(key, { tree, chars: content.length });
 		preparedChars += content.length;
 	}
-	return tree;
+	return { tree, title: page.readTitle ? options.title : undefined };
 }
 
 /** What a note's render may need beyond the core: Prism's languages, and KaTeX. */
@@ -930,6 +949,8 @@ export interface RenderNeeds {
 	languages: string[];
 	/** Whether it has math. */
 	math: boolean;
+	/** The title `TargetOptions.readTitle` read, when it was given. */
+	title?: string;
 }
 
 /** A fence line inside a Markdown code block, as Prism's Markdown reads it. */
@@ -953,7 +974,8 @@ export function noteRenderNeeds(
 ): RenderNeeds {
 	const languages = new Set<string>();
 	let math = false;
-	visit(keepPrepared(content, path, page), (node: Nodes) => {
+	const { tree, title } = keepPrepared(content, path, page);
+	visit(tree, (node: Nodes) => {
 		if (node.type === 'code' && node.lang) {
 			languages.add(node.lang);
 			if (node.lang === 'markdown' || node.lang === 'md') {
@@ -964,5 +986,5 @@ export function noteRenderNeeds(
 			}
 		} else if (node.type === 'math' || node.type === 'inlineMath') math = true;
 	});
-	return { languages: [...languages], math };
+	return { languages: [...languages], math, ...(title !== undefined && { title }) };
 }

@@ -60,7 +60,9 @@
 	const key = $derived(render ? renderKey({ content, ...render, titleOf }) : null);
 	/** What the tab already knows of the input: its render, or the plain text for one that failed. */
 	function known(input: string): { html: string; title?: string } | null {
-		return renderedHtml.get(input) ?? (failedRenders.has(input) ? { html: plain } : null);
+		if (!failedRenders.has(input)) return renderedHtml.get(input);
+		const title = failedRenders.titleOf(input);
+		return { html: plain, ...(title !== undefined && { title }) };
 	}
 	/**
 	 * The note's HTML once rendered, or its plain text when it could not be rendered; null until
@@ -150,13 +152,14 @@
 				place(rendered, title);
 				return;
 			}
-			failedRenders.add(key);
+			// The title the worker read before the render ended stays with the plain text.
+			failedRenders.add(key, result.title);
 			// A part of an older release that is gone: the new release renders the note. Not while
 			// the editor is open, whose unsaved text a reload would drop.
 			if (result.phase === 'load' && !quiet && (await reloadPageIfOutdated(() => !quiet))) return;
 			report(result);
 			if (controller.signal.aborted) return;
-			place(plain);
+			place(plain, result.title);
 		});
 		return () => controller.abort();
 	});

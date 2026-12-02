@@ -9,16 +9,18 @@ import type { BrowserRenderInput } from './render-job.ts';
 export type { BrowserRenderInput } from './render-job.ts';
 
 /**
- * `rendered` with the HTML, and the text's title when the input asked for it; `timed-out` past the time limit; `failed` when the render threw, or
+ * `rendered` with the HTML; `timed-out` past the time limit; `failed` when the render threw, or
  * when the renderer or a part it needs did not load; `aborted` when the caller stopped it. The
  * `phase` says where a render that did not end ended: `load` while the renderer or a part
  * loaded (in time or not), `work` while the worker rendered. A render that threw in the worker
- * has the name of its error (`error`), never its message, which can quote the note.
+ * has the name of its error (`error`), never its message, which can quote the note. When the
+ * input asked for the text's title, every result but `aborted` has it once the worker read it,
+ * which comes before the render.
  */
 export type BrowserRenderResult =
 	| { status: 'rendered'; html: string; title?: string }
-	| { status: 'timed-out'; phase: 'work' }
-	| { status: 'failed'; phase: RenderPhase; error?: string }
+	| { status: 'timed-out'; phase: 'work'; title?: string }
+	| { status: 'failed'; phase: RenderPhase; error?: string; title?: string }
 	| { status: 'aborted' };
 
 export type RenderPhase = 'load' | 'work';
@@ -168,6 +170,8 @@ function runJob(
 		let phase: keyof typeof left = 'loading';
 		let since = performance.now();
 		let timer: ReturnType<typeof setTimeout> | undefined;
+		/** The title the worker read, which a job that does not end keeps. */
+		let title: string | undefined;
 
 		const finish = (result: BrowserRenderResult, stop: boolean) => {
 			stopRunning = null;
@@ -180,7 +184,11 @@ function runJob(
 				current.terminate();
 				if (worker === current) worker = null;
 			}
-			resolve(result);
+			resolve(
+				result.status !== 'aborted' && result.title === undefined && title !== undefined
+					? { ...result, title }
+					: result
+			);
 		};
 		const enter = (next: keyof typeof left) => {
 			const now = performance.now();
@@ -202,6 +210,7 @@ function runJob(
 		function onMessage({ data }: MessageEvent<WorkerReply>) {
 			if (data.id !== id) return;
 			if (data.type === 'working' || data.type === 'loading') enter(data.type);
+			else if (data.type === 'title') title = data.title;
 			else if (data.type === 'rendered') {
 				const { html, title } = data;
 				finish({ status: 'rendered', html, ...(title !== undefined && { title }) }, false);

@@ -28,16 +28,18 @@
 		})[kind] ?? kind;
 
 	const notePath = $derived(encodeNotePath(data.path));
+	/** The body shown: the note and the version, as the key of its block. */
+	const bodyKey = $derived(`${data.path}#${data.shown.version}`);
 	/**
-	 * The version's own title (decision 0151): the note's file name, until the browser's render
-	 * of the version gives the title its text gives. Each version starts again from the file name.
+	 * The title a body gave, with the key of that body. The version's own title (decision 0151) is
+	 * the note's file name until the browser's render of the version gives the title its text
+	 * gives, and again for the next version; a reload of equal page data keeps the body and so its
+	 * title.
 	 */
-	let versionTitle = $derived.by(() => {
-		void data.shown.version;
-		return noteName(data.path);
-	});
+	let given = $state<{ key: string; title: string } | null>(null);
+	const versionTitle = $derived(given?.key === bodyKey ? given.title : noteName(data.path));
 	function showTitle(title: string) {
-		versionTitle = title;
+		given = { key: bodyKey, title };
 	}
 </script>
 
@@ -117,7 +119,7 @@
 		{/if}
 		<Card>
 			<!-- A fresh body per version shown, so the text of another version never shows under its header. -->
-			{#key `${data.path}#${data.shown.version}`}
+			{#key bodyKey}
 				<NoteBody
 					content={data.shown.content}
 					render={data.shown.render}

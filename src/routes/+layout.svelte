@@ -33,7 +33,8 @@
 	// A note's text renders in the browser (decision 0150), so a note body is put in place before
 	// its HTML. `arrival` keeps what each navigation asked for, the scroll of a history entry or a
 	// heading of the address, until that HTML is in the page, and it times the loading state of a
-	// note's body from the start of a navigation to a note page. Every page with a `NoteBody`
+	// note's body from the start of a navigation to a page that renders a note (`rendersNote`:
+	// a note, a built-in skill, a version history). Every page with a `NoteBody`
 	// finds it, in or outside the notebook view.
 	const arrival = provideNoteArrival();
 	onNavigate((navigation) => arrival.navigating(navigation));

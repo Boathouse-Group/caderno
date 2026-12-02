@@ -343,6 +343,43 @@ describe('NoteBody', () => {
 		expect(reportRenderProblem).not.toHaveBeenCalled();
 	}, 90_000);
 
+	it('gives the title the worker read when the render fails, and again for the same input', async () => {
+		const post = vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
+			this: Worker,
+			job: { id: number }
+		) {
+			queueMicrotask(() => {
+				for (const reply of [
+					{ type: 'working' },
+					{ type: 'title', title: 'Plan B' },
+					{ type: 'failed', error: 'RangeError' }
+				]) {
+					this.dispatchEvent(new MessageEvent('message', { data: { id: job.id, ...reply } }));
+				}
+			});
+		});
+		try {
+			const titles: string[] = [];
+			const props = {
+				content: '# Plan B\n\nWords.',
+				render: input(),
+				titleOf: 'Note.md',
+				ontitle: (title: string) => titles.push(title),
+				'data-testid': 'note-body'
+			};
+			const first = await render(NoteBody, props);
+			await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+			expect(titles).toEqual(['Plan B']);
+			await first.unmount();
+			// The same input again shows the plain text and the title at once.
+			await render(NoteBody, props);
+			expect(fallback()).not.toBeNull();
+			expect(titles).toEqual(['Plan B', 'Plan B']);
+		} finally {
+			post.mockRestore();
+		}
+	});
+
 	it('shows the plain text at once for a text that failed while another one is on screen', async () => {
 		const content = mixedNote(240_000);
 		const shown = await render(NoteBody, {

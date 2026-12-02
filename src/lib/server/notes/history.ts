@@ -126,7 +126,8 @@ interface StoredTitle {
 /**
  * The title the note page shows for a note now: the title its last parse stored (decision
  * 0146) when that parse read the note's current text, else the stored front matter `title`,
- * else its file name.
+ * else its file name. The first `# heading` needs a full parse, so it counts only in the
+ * stored title: a note whose parse is not stored is named by its file name (decision 0151).
  */
 function currentTitle(row: NoteRow, stored: StoredTitle): string {
 	if (stored.version === PAGE_META_VERSION && stored.text === textHash(row.content)) {

@@ -56,6 +56,34 @@ describe('versions', () => {
 	});
 });
 
+describe('the title a version page names the note by (decision 0151)', () => {
+	const titleOf = async (path: string) => (await getVersion(userId, path, 1)).title;
+	const unparsed = (path: string) =>
+		db
+			.update(note)
+			.set({ pageMeta: null })
+			.where(and(eq(note.ownerId, userId), eq(note.path, path)));
+
+	it('is the title of the last parse, as the note page shows it', async () => {
+		await notes.writeNote(site, 'Plan.md', '# From the heading');
+		await notes.writeNote(site, 'Front.md', '---\ntitle: Front title\n---\n# A heading');
+		await notes.writeNote(site, 'Plain.md', 'Words only.');
+		expect(await titleOf('Plan.md')).toBe('From the heading');
+		expect(await titleOf('Front.md')).toBe('Front title');
+		expect(await titleOf('Plain.md')).toBe('Plain');
+	});
+
+	it('is the front matter title, else the file name, while the last parse is not stored', async () => {
+		await notes.writeNote(site, 'Plan.md', '# From the heading');
+		await notes.writeNote(site, 'Front.md', '---\ntitle: Front title\n---\n# A heading');
+		await unparsed('Plan.md');
+		await unparsed('Front.md');
+		// The first `# heading` is known only from a full parse, which the page never runs here.
+		expect(await titleOf('Plan.md')).toBe('Plan');
+		expect(await titleOf('Front.md')).toBe('Front title');
+	});
+});
+
 describe('recycle bin', () => {
 	it('lists deleted notes with who deleted them, and restores them', async () => {
 		await notes.writeNote(site, 'Work/gone.md', 'bye');

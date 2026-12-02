@@ -1,8 +1,9 @@
+import { unified } from 'unified';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as engines from './engines.ts';
 import { analyzeNote } from '../extract.ts';
 import { corpus } from './corpus.ts';
-import { PartNotLoaded, renderInput, renderJob } from './render-job.ts';
+import { PartNotLoaded, renderJob } from './render-job.ts';
 import * as titlePart from './title.ts';
 
 afterEach(() => {
@@ -15,12 +16,12 @@ function input(content: string) {
 	return { content, context: { path: 'Note.md', notes: new Map() }, words: WORDS };
 }
 
-describe('renderInput', () => {
+describe('renderJob', () => {
 	it('names a part that does not load, so the page can tell it from a failed render', async () => {
 		vi.spyOn(engines, 'lacks').mockReturnValue(true);
 		vi.spyOn(engines, 'load').mockRejectedValue(new TypeError('import failed'));
 		const loading = vi.fn();
-		const render = renderInput(
+		const render = renderJob(
 			{ content: 'Energy $E=mc^2$.', context: { path: 'Note.md', notes: new Map() }, words: WORDS },
 			loading
 		);
@@ -56,6 +57,49 @@ describe('the title a render gives', () => {
 		expect(title).not.toHaveBeenCalled();
 		await renderJob({ ...input('# A'), titleOf: 'A.md' });
 		expect(title).toHaveBeenCalledOnce();
+	});
+
+	it('shows the title once: the leading heading that holds it is left out, as on the note page', async () => {
+		await expect(
+			renderJob({ ...input('# Second title\n\nWords.'), titleOf: 'Plan.md' })
+		).resolves.toEqual({ html: '<p>Words.</p>', title: 'Second title' });
+		// Another heading stays, and so does a first heading when the front matter gives the title.
+		const later = await renderJob({ ...input('Words.\n\n# Second title'), titleOf: 'Plan.md' });
+		expect(later.title).toBe('Second title');
+		expect(later.html).toContain('<h1');
+		const { html } = await renderJob({
+			...input('---\ntitle: From the front matter\n---\n# A heading\n\nWords.'),
+			titleOf: 'Plan.md'
+		});
+		expect(html).toContain('A heading');
+		// The same text asked for with no title keeps its heading.
+		expect((await renderJob(input('# Second title\n\nWords.'))).html).toContain('Second title');
+	});
+
+	it('parses the text once, for its title and its render', async () => {
+		const text = '# A title $x$\n\nWords $x$.';
+		const parse = vi.spyOn(Object.getPrototypeOf(unified()), 'parse');
+		const parsed = () => parse.mock.calls.map(([source]) => source as string);
+		await renderJob({ ...input(text), titleOf: 'Plan.md' });
+		// The text once; the heading alone, to read it as the server does.
+		expect(parsed()).toEqual([text, '# A title $x$']);
+		parse.mockClear();
+		await renderJob(input(text));
+		expect(parsed()).toEqual([text]);
+	});
+
+	it('gives the title before the render, so a render that fails still has it', async () => {
+		vi.spyOn(engines, 'lacks').mockReturnValue(true);
+		vi.spyOn(engines, 'load').mockRejectedValue(new TypeError('import failed'));
+		const titles: string[] = [];
+		await expect(
+			renderJob(
+				{ ...input('# Plan B\n\nEnergy $E=mc^2$.'), titleOf: 'Plan.md' },
+				undefined,
+				(title) => titles.push(title)
+			)
+		).rejects.toBeInstanceOf(PartNotLoaded);
+		expect(titles).toEqual(['Plan B']);
 	});
 
 	it('comes with the HTML only when the page asks for it', async () => {

@@ -43,14 +43,18 @@ export class PartNotLoaded extends Error {
 }
 
 /**
- * The note's HTML. `loading` tells when the worker waits for a part to load, and when it works
- * again: the time limit counts only the work.
+ * The note's HTML, and its title when the input asks for it. `loading` tells when the worker
+ * waits for a part to load, and when it works again: the time limit counts only the work.
+ * `onTitle` gets the title as soon as the note's parse gives it, before the render, so a render
+ * that runs out of time or fails still has it.
  */
-export async function renderInput(
+export async function renderJob(
 	input: BrowserRenderInput,
-	loading: (waiting: boolean) => void = () => {}
-): Promise<string> {
-	const { content, context, words } = input;
+	loading: (waiting: boolean) => void = () => {},
+	onTitle: (title: string) => void = () => {}
+): Promise<RenderedNote> {
+	const { content, context, titleOf } = input;
+	let words = input.words;
 	const languages = new Set<string>();
 	let math = false;
 	const add = (needs: EngineNeeds) => {
@@ -58,13 +62,24 @@ export async function renderInput(
 		for (const language of needs.languages) if (language !== 'mermaid') languages.add(language);
 		math ||= needs.math;
 	};
+	const titlePart = titleOf === undefined ? undefined : await loadTitlePart(loading);
 	// Each note is prepared as the render will prepare it, and its tree kept for that render.
 	// The embedded notes go first: when the kept trees run out of room, the oldest go.
 	for (const [path, note] of context.notes) {
 		if (note && path !== context.path)
 			add(noteRenderNeeds(note.content, path, { words: words.words }));
 	}
-	add(noteRenderNeeds(content, context.path, { title: words.title, words: words.words }));
+	// The note's one parse gives its title and its render.
+	const { title, ...needs } = noteRenderNeeds(content, context.path, {
+		title: words.title,
+		words: words.words,
+		readTitle: titlePart && ((parsed) => titlePart.noteTitle(content, titleOf as string, parsed))
+	});
+	add(needs);
+	if (title !== undefined) {
+		words = { ...words, title };
+		onTitle(title);
+	}
 
 	const ensure = async (needs: EngineNeeds) => {
 		if (!lacks(needs)) return false;
@@ -82,38 +97,24 @@ export async function renderInput(
 	for (let run = 1; ; run++) {
 		const html = renderNote(content, { ...contextOptions(context), ...words });
 		const missed = takeMisses();
-		if (!missed || !(await ensure(missed))) return html;
+		if (!missed || !(await ensure(missed))) return { html, ...(title !== undefined && { title }) };
 		if (run >= MAX_RUNS) throw new RenderIncomplete('a part kept missing');
 	}
 }
 
-/** The note's HTML, and its title when the input asks for it. */
-export async function renderJob(
-	input: BrowserRenderInput,
-	loading: (waiting: boolean) => void = () => {}
-): Promise<RenderedNote> {
-	const html = await renderInput(input, loading);
-	if (input.titleOf === undefined) return { html };
-	return { html, title: await noteTitle(input.content, input.titleOf, loading) };
-}
-
 /**
- * The title the server's parse of a write gives this text (`title.ts`), from a part that loads
- * only when a page asks for a title.
+ * The part that reads a text's title (`title.ts`), which loads only when a page asks for a
+ * title.
  */
-async function noteTitle(
-	content: string,
-	path: string,
+async function loadTitlePart(
 	loading: (waiting: boolean) => void
-): Promise<string> {
+): Promise<typeof import('./title.ts')> {
 	loading(true);
-	let part: typeof import('./title.ts');
 	try {
-		part = await import('./title.ts');
+		return await import('./title.ts');
 	} catch (err) {
 		throw new PartNotLoaded('a part did not load', { cause: err });
 	} finally {
 		loading(false);
 	}
-	return part.noteTitle(content, path);
 }

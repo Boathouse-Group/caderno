@@ -17,8 +17,10 @@ scope.addEventListener('message', ({ data: { id, input } }) => {
 	queue = queue.then(async () => {
 		scope.postMessage({ id, type: 'working' });
 		try {
-			const rendered = await renderJob(input, (waiting) =>
-				scope.postMessage({ id, type: waiting ? 'loading' : 'working' })
+			const rendered = await renderJob(
+				input,
+				(waiting) => scope.postMessage({ id, type: waiting ? 'loading' : 'working' }),
+				(title) => scope.postMessage({ id, type: 'title', title })
 			);
 			scope.postMessage({ id, type: 'rendered', ...rendered });
 		} catch (err) {

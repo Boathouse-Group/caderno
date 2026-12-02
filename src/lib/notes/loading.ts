@@ -5,10 +5,15 @@
  */
 export const NOTE_LOADING_DELAY = 300;
 
-/** The pages of the notebook whose load renders a note, so a visit can take a while. */
+/**
+ * The pages whose load renders a note, so a visit can take a while: a note, a built-in skill,
+ * and the version histories of a note and of a team note, which sit outside the notebook view.
+ */
 const RENDERING_ROUTES: ReadonlySet<string> = new Set([
 	'/(notebook)/notes/[...path]',
-	'/(notebook)/skills/[name]'
+	'/(notebook)/skills/[name]',
+	'/history/[...path]',
+	'/settings/team/history/[...path]'
 ]);
 
 /** Whether a navigation to this route waits for a note to render. */

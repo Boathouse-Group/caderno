@@ -85,6 +85,28 @@ describe('the history page', () => {
 		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toBe('Second title');
 	});
 
+	it('keeps the title of the version shown when its own link is followed and the page data is replaced', async () => {
+		// The history opens on the current version; its link in the list leads to the same page.
+		const text = '---\ntitle: Old plan\n---\n# A heading';
+		const screen = await render(Page, props(2, text));
+		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toBe('Old plan');
+		await screen.rerender(props(2, text));
+		expect(heading()?.textContent).toBe('Old plan');
+		expect(document.title).toContain('Old plan');
+		// Another version takes its own title, and the first again when it is chosen back.
+		await screen.rerender(props(1, '# First title\n\nWords.'));
+		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toBe('First title');
+		await screen.rerender(props(2, text));
+		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toBe('Old plan');
+	});
+
+	it('shows the title of the version once: the body leaves out the heading that holds it', async () => {
+		await render(Page, props(1, '# Second title\n\nWords.'));
+		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toBe('Second title');
+		await expect.poll(() => content()?.textContent?.trim(), { timeout: 30_000 }).toBe('Words.');
+		expect(content()?.querySelector('h1')).toBeNull();
+	});
+
 	it('keeps the height of the heading when the file name gives way to the version title', async () => {
 		// A title with glyphs from other fonts must not make the line taller than the file name's.
 		await render(Page, props(1, '---\ntitle: 日本語 😀 Ωμέγα Zażółć\n---\n# A heading'));

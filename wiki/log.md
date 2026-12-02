@@ -2304,4 +2304,13 @@ Second review of the same step:
 - The pool only parses now: the architecture overview, the Kubernetes and self-hosting pages, the hosted-service page and the Helm values say "parse worker" where they said "render worker".
 - New tests: the scroll cases and the heading case in `history-page.svelte.spec.ts`, and a reload and a fragment step in `history-skill-render.e2e.ts` (not run locally).
 
+Third review of the same step:
+
+- A history page keeps the title with the key of the body that gave it, so following the link of the version on screen no longer drops it to the file name.
+- A version's title shows once: the worker reads it from the render's own parse (the leading heading alone is read again as the server reads it) and renders with it as the page's title, so the body leaves out the heading that holds it. The text is parsed once for both.
+- The worker sends the title before the render, so a render that fails or times out has it, and the tab keeps it with the plain text of a failed input.
+- The back link keeps its fallback for a note whose parse is not stored (front matter `title`, else the file name): the first `# heading` needs a full parse. Decision 0151 says so.
+- Both history routes are in `rendersNote`, so the version on screen is covered from the start of the navigation.
+- New tests: cases in `render-job.spec.ts`, `render-in-browser.browser.spec.ts`, `NoteBody.svelte.spec.ts`, `rendered-html.spec.ts`, `loading.spec.ts`, `history.spec.ts` and `history-page.svelte.spec.ts`, and `team-history-page.svelte.spec.ts`.
+
 Pages: [decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md), [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [versions and activity](features/versions-and-activity.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).
