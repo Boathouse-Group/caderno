@@ -54,6 +54,9 @@ export function splitFrontmatter(content: string): NoteParts {
 	let data: unknown;
 	try {
 		data = parseYaml(match[1]);
+		// The page metadata stores the front matter again as text: a value much larger than its
+		// text reads as none.
+		if ((JSON.stringify(data) ?? '').length > 2 * match[1].length + 1024) data = {};
 	} catch {
 		data = {};
 	}
@@ -131,15 +134,25 @@ export function analyzeNote(content: string, path = '', tree = parseTree(content
 	const lineCount = content.split('\n').length;
 	for (const h of open) h.endLine = lineCount;
 
-	const fmTitle = typeof frontmatter.title === 'string' ? frontmatter.title : undefined;
-	const h1 = headings.find((h) => h.depth === 1)?.text;
 	return {
 		frontmatter,
 		tags: [...tags],
 		links,
 		headings,
-		title: fmTitle ?? h1 ?? noteNameFromPath(path)
+		title: textTitle(frontmatter, headings) ?? noteNameFromPath(path)
 	};
+}
+
+/**
+ * The title a note's text gives: its front matter `title`, else its first `# heading`; null
+ * when it has neither, and the note's title is then its file name.
+ */
+export function textTitle(
+	frontmatter: Record<string, unknown>,
+	headings: Heading[]
+): string | null {
+	if (typeof frontmatter.title === 'string') return frontmatter.title;
+	return headings.find((h) => h.depth === 1)?.text ?? null;
 }
 
 /** Above this, a note's description is cut: it travels with every search hit. */

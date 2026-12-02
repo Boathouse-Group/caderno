@@ -1,21 +1,28 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { parse as parseYaml } from 'yaml';
 import { unified } from 'unified';
 import remarkParse from 'remark-parse';
 import remarkRehype from 'remark-rehype';
 import type { PhrasingContent, Root } from 'mdast';
 import { analyzeNote } from './extract';
-import { withoutComments } from './obsidian';
+import { targetsAt, withoutComments } from './obsidian';
 import {
 	footnoteReference,
 	MAX_EMBED_CHARS,
 	MAX_FORMULAS,
 	noteLinkTargets,
 	noteRenderNeeds,
+	noteTargetParts,
 	renderNote,
 	type EmbeddedNote
 } from './render';
 import { rendererWords } from './words';
 import { rowText, SAMPLE_ROWS, type Row } from './linear-inline-cases';
+
+vi.mock('yaml', async (importOriginal) => {
+	const actual = await importOriginal<typeof import('yaml')>();
+	return { ...actual, parse: vi.fn(actual.parse) };
+});
 
 const words = rendererWords();
 const options = { resolveLink: () => null, imageLabel: 'External image not shown', words };
@@ -677,6 +684,56 @@ describe('link targets', () => {
 		expect(targets.links).not.toContain('Code');
 		expect(targets.links).not.toContain('Hidden');
 	});
+
+	it('come out the same from the parts a write stores, for every place of the note', () => {
+		const notes = [
+			'[[Plan]] ![[Goals#Part]] [x](../Other.md) `[[Code]]` %%[[Hidden]]%%',
+			'# Title [[In heading]]\n\nText [a](Same.md) [b](./Sub/Deep%20note.md#Part) [c](#Local)',
+			'---\ntitle: T\n---\n# T\n\n[[A]] [[A|alias]] [[B#h]] ![[C]] ![[C]] ![[photo.png]]',
+			'> [!note] [[In callout]]\n> ![[Embedded]]\n\n- [ ] [[Task]] [x](../../Up.md)',
+			'[x](https://example.com) [y](/abs.md) [z](?q) [w](mailto:a@b.c) ![i](pic.png)',
+			'$[[Math]]$ ==[[Mark]]== ^[[[Footnote]]] [x [[Inside]]](Missing.md)',
+			'| a | b |\n| - | - |\n| [[Cell\\|alias]] | [t](Table.md) |',
+			'[ref]: Ref.md\n\n[r][ref] [[Plain]] <u>[[Html]]</u>'
+		];
+		const places = ['Here.md', 'Work/Here.md', 'Work/Deep/Here.md', '@share/Folder/Here.md'];
+		for (const note of notes) {
+			const title = analyzeNote(note, 'Here.md').title;
+			const parts = noteTargetParts(note, title);
+			for (const place of places) {
+				// An embedded note shows its leading heading, a page with its title leaves it out.
+				expect(targetsAt(parts, place)).toEqual(noteLinkTargets(note, place));
+				expect(targetsAt(parts, place, title)).toEqual(noteLinkTargets(note, place, { title }));
+			}
+		}
+		expect(noteTargetParts(notes[1]).wikilinks).toContain('In heading');
+		expect(noteTargetParts(notes[1]).paths).toEqual(['Same.md', './Sub/Deep note.md']);
+	});
+
+	it('keep the targets of the heading that holds the title apart from the rest', () => {
+		const note = '# Plan [[Head]] [h](Head.md)\n\n[[Body]] [b](Body.md)';
+		const title = analyzeNote(note, 'Here.md').title;
+		const parts = noteTargetParts(note, title);
+		expect(parts).toEqual({
+			wikilinks: ['Body'],
+			embeds: [],
+			paths: ['Body.md'],
+			lead: { heading: title, wikilinks: ['Head'], embeds: [], paths: ['Head.md'] }
+		});
+		const page = targetsAt(parts, 'Here.md', title);
+		expect(page.links).toEqual(['Body.md', 'Body']);
+		// Another title leaves the heading in the page, and the note's embeds show it.
+		expect(targetsAt(parts, 'Here.md', 'Other').links).toEqual([
+			'Head.md',
+			'Body.md',
+			'Head',
+			'Body'
+		]);
+		expect(targetsAt(parts, 'Here.md').links).toEqual(['Head.md', 'Body.md', 'Head', 'Body']);
+		// A heading with no targets, or that is not the title, adds nothing.
+		expect(noteTargetParts('# Plan\n\n[[Body]]', 'Plan').lead).toBeUndefined();
+		expect(noteTargetParts(note, 'Other').lead).toBeUndefined();
+	});
 });
 
 describe('documents (legal and docs pages, emails)', () => {
@@ -972,6 +1029,22 @@ describe('comments and front matter', () => {
 		expect(renderNote('---\ntitle: 50%% off\n---\n\nA %%hidden%% word', options)).toBe(
 			'<p>A  word</p>'
 		);
+	});
+
+	it('reads front matter much larger than its text as empty', () => {
+		expect(analyzeNote('---\na: &v one\nb: *v\n---\nText', 'A.md').frontmatter).toEqual({
+			a: 'one',
+			b: 'one'
+		});
+		// The parse result is stubbed: the guard looks only at the size of what the parse gave.
+		const text = '---\na: 1\n---\nText';
+		vi.mocked(parseYaml).mockReturnValueOnce({ a: 'x'.repeat(2000) });
+		expect(analyzeNote(text, 'A.md').frontmatter).toEqual({});
+		// Twice the text plus 1 KB is the limit: a value below it stays.
+		vi.mocked(parseYaml).mockReturnValueOnce({ a: 'x'.repeat(1000) });
+		expect(analyzeNote(text, 'A.md').frontmatter).toEqual({ a: 'x'.repeat(1000) });
+		const own = `---\na: ${'x'.repeat(3000)}\n---\nText`;
+		expect(analyzeNote(own, 'A.md').frontmatter).toEqual({ a: 'x'.repeat(3000) });
 	});
 });
 

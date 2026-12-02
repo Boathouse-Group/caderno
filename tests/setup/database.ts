@@ -2,6 +2,7 @@ import { drizzle } from 'drizzle-orm/postgres-js';
 import { migrate } from 'drizzle-orm/postgres-js/migrator';
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
+import { PAGE_META_VERSION } from '../../src/lib/markdown/page-meta.ts';
 
 /** A host in the production namespace: `caderno-ns` as a name, or as a label of a longer one. */
 const PRODUCTION_HOST = /(^|\.)caderno-ns(\.|$)/;
@@ -53,5 +54,17 @@ export async function resetDatabase(url: string | undefined, suffix: '_test' | '
 
 /** Recreates the test database schema once per Vitest run. */
 export default async function setup(): Promise<void> {
-	await resetDatabase(loadEnv('test', process.cwd(), '').DATABASE_URL, '_test');
+	const url = loadEnv('test', process.cwd(), '').DATABASE_URL;
+	await resetDatabase(url, '_test');
+	// The test files share one database, so the tick's one-time fill of page metadata (decision
+	// 0146) would parse the notes earlier files left without it, and add to the counts and the
+	// pool jobs those tests check. It starts as done; `page-meta.spec.ts` runs it on its own
+	// notes.
+	const client = postgres(url, { max: 1, onnotice: () => {} });
+	try {
+		const kind = `note_page_meta_v${PAGE_META_VERSION}_filled`;
+		await client`insert into operation_run (kind) values (${kind})`;
+	} finally {
+		await client.end();
+	}
 }

@@ -50,7 +50,7 @@ vi.mock('#lib/server/notes/reparse.ts', async (importOriginal) => {
 			if (reparse.hold) await reparse.hold;
 			return { parsed: 0, cut: 0 };
 		},
-		fillPlainTexts: () => {
+		fillStoredValues: () => {
 			reparse.fills++;
 			return Promise.resolve({ filled: 0, cut: 0, done: true });
 		}
@@ -323,7 +323,8 @@ describe('the note metadata step', () => {
 		const fills = reparse.fills;
 		const tick = runEmailTickLocked(new Date(), { waitMs: 5000 });
 		await started;
-		// The fill of the plain texts comes after the pending notes, in the same pass.
+		// The fill of the plain texts and page metadata comes after the pending notes, in the same
+		// pass.
 		expect(reparse.fills).toBe(fills);
 		try {
 			// While the parses run, another instance can take the tick's lock.

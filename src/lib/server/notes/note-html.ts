@@ -1,6 +1,7 @@
 import { noteHref } from '#lib/notes/href.ts';
 import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH, type RendererWords } from '#lib/markdown/render.ts';
 import { rendererWords } from '#lib/markdown/words.ts';
+import { targetsAt, type TargetParts } from '#lib/markdown/obsidian.ts';
 import type { LinkTarget, NoteContext, ReadNote, RenderWords } from '#lib/markdown/render-data.ts';
 import {
 	logPlainNote,
@@ -10,6 +11,7 @@ import {
 } from '#lib/server/render/note-render.ts';
 import { isRenderError } from '#lib/server/render/pool.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import type { NoteMeta } from '#lib/server/render/note-parse.ts';
 import { NoteError, personOf, type Scope } from './scope';
 import { PageReads, readNote, resolveLinks } from './workspace';
 
@@ -49,6 +51,33 @@ function targetOf(path: string | null): LinkTarget | null {
 	return path ? { path, href: noteHref(path) } : null;
 }
 
+/** The notes of one level of a page, with the targets their last parse stored, if any. */
+type Level = { path: string; content: string; title?: string; targets: TargetParts | null }[];
+
+/**
+ * The link and embed targets of each note of a level, in its order: from the targets its last
+ * parse stored, for the path the note has for this reader (decision 0146), and from one targets
+ * job in the worker for the notes without them. `text` is the note's own text when the level is
+ * the note alone, so a time-out there is the note's own (`RenderBudget.run`).
+ */
+async function levelTargets(
+	level: Level,
+	budget: RenderBudget,
+	words: RendererWords | undefined,
+	text?: string
+): Promise<{ links: string[]; embeds: string[] }[]> {
+	const unknown = level
+		.filter((note) => !note.targets)
+		.map(({ path, content, title }) => ({ path, content, title }));
+	const found = unknown.length
+		? await budget.run({ kind: 'targets', notes: unknown, words }, text)
+		: [];
+	let next = 0;
+	return level.map((note) =>
+		note.targets ? targetsAt(note.targets, note.path, note.title) : found[next++]
+	);
+}
+
 /**
  * What the renderer needs to show a note to this reader (decisions 0115 and 0131): where each
  * link of the note goes, and the notes its embeds (`![[Note]]`) name, read beforehand with the
@@ -58,9 +87,11 @@ function targetOf(path: string | null): LinkTarget | null {
  * is embedded, and their text adds up to `MAX_EMBED_CHARS` at most; past that, and for a loop,
  * an embed is a link.
  *
- * The targets of each note come from the render worker (decision 0135), one call per level of
- * embeds. The notes of one level resolve their links, and the notes they embed are read, 4 at a
- * time; the limits apply in the order the level names them, as if they were read one by one.
+ * The targets of each note come from what its last parse stored (decision 0146), for the path
+ * the note has for this reader, or else from the render worker (decision 0135), one call per
+ * level of embeds for the notes without them. The notes of one level resolve their links, and
+ * the notes they embed are read, 4 at a time; the limits apply in the order the level names
+ * them, as if they were read one by one.
  * The page reads each notebook's folder flags and the reader's mounts once (`PageReads`).
  *
  * `targets` are resolved too, so the caller gets them in the same map (`resolved`). `page` has
@@ -73,7 +104,13 @@ export async function noteRenderContext(
 	content: string,
 	targets: string[],
 	budget: RenderBudget,
-	page: { title?: string; words?: RendererWords; reads?: PageReads } = {}
+	page: {
+		title?: string;
+		words?: RendererWords;
+		reads?: PageReads;
+		/** The targets the note's last parse stored (decision 0146); else a job lists them. */
+		targets?: TargetParts | null;
+	} = {}
 ): Promise<{ resolved: Map<string, string | null>; context: NoteContext }> {
 	const reads = page.reads ?? new PageReads();
 	const notes = new Map<string, ReadNote | null>();
@@ -82,25 +119,20 @@ export async function noteRenderContext(
 	const overBudget = new Set<string>();
 	let chars = 0;
 
-	/** The note at `found`, or null when the reader cannot open it. */
+	/** The note at `found` with its stored targets, or null when the reader cannot open it. */
 	const read = (found: string) =>
-		readNote(scope, found, { reads }).then(
-			(note) => note.content,
+		readNote(scope, found, { reads, pageMeta: true }).then(
+			(note) => ({ content: note.content, targets: note.stored?.pageMeta.targets ?? null }),
 			(err: unknown) => {
 				if (err instanceof NoteError) return null;
 				throw err;
 			}
 		);
 
-	let level: { path: string; content: string; title?: string }[] = [
-		{ path, content, title: page.title }
-	];
+	let level: Level = [{ path, content, title: page.title, targets: page.targets ?? null }];
 	for (let depth = 0; level.length > 0; depth++) {
 		// The first level is the note alone: a time-out there is the note's own.
-		const refs = await budget.run(
-			{ kind: 'targets', notes: level, words: page.words },
-			depth === 0 ? content : undefined
-		);
+		const refs = await levelTargets(level, budget, page.words, depth === 0 ? content : undefined);
 		const links = await mapLimited(level, (note, i) =>
 			resolveLinks(
 				scope,
@@ -127,22 +159,22 @@ export async function noteRenderContext(
 				)
 			)
 		].filter((found) => !notes.has(found) && !overBudget.has(found));
-		const next: { path: string; content: string }[] = [];
+		const next: Level = [];
 		// A note left out for the text budget frees its place for the next one: read again then.
 		while (wanted.length > 0 && notes.size <= MAX_EMBEDDED_NOTES) {
 			const batch = wanted.splice(0, MAX_EMBEDDED_NOTES + 1 - notes.size);
 			const contents = await mapLimited(batch, read);
 			for (const [i, found] of batch.entries()) {
 				const text = contents[i];
-				if (text !== null && chars + text.length > MAX_EMBED_CHARS) {
+				if (text !== null && chars + text.content.length > MAX_EMBED_CHARS) {
 					overBudget.add(found);
 					continue;
 				}
 				// Gone (null) for good when the reader cannot open it, else until the next level.
 				notes.set(found, null);
 				if (text === null) continue;
-				chars += text.length;
-				next.push({ path: found, content: text });
+				chars += text.content.length;
+				next.push({ path: found, ...text });
 			}
 		}
 		level = next;
@@ -155,13 +187,16 @@ export async function noteRenderContext(
  * time limit (decision 0135), and where the note's `targets` go. A note that runs out of time
  * or fails to render shows as plain text; its `targets` are then resolved without it. The
  * folder flags and mounts it reads are those of the moment it starts, after the note's parse.
- * Its jobs hold at most one worker for the reader and go behind other notes' jobs while the
- * note has a job running. A note that runs out of time in a job that reads it alone is
- * remembered for the reader (`RenderBudget`, decision 0145); the page checks that memory first.
+ * A note whose metadata is `stored` (decision 0146) takes its link and embed targets from it,
+ * so the page's only job in the worker is the render, when its embedded notes have stored
+ * targets too. Its jobs hold at most one worker for the reader and go behind other notes' jobs
+ * while the note has a job running. A note that runs out of time in a job that reads it alone
+ * is remembered for the reader (`RenderBudget`, decision 0145); the page checks that memory
+ * first.
  */
 export async function noteReaderHtml(
 	scope: Scope,
-	note: { id: string; path: string; content: string },
+	note: { id: string; path: string; content: string; stored?: NoteMeta | null },
 	targets: string[],
 	words: Omit<RenderWords, 'words'>
 ): Promise<{ html: string; resolved: Map<string, string | null> }> {
@@ -177,7 +212,12 @@ export async function noteReaderHtml(
 			note.content,
 			targets,
 			budget,
-			{ title: words.title, words: rendererWords(getLocale()), reads }
+			{
+				title: words.title,
+				words: rendererWords(getLocale()),
+				reads,
+				targets: note.stored?.pageMeta.targets
+			}
 		));
 	} catch (err) {
 		if (!isRenderError(err)) throw err;

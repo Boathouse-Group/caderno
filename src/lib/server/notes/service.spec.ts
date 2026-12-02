@@ -13,7 +13,8 @@ import { RenderBusy, RenderClosed, RenderTimeout } from '#lib/server/render/pool
 import { parseRestored, restoreVersion } from './history';
 import {
 	countCutParse,
-	fillPlainTexts,
+	fillStoredValues,
+	PAGE_META_RUN,
 	PLAIN_TEXT_RUN,
 	REPARSE_BACKOFF_MS,
 	REPARSE_MAX_ATTEMPTS,
@@ -932,14 +933,18 @@ describe('pending metadata (decision 0138)', () => {
 		});
 	}, 30_000);
 
-	it('stores the metadata of a read whose parse finishes', async () => {
+	it('stores the metadata of a read whose parse finishes, and leaves the page metadata to the job', async () => {
 		await notes.writeNote(site, 'Read.md', '---\ntags: [x]\n---\n# H\n');
 		await markPending('Read.md', userId, { tags: [] });
 		await notes.getNoteMetadata(site, 'Read.md');
-		expect(await stored('Read.md')).toMatchObject({ tags: ['x'], pending: false });
+		expect(await stored('Read.md')).toMatchObject({ tags: ['x'], pending: true, plain: null });
 		await markPending('Read.md', userId, { tags: [] });
 		await notes.readNote(agent(), 'Read.md', { outline: true });
-		expect(await stored('Read.md')).toMatchObject({ tags: ['x'], pending: false });
+		expect(await stored('Read.md')).toMatchObject({ tags: ['x'], pending: true, plain: null });
+		// The job has given up on the note: the read's parse ends the wait, with the plain text.
+		await markPending('Read.md', userId, { tags: [], metaAttempts: REPARSE_MAX_ATTEMPTS });
+		await notes.readNote(agent(), 'Read.md', { outline: true });
+		expect(await stored('Read.md')).toMatchObject({ tags: ['x'], pending: false, plain: 'H' });
 	});
 
 	it('rewrites links on a move without a parse, keeps the metadata when the front matter stays, and leaves the plain text to the job', async () => {
@@ -950,7 +955,7 @@ describe('pending metadata (decision 0138)', () => {
 		// A pending note the job has tried 3 times already, due again.
 		const retryAt = new Date(Date.now() - 60_000);
 		await markPending('Linker.md', userId, { metaAttempts: 3, metaRetryAt: retryAt });
-		// Notes that are not pending, with the tries of a plain text fill that was cut.
+		// Notes that are not pending, with the tries of a fill that was cut.
 		await db
 			.update(note)
 			.set({ metaAttempts: 2, metaRetryAt: new Date(Date.now() + 3_600_000) })
@@ -969,8 +974,8 @@ describe('pending metadata (decision 0138)', () => {
 			retryAt
 		});
 		// A rewrite in the body keeps the stored metadata, with the links rewritten, and is pending
-		// for its plain text, which needs a parse, due at once: the tries of the fill do not hold
-		// the pending job back.
+		// for its plain text and page metadata, which need a parse, due at once: the tries of the
+		// fill do not hold the pending job back.
 		expect(await stored('Plain.md')).toMatchObject({
 			links: ['New/Target'],
 			tags: [],
@@ -1307,15 +1312,19 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 	}
 
 	/**
-	 * A new process with no record of the fill, where the notes of other tests have their plain
-	 * text, so that a pass sees only the notes of this test.
+	 * A new process with no record of the fill of the plain text, where the notes of other tests
+	 * have their plain text, so that a pass sees only the notes of this test. The fill of the page
+	 * metadata is over (`page-meta.spec.ts` tests it).
 	 */
 	async function freshFill(): Promise<void> {
 		await db
 			.update(note)
 			.set({ plainText: '' })
 			.where(and(isNull(note.plainText), eq(note.metaPending, false)));
-		await db.delete(operationRun).where(eq(operationRun.kind, PLAIN_TEXT_RUN));
+		await db
+			.delete(operationRun)
+			.where(inArray(operationRun.kind, [PLAIN_TEXT_RUN, PAGE_META_RUN]));
+		await db.insert(operationRun).values({ kind: PAGE_META_RUN });
 		resetFill();
 	}
 
@@ -1441,7 +1450,12 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		await withoutPlainText('Theirs.md', otherId);
 		const before = await row('Old 1.md');
 		const run = vi.spyOn(workerPool(), 'run');
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 3, cut: 0, done: false });
+		// The pass reaches the end of the table with none left, and records it.
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 3,
+			cut: 0,
+			done: true
+		});
 		expect(run).toHaveBeenCalledTimes(3);
 		for (const [job, , options] of run.mock.calls) {
 			expect(job).toMatchObject({ kind: 'analyze', plainText: true });
@@ -1462,23 +1476,23 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 			updatedAt: before.updatedAt
 		});
 		expect((await row('Theirs.md', otherId)).plain).toBe('their text');
-		// A pass that finds none left records it, and no later pass reads the notes again.
-		expect(await fillPlainTexts()).toEqual({ filled: 0, cut: 0, done: true });
+		// No later pass reads the notes again.
+		expect(await fillStoredValues()).toEqual({ filled: 0, cut: 0, done: true });
 		const runs = await db
 			.select({ id: operationRun.id })
 			.from(operationRun)
 			.where(eq(operationRun.kind, PLAIN_TEXT_RUN));
 		expect(runs).toHaveLength(1);
 		await withoutPlainText('Old 2.md');
-		expect(await fillPlainTexts()).toEqual({ filled: 0, cut: 0, done: true });
+		expect(await fillStoredValues()).toEqual({ filled: 0, cut: 0, done: true });
 		// A new process reads the record and does not look either.
 		resetFill();
-		expect(await fillPlainTexts()).toEqual({ filled: 0, cut: 0, done: true });
+		expect(await fillStoredValues()).toEqual({ filled: 0, cut: 0, done: true });
 		expect((await row('Old 2.md')).plain).toBeNull();
 		expect(run).toHaveBeenCalledTimes(3);
 	}, 30_000);
 
-	it('starts no parse past its budget, and reads at most the notes of one pass', async () => {
+	it('starts no parse past its budget, and reads the notes in batches', async () => {
 		await freshFill();
 		for (const name of ['1', '2', '3']) {
 			await notes.writeNote(site, `N${name}.md`, `# ${name}`);
@@ -1488,7 +1502,7 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		const pool = workerPool();
 		const real = pool.run.bind(pool);
 		const run = vi.spyOn(pool, 'run');
-		expect(await fillPlainTexts({ budgetMs: -1 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: -1 })).toEqual({ filled: 0, cut: 0, done: false });
 		expect(run).not.toHaveBeenCalled();
 		// The budget runs out after the first parse: the clock jumps when it ends.
 		let late = false;
@@ -1499,15 +1513,19 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 			late = true;
 			return ran;
 		});
-		expect(await fillPlainTexts({ budgetMs: 1000 })).toEqual({ filled: 1, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: 1000 })).toEqual({ filled: 1, cut: 0, done: false });
 		late = false;
-		expect(await fillPlainTexts({ budgetMs: 60_000, notesPerPass: 1 })).toEqual({
-			filled: 1,
+		// A new process, one note a batch: the pass reads the next batch after the last id it read,
+		// to the end of the table.
+		resetFill();
+		run.mockClear();
+		run.mockImplementation((...args: Parameters<typeof real>) => real(...args));
+		expect(await fillStoredValues({ budgetMs: 60_000, batch: 1 })).toEqual({
+			filled: 2,
 			cut: 0,
-			done: false
+			done: true
 		});
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 0, done: false });
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: true });
+		expect(run).toHaveBeenCalledTimes(2);
 	}, 30_000);
 
 	it('stores the plain text of a finished parse only for the version it parsed', async () => {
@@ -1526,7 +1544,11 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 				.where(and(eq(note.ownerId, userId), eq(note.path, 'Race.md')));
 			return ran;
 		});
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 0,
+			cut: 0,
+			done: false
+		});
 		expect((await row('Race.md')).plain).toBeNull();
 	}, 30_000);
 
@@ -1570,11 +1592,15 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		await parsed('Slow.md', 'Changed.md');
 		await withoutPlainText('Slow.md');
 		const run = vi.spyOn(workerPool(), 'run').mockRejectedValue(new RenderTimeout('too slow'));
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 1, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 0,
+			cut: 1,
+			done: false
+		});
 		expect(await row('Slow.md')).toMatchObject({ plain: null, pending: false, attempts: 1 });
 		expect(warn).toHaveBeenCalledWith(
 			{ note: (await row('Slow.md')).id, reason: 'RenderTimeout', attempts: 1 },
-			'note plain text not filled'
+			'note plain text or page metadata not filled'
 		);
 		// The note waits out a back-off as a pending note does: the next pass reads nothing and
 		// does not record the end, while the note is waiting.
@@ -1585,13 +1611,17 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		expect(retryAt!.getTime() - Date.now()).toBeGreaterThan(REPARSE_BACKOFF_MS - 60_000);
 		expect(retryAt!.getTime() - Date.now()).toBeLessThanOrEqual(REPARSE_BACKOFF_MS);
 		run.mockClear();
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 0,
+			cut: 0,
+			done: false
+		});
 		expect(run).not.toHaveBeenCalled();
 		expect(await runRecorded()).toBe(0);
 		// A pool with no free worker ends the pass and counts no try.
 		const due = new Date(retryAt!.getTime() + 1000);
 		run.mockRejectedValue(new RenderBusy('busy'));
-		expect(await fillPlainTexts({ budgetMs: 60_000, now: due })).toEqual({
+		expect(await fillStoredValues({ budgetMs: 60_000, now: due })).toEqual({
 			filled: 0,
 			cut: 0,
 			done: false
@@ -1611,7 +1641,11 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 			.update(note)
 			.set({ metaAttempts: REPARSE_MAX_ATTEMPTS })
 			.where(and(eq(note.ownerId, userId), eq(note.path, 'Slow.md')));
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 0,
+			cut: 0,
+			done: false
+		});
 		expect(await row('Changed.md')).toMatchObject({ plain: null, attempts: 0 });
 		run.mockRestore();
 		await db
@@ -1619,7 +1653,7 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 			.set({ metaAttempts: REPARSE_MAX_ATTEMPTS })
 			.where(and(eq(note.ownerId, userId), eq(note.path, 'Changed.md')));
 		// After 5 cut parses a note waits for its next write, which stores its plain text.
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: true });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: true });
 		await notes.writeNote(site, 'Slow.md', '# slow again');
 		await parsed('Slow.md');
 		expect(await row('Slow.md')).toMatchObject({ plain: 'slow again', attempts: 0 });
@@ -1631,7 +1665,7 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		await parsed('Unstorable.md');
 		await withoutPlainText('Unstorable.md');
 		parsesWithPlainText(`p${String.fromCharCode(0)}q${String.fromCharCode(0xd800)}`);
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 0, done: true });
 		expect((await row('Unstorable.md')).plain).toBe('p�q�');
 	}, 30_000);
 
@@ -1649,7 +1683,11 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		vi.spyOn(db, 'update').mockImplementationOnce(() => {
 			throw failedStore();
 		});
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 1, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 1,
+			cut: 1,
+			done: false
+		});
 		// That note counts a try and waits out the back-off; the other has its plain text.
 		const left = [await row('One.md'), await row('Two.md', otherId)];
 		const failed = left.filter((found) => found.plain === null);
@@ -1658,10 +1696,14 @@ describe('search excerpts from the stored plain text (decision 0148)', () => {
 		expect(left.filter((found) => found.plain !== null)).toHaveLength(1);
 		expect(warn).toHaveBeenCalledWith(
 			{ note: failed[0].id, err: expect.objectContaining({ code: '22P05' }) as unknown },
-			'note plain text could not be stored'
+			'note plain text or page metadata could not be stored'
 		);
 		expect(written(warn)).not.toContain('SECRET');
-		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(await fillStoredValues({ budgetMs: 60_000 })).toEqual({
+			filled: 0,
+			cut: 0,
+			done: false
+		});
 	}, 30_000);
 });
 

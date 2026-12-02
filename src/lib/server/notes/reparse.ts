@@ -1,5 +1,5 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
-import type { NoteAnalysis } from '#lib/markdown/extract.ts';
+import { and, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
+import { PAGE_META_VERSION, type NoteParse } from '#lib/markdown/page-meta.ts';
 import { db } from '#lib/server/db/index.ts';
 import { note, noteVersion, operationRun } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -13,10 +13,11 @@ import {
 
 /**
  * Pending metadata (decision 0138). A write stores a note's text with its metadata marked
- * pending, then parses the text in a worker and stores the front matter, tags, links and plain
- * text (decision 0148) if the note still has that version. A read whose parse succeeds stores
- * them the same way. The background job parses the notes that are still pending, then fills
- * the plain text of notes stored before it existed.
+ * pending, then parses the text in a worker and stores the front matter, tags, links, page
+ * metadata (decision 0146) and plain text (decision 0148) if the note still has that version. A
+ * read whose parse succeeds stores the front matter, tags and links the same way, and leaves the
+ * note pending for the rest. The background job parses the notes that are still pending, then
+ * fills the plain text and page metadata of notes stored before those existed.
  */
 
 /** Past this much time in a tick, the job starts no more parses until the next one. */
@@ -58,30 +59,41 @@ export interface ParsedNote {
 }
 
 /**
- * Stores the metadata and the plain text of `analysis` for the note, if it still has the version
- * that was parsed and is still pending; a note written since has its own parse or mark.
+ * Stores the metadata of `analysis` for the note, if it still has the version that was parsed
+ * and is still pending; a note written since has its own parse or mark. With `final` (the
+ * write's and the job's parse) it stores the page metadata and the plain text too and ends the
+ * pending state. Without it (a read's parse, which asks for neither the targets nor the plain
+ * text) it stores the front matter, tags and links and leaves the note pending, so the
+ * background job adds the rest.
  */
 export async function storeParsedMeta(
-	row: ParsedNote,
-	analysis: NoteAnalysis & { plainText?: string }
+	row: ParsedNote & { content: string },
+	analysis: NoteParse,
+	final = true
 ): Promise<void> {
+	const { pageMeta, ...meta } = metaOf(analysis, row.content);
 	await db
 		.update(note)
-		.set({
-			...metaOf(analysis),
-			plainText: analysis.plainText === undefined ? null : storable(analysis.plainText),
-			metaPending: false,
-			metaAttempts: 0,
-			metaRetryAt: null
-		})
+		.set(
+			final
+				? {
+						...meta,
+						pageMeta,
+						plainText: analysis.plainText === undefined ? null : storable(analysis.plainText),
+						metaPending: false,
+						metaAttempts: 0,
+						metaRetryAt: null
+					}
+				: meta
+		)
 		.where(and(eq(note.id, row.id), eq(note.version, row.version), eq(note.metaPending, true)));
 }
 
 /**
  * Counts a cut parse of the note's version as a try, if the note still has that version and is
- * pending (or is not, for `pending: false`, the fill of its plain text): the next try after
- * `reparseBackoffMs`, none after `REPARSE_MAX_ATTEMPTS` (the note then waits for its next
- * write). Answers 0 attempts when the note no longer matches.
+ * pending (or is not, for `pending: false`, the fill of its plain text and page metadata): the
+ * next try after `reparseBackoffMs`, none after `REPARSE_MAX_ATTEMPTS` (the note then waits for
+ * its next write). Answers 0 attempts when the note no longer matches.
  */
 export async function countCutParse(
 	row: ParsedNote,
@@ -112,19 +124,34 @@ export async function countCutParse(
 
 /**
  * Parses a note's stored text in a worker and, when the parse finishes, stores its metadata
- * and plain text with `storeParsedMeta` if the note is pending. The parse names its note to the
- * pool (`RunOptions.note`), so it goes behind other notes' jobs while its note has a job running.
+ * with `storeParsedMeta` if the note is pending. The parse names its note to the pool
+ * (`RunOptions.note`), so it goes behind other notes' jobs while its note has a job running.
+ * Only the write's parse and the background job's parse ask for the link and embed targets of
+ * the note page (`targets`, decision 0146) and for the plain text (decision 0148): a read waits
+ * for its parse, and the targets cost about one more. The worker lists the targets only when
+ * the analysis took less than half of the time limit, and never after a cut parse of this text,
+ * so a note too slow for both still gets its front matter, tags and links. A read stores those
+ * and leaves the note pending for the job, unless the job has given up on it: then the read's
+ * parse ends the wait, with the plain text and without the targets.
  */
 export async function parseStored(
-	row: ParsedNote & { path: string; content: string; metaPending: boolean },
-	options: ParseOptions
-): Promise<Parsed<NoteAnalysis>> {
+	row: ParsedNote & {
+		path: string;
+		content: string;
+		metaPending: boolean;
+		metaAttempts?: number;
+	},
+	options: ParseOptions & { targets?: boolean }
+): Promise<Parsed<NoteParse>> {
+	const attempts = row.metaAttempts ?? 0;
+	const final = row.metaPending && (options.targets === true || attempts >= REPARSE_MAX_ATTEMPTS);
 	const parsed = await analyzeParsed(row.content, row.path, {
 		...options,
+		targets: options.targets === true && attempts === 0,
 		note: row.id,
-		plainText: row.metaPending
+		plainText: final
 	});
-	if ('result' in parsed && row.metaPending) await storeParsedMeta(row, parsed.result);
+	if ('result' in parsed && row.metaPending) await storeParsedMeta(row, parsed.result, final);
 	return parsed;
 }
 
@@ -210,98 +237,191 @@ export async function reparsePendingNotes(
 /** The `operation_run` kind that records that every live note has its plain text. */
 export const PLAIN_TEXT_RUN = 'note_plain_text_filled';
 
-/** The most notes one pass of `fillPlainTexts` reads. */
-export const FILL_NOTES_PER_PASS = 500;
+/** A note with no page metadata of the current version: none, or one an older parse stored. */
+export const pageMetaMissing: SQL = sql`(${note.pageMeta} is null or ${note.pageMeta}->>'version' is distinct from ${String(PAGE_META_VERSION)})`;
 
-/** This process found `PLAIN_TEXT_RUN`, or recorded it: the fill reads nothing more. */
-let fillDone = false;
+/** The `operation_run` kind that records that every live note has its page metadata. */
+export const PAGE_META_RUN = `note_page_meta_v${PAGE_META_VERSION}_filled`;
 
-/** The owner whose note the fill tried last, as `lastOwner` is for the pending notes. */
-let lastFillOwner: string | null = null;
+/** The values the fill stores, with the `operation_run` kind that records the end of each. */
+const FILL_VALUES = { plainText: PLAIN_TEXT_RUN, pageMeta: PAGE_META_RUN } as const;
+type FillValue = keyof typeof FILL_VALUES;
+
+/** How many notes the fill reads ahead at once, in order of id. */
+export const FILL_BATCH = 500;
+
+/** The values whose end this process found or recorded: the fill looks for them no more. */
+const fillDone = new Set<FillValue>();
+
+/**
+ * The fill's place in the table: the last id read, the notes read and not served yet, and the
+ * owner whose note it served last. A read of the next batch starts after the cursor, on the
+ * primary key, so no turn scans the table for notes without a value. Per process.
+ */
+const fillRead = {
+	cursor: null as string | null,
+	queue: [] as { id: string; ownerId: string }[],
+	lastOwner: null as string | null
+};
 
 export interface FillResult {
-	/** Notes whose plain text the fill stored. */
+	/** Notes whose plain text or page metadata the fill stored. */
 	filled: number;
 	/** Notes whose parse was cut, each a try. */
 	cut: number;
-	/** No live note is left without its plain text, and `PLAIN_TEXT_RUN` is recorded. */
+	/** No live note is left without either value, and both ends are recorded. */
 	done: boolean;
-}
-
-/**
- * One pass of the fill of the plain text of the notes stored before it existed (decision
- * 0148). It reads at most `notesPerPass` live notes that are not pending and have no plain
- * text, the first note of each owner before the second of any, the owners in order of id from
- * the one after the owner it tried last. It parses them one after another at the background
- * priority, for the background job's key and the note's last writer, as the pending notes are
- * parsed (decision 0142), and stores each plain text if the note still has the version it
- * parsed. It never marks a note pending. It starts no parse after `budgetMs`. A parse that found
- * no free worker, or met a closed pool, ends the pass. A parse cut otherwise counts a try in
- * `meta_attempts` and sets `meta_retry_at` as for a pending note (`countCutParse`): the note is
- * not read again before then, and after `REPARSE_MAX_ATTEMPTS` it waits for its next write. A
- * pass that finds no such note, none waiting out its back-off either, records `PLAIN_TEXT_RUN`,
- * and no pass reads the notes again.
- */
-export async function fillPlainTexts(
-	opts: { budgetMs?: number; notesPerPass?: number; now?: Date } = {}
-): Promise<FillResult> {
-	const now = opts.now ?? new Date();
-	const started = performance.now();
-	const result: FillResult = { filled: 0, cut: 0, done: false };
-	if (!fillDone) {
-		const [recorded] = await db
-			.select({ id: operationRun.id })
-			.from(operationRun)
-			.where(eq(operationRun.kind, PLAIN_TEXT_RUN))
-			.limit(1);
-		fillDone = recorded !== undefined;
-	}
-	if (fillDone) return { ...result, done: true };
-	const budgetMs = opts.budgetMs ?? REPARSE_BUDGET_MS;
-	const over = () => performance.now() - started > budgetMs;
-	if (over()) return result;
-	const after = lastFillOwner;
-	const order = after === null ? sql`nth, owner_id` : sql`nth, owner_id <= ${after}, owner_id`;
-	const rows = await db.execute<{ id: string; owner_id: string }>(sql`
-		select id, owner_id from (
-			select id, owner_id, row_number() over (partition by owner_id order by id) as nth
-			from note
-			where plain_text is null and not meta_pending and deleted_at is null
-				and meta_attempts < ${REPARSE_MAX_ATTEMPTS}
-				and (meta_retry_at is null or meta_retry_at <= ${now.toISOString()}::timestamptz)
-		) without
-		order by ${order}
-		limit ${opts.notesPerPass ?? FILL_NOTES_PER_PASS}`);
-	if (rows.length === 0) {
-		// A note that waits out its back-off is not done.
-		const [waiting] = await db.execute<{ one: number }>(sql`
-			select 1 as one from note
-			where plain_text is null and not meta_pending and deleted_at is null
-				and meta_attempts < ${REPARSE_MAX_ATTEMPTS}
-			limit 1`);
-		if (waiting) return result;
-		await db.insert(operationRun).values({ kind: PLAIN_TEXT_RUN });
-		fillDone = true;
-		return { ...result, done: true };
-	}
-	for (const { id, owner_id } of rows) {
-		if (over()) break;
-		const goOn = await fillOne(id, now, result);
-		lastFillOwner = owner_id;
-		if (!goOn) break;
-	}
-	return result;
 }
 
 /** Forgets what the fill knows in this process, as a new process would. */
 export function resetFill(): void {
-	fillDone = false;
-	lastFillOwner = null;
+	fillDone.clear();
+	fillRead.cursor = null;
+	fillRead.queue = [];
+	fillRead.lastOwner = null;
 }
 
-/** Fills one note's plain text; false when it found no free worker or the pool closed. */
-async function fillOne(id: string, now: Date, result: FillResult): Promise<boolean> {
-	const without = and(isNull(note.plainText), eq(note.metaPending, false), isNull(note.deletedAt));
+/** The values whose end is not recorded yet, read from `operation_run` until it is. */
+async function valuesLeft(): Promise<FillValue[]> {
+	const values = Object.keys(FILL_VALUES) as FillValue[];
+	const open = values.filter((value) => !fillDone.has(value));
+	if (open.length === 0) return [];
+	const runs = await db
+		.select({ kind: operationRun.kind })
+		.from(operationRun)
+		.where(
+			inArray(
+				operationRun.kind,
+				open.map((value) => FILL_VALUES[value])
+			)
+		);
+	for (const value of open) {
+		if (runs.some((run) => run.kind === FILL_VALUES[value])) fillDone.add(value);
+	}
+	return open.filter((value) => !fillDone.has(value));
+}
+
+/** The live notes that are not pending, lack one of `values`, and have tries left. */
+function lacking(values: FillValue[]): SQL {
+	return and(
+		or(...values.map((value) => (value === 'pageMeta' ? pageMetaMissing : isNull(note[value])))),
+		eq(note.metaPending, false),
+		isNull(note.deletedAt),
+		lt(note.metaAttempts, REPARSE_MAX_ATTEMPTS)
+	) as SQL;
+}
+
+/** Reads the next batch of notes that are due for the fill, after the cursor; false at the end. */
+async function readFillBatch(values: FillValue[], now: Date, size: number): Promise<boolean> {
+	const after = fillRead.cursor ? sql`and id > ${fillRead.cursor}::uuid` : sql``;
+	const rows = await db.execute<{ id: string; owner_id: string }>(sql`
+		select id, owner_id from note
+		where ${lacking(values)}
+			and (meta_retry_at is null or meta_retry_at <= ${now.toISOString()}::timestamptz)
+			${after}
+		order by id
+		limit ${size}`);
+	if (rows.length === 0) {
+		fillRead.cursor = null;
+		return false;
+	}
+	fillRead.cursor = rows[rows.length - 1].id;
+	fillRead.queue = rows.map((row) => ({ id: row.id, ownerId: row.owner_id }));
+	return true;
+}
+
+/**
+ * Serves the notes of the batch the fill read ahead (`readFillBatch`) in turns between owners:
+ * each turn takes the first note of each owner in the batch, the owners in order of id from the
+ * one after the owner served last, at most `ownersPerTurn` of them, and runs `one` on them one
+ * after another. A note that is not served stays in the batch for the next pass. Answers
+ * `empty` at the end of the table, `over` when `over()`, and `stopped` when `one` answered
+ * false: it found no free worker or met a closed pool, and that note's owner counts as served.
+ */
+async function fillInTurns(
+	one: (id: string) => Promise<boolean>,
+	read: () => Promise<boolean>,
+	over: () => boolean,
+	ownersPerTurn: number
+): Promise<'empty' | 'over' | 'stopped'> {
+	while (!over()) {
+		if (fillRead.queue.length === 0 && !(await read())) return 'empty';
+		const after = fillRead.lastOwner;
+		const firsts = new Map<string, { id: string; ownerId: string }>();
+		for (const entry of fillRead.queue) {
+			if (!firsts.has(entry.ownerId)) firsts.set(entry.ownerId, entry);
+		}
+		// The owners after the last one served, then the others, each in order of id.
+		const rank = (owner: string) => (after !== null && owner <= after ? 1 : 0);
+		const owners = [...firsts.keys()].sort((a, b) => rank(a) - rank(b) || (a < b ? -1 : 1));
+		const turn = owners.slice(0, ownersPerTurn).map((owner) => firsts.get(owner)!);
+		const taken = new Set(turn.map((entry) => entry.id));
+		fillRead.queue = fillRead.queue.filter((entry) => !taken.has(entry.id));
+		for (const [index, { id, ownerId }] of turn.entries()) {
+			if (over()) {
+				fillRead.queue.unshift(...turn.slice(index));
+				return 'over';
+			}
+			const goOn = await one(id);
+			// The owner counts as served even when the pass ends at their note, as in
+			// `reparsePendingNotes`.
+			fillRead.lastOwner = ownerId;
+			if (!goOn) {
+				fillRead.queue.unshift(...turn.slice(index));
+				return 'stopped';
+			}
+		}
+	}
+	return 'over';
+}
+
+/**
+ * One pass of the fill of the values that notes stored before them lack: the plain text
+ * (decision 0148) and the page metadata (decision 0146). It reads the live notes that are not
+ * pending and lack a value whose end is not recorded, in batches of `batch` (`FILL_BATCH`) in
+ * order of id, by the primary key, and serves each batch in turns between owners
+ * (`fillInTurns`). One parse per note gives every value it lacks (`fillOne`). Each parse runs at
+ * the background priority, for the background job's key, the note's last writer and the note,
+ * as the pending notes are parsed (decisions 0142 and 0145), and starts no parse after
+ * `budgetMs`. It never marks a note pending. A parse that found no free worker, or met a closed
+ * pool, ends the pass. A parse cut otherwise counts a try in `meta_attempts` and sets
+ * `meta_retry_at` as for a pending note (`countCutParse`): the note is not read again before
+ * then, and after `REPARSE_MAX_ATTEMPTS` it waits for its next write. A pass that reaches the end
+ * of the table records the end of each value that no live note lacks, none waiting out its
+ * back-off either, and no pass reads the notes for that value again. A note left behind the
+ * cursor waits for the next pass, which starts at the top again.
+ */
+export async function fillStoredValues(
+	opts: { budgetMs?: number; ownersPerTurn?: number; batch?: number; now?: Date } = {}
+): Promise<FillResult> {
+	const now = opts.now ?? new Date();
+	const started = performance.now();
+	const result: FillResult = { filled: 0, cut: 0, done: false };
+	const values = await valuesLeft();
+	if (values.length === 0) return { ...result, done: true };
+	const budgetMs = opts.budgetMs ?? REPARSE_BUDGET_MS;
+	const over = () => performance.now() - started > budgetMs;
+	const end = await fillInTurns(
+		(id) => fillOne(id, values, now, result),
+		() => readFillBatch(values, now, opts.batch ?? FILL_BATCH),
+		over,
+		opts.ownersPerTurn ?? OWNERS_PER_TURN
+	);
+	if (end !== 'empty') return result;
+	for (const value of values) {
+		const [left] = await db.execute<{ one: number }>(
+			sql`select 1 as one from note where ${lacking([value])} limit 1`
+		);
+		if (left) continue;
+		await db.insert(operationRun).values({ kind: FILL_VALUES[value] });
+		fillDone.add(value);
+		logger.info({ kind: FILL_VALUES[value] }, 'every note filled');
+	}
+	return { ...result, done: fillDone.size === Object.keys(FILL_VALUES).length };
+}
+
+/** A note for the job, with its last writer, if it is live and still matches `where`. */
+async function jobRow(id: string, where: SQL | undefined) {
 	const [row] = await db
 		.select({
 			id: note.id,
@@ -309,6 +429,9 @@ async function fillOne(id: string, now: Date, result: FillResult): Promise<boole
 			path: note.path,
 			content: note.content,
 			version: note.version,
+			metaAttempts: note.metaAttempts,
+			noPlainText: sql<boolean>`${note.plainText} is null`,
+			noPageMeta: sql<boolean>`${pageMetaMissing}`,
 			writer: noteVersion.actorUserId
 		})
 		.from(note)
@@ -316,29 +439,55 @@ async function fillOne(id: string, now: Date, result: FillResult): Promise<boole
 			noteVersion,
 			and(eq(noteVersion.noteId, note.id), eq(noteVersion.version, note.version))
 		)
-		.where(and(eq(note.id, id), without));
+		.where(and(eq(note.id, id), isNull(note.deletedAt), where));
+	return row;
+}
+
+/** The background parse options for a note, which count for its last writer too. */
+function backgroundParse(row: { id: string; ownerId: string; writer: string | null }) {
+	return {
+		logId: row.id,
+		priority: 'background',
+		quiet: true,
+		owner: [BACKGROUND_OWNER, row.writer ?? row.ownerId],
+		note: row.id
+	} as const;
+}
+
+/**
+ * Parses one note for the values among `values` it lacks and stores them if the note still has
+ * the version it parsed and still lacks one; false when it found no free worker or the pool
+ * closed. It asks for the targets of the page metadata only before the first cut parse of this
+ * text. It stores only the plain text, the page metadata and the tries, which no index holds,
+ * so the update leaves every index of `note` as it is (a HOT update, when the page has room).
+ */
+async function fillOne(
+	id: string,
+	values: FillValue[],
+	now: Date,
+	result: FillResult
+): Promise<boolean> {
+	const row = await jobRow(id, lacking(values));
 	if (!row) return true;
-	let parsed: Parsed<NoteAnalysis & { plainText?: string }>;
+	const plainText = values.includes('plainText') && row.noPlainText;
+	const pageMeta = values.includes('pageMeta') && row.noPageMeta;
+	let parsed: Parsed<NoteParse>;
 	try {
 		parsed = await analyzeParsed(row.content, row.path, {
-			logId: row.id,
-			priority: 'background',
-			quiet: true,
-			owner: [BACKGROUND_OWNER, row.writer ?? row.ownerId],
-			note: row.id,
-			plainText: true
+			...backgroundParse(row),
+			plainText,
+			targets: pageMeta && row.metaAttempts === 0
 		});
 		if ('result' in parsed) {
-			// Only the plain text and the tries, which no index holds: the update leaves every index of
-			// `note` as it is (a HOT update, when the page has room).
 			const stored = await db
 				.update(note)
 				.set({
-					plainText: storable(parsed.result.plainText ?? ''),
+					...(plainText ? { plainText: storable(parsed.result.plainText ?? '') } : {}),
+					...(pageMeta ? { pageMeta: metaOf(parsed.result, row.content).pageMeta } : {}),
 					metaAttempts: 0,
 					metaRetryAt: null
 				})
-				.where(and(eq(note.id, row.id), eq(note.version, row.version), without))
+				.where(and(eq(note.id, row.id), eq(note.version, row.version), lacking(values)))
 				.returning({ id: note.id });
 			result.filled += stored.length;
 			return true;
@@ -346,44 +495,28 @@ async function fillOne(id: string, now: Date, result: FillResult): Promise<boole
 	} catch (err) {
 		// The note counts a try, so one note never stops the fill for the rest.
 		parsed = { cut: STORE_FAILED };
-		logger.warn({ note: row.id, err }, 'note plain text could not be stored');
+		logger.warn({ note: row.id, err }, 'note plain text or page metadata could not be stored');
 	}
 	if (!countsAsTry(parsed.cut)) return false;
 	const { attempts } = await countCutParse(row, now, false);
 	if (attempts === 0) return true;
 	result.cut++;
-	logger.warn({ note: row.id, reason: parsed.cut, attempts }, 'note plain text not filled');
+	logger.warn(
+		{ note: row.id, reason: parsed.cut, attempts },
+		'note plain text or page metadata not filled'
+	);
 	return true;
 }
 
 /** Parses one pending note; false when it found no free worker or the pool closed. */
 async function reparseOne(id: string, now: Date, result: ReparseResult): Promise<boolean> {
-	const [row] = await db
-		.select({
-			id: note.id,
-			ownerId: note.ownerId,
-			path: note.path,
-			content: note.content,
-			version: note.version,
-			writer: noteVersion.actorUserId
-		})
-		.from(note)
-		.leftJoin(
-			noteVersion,
-			and(eq(noteVersion.noteId, note.id), eq(noteVersion.version, note.version))
-		)
-		.where(and(eq(note.id, id), eq(note.metaPending, true), isNull(note.deletedAt)));
+	const row = await jobRow(id, eq(note.metaPending, true));
 	if (!row) return true;
-	let parsed: Parsed<NoteAnalysis>;
+	let parsed: Parsed<NoteParse>;
 	try {
 		parsed = await parseStored(
 			{ ...row, metaPending: true },
-			{
-				logId: row.id,
-				priority: 'background',
-				quiet: true,
-				owner: [BACKGROUND_OWNER, row.writer ?? row.ownerId]
-			}
+			{ ...backgroundParse(row), targets: true }
 		);
 	} catch (err) {
 		// The note counts a try, so one note never stops the job for the rest.

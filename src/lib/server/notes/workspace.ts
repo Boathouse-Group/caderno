@@ -82,7 +82,7 @@ export class PageReads implements service.FlagSource {
 export async function readNote(
 	scope: Scope,
 	path: string,
-	opts: { section?: string; outline?: boolean; reads?: PageReads } = {}
+	opts: { section?: string; outline?: boolean; pageMeta?: boolean; reads?: PageReads } = {}
 ): Promise<service.ReadResult> {
 	const { reads, ...read } = opts;
 	const serviceOpts = { ...read, flags: reads };

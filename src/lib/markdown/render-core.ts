@@ -20,6 +20,7 @@ import {
 	HEADING_ID_PREFIX,
 	ID_PREFIX,
 	remarkLineBreaks,
+	linkTargetParts,
 	linkTargets,
 	remarkObsidianBlocks,
 	remarkObsidianComments,
@@ -27,7 +28,8 @@ import {
 	remarkObsidianSyntax,
 	scopeEmbedded,
 	type Embedded,
-	type ObsidianOptions
+	type ObsidianOptions,
+	type TargetParts
 } from './obsidian.ts';
 
 /** A note that an embed (`![[Note]]`) names, read beforehand by the page that renders. */
@@ -871,6 +873,32 @@ export function noteLinkTargets(
 	page: TargetOptions = {}
 ): { links: string[]; embeds: string[] } {
 	return linkTargets(keepPrepared(content, path, page), path);
+}
+
+/**
+ * The link and embed targets a note's text names, apart from its place (`TargetParts`), as a
+ * write stores them: `targetsAt` gives the page's targets from them for any path of the note.
+ * With the note's `title`, the targets of the leading heading that holds it are kept apart
+ * (`TargetParts.lead`): the page leaves that heading out, and an embedded note shows it. The
+ * tree is not kept.
+ */
+export function noteTargetParts(content: string, title?: string): TargetParts {
+	const tree = prepareTree(content, { words: NO_WORDS, resolveLink: () => null });
+	const first = tree.children[0];
+	if (
+		title === undefined ||
+		first?.type !== 'heading' ||
+		first.depth !== 1 ||
+		toString(first).trim() !== title
+	) {
+		return linkTargetParts(tree);
+	}
+	const { wikilinks, embeds, paths } = linkTargetParts({ type: 'root', children: [first] });
+	tree.children.shift();
+	const parts = linkTargetParts(tree);
+	return wikilinks.length + embeds.length + paths.length
+		? { ...parts, lead: { heading: title, wikilinks, embeds, paths } }
+		: parts;
 }
 
 /** A note's tree, prepared as its render will prepare it and kept for that render. */

@@ -1,4 +1,4 @@
-import type { NoteAnalysis } from '#lib/markdown/extract.ts';
+import type { NoteParse } from '#lib/markdown/page-meta.ts';
 import type { NoteContext, RenderWords } from '#lib/markdown/render-data.ts';
 import type { RendererWords } from '#lib/markdown/render.ts';
 
@@ -29,12 +29,17 @@ export type RenderJob =
 			content: string;
 			/** Also the note's plain text from the same parse, for search excerpts (`plainText`). */
 			plainText?: boolean;
+			/**
+			 * Also the link and embed targets its render asks for (`noteTargetParts`), to store, when
+			 * the analysis took less than half of the job's `timeLimitMs`; else none.
+			 */
+			targets?: { timeLimitMs: number };
 	  };
 
 export type RenderResult<J extends RenderJob> = J extends { kind: 'targets' }
 	? { links: string[]; embeds: string[] }[]
 	: J extends { kind: 'analyze' }
-		? NoteAnalysis & { plainText?: string }
+		? NoteParse
 		: string;
 
 /** What the worker sends back: ready once it has loaded, then one answer per job. */

@@ -197,6 +197,13 @@
       "when": 1796158309662,
       "tag": "0027_note_plain_text",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1796174155232,
+      "tag": "0028_note_page_meta",
+      "breakpoints": true
     }
   ]
 }

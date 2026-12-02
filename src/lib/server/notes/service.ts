@@ -38,7 +38,13 @@ import {
 	unparsedExcerptText,
 	type ExcerptPart
 } from '#lib/markdown/plain.ts';
-import { metaOf, parseLimits, storable, type NoteMeta } from '#lib/server/render/note-parse.ts';
+import {
+	metaOf,
+	parseLimits,
+	storable,
+	textHash,
+	type NoteMeta
+} from '#lib/server/render/note-parse.ts';
 import { countCutParse, countsAsTry, parseStored } from './reparse';
 import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from './turns';
 import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
@@ -56,6 +62,8 @@ import {
 	type Heading
 } from '#lib/markdown/extract.ts';
 import { outlineOf, SectionError, sectionIn, type OutlineEntry } from '#lib/markdown/sections.ts';
+import { noteTargetParts } from '#lib/markdown/render.ts';
+import { PAGE_META_VERSION, type PageMeta } from '#lib/markdown/page-meta.ts';
 import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
 import {
 	MAX_PATH_LENGTH,
@@ -75,12 +83,13 @@ import {
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 /**
  * The columns of `note` that changes read back: all but `plain_text`, which only a search
- * excerpt and the parse's store use, and which can be as long as the note.
+ * excerpt and the parse's store use, and `page_meta`, which only the note page reads
+ * (`readNote` with `pageMeta`). Each can grow with the note.
  */
 export const noteColumns = Object.fromEntries(
-	Object.entries(getTableColumns(note)).filter(([key]) => key !== 'plainText')
-) as Omit<(typeof note)['_']['columns'], 'plainText'>;
-export type NoteRow = Omit<typeof note.$inferSelect, 'plainText'>;
+	Object.entries(getTableColumns(note)).filter(([key]) => key !== 'plainText' && key !== 'pageMeta')
+) as Omit<(typeof note)['_']['columns'], 'plainText' | 'pageMeta'>;
+export type NoteRow = Omit<typeof note.$inferSelect, 'plainText' | 'pageMeta'>;
 
 export interface FolderFlags {
 	privatePaths: string[];
@@ -293,6 +302,18 @@ async function loadVisible(
 	return row;
 }
 
+/** `loadVisible` with the page metadata, for the note page (`readNote` with `pageMeta`). */
+async function loadVisiblePage(scope: Scope, flags: FolderFlags, path: string) {
+	if (!canSeePath(scope, flags, path)) throw notFound(path);
+	const [row] = await db
+		.select({ ...noteColumns, pageMeta: note.pageMeta })
+		.from(note)
+		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
+		.limit(1);
+	if (!row) throw notFound(path);
+	return row;
+}
+
 /** The key of the turn at `path` (`turns.ts`): the live note's there, or the path's. */
 async function keyAt(ownerId: string, path: string): Promise<string> {
 	const [row] = await db
@@ -368,25 +389,27 @@ async function moveKeys(ownerId: string, moved: SQL): Promise<string[]> {
 export type { NoteMeta } from '#lib/server/render/note-parse.ts';
 
 /**
- * The metadata columns a change of text sets inside its transaction (decisions 0138 and 0148).
- * A shipped text comes with its metadata and plain text, parsed on the event loop: not pending.
- * Any other text is pending until a parse stores its metadata and plain text, which stays null
- * until then. The front matter and tags stay as they were, or are the ones a link rewrite knows
- * without a parse (`meta`), and the link targets are the ones the wikilink pattern finds in the
- * text (or the rewrite gives), so moves and backlinks find the note before its parse. The write
- * parses the text after its commit (`parseWritten`); the background job parses what is still
- * pending. A write starts the job's count of tries again. A link rewrite of a note that was
- * already pending keeps its tries (`keepTries`), since the links do not change how slow the note
- * is. One of a note that was not pending starts them again, because the tries it holds are those
- * of the plain text fill, which must not hold back the pending job.
+ * The metadata columns a change of text sets inside its transaction (decisions 0138, 0146 and
+ * 0148). A shipped text comes with its metadata, page metadata and plain text, parsed on the
+ * event loop: not pending. Any other text is pending until a parse stores its metadata, page
+ * metadata and plain text; the plain text is null until then, and the page metadata stays as it
+ * was (the note page does not use it while the note is pending). The front matter and tags stay
+ * as they were, or are the ones a link rewrite knows without a parse (`meta`), and the link
+ * targets are the ones the wikilink pattern finds in the text (or the rewrite gives), so moves
+ * and backlinks find the note before its parse. The write parses the text after its commit
+ * (`parseWritten`); the background job parses what is still pending. A write starts the job's
+ * count of tries again. A link rewrite of a note that was already pending keeps its tries
+ * (`keepTries`), since the links do not change how slow the note is. One of a note that was not
+ * pending starts them again, because the tries it holds are those of the fill
+ * (`fillStoredValues`), which must not hold back the pending job.
  */
 function metaColumns(
 	content: string,
-	meta: (NoteMeta & { plainText?: string }) | null = null,
+	meta: (NoteMeta & { plainText: string }) | Omit<NoteMeta, 'pageMeta'> | null = null,
 	keepTries = false
 ) {
 	const tries = keepTries ? {} : { metaAttempts: 0, metaRetryAt: null };
-	if (meta?.plainText !== undefined) {
+	if (meta && 'plainText' in meta) {
 		return { ...meta, metaPending: false, metaAttempts: 0, metaRetryAt: null };
 	}
 	const known = meta ?? { links: linkTargetsInText(content) };
@@ -415,7 +438,8 @@ export async function parseWritten(
 			logId: row.id,
 			priority: 'write',
 			owner: personOf(scope),
-			latest: { key: noteKey(row.id), version: row.version }
+			latest: { key: noteKey(row.id), version: row.version },
+			targets: true
 		}
 	)
 		.then(async (parsed) => {
@@ -439,7 +463,10 @@ function shippedNoteMeta(path: string, content: string): NoteMeta & { plainText:
 	let meta = shippedMeta.get(key);
 	if (!meta) {
 		const analysis = analyzeWithPlainText(content, path);
-		meta = { ...metaOf(analysis), plainText: storable(analysis.plainText) };
+		meta = {
+			...metaOf({ ...analysis, targets: noteTargetParts(content, analysis.title) }, content),
+			plainText: storable(analysis.plainText)
+		};
 		shippedMeta.set(key, meta);
 	}
 	return meta;
@@ -585,7 +612,7 @@ export async function updateContent(
 	row: NoteRow,
 	content: string,
 	kind: 'update' | 'restore' = 'update',
-	rewrite?: { meta: NoteMeta | null }
+	rewrite?: { meta: Omit<NoteMeta, 'pageMeta'> | null }
 ): Promise<NoteRow> {
 	assertNoteSize(content);
 	// Only a change that makes the note longer can meet the storage cap.
@@ -617,6 +644,14 @@ export interface ReadResult {
 	isProtected: boolean;
 	/** The stored metadata waits for a parse (decision 0138). */
 	metaPending: boolean;
+	/** The background job's count of cut parses of this text. */
+	metaAttempts: number;
+	/**
+	 * What the last parse of this text stored, the page metadata included (decision 0146), for a
+	 * read with `pageMeta`; null while the note is pending, before its first parse with page
+	 * metadata, and for a `section` or an `outline`.
+	 */
+	stored: NoteMeta | null;
 	section?: string;
 	/** Each heading with the `section` value that chooses it alone (null when none can). */
 	outline?: OutlineEntry[];
@@ -625,18 +660,24 @@ export interface ReadResult {
 export async function readNote(
 	scope: Scope,
 	rawPath: string,
-	opts: { section?: string; outline?: boolean; flags?: FlagSource } = {}
+	opts: { section?: string; outline?: boolean; pageMeta?: boolean; flags?: FlagSource } = {}
 ): Promise<ReadResult> {
 	const path = normalizeNotePath(rawPath);
 	const flags = await (opts.flags?.folderFlags(scope.userId) ?? folderFlags(scope.userId));
-	const row = await loadVisible(scope, flags, path);
+	const pageRow =
+		opts.pageMeta && !opts.outline && !opts.section
+			? await loadVisiblePage(scope, flags, path)
+			: null;
+	const row = pageRow ?? (await loadVisible(scope, flags, path));
 	const base = {
 		id: row.id,
 		path: row.path,
 		version: row.version,
 		updatedAt: row.updatedAt,
 		isProtected: row.isProtected,
-		metaPending: row.metaPending
+		metaPending: row.metaPending,
+		metaAttempts: row.metaAttempts,
+		stored: null
 	};
 	if (opts.outline) {
 		const headings = await noteHeadings(scope, row, 'read the whole note instead.');
@@ -647,7 +688,21 @@ export async function readNote(
 		const h = sectionOrThrow(headings, opts.section);
 		return { ...base, section: h.text, content: sliceLines(row.content, h.line, h.endLine) };
 	}
-	return { ...base, content: row.content };
+	return { ...base, content: row.content, stored: pageRow ? storedMeta(pageRow) : null };
+}
+
+/**
+ * The stored metadata of a row, when it has the page metadata and that metadata is of the
+ * current version and comes from its text: a write of an earlier release stores the rest and
+ * leaves the page metadata as it was. It hashes the text, so only the reads that use it ask
+ * for it.
+ */
+function storedMeta(row: NoteRow & { pageMeta: PageMeta | null }): NoteMeta | null {
+	const { pageMeta } = row;
+	// A value of another version, or of another text, counts as missing.
+	if (row.metaPending || pageMeta?.version !== PAGE_META_VERSION) return null;
+	if (pageMeta.text !== textHash(row.content)) return null;
+	return { frontmatter: row.frontmatter, tags: row.tags, links: row.links, pageMeta };
 }
 
 function sectionOrThrow(headings: Heading[], heading: string): Heading {
@@ -1076,11 +1131,13 @@ export async function getNoteMetadata(scope: Scope, rawPath: string): Promise<No
 	// cut, what the last write stored and no headings, marked pending.
 	const parsed = await parseStored(row, { logId: row.id, owner: personOf(scope) });
 	const a = 'result' in parsed ? parsed.result : null;
-	const meta = a ? metaOf(a) : { frontmatter: row.frontmatter, tags: row.tags, links: row.links };
+	const { frontmatter, tags, links } = a ? metaOf(a, row.content) : row;
 	return {
 		path: row.path,
 		version: row.version,
-		...meta,
+		frontmatter,
+		tags,
+		links,
 		backlinks: backlinks.map((b) => b.path).filter((p) => p !== row.path),
 		headings: (a?.headings ?? []).map(({ depth, text, line }) => ({ depth, text, line })),
 		metadataPending: !a,
@@ -1586,13 +1643,14 @@ function rewriteLinkTargets(
  * The metadata a link rewrite stores without a parse: when the note is not pending and its
  * front matter block is the same, the stored front matter and tags with the stored link
  * targets `rewrite` gives. Null otherwise. Either way the note is pending for its plain text
- * (`metaColumns`).
+ * and page metadata (`metaColumns`): a rewritten link can change the title and the targets in
+ * ways only a parse sees (decision 0146).
  */
 function rewriteMeta(
-	row: NoteRow,
+	row: Pick<NoteRow, 'metaPending' | 'content' | 'frontmatter' | 'tags' | 'links'>,
 	content: string,
 	rewrite: (targets: string[]) => string[]
-): NoteMeta | null {
+): Omit<NoteMeta, 'pageMeta'> | null {
 	if (row.metaPending) return null;
 	const before = splitFrontmatterBlock(row.content).frontmatterBlock;
 	if (splitFrontmatterBlock(content).frontmatterBlock !== before) return null;

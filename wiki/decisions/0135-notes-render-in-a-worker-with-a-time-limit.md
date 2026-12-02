@@ -10,6 +10,8 @@ Partly superseded on 2026-12-01 by [decision 0143](0143-formula-limit-and-parall
 
 Partly superseded on 2026-12-01 by [decision 0145](0145-a-slow-note-holds-up-only-its-reader.md).
 
+Partly superseded on 2026-12-02 by [decision 0146](0146-the-note-page-reads-what-the-write-stored.md): the note page takes the link and embed targets of a note from what its write stored, and the worker lists them only for the notes without them.
+
 ## Context
 
 The reader renders a note on the server, synchronously, with the pipeline of [decision 0131](0131-obsidian-syntax-in-the-reader.md). Notes can be written by other people (a shared folder, a team space), and a review measured notes of 250 KB that held the event loop for seconds: an unclosed `^[` repeated (15 s at 50 KB), `<a ` repeated in a block of HTML (23 s), an unclosed `[[` or `![[` repeated (16 s and 39 s), a paragraph of 128 000 short lines (a stack overflow, so a 500). Each of these has its own fix, with a test at 250 KB in `src/lib/markdown/render.spec.ts`. They also showed that any scanner can be slow on some input nobody tried yet, including the libraries' own: micromark itself reads to the end of a paragraph from every unclosed inline `<!--` (43 s at 250 KB, on `main` too), and merges its plain text pieces with a `splice` per run, which takes seconds on paragraphs where every character starts a construct. While one note renders, every other request of the server waits, whoever made it.

@@ -172,8 +172,8 @@ describe('notes parse in a worker', () => {
 				{ target: `x${bad}`, alias: null, heading: null }
 			]
 		} as unknown as NoteAnalysis;
-		const meta = metaOf(analysis);
-		expect(meta).toEqual({
+		const meta = metaOf(analysis, 'text');
+		expect(meta).toMatchObject({
 			frontmatter: {
 				[`k${fixed}`]: `v${fixed}`,
 				list: [`a${fixed}`, 1, null, { [`n${fixed}`]: true }]
@@ -181,6 +181,8 @@ describe('notes parse in a worker', () => {
 			tags: [`t${fixed}`],
 			links: [`x${fixed}`]
 		});
+		// The page metadata repeats the front matter, so it is made storable the same way.
+		expect(meta.pageMeta.properties[0]).toEqual({ key: `k${fixed}`, value: `v${fixed}` });
 		expect(JSON.stringify(meta)).not.toContain(bad);
 		expect(JSON.stringify(meta)).not.toContain(['\\', 'u', '0', '0', '0', '0'].join(''));
 		expect(storable(`p${bad}q${bad}`)).toBe(`p${fixed}q${fixed}`);
@@ -191,11 +193,14 @@ describe('notes parse in a worker', () => {
 	it('makes a string that is not well formed well formed', () => {
 		const lone = String.fromCharCode(0xd800);
 		const fixed = String.fromCharCode(0xfffd);
-		const meta = metaOf({
-			...cutAnalysis('a.md'),
-			frontmatter: { [`k${lone}`]: `v${lone}` },
-			tags: [`t${lone}`]
-		});
+		const meta = metaOf(
+			{
+				...cutAnalysis('a.md'),
+				frontmatter: { [`k${lone}`]: `v${lone}` },
+				tags: [`t${lone}`]
+			},
+			'text'
+		);
 		expect(meta).toMatchObject({
 			frontmatter: { [`k${fixed}`]: `v${fixed}` },
 			tags: [`t${fixed}`]

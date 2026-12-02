@@ -5,8 +5,8 @@ import { builtInSkillHref, noteHref } from '#lib/notes/href.ts';
 import { builtInCopyOf } from '#lib/server/skills/skills.ts';
 import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
-import { noteDescription } from '#lib/markdown/extract.ts';
-import { analyzeInWorker, cutAnalysis } from '#lib/server/render/note-parse.ts';
+import { pageTitle } from '#lib/markdown/page-meta.ts';
+import { analyzeInWorker, cutAnalysis, metaOf } from '#lib/server/render/note-parse.ts';
 import { parseStored } from '#lib/server/notes/reparse.ts';
 import { logPlainNote, plainNoteHtml, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
 import { ranOutOfTimeRecently, rememberTimeout } from '#lib/server/render/timeouts.ts';
@@ -42,16 +42,6 @@ import { teamNoteHistoryPath } from '#lib/server/teams/teams.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { Actions, PageServerLoad } from './$types';
 
-/** Front matter values as short text, for the properties list. */
-function propertyText(value: unknown): string {
-	if (value === null || value === undefined) return '';
-	if (Array.isArray(value)) return value.map(propertyText).join(', ');
-	if (value instanceof Date) return value.toISOString().slice(0, 10);
-	if (typeof value === 'string') return value;
-	if (typeof value === 'number' || typeof value === 'boolean') return String(value);
-	return JSON.stringify(value) ?? '';
-}
-
 /*
  * The notebook view's checks reload the layout without this load: it neither reads `parent()`
  * nor depends on the layout's key, so an edit in progress keeps its text. The page invalidates
@@ -64,7 +54,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 
 	let note;
 	try {
-		note = await readNote(scope, params.path);
+		note = await readNote(scope, params.path, { pageMeta: true });
 	} catch (err) {
 		if (err instanceof NoteError && (err.code === 'not_found' || err.code === 'invalid_path')) {
 			error(404, 'not_found');
@@ -73,43 +63,35 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	}
 
 	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
-	// Parsed in a parse worker (decision 0138), which also stores a pending note's metadata. A
-	// note whose parse is cut would not render in time either, so it shows as plain text at
-	// once, with its file name as the title. So does a text that ran out of time for this person
-	// a moment ago, without a worker (decision 0145).
+	// What the last parse of this text stored (decision 0146). A pending note, or one stored
+	// before the page metadata, is parsed in a parse worker (decision 0138), without the targets,
+	// which stores a pending note's front matter, tags and links. A note whose parse is cut
+	// would not render in time either, so it shows as plain text at once, with its file name as
+	// the title. So does a text that ran out of time for this person a moment ago, without a
+	// worker (decision 0145).
 	const timedOut = await ranOutOfTimeRecently(locals.user.id, note.content);
 	if (timedOut) logPlainNote(TIMED_OUT_BEFORE, note.id);
-	const parse = timedOut
-		? { cut: TIMED_OUT_BEFORE }
-		: await parseStored(note, { logId: note.id, owner: locals.user.id });
-	if ('cut' in parse && parse.cut === 'RenderTimeout') {
-		await rememberTimeout(locals.user.id, note.content);
+	let meta = timedOut ? null : note.stored;
+	if (!meta && !timedOut) {
+		const parse = await parseStored(note, { logId: note.id, owner: locals.user.id });
+		if ('cut' in parse && parse.cut === 'RenderTimeout') {
+			await rememberTimeout(locals.user.id, note.content);
+		}
+		meta = 'result' in parse ? metaOf(parse.result, note.content) : null;
 	}
-	const parsed = 'result' in parse ? parse.result : null;
-	const analysis = parsed ?? cutAnalysis(note.path);
-	const wikilinks = analysis.links.map((l) => l.target);
-	const { html, resolved } = parsed
-		? await noteReaderHtml(scope, note, wikilinks, {
+	const title = meta ? pageTitle(meta.pageMeta, note.path) : cutAnalysis(note.path).title;
+	const wikilinks = meta?.links ?? [];
+	const { html, resolved } = meta
+		? await noteReaderHtml(scope, { ...note, stored: meta }, wikilinks, {
 				missingLabel: m.notes_missing_link(),
-				title: analysis.title
+				title
 			})
 		: { html: plainNoteHtml(note.content), resolved: new Map<string, string | null>() };
 	// The note's wikilinks, the ones a move can leave behind.
 	const links = new Map(wikilinks.map((target) => [target, resolved.get(target) ?? null]));
 	// Links to notes that moved, among the ones that open nothing: free when there are none.
 	const moved = await movedLinks(scope, note.path, links);
-
-	// A description shows under the title, so the properties leave it out, like the title.
-	const description = noteDescription(analysis.frontmatter, Infinity);
-	const properties = Object.entries(analysis.frontmatter)
-		.filter(
-			([key]) =>
-				key !== 'tags' &&
-				key !== 'tag' &&
-				key !== 'title' &&
-				!(key === 'description' && description)
-		)
-		.map(([key, value]) => ({ key, value: propertyText(value) }));
+	const frontmatter = meta?.frontmatter ?? {};
 
 	const form = await superValidate(
 		{ content: note.content, version: note.version, noteId: note.id },
@@ -132,16 +114,16 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			teamHistoryPath: isSharedPath(note.path)
 				? await teamNoteHistoryPath(locals.user.id, note.path)
 				: null,
-			title: analysis.title,
-			description,
-			tags: analysis.tags,
-			properties,
+			title,
+			description: meta?.pageMeta.description ?? null,
+			tags: meta?.tags ?? [],
+			properties: meta?.pageMeta.properties ?? [],
 			html,
 			movedLinks: moved,
 			/** A copy of a built-in skill: "Back to the default", and whether the default changed since. */
 			builtInCopy: isSharedPath(note.path)
 				? null
-				: builtInCopyOf(note.path, note.content, analysis.frontmatter)
+				: builtInCopyOf(note.path, note.content, frontmatter)
 		},
 		/** The size of the note's text as this browser last left it, so the first HTML has it. */
 		noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE)),

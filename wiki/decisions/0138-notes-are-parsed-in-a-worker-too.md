@@ -10,6 +10,8 @@ Partly superseded on 2026-12-01 by [decision 0142](0142-turns-between-people-and
 
 Partly superseded on 2026-12-01 by [decision 0148](0148-search-excerpts-come-from-plain-text-stored-at-write-time.md): a search excerpt reads the plain text the write stored, a search parses nothing, and a link rewrite leaves the note pending for its plain text.
 
+Partly superseded on 2026-12-02 by [decision 0146](0146-the-note-page-reads-what-the-write-stored.md): the note page parses only a pending note or one without page metadata, a write's parse also stores the page metadata, and a read's parse of a pending note leaves it pending for the background job.
+
 ## Context
 
 [Decision 0135](0135-notes-render-in-a-worker-with-a-time-limit.md) moved the reader's render into worker threads with a time limit, but left the other parse of a note on the event loop: `analyzeNote` (`src/lib/markdown/extract.ts`), which reads the front matter with the YAML parser and the body with micromark to collect the title, tags, links and headings. It ran on every write (from the site and the connector), on the note page, on both version histories, for `read_note` with `outline` or `section`, for `edit_note` with `section` and for `get_note_metadata`. Search ran `plainText` (`plain.ts`, micromark again) on the event loop for each hit, and the skills read the YAML of every skill note on each list ([#72](https://github.com/Boathouse-Group/caderno/issues/72)).

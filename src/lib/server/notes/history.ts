@@ -20,6 +20,7 @@ import {
 	type Tx
 } from './service';
 import { inTurn, noteKey, type NoteTurn } from './turns';
+import { pageMetaMissing } from './reparse';
 
 type Q = Tx | typeof db;
 
@@ -247,9 +248,9 @@ export async function restoreFromTrash(
 			path = row.path.replace(/\.md$/i, `${suffix}.md`);
 		}
 		await ensureFolders(tx, userId, path);
-		// A note that has no plain text comes back pending, so the background job parses it
-		// (decision 0148); one that has keeps it.
-		const noText = sql`${note.plainText} is null`;
+		// A note that has no plain text or no page metadata comes back pending, so the background
+		// job parses it (decisions 0146 and 0148); one that has both keeps them.
+		const missing = sql`(${note.plainText} is null or ${pageMetaMissing})`;
 		const [restored] = await tx
 			.update(note)
 			.set({
@@ -257,9 +258,9 @@ export async function restoreFromTrash(
 				deletedAt: null,
 				version: row.version + 1,
 				updatedAt: new Date(),
-				metaPending: sql`${note.metaPending} or ${noText}`,
-				metaAttempts: sql`case when ${noText} then 0 else ${note.metaAttempts} end`,
-				metaRetryAt: sql`case when ${noText} then null else ${note.metaRetryAt} end`
+				metaPending: sql`${note.metaPending} or ${missing}`,
+				metaAttempts: sql`case when ${missing} then 0 else ${note.metaAttempts} end`,
+				metaRetryAt: sql`case when ${missing} then null else ${note.metaRetryAt} end`
 			})
 			.where(eq(note.id, row.id))
 			.returning(noteColumns);

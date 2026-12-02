@@ -612,24 +612,35 @@ export function remarkLineBreaks() {
 
 /**
  * What a markdown link names: null when it is no link to a note (a scheme, `/`, `?`, or one of
- * ours); otherwise its fragment, and the paths it may point to in order, or no paths when it
- * only jumps within the note.
+ * ours); otherwise its fragment, and its path as written (decoded), or '' when it only jumps
+ * within the note.
  */
-function noteLinkTarget(
-	node: Link,
-	notePath: string | undefined
-): { fragment: string; candidates: (string | null)[] | null } | null {
+function noteLinkPath(node: Link): { fragment: string; path: string } | null {
 	const url = node.url;
 	if (node.data?.hProperties?.className || !url) return null;
 	if (/^[a-z][a-z0-9+.-]*:/i.test(url) || url.startsWith('/') || url.startsWith('?')) return null;
 	const hash = url.indexOf('#');
 	const fragment = hash === -1 ? '' : decode(url.slice(hash + 1));
-	const path = decode(hash === -1 ? url : url.slice(0, hash));
-	if (!path) return { fragment, candidates: null };
-	return {
-		fragment,
-		candidates: [...new Set([joinPath(notePath, path), joinPath(undefined, path)])]
-	};
+	return { fragment, path: decode(hash === -1 ? url : url.slice(0, hash)) };
+}
+
+/** The paths a markdown link's `path` may point to, in order: from the note's folder, then from the top. */
+function candidatesOf(notePath: string | undefined, path: string): (string | null)[] {
+	return [...new Set([joinPath(notePath, path), joinPath(undefined, path)])];
+}
+
+/**
+ * What a markdown link names: null when it is no link to a note; otherwise its fragment, and
+ * the paths it may point to in order, or no paths when it only jumps within the note.
+ */
+function noteLinkTarget(
+	node: Link,
+	notePath: string | undefined
+): { fragment: string; candidates: (string | null)[] | null } | null {
+	const link = noteLinkPath(node);
+	if (!link) return null;
+	const { fragment, path } = link;
+	return { fragment, candidates: path ? candidatesOf(notePath, path) : null };
 }
 
 /**
@@ -825,6 +836,24 @@ export function remarkObsidianLinks(options: ObsidianOptions) {
 }
 
 /**
+ * The link and embed targets of a note, apart from where it stands: the wikilink and embed
+ * targets, and the paths of its markdown links to notes as written (decoded). `targetsAt` gives
+ * the targets the render asks for from a place, so these can be stored with the note and serve
+ * every reader, whatever path the note has for them.
+ */
+export interface TargetParts {
+	wikilinks: string[];
+	embeds: string[];
+	paths: string[];
+	/**
+	 * The targets of the leading `# heading` that a page leaves out when it shows that text as
+	 * its title (`heading`), apart from the rest: `targetsAt` counts them for a page with another
+	 * title, and for the embeds of the note, which show the heading. Left out when it has none.
+	 */
+	lead?: Omit<TargetParts, 'lead'> & { heading: string };
+}
+
+/**
  * The link and embed targets that `remarkObsidianLinks` asks for on this tree when no target
  * resolves, in the order it asks, without changing the tree. A link or embed that resolves only
  * hides text from the later steps, so these are all the targets the render can ask for.
@@ -833,7 +862,31 @@ export function linkTargets(
 	tree: Root,
 	notePath: string | undefined
 ): { links: string[]; embeds: string[] } {
+	return targetsAt(linkTargetParts(tree), notePath);
+}
+
+/**
+ * The targets the render of a note at `notePath` asks for, from its `parts`, in the order it
+ * asks. `title` is the page's title, which leaves out the leading heading that holds it.
+ */
+export function targetsAt(
+	parts: TargetParts,
+	notePath: string | undefined,
+	title?: string
+): { links: string[]; embeds: string[] } {
+	const lead = parts.lead && parts.lead.heading !== title ? parts.lead : null;
 	const links = new Set<string>();
+	for (const path of [...(lead?.paths ?? []), ...parts.paths]) {
+		for (const candidate of candidatesOf(notePath, path)) if (candidate) links.add(candidate);
+	}
+	for (const target of [...(lead?.wikilinks ?? []), ...parts.wikilinks]) links.add(target);
+	return { links: [...links], embeds: [...new Set([...(lead?.embeds ?? []), ...parts.embeds])] };
+}
+
+/** `linkTargets` of a tree, apart from where its note stands (`TargetParts`). */
+export function linkTargetParts(tree: Root): TargetParts {
+	const wikilinks = new Set<string>();
+	const paths = new Set<string>();
 	const embedded = new Set<string>();
 	// As `embeds`.
 	visit(tree, 'paragraph', (node) => {
@@ -851,9 +904,9 @@ export function linkTargets(
 	visit(tree, (node: Nodes, index, parent) => {
 		if (isEmbedBox(node)) return SKIP;
 		if (node.type !== 'link' || !parent || index === undefined) return;
-		const candidates = noteLinkTarget(node, notePath)?.candidates;
-		if (!candidates) return;
-		for (const candidate of candidates) if (candidate) links.add(candidate);
+		const path = noteLinkPath(node)?.path;
+		if (!path) return;
+		paths.add(path);
 		missingLinks.add(node);
 		return SKIP;
 	});
@@ -866,9 +919,9 @@ export function linkTargets(
 			if (child.type !== 'text') continue;
 			for (const match of child.value.matchAll(WIKILINK)) {
 				const target = match[2].trim();
-				if (target) links.add(target);
+				if (target) wikilinks.add(target);
 			}
 		}
 	});
-	return { links: [...links], embeds: [...embedded] };
+	return { wikilinks: [...wikilinks], embeds: [...embedded], paths: [...paths] };
 }

@@ -8,6 +8,8 @@ status: accepted
 
 Partly supersedes [decision 0138](0138-notes-are-parsed-in-a-worker-too.md) and [decision 0142](0142-turns-between-people-and-bounded-parse-work.md).
 
+Partly superseded on 2026-12-02 by [decision 0146](0146-the-note-page-reads-what-the-write-stored.md): one fill (`fillStoredValues`) stores the plain text and the page metadata of older notes with one parse per note, reads the notes in batches by id instead of all of them per pass, and logs "note plain text or page metadata not filled". A read's parse of a pending note stores the plain text only when it ends the wait, and a restore also brings back pending a note without page metadata.
+
 ## Context
 
 `search_notes` and the search page turn each hit into plain text for its excerpt (`plainText`, `src/lib/markdown/plain.ts`). Since [decision 0138](0138-notes-are-parsed-in-a-worker-too.md) that is one job in a render worker for all hits of a search, with 3 s to wait and 3 s to run. Past either, every excerpt is the note's raw markdown. A review measured 50 ordinary notes of 120 KB: 24 of the 50 excerpts were raw markdown. Raw `**bold**` in an excerpt is the same marker that `search_notes` puts around a match, so a reader cannot tell a match from bold text ([#80](https://github.com/Boathouse-Group/caderno/issues/80)).

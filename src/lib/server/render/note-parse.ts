@@ -1,4 +1,11 @@
+import { createHash } from 'node:crypto';
 import { noteNameFromPath, type NoteAnalysis } from '#lib/markdown/extract.ts';
+import {
+	PAGE_META_VERSION,
+	pageMetaOf,
+	type NoteParse,
+	type PageMeta
+} from '#lib/markdown/page-meta.ts';
 import { logger } from '#lib/server/logger.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
 import {
@@ -83,15 +90,27 @@ async function parse<J extends RenderJob>(
 
 /**
  * `analyzeNote` in a worker, or why it was cut. With `plainText`, the same parse also gives the
- * note's plain text, for a write to store (`analyzeWithPlainText`).
+ * note's plain text, for a write to store (`analyzeWithPlainText`). With `targets`, the same job
+ * also lists the note's link and embed targets for the note page to store (`noteTargetParts`),
+ * when the analysis used less than half of the job's time.
  */
 export function analyzeParsed(
 	content: string,
 	path: string,
-	options: ParseOptions & { plainText?: boolean }
-): Promise<Parsed<NoteAnalysis & { plainText?: string }>> {
-	const { plainText, ...rest } = options;
-	return parse({ kind: 'analyze', path, content, ...(plainText ? { plainText } : {}) }, rest);
+	options: ParseOptions & { plainText?: boolean; targets?: boolean }
+): Promise<Parsed<NoteParse>> {
+	const { plainText, targets, ...rest } = options;
+	const timeLimitMs = rest.timeLimitMs ?? parseLimits.timeLimitMs;
+	return parse(
+		{
+			kind: 'analyze',
+			path,
+			content,
+			...(plainText ? { plainText } : {}),
+			...(targets ? { targets: { timeLimitMs } } : {})
+		},
+		{ ...rest, timeLimitMs }
+	);
 }
 
 /** `analyzeNote` in a worker; null when the parse was cut. */
@@ -110,6 +129,8 @@ export interface NoteMeta {
 	tags: string[];
 	/** Wikilink targets as written, each once. */
 	links: string[];
+	/** What the note page shows (decision 0146). */
+	pageMeta: PageMeta;
 }
 
 /** U+FFFD, the character that takes the place of one the database cannot store. */
@@ -142,15 +163,27 @@ export function storable<T>(value: T): T {
 }
 
 /**
- * The front matter, tags and link targets of a note's analysis, as a write stores them, with no
- * character the database cannot store.
+ * The front matter, tags, link targets and page metadata of the parse of `content`, as a write
+ * stores them, with no character the database cannot store.
  */
-export function metaOf(analysis: NoteAnalysis): NoteMeta {
+export function metaOf(analysis: NoteParse, content: string): NoteMeta {
+	// The properties are the front matter as text: they come from the storable front matter.
+	const frontmatter = storable(analysis.frontmatter);
 	return storable({
-		frontmatter: analysis.frontmatter,
+		frontmatter,
 		tags: analysis.tags,
-		links: [...new Set(analysis.links.map((l) => l.target))]
+		links: [...new Set(analysis.links.map((l) => l.target))],
+		pageMeta: {
+			...pageMetaOf({ ...analysis, frontmatter }),
+			version: PAGE_META_VERSION,
+			text: textHash(content)
+		}
 	});
+}
+
+/** The hash that ties page metadata to the text it was parsed from (`PageMeta.text`). */
+export function textHash(content: string): string {
+	return createHash('sha256').update(content).digest('base64url');
 }
 
 /**

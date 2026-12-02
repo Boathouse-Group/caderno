@@ -16,6 +16,7 @@ import {
 	uniqueIndex,
 	uuid
 } from 'drizzle-orm/pg-core';
+import type { PageMeta } from '#lib/markdown/page-meta.ts';
 import { user } from './auth.schema';
 
 const tsvector = customType<{ data: string }>({
@@ -76,7 +77,7 @@ export const note = pgTable(
 		metaPending: boolean('meta_pending').notNull().default(false),
 		/**
 		 * How many times the background job's parse of this text was cut: of a pending note, or
-		 * of a note it parses for its plain text.
+		 * of a note it parses for its plain text or page metadata (`fillStoredValues`).
 		 */
 		metaAttempts: integer('meta_attempts').notNull().default(0),
 		/** When the background job tries a pending note again; null for at once. */
@@ -87,6 +88,12 @@ export const note = pgTable(
 		 * before the column, until the background job parses it.
 		 */
 		plainText: text('plain_text'),
+		/**
+		 * What the note page shows beside the text (title, description, properties, link and
+		 * embed targets), from the same parse as `frontmatter` (decision 0146). Null for a note
+		 * parsed before the column existed, until the background job parses it again.
+		 */
+		pageMeta: jsonb('page_meta').$type<PageMeta>(),
 		/** Agents can read but not write. */
 		isProtected: boolean('is_protected').notNull().default(false),
 		/** Came from a starter vault: never counts toward the note limit. */
@@ -604,7 +611,8 @@ export const operationRun = pgTable(
 		id: uuid('id').primaryKey().defaultRandom(),
 		/**
 		 * `db_dump`, `skill_copies_returned` (`returnUnchangedCopiesOnce`), or
-		 * `note_plain_text_filled` (`fillPlainTexts`).
+		 * `note_plain_text_filled` or `note_page_meta_v<N>_filled` for the page metadata of version N
+		 * (`fillStoredValues`).
 		 */
 		kind: text('kind').notNull(),
 		finishedAt: timestamp('finished_at', { withTimezone: true }).notNull().defaultNow(),
