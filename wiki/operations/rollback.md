@@ -64,13 +64,13 @@ Page metadata (1.5.0) needs no such step: a release before it leaves the old pag
 
 Whether the previous release runs on each release's schema, as each release's notes say:
 
-| Release      | Previous release | Runs on the new schema | Migrations of the release                                                 |
-| ------------ | ---------------- | ---------------------- | ------------------------------------------------------------------------- |
-| Next release | 1.5.0            | Yes                    | `0029`, a table (`app_process`) that 1.5.0 does not read                  |
-| 1.5.0        | 1.4.0            | Yes                    | `0028`, a nullable column                                                 |
-| 1.4.0        | 1.3.1            | Yes                    | `0026`, a table; `0027`, a nullable column and a trigger for the rollback |
+| Release | Previous release | Runs on the new schema | Migrations of the release                                                 |
+| ------- | ---------------- | ---------------------- | ------------------------------------------------------------------------- |
+| 1.6.0   | 1.5.0            | Yes                    | `0029`, a table (`app_process`) that 1.5.0 does not read                  |
+| 1.5.0   | 1.4.0            | Yes                    | `0028`, a nullable column                                                 |
+| 1.4.0   | 1.3.1            | Yes                    | `0026`, a table; `0027`, a nullable column and a trigger for the rollback |
 
-Earlier releases did not record it. After a rollback from the next release to 1.5.0, the rows the newer processes left in `app_process` stay unread, and the next upgrade's first start deletes them, since none is fresh. A rollback to a release older than migration `0016` needs the manual check in [hosted service](hosted-service.md).
+Earlier releases did not record it. After a rollback from 1.6.0 to 1.5.0, the rows the newer processes left in `app_process` stay unread, and the next upgrade's first start deletes them, since none is fresh. A rollback to a release older than migration `0016` needs the manual check in [hosted service](hosted-service.md).
 
 ## Practised
 

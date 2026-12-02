@@ -2435,3 +2435,31 @@ Pages: [design system](features/design-system.md), [notes and folders](features/
 The privacy policy, in both languages, now says that an encrypted copy of the backups is kept with Cloudflare R2 in the European Union, encrypted before it leaves the company's servers so that Cloudflare cannot read it, and the Cloudflare processor entry says it stores that copy in its European Union region. Cloudflare was already one of the four processors, so their number is unchanged. Last updated: 2 December 2026. The pages that list where the hosted service keeps data say the same.
 
 Pages: [public site](features/public-site.md), [directory listing](operations/directory-listing.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-02] setup | Release 1.6.0
+
+The minor release 1.6.0 lets the app run more than one process on one database ([decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), migration `0029`), and adds the runbooks for a restore and a rollback:
+
+- Migrations take turns under an advisory lock, so two processes that start together apply each migration once. A process that finds another one migrating waits up to 2 minutes, then fails its start and the platform restarts it.
+- The background parse after the email tick runs in one process at a time.
+- Each process keeps a row in the new table `app_process`, refreshed every 20 s and deleted when it stops, so a process knows when another one serves the same database.
+- A person's email language is written when they choose a language while signed in, and at each sign-in from the language cookie ([i18n](features/i18n.md)).
+- The [restore](operations/restore.md) runbook ([#126](https://github.com/Boathouse-Group/caderno/issues/126)) and the [rollback](operations/rollback.md) runbook ([#127](https://github.com/Boathouse-Group/caderno/issues/127)), with a line per release on whether the previous release runs on its schema. Their Helm steps are not practised yet ([#128](https://github.com/Boathouse-Group/caderno/issues/128)).
+
+Visible changes:
+
+- In the setup wizard and the Admin tab, a save of the instance settings is refused while another process of the app serves the install, with "Another process of the app serves this install, and a save here would change this process only. With more than one process, set these settings in the environment of each one. If the app restarted in the last minute, try again in a minute."
+- A process whose auth secret comes from the settings file does not start while another process on the same database runs with another secret, and its log says to set the same `BETTER_AUTH_SECRET` in the environment of every process.
+- A process that waits for another one's migrations logs "waiting for another process to finish its migrations".
+- On a touch screen, a long press on a note's actions, the text size buttons, the favourite star of Home or the folder page's toggles shows the tooltip and no longer runs the action when the browser's click comes late ([#119](https://github.com/Boathouse-Group/caderno/issues/119)).
+- On the hosted service, the privacy policy says that an encrypted copy of the backups is kept with Cloudflare R2 in the European Union, encrypted before it leaves the company's servers. A self-hosted install has no privacy policy page.
+
+The Compose file and the Helm chart still run one process and do not support more as shipped. An install that runs more needs manifests of its own, with the same auth secret and every setting in the environment of each process ([self-hosting](features/self-hosting.md)).
+
+Migration `0029` creates the table `app_process` (four columns, with a primary key on `id`) and changes no existing table, so it takes no lock on a table that 1.5.0 uses. 1.5.0 runs on this release's schema: it does not read `app_process` ([rollback](operations/rollback.md)).
+
+At the deploy, 1.5.0 writes no row in `app_process`, so the first settings save after the upgrade is not refused because of the old process. After a crash, a save of the settings or a start with another settings-file secret is refused for up to 60 s, unless the process starts again on the same host name with the same secret.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.6.0` on this commit makes CI publish the image `1.6.0`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
+
+Pages: [rollback](operations/rollback.md).
