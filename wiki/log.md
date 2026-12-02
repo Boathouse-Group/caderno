@@ -2370,3 +2370,9 @@ Pages: [restore](operations/restore.md), [testing](operations/testing.md), [self
 Practised once, from 1.5.0 back to 1.4.0 and forward again, on a throwaway Compose install with the published images and generated data: 1.4.0 applied nothing, started healthy in 9 s, and a person signed in and read a note. The Helm steps were not practised.
 
 Pages: [rollback](operations/rollback.md), [restore](operations/restore.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-02] fix | The Helm steps of the restore and rollback pages are not practised yet
+
+Both pages mark their Helm steps "not practised yet" and link [#128](https://github.com/Boathouse-Group/caderno/issues/128), which practises them on a throwaway cluster.
+
+Pages: [restore](operations/restore.md), [rollback](operations/rollback.md).

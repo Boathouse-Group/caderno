@@ -28,7 +28,7 @@ An install that builds its image from source (`compose.build.yaml`) checks out t
 
 ## Helm
 
-For a release `notes`, never run against a cluster, like the rest of the chart ([Kubernetes](kubernetes.md)):
+**Not practised yet** ([#128](https://github.com/Boathouse-Group/caderno/issues/128)). For a release `notes`, never run against a cluster, like the rest of the chart ([Kubernetes](kubernetes.md)):
 
 1. Back up both volumes ([Kubernetes](kubernetes.md#backups)).
 2. Deploy the previous image, with the chart's other values as they are:
@@ -83,7 +83,7 @@ The setup was marked done in the database instead of the wizard, and the checks 
 
 ## Open questions
 
-None.
+- The Helm steps are not practised yet ([#128](https://github.com/Boathouse-Group/caderno/issues/128)).
 
 ## Related
 

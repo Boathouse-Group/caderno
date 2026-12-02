@@ -73,7 +73,7 @@ Run next to `compose.yaml`, with the dump in `caderno-db.dump`. The database kee
 
 ## Helm
 
-For a release `notes` with the bundled database, with the dump in `caderno-db.dump`. These commands follow the Compose steps one for one; like the rest of the chart, they have never been run against a cluster ([Kubernetes](kubernetes.md)). With `externalDatabase.url`, run the same SQL against that database with its own tools.
+**Not practised yet** ([#128](https://github.com/Boathouse-Group/caderno/issues/128)). For a release `notes` with the bundled database, with the dump in `caderno-db.dump`. These commands follow the Compose steps one for one; like the rest of the chart, they have never been run against a cluster ([Kubernetes](kubernetes.md)). With `externalDatabase.url`, run the same SQL against that database with its own tools.
 
 ```sh
 # 1. Stop the app.
@@ -118,7 +118,7 @@ On the maintainers' development server (2026-12-02) the dump took 34 MB in custo
 
 ## Open questions
 
-None.
+- The Helm steps are not practised yet ([#128](https://github.com/Boathouse-Group/caderno/issues/128)).
 
 ## Related
 
