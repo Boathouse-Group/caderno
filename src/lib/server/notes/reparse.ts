@@ -41,8 +41,9 @@ export const REPARSE_LOCK_ID = 7_100_405;
 /**
  * Runs one pass of the job while this process holds `REPARSE_LOCK_ID`, and answers null at once
  * when another pass runs, in this process or another: two passes at a time would parse the same
- * pending note twice, and one cut parse would count two tries. The lock sits on a connection of
- * the lock pool, and the pass runs on the normal pool.
+ * pending note twice, and one cut parse would count two tries. The lock sits on the dedicated
+ * connection of `withAdvisoryLockIfFree`, which the Stripe waits never take, and the pass runs on
+ * the normal pool.
  */
 export function withReparseLock<T>(pass: () => Promise<T>): Promise<T | null> {
 	return withAdvisoryLockIfFree(REPARSE_LOCK_ID, 0, pass);

@@ -2,7 +2,7 @@ import { hkdfSync, randomUUID } from 'node:crypto';
 import { hostname } from 'node:os';
 import { and, eq, sql } from 'drizzle-orm';
 import { AUTH_SECRET_FROM_FILE, BETTER_AUTH_SECRET } from '$app/env/private';
-import { db } from '#lib/server/db/index.ts';
+import { db, hasCode, LOCK_NOT_AVAILABLE } from '#lib/server/db/index.ts';
 import { appProcess } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 
@@ -30,7 +30,8 @@ export const RESTART_FORGET_WAIT_MS = 1_500;
 /** How long the shutdown waits for `forgetProcess`, before it closes the pools. */
 export const SHUTDOWN_FORGET_WAIT_MS = 1_000;
 
-const fresh = sql`${appProcess.seenAt} >= now() - make_interval(secs => ${STALE_SECONDS})`;
+// clock_timestamp(): a registration's transaction may wait for its turn, and now() is its start.
+const fresh = sql`${appProcess.seenAt} >= clock_timestamp() - make_interval(secs => ${STALE_SECONDS})`;
 
 /** Tells two auth secrets apart and says nothing of them. */
 export function secretFingerprint(secret: string): string {
@@ -116,30 +117,40 @@ export async function registerProcess({
 	if (registered()) return;
 	const id = randomUUID();
 	const fingerprint = secretFingerprint(secret);
-	await db.transaction(async (tx) => {
-		await tx.execute(sql.raw(`set local lock_timeout = ${Math.trunc(lockTimeoutMs)}`));
-		await tx.execute(sql`select pg_advisory_xact_lock(${PROCESS_LOCK_ID}::bigint)`);
-		// The row of this host's previous run, left by a crash, is not another process.
-		await tx
-			.delete(appProcess)
-			.where(and(eq(appProcess.hostName, hostName), eq(appProcess.secretFingerprint, fingerprint)));
-		await tx.delete(appProcess).where(sql`not ${fresh}`);
-		if (secretFromFile) {
-			const [other] = await tx
-				.select({ id: appProcess.id })
-				.from(appProcess)
-				.where(sql`${appProcess.secretFingerprint} <> ${fingerprint}`)
-				.limit(1);
-			if (other) {
-				const refused = new AnotherAuthSecret();
-				logger.error({ err: refused }, 'start refused');
-				throw refused;
+	await db
+		.transaction(async (tx) => {
+			await tx.execute(sql.raw(`set local lock_timeout = ${Math.trunc(lockTimeoutMs)}`));
+			await tx.execute(sql`select pg_advisory_xact_lock(${PROCESS_LOCK_ID}::bigint)`);
+			// The row of this host's previous run, left by a crash, is not another process.
+			await tx
+				.delete(appProcess)
+				.where(
+					and(eq(appProcess.hostName, hostName), eq(appProcess.secretFingerprint, fingerprint))
+				);
+			await tx.delete(appProcess).where(sql`not ${fresh}`);
+			if (secretFromFile) {
+				const [other] = await tx
+					.select({ id: appProcess.id })
+					.from(appProcess)
+					.where(sql`${appProcess.secretFingerprint} <> ${fingerprint}`)
+					.limit(1);
+				if (other) {
+					const refused = new AnotherAuthSecret();
+					logger.error({ err: refused }, 'start refused');
+					throw refused;
+				}
 			}
-		}
-		await tx
-			.insert(appProcess)
-			.values({ id, secretFingerprint: fingerprint, hostName, seenAt: sql`now()` });
-	});
+			await tx
+				.insert(appProcess)
+				.values({ id, secretFingerprint: fingerprint, hostName, seenAt: sql`clock_timestamp()` });
+		})
+		.catch((error: unknown) => {
+			if (!hasCode(error, LOCK_NOT_AVAILABLE)) throw error;
+			throw new Error(
+				`The app process did not register: another process's start held the process lock for more than ${lockTimeoutMs / 1000} s. The server does not start; the next start tries again.`,
+				{ cause: error }
+			);
+		});
 	const current: Registered = { id, fingerprint, hostName, timer: null, beat: null };
 	current.timer = setInterval(() => {
 		if (current.beat) return;

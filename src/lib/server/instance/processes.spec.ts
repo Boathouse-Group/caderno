@@ -4,7 +4,7 @@ import { eq, sql } from 'drizzle-orm';
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
-import { db } from '#lib/server/db/index.ts';
+import { db, hasCode } from '#lib/server/db/index.ts';
 import { appProcess } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import {
@@ -232,9 +232,14 @@ describe('the app process row', () => {
 		await holder`select pg_advisory_lock(${PROCESS_LOCK_ID}::bigint)`;
 		try {
 			const started = Date.now();
-			await expect(
-				registerProcess({ secret: secretA, secretFromFile: false, lockTimeoutMs: 300 })
-			).rejects.toMatchObject({ cause: { code: '55P03' } });
+			const failure: unknown = await registerProcess({
+				secret: secretA,
+				secretFromFile: false,
+				lockTimeoutMs: 300
+			}).catch((error: unknown) => error);
+			expect(failure).toBeInstanceOf(Error);
+			expect((failure as Error).message).toMatch(/held the process lock/);
+			expect(hasCode(failure, '55P03')).toBe(true);
 			expect(Date.now() - started).toBeLessThan(3_000);
 			expect(await rows()).toHaveLength(0);
 		} finally {

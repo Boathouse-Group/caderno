@@ -145,9 +145,10 @@ class MigrationWaitTimeout extends Error {
 }
 
 /** SQLSTATE `lock_not_available`, which a statement fails with when its lock times out. */
-const LOCK_NOT_AVAILABLE = '55P03';
+export const LOCK_NOT_AVAILABLE = '55P03';
 
-function hasCode(error: unknown, code: string): boolean {
+/** Whether the error, or an error it wraps, carries this SQLSTATE. */
+export function hasCode(error: unknown, code: string): boolean {
 	for (let cause = error; cause instanceof Error; cause = cause.cause) {
 		if ((cause as { code?: unknown }).code === code) return true;
 	}

@@ -94,7 +94,8 @@ export const init: ServerInit = async () => {
 			// The row goes first, since it needs the pool, but never for longer than its bound.
 			closeDatabase: async () => {
 				try {
-					await within(forgetProcess(), SHUTDOWN_FORGET_WAIT_MS);
+					const outcome = await within(forgetProcess(), SHUTDOWN_FORGET_WAIT_MS);
+					if (outcome === 'timed out') logger.warn('the app process row was not deleted in time');
 				} finally {
 					await closeDatabase();
 				}
