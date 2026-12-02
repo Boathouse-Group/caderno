@@ -184,6 +184,9 @@ export default defineConfig({
 			},
 			adapter: adapter(),
 			appDir: APP_DIR,
+			// A tab left open across a deploy learns of the new release within 5 minutes, so its next
+			// navigation is a full page load: the old components never meet a new page data shape.
+			version: { pollInterval: 5 * 60_000 },
 			// The built-in check also refuses OAuth token requests, which servers send without an
 			// Origin header. hooks.server.ts applies the same check with that exception.
 			csrf: { trustedOrigins: ['*'] },

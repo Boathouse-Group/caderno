@@ -52,6 +52,24 @@ describe('reloadIfOutdated', () => {
 		expect(tab.reload).toHaveBeenCalledTimes(2);
 	});
 
+	it('does not reload when the page says no after the check, and leaves no mark', async () => {
+		let allowed = true;
+		const tab = deps({ allowed: () => allowed });
+		// The check takes a moment, and the page changes its mind in the meantime.
+		const check = reloadIfOutdated({
+			...tab,
+			newRelease: async () => {
+				await Promise.resolve();
+				allowed = false;
+				return true;
+			}
+		});
+		expect(await check).toBe(false);
+		expect(tab.reload).not.toHaveBeenCalled();
+		allowed = true;
+		expect(await reloadIfOutdated(tab)).toBe(true);
+	});
+
 	it('does not reload without a newer release, without storage, or when the check fails', async () => {
 		for (const tab of [
 			deps({ newRelease: () => Promise.resolve(false) }),

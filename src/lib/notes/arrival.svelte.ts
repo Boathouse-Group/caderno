@@ -39,9 +39,33 @@ export class NoteArrival {
 	#pending: { url: URL; scroll: Scroll | null } | null = null;
 	/** The note that waits, so that the one it replaces cannot end its wait. */
 	#note: object | null = null;
+	/** The note whose body is out of sight (the editor is open); the wait is not read out. */
+	#quiet: object | null = null;
 
 	get since(): number | null {
 		return this.#since;
+	}
+
+	/**
+	 * `note`'s body is out of sight (the editor is open) or in sight again. While it is out of
+	 * sight the wait is not read out, and a wait that is still on when it comes back is, once.
+	 */
+	setQuiet(note: object, quiet: boolean): void {
+		if (quiet) {
+			if (this.#quiet === note) return;
+			this.#quiet = note;
+			clearAnnouncement(m.notes_loading());
+		} else if (this.#quiet === note) {
+			this.#quiet = null;
+			// The timer of the wait ran while nothing was read out.
+			if (this.#since !== null && this.#timer === undefined) this.#say();
+		}
+	}
+
+	#say(): void {
+		if (this.#said || this.#quiet !== null) return;
+		this.#said = true;
+		announce(m.notes_loading());
 	}
 
 	/** Called from the layout with whether a navigation to a note page is on its way. */
@@ -94,6 +118,7 @@ export class NoteArrival {
 
 	/** `note` left the page. A navigation that is on its way keeps its wait. */
 	left(note: object): void {
+		this.setQuiet(note, false);
 		if (this.#note !== note) return;
 		this.#note = null;
 		this.#pending = null;
@@ -114,9 +139,7 @@ export class NoteArrival {
 			if (browser) {
 				this.#timer = setTimeout(() => {
 					this.#timer = undefined;
-					if (this.#said) return;
-					this.#said = true;
-					announce(m.notes_loading());
+					this.#say();
 				}, NOTE_LOADING_DELAY);
 			}
 		} else if (!waits && this.#since !== null) {

@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import { live, liveRegionReady } from '#lib/components/ui/live.svelte.ts';
 import { stopBrowserRenderer } from '#lib/markdown/browser/render-in-browser.ts';
 import { corpus } from '#lib/markdown/browser/corpus.ts';
 import { mixedNote } from '#lib/markdown/mixed-note.ts';
@@ -23,7 +24,10 @@ function input() {
 }
 
 const body = () => document.querySelector<HTMLElement>('[data-testid="note-body"]');
-const fallback = () => body()?.querySelector('.note-render-fallback');
+// The browser parses the plain text that waits in the `noscript` element as elements, so the
+// notice and the text count only as direct children of the body.
+const fallback = () => body()?.querySelector(':scope > .note-render-fallback');
+const plainText = () => body()?.querySelector(':scope > .note-plain')?.textContent;
 
 beforeEach(() => {
 	vi.mocked(reportRenderProblem).mockReset().mockResolvedValue();
@@ -37,6 +41,18 @@ afterEach(() => {
 /** The notebook layout's arrival, as the context a note body finds. */
 function withArrival(arrival = new NoteArrival()) {
 	return { arrival, context: new Map([[NOTE_ARRIVAL, arrival]]) };
+}
+
+/** The render worker gets each job `ms` late, so a render takes at least that long. */
+function holdJobs(ms: number) {
+	// eslint-disable-next-line @typescript-eslint/unbound-method -- called with its worker as `this`
+	const post = Worker.prototype.postMessage;
+	return vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
+		this: Worker,
+		...args: Parameters<Worker['postMessage']>
+	) {
+		setTimeout(() => post.apply(this, args), ms);
+	});
 }
 
 const busy = () => document.querySelector('[data-testid="note-loading-content"]');
@@ -64,7 +80,7 @@ describe('NoteBody', () => {
 		expect(body()?.querySelector('b')).toBeNull();
 		expect(fallback()?.textContent).toBe(m.notes_render_fallback());
 		expect(fallback()?.getAttribute('role')).toBe('note');
-		expect(body()?.querySelector('.note-plain')?.textContent).toBe(content);
+		expect(plainText()).toBe(content);
 	});
 
 	it('shows the plain text under the notice past the time limit', async () => {
@@ -76,7 +92,8 @@ describe('NoteBody', () => {
 			'data-testid': 'note-body'
 		});
 		await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
-		expect(body()?.querySelector('.note-plain')?.textContent).toBe(content);
+		expect(plainText()).toBe(content);
+		expect(body()?.querySelector('noscript')).toBeNull();
 	});
 
 	it('shows the plain text under the notice when the renderer does not load in time', async () => {
@@ -87,6 +104,8 @@ describe('NoteBody', () => {
 			'data-testid': 'note-body'
 		});
 		await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+		expect(plainText()).toBe('**Bold**');
+		expect(body()?.querySelector('noscript')).toBeNull();
 		expect(body()?.querySelector('strong')).toBeNull();
 	});
 
@@ -253,6 +272,189 @@ describe('NoteBody', () => {
 		await expect.poll(() => loader(), { timeout: 1_000 }).not.toBeNull();
 	});
 
+	it('covers the HTML on screen once the render of a changed text passes the delay', async () => {
+		const shown = await render(NoteBody, {
+			content: 'Before the **change**',
+			render: input(),
+			'data-testid': 'note-body'
+		});
+		await expect
+			.poll(() => body()?.querySelector('strong')?.textContent, { timeout: 30_000 })
+			.toBe('change');
+		expect(busy()?.getAttribute('aria-busy')).toBe('false');
+		// A text that takes a while: the worker gets its job a second late.
+		const slow = holdJobs(1_000);
+		try {
+			await shown.rerender({ content: 'After the **edit**', render: input() });
+			// The old HTML stays on screen, and nothing covers it before the delay.
+			expect(body()?.querySelector('strong')?.textContent).toBe('change');
+			expect(loader()).toBeNull();
+			await expect.poll(() => loader(), { timeout: 2_000 }).not.toBeNull();
+			expect(body()?.querySelector('strong')?.textContent).toBe('change');
+			expect(busy()?.getAttribute('aria-busy')).toBe('true');
+			expect(busy()?.hasAttribute('inert')).toBe(true);
+			await expect.poll(() => loader(), { timeout: 10_000 }).toBeNull();
+			expect(busy()?.getAttribute('aria-busy')).toBe('false');
+			expect(body()?.querySelector('strong')?.textContent).toBe('edit');
+		} finally {
+			slow.mockRestore();
+		}
+	}, 90_000);
+
+	it('puts no loading state over the HTML while a changed text renders within the delay', async () => {
+		const shown = await render(NoteBody, {
+			content: 'Quick **first**',
+			render: input(),
+			'data-testid': 'note-body'
+		});
+		await expect
+			.poll(() => body()?.querySelector('strong')?.textContent, { timeout: 30_000 })
+			.toBe('first');
+		const seen: boolean[] = [];
+		const watch = new MutationObserver(() => seen.push(loader() !== null));
+		watch.observe(document.body, { childList: true, subtree: true });
+		await shown.rerender({ content: 'Quick **second**', render: input() });
+		await expect
+			.poll(() => body()?.querySelector('strong')?.textContent, { timeout: 5_000 })
+			.toBe('second');
+		await new Promise((done) => setTimeout(done, 400));
+		watch.disconnect();
+		expect(seen).not.toContain(true);
+		expect(loader()).toBeNull();
+	});
+
+	it('shows the plain text at once for an input that failed in this tab', async () => {
+		const content = mixedNote(230_000);
+		const first = await render(NoteBody, {
+			content,
+			render: input(),
+			limits: { timeLimitMs: 1 },
+			'data-testid': 'note-body'
+		});
+		await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+		await first.unmount();
+		vi.mocked(reportRenderProblem).mockClear();
+		// Back, Forward or a link to the same note: no second wait for the time limit.
+		await render(NoteBody, { content, render: input(), 'data-testid': 'note-body' });
+		expect(fallback()).not.toBeNull();
+		expect(plainText()).toBe(content);
+		expect(body()?.querySelector('noscript')).toBeNull();
+		expect(loader()).toBeNull();
+		expect(reportRenderProblem).not.toHaveBeenCalled();
+	}, 90_000);
+
+	it('shows the plain text at once for a text that failed while another one is on screen', async () => {
+		const content = mixedNote(240_000);
+		const shown = await render(NoteBody, {
+			content,
+			render: input(),
+			limits: { timeLimitMs: 1 },
+			'data-testid': 'note-body'
+		});
+		await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+		await shown.rerender({ content: 'Another **text**', render: input(), limits: {} });
+		await expect
+			.poll(() => body()?.querySelector('strong')?.textContent, { timeout: 30_000 })
+			.toBe('text');
+		await shown.rerender({ content, render: input() });
+		await expect.poll(plainText, { timeout: 1_000 }).toBe(content);
+		expect(loader()).toBeNull();
+	}, 90_000);
+
+	describe('a part that did not load', () => {
+		const loadFails = { loadLimitMs: 0 };
+
+		it('reloads the page when a newer release is deployed, and reports nothing', async () => {
+			vi.mocked(reloadPageIfOutdated).mockResolvedValue(true);
+			await render(NoteBody, {
+				content: '**Deployed**',
+				render: input(),
+				limits: loadFails,
+				'data-testid': 'note-body'
+			});
+			await expect.poll(() => vi.mocked(reloadPageIfOutdated).mock.calls.length).toBe(1);
+			await new Promise((done) => setTimeout(done, 200));
+			expect(reportRenderProblem).not.toHaveBeenCalled();
+			expect(fallback()).toBeNull();
+		});
+
+		it('reports it when no newer release is deployed, and shows the plain text', async () => {
+			await render(NoteBody, {
+				content: '**Missing**',
+				render: input(),
+				limits: loadFails,
+				'data-testid': 'note-body'
+			});
+			await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+			expect(reportRenderProblem).toHaveBeenCalledTimes(1);
+			expect(vi.mocked(reportRenderProblem).mock.calls[0][0]).toMatchObject({
+				status: 'failed',
+				phase: 'load'
+			});
+		});
+
+		it('never reloads the page while the editor is open, which would drop its text', async () => {
+			vi.mocked(reloadPageIfOutdated).mockResolvedValue(true);
+			await render(NoteBody, {
+				content: '**Editing**',
+				render: input(),
+				limits: loadFails,
+				quiet: true,
+				'data-testid': 'note-body'
+			});
+			await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+			expect(plainText()).toBe('**Editing**');
+			expect(reloadPageIfOutdated).not.toHaveBeenCalled();
+			expect(reportRenderProblem).toHaveBeenCalledTimes(1);
+		});
+
+		it('does not reload when the editor opens while it checks for a newer release', async () => {
+			let allowed: (() => boolean) | undefined;
+			let answer!: (reloads: boolean) => void;
+			vi.mocked(reloadPageIfOutdated).mockImplementation((canReload) => {
+				allowed = canReload;
+				return new Promise((done) => (answer = done));
+			});
+			const shown = await render(NoteBody, {
+				content: '**Opened**',
+				render: input(),
+				limits: loadFails,
+				'data-testid': 'note-body'
+			});
+			await expect.poll(() => allowed).toBeDefined();
+			expect(allowed?.()).toBe(true);
+			await shown.rerender({ quiet: true });
+			expect(allowed?.()).toBe(false);
+			answer(false);
+			await expect.poll(() => fallback(), { timeout: 30_000 }).not.toBeNull();
+		});
+	});
+
+	it('reads nothing out while the editor is open, however long the note takes', async () => {
+		liveRegionReady();
+		const { context } = withArrival();
+		// The render takes 3 s: the worker gets its job late.
+		const slow = holdJobs(3_000);
+		try {
+			const shown = await render(NoteBody, {
+				props: { content: 'Edited **meanwhile**', render: input(), 'data-testid': 'note-body' },
+				context
+			});
+			// The page opens the editor after its note body mounted, as `?edit` does.
+			await shown.rerender({ quiet: true });
+			const heard: string[] = [];
+			for (let at = 0; at < 14; at++) {
+				await new Promise((done) => setTimeout(done, 50));
+				heard.push(live.text);
+			}
+			expect(heard).toEqual(heard.map(() => ''));
+			expect(loader()).toBeNull();
+			await shown.unmount();
+		} finally {
+			slow.mockRestore();
+		}
+	});
+
 	describe('the report of a render that did not end with HTML', () => {
 		it('goes once per page view, with its status, its phase and a size bucket only', async () => {
 			const content = mixedNote(210_000);
@@ -274,9 +476,7 @@ describe('NoteBody', () => {
 			// A second note that fails in the same page view is not reported again.
 			const next = mixedNote(220_000);
 			await shown.rerender({ content: next, render: input() });
-			await expect
-				.poll(() => body()?.querySelector('.note-plain')?.textContent, { timeout: 30_000 })
-				.toBe(next);
+			await expect.poll(plainText, { timeout: 30_000 }).toBe(next);
 			expect(reportRenderProblem).toHaveBeenCalledTimes(1);
 		}, 90_000);
 	});

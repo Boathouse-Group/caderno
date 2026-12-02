@@ -12,18 +12,24 @@ export type { BrowserRenderInput } from './render-job.ts';
  * `rendered` with the HTML; `timed-out` past the time limit; `failed` when the render threw, or
  * when the renderer or a part it needs did not load; `aborted` when the caller stopped it. The
  * `phase` says where a render that did not end ended: `load` while the renderer or a part
- * loaded (in time or not), `work` while the worker rendered.
+ * loaded (in time or not), `work` while the worker rendered. A render that threw in the worker
+ * has the name of its error (`error`), never its message, which can quote the note.
  */
 export type BrowserRenderResult =
 	| { status: 'rendered'; html: string }
 	| { status: 'timed-out'; phase: 'work' }
-	| { status: 'failed'; phase: RenderPhase }
+	| { status: 'failed'; phase: RenderPhase; error?: string }
 	| { status: 'aborted' };
 
 export type RenderPhase = 'load' | 'work';
 
 /** The name of the error a worker sends when a part did not load (`PartNotLoaded`). */
 const PART_NOT_LOADED = 'PartNotLoaded';
+
+/** What a worker's error name can be: an identifier, as a class has. Anything else is `Error`. */
+function errorName(name: unknown): string {
+	return typeof name === 'string' && /^[A-Za-z_$][\w$]{0,39}$/.test(name) ? name : 'Error';
+}
 
 export interface BrowserRenderOptions {
 	/** Time the worker may work on the note: the server's limit by default. */
@@ -199,7 +205,9 @@ function runJob(
 			else if (data.type === 'rendered') finish({ status: 'rendered', html: data.html }, false);
 			else
 				finish(
-					{ status: 'failed', phase: data.error === PART_NOT_LOADED ? 'load' : 'work' },
+					data.error === PART_NOT_LOADED
+						? { status: 'failed', phase: 'load' }
+						: { status: 'failed', phase: 'work', error: errorName(data.error) },
 					false
 				);
 		}

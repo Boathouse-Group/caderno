@@ -6,7 +6,9 @@ import { db } from '#lib/server/db/index.ts';
 import { note, user } from '#lib/server/db/schema.ts';
 import * as engine from '#lib/server/emails/engine.ts';
 import type { RenderJob } from '#lib/server/render/jobs.ts';
+import { logger } from '#lib/server/logger.ts';
 import { workerPool } from '#lib/server/render/note-render.ts';
+import { RenderFailed } from '#lib/server/render/pool.ts';
 import { REPARSE_MAX_ATTEMPTS, reparsePendingNotes } from '#lib/server/notes/reparse.ts';
 import type { NoteRender } from '#lib/server/notes/note-html.ts';
 import { rememberTimeout } from '#lib/server/render/timeouts.ts';
@@ -143,7 +145,7 @@ describe('the note page (decisions 0146 and 0150)', () => {
 		expect(htmlOf(data)).toContain('note-render-fallback');
 	});
 
-	it('sends plain text for a note whose parse the background job gave up on, with what is stored', async () => {
+	it('parses a note the background job gave up on, ends its pending state and renders it in the browser', async () => {
 		const stored = await view('Projetos/Plano.md');
 		await setMeta(['Projetos/Plano.md'], {
 			metaPending: true,
@@ -151,21 +153,54 @@ describe('the note page (decisions 0146 and 0150)', () => {
 		});
 		const run = vi.spyOn(workerPool(), 'run');
 		const { note: data } = await pageData('Projetos/Plano.md');
-		expect(jobsOf(run)).toEqual([]);
+		// As for any pending note: a parse without the targets, then the note's targets.
+		expect(jobsOf(run)).toEqual(['analyze', 'targets(Projetos/Plano.md)']);
 		run.mockRestore();
-		expect(data.render).toBeNull();
-		expect(htmlOf(data)).toBe(plainNoteHtml(PLAN));
+		expect(data.render).not.toBeNull();
 		const { title, description, tags, properties } = stored;
 		expect(data).toMatchObject({ title, description, tags, properties });
-		// The note stays pending for its next write.
-		expect(await pendingOf(['Projetos/Plano.md'])).toEqual([true]);
-
-		// A note that is not pending renders, whatever the fill of its values counted.
-		await setMeta(['Projetos/Plano.md'], { metaPending: false });
+		expect(htmlOf(data)).toBe(stored.html);
+		// The parse stored the metadata, so the next view parses nothing.
+		expect(await pendingOf(['Projetos/Plano.md'])).toEqual([false]);
+		const next = vi.spyOn(workerPool(), 'run');
 		expect(await view('Projetos/Plano.md')).toEqual(stored);
+		expect(jobsOf(next).filter((job) => job.startsWith('analyze'))).toEqual([]);
 	});
 
-	it('keeps the moved-links notice of a note whose parse the background job gave up on', async () => {
+	it('sends plain text for a note the background job gave up on when it timed out for the reader a moment ago', async () => {
+		await setMeta(['Projetos/Plano.md'], {
+			metaPending: true,
+			metaAttempts: REPARSE_MAX_ATTEMPTS
+		});
+		await rememberTimeout(owner, PLAN);
+		const run = vi.spyOn(workerPool(), 'run');
+		const { note: data } = await pageData('Projetos/Plano.md');
+		expect(jobsOf(run)).toEqual([]);
+		expect(data.render).toBeNull();
+		expect(data.title).toBe('Plano');
+		expect(htmlOf(data)).toBe(plainNoteHtml(PLAN));
+		expect(await pendingOf(['Projetos/Plano.md'])).toEqual([true]);
+	});
+
+	it('logs a gave-up parse once per note in the process, however many views it gets', async () => {
+		await setMeta(['Projetos/Plano.md'], {
+			metaPending: true,
+			metaAttempts: REPARSE_MAX_ATTEMPTS
+		});
+		// Its parse is cut, so the note stays in that state for each view.
+		vi.spyOn(workerPool(), 'run').mockRejectedValue(new RenderFailed('cut'));
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await pageData('Projetos/Plano.md');
+		await pageData('Projetos/Plano.md');
+		await pageData('Projetos/Plano.md');
+		const gaveUp = warn.mock.calls.filter(([fields]) => {
+			return (fields as { reason?: string }).reason === 'ParseGaveUp';
+		});
+		expect(gaveUp).toHaveLength(1);
+		expect(await pendingOf(['Projetos/Plano.md'])).toEqual([true]);
+	});
+
+	it('keeps the moved-links notice of a note whose parse the background job gave up on and a view could not parse', async () => {
 		const site = siteScope(owner);
 		await service.writeNote(site, 'Projetos/Velho.md', 'velho');
 		await service.writeNote(site, 'Pessoal/Ligado.md', '# Ligado\n\nVer [[Velho]].');
@@ -179,13 +214,15 @@ describe('the note page (decisions 0146 and 0150)', () => {
 			metaPending: true,
 			metaAttempts: REPARSE_MAX_ATTEMPTS
 		});
-		const run = vi.spyOn(workerPool(), 'run');
+		// The view's parse is cut: the note shows as plain text, with what is stored of it.
+		const run = vi.spyOn(workerPool(), 'run').mockRejectedValue(new RenderFailed('cut'));
 		const after = await view('Pessoal/Ligado.md');
-		expect(jobsOf(run)).toEqual([]);
+		expect(jobsOf(run)).toEqual(['analyze']);
 		expect(after.movedLinks).toEqual(before.movedLinks);
 		// The title of the last parse: the stored front matter has none.
 		expect(after.title).toBe('Ligado');
 		expect(after.html).toContain('note-render-fallback');
+		expect(await pendingOf(['Pessoal/Ligado.md'])).toEqual([true]);
 	});
 
 	/** The page's jobs when nothing is stored: a parse and the targets of each level. */

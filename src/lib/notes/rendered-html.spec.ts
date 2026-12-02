@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { RenderedHtml, renderKey } from './rendered-html.ts';
+import { FailedRenders, RenderedHtml, renderKey } from './rendered-html.ts';
 
 const WORDS = { title: 'A', words: {} } as never;
 
@@ -35,5 +35,18 @@ describe('RenderedHtml', () => {
 		expect(kept.get('b')).toBeNull();
 		expect(kept.get('a')).toBe('<p>a</p>');
 		expect(kept.get('c')).toBe('<p>c</p>');
+	});
+});
+
+describe('FailedRenders', () => {
+	it('remembers the inputs that failed, as many as it is sized for', () => {
+		const failed = new FailedRenders(2);
+		failed.add('a');
+		failed.add('b');
+		expect(failed.has('a')).toBe(true);
+		failed.add('c');
+		expect(failed.has('a')).toBe(false);
+		expect(failed.has('b')).toBe(true);
+		expect(failed.has('c')).toBe(true);
 	});
 });

@@ -11,6 +11,8 @@ export interface RenderProblem {
 	phase: RenderPhase;
 	/** The size of the note's text, in buckets (`sizeBucket`). */
 	size: string;
+	/** The name of the error that threw in the worker; never its message. */
+	error?: string;
 }
 
 /** The upper ends of the size buckets, in KB of text. */
@@ -51,18 +53,22 @@ export interface ReloadDeps {
 	/** The page's address, without the fragment. */
 	address: string;
 	reload: () => void;
+	/** Asked once the check ends, as the last step before a reload; false: the page stays. */
+	allowed?: () => boolean;
 }
 
 /**
  * After a part of the renderer did not load: when a newer release is deployed, the tab still
  * runs the old one, whose files are gone. Reloads the page then, once per address in the tab's
- * session, so it can never loop; answers whether it reloads. Without storage it never reloads.
+ * session, so it can never loop; answers whether it reloads. Without storage it never reloads,
+ * and neither when `allowed` says no after the check.
  */
 export async function reloadIfOutdated(deps: ReloadDeps): Promise<boolean> {
 	const key = `${RELOAD_KEY}:${deps.address}`;
 	try {
 		if (!deps.storage || deps.storage.getItem(key) !== null) return false;
 		if (!(await deps.newRelease())) return false;
+		if (deps.allowed && !deps.allowed()) return false;
 		deps.storage.setItem(key, '1');
 	} catch {
 		return false;
@@ -94,15 +100,16 @@ function address(): string {
 	return `${location.pathname}${location.search}`;
 }
 
-/** `reloadIfOutdated` for this page. Never rejects. */
-export async function reloadPageIfOutdated(): Promise<boolean> {
+/** `reloadIfOutdated` for this page; `allowed` as in `ReloadDeps`. Never rejects. */
+export async function reloadPageIfOutdated(allowed?: () => boolean): Promise<boolean> {
 	try {
 		const { updated } = await import('$app/state');
 		return await reloadIfOutdated({
 			newRelease: () => updated.check(),
 			storage: sessionStore(),
 			address: address(),
-			reload: () => location.reload()
+			reload: () => location.reload(),
+			allowed
 		});
 	} catch {
 		return false;

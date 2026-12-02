@@ -15,7 +15,7 @@
 		reportRenderProblem,
 		sizeBucket
 	} from '#lib/notes/render-problem.ts';
-	import { renderedHtml, renderKey } from '#lib/notes/rendered-html.ts';
+	import { failedRenders, renderedHtml, renderKey } from '#lib/notes/rendered-html.ts';
 	import NoteHtml from './NoteHtml.svelte';
 	import NoteLoading from './NoteLoading.svelte';
 
@@ -26,9 +26,11 @@
 	 * until its first HTML is in place (or, with no navigation, from the first page of a first load,
 	 * a reload or a note put in place again). A page without JavaScript shows the note as plain
 	 * text. A render past its time limit, or one that fails, shows the note as plain text under the
-	 * notice and is reported once per page view; when a part did not load and a newer release is
-	 * deployed, the page reloads once. A new text or context renders again behind the HTML on
-	 * screen, and an input the tab rendered a moment ago shows its HTML at once.
+	 * notice and is reported once per page view; the tab remembers the input, so it shows the
+	 * plain text at once when the page shows it again. When a part did not load and a newer release
+	 * is deployed, the page reloads once, never while the editor is open. A new text or context
+	 * renders again behind the HTML on screen, which the loading state covers when the render is
+	 * slow; an input the tab rendered a moment ago shows its HTML at once.
 	 */
 	interface Props {
 		/** The note's markdown. */
@@ -50,13 +52,19 @@
 	const plain = $derived(plainNoteHtml(content));
 	/** The tab's key for the render input; only read in the browser. */
 	const key = $derived(render ? renderKey({ content, ...render }) : null);
+	/** What the tab already knows of the input: its HTML, or the plain text for one that failed. */
+	function known(input: string): string | null {
+		return renderedHtml.get(input) ?? (failedRenders.has(input) ? plain : null);
+	}
 	/**
 	 * The note's HTML once rendered, or its plain text when it could not be rendered; null until
 	 * the first render ends.
 	 */
 	let html = $state.raw<string | null>(
-		untrack(() => (!render ? plain : browser && key ? renderedHtml.get(key) : null))
+		untrack(() => (!render ? plain : browser && key ? known(key) : null))
 	);
+	/** The HTML on screen is of an earlier text, and the render of the new one is in flight. */
+	let stale = $state(false);
 	untrack(() => {
 		if (html === null) arrival?.wait(self);
 	});
@@ -68,16 +76,25 @@
 	$effect(() => {
 		if (!arrival?.pending) arrivedWithHtml = false;
 	});
-	/** The loading state covers the body from the start of a navigation to a note page. */
+	/**
+	 * The loading state covers the body from the start of a navigation to a note page, and while
+	 * a new text renders behind the HTML on screen. It shows only past the delay, so a quick
+	 * render never covers anything.
+	 */
 	const loading = $derived(
-		!quiet && (html === null || ((arrival?.pending ?? false) && !arrivedWithHtml))
+		!quiet && (html === null || stale || ((arrival?.pending ?? false) && !arrivedWithHtml))
 	);
+	// An open editor hides the body, so the wait says nothing to screen readers.
+	$effect(() => {
+		arrival?.setQuiet(self, quiet);
+	});
 	/** The page view this note last reported a problem in (`NoteArrival.view`). */
 	let reportedIn: number | null = null;
 
 	/** The HTML is in place: the wait ends, and the scroll of the navigation happens. */
 	function place(next: string) {
 		html = next;
+		stale = false;
 		void tick().then(() => arrival?.placed(self));
 	}
 
@@ -89,7 +106,8 @@
 		void reportRenderProblem({
 			status: result.status,
 			phase: result.phase,
-			size: sizeBucket(content.length)
+			size: sizeBucket(content.length),
+			...('error' in result && result.error && { error: result.error })
 		});
 	}
 
@@ -100,7 +118,7 @@
 			place(plain);
 			return;
 		}
-		const kept = renderedHtml.get(key);
+		const kept = known(key);
 		if (kept !== null) {
 			place(kept);
 			return;
@@ -110,6 +128,11 @@
 		);
 		if (!input) return;
 		const options = untrack(() => limits);
+		// The HTML on screen is of an earlier text: the wait begins, and the delay counts from here.
+		if (untrack(() => html) !== null) {
+			stale = true;
+			arrival?.wait(self);
+		}
 		const controller = new AbortController();
 		void renderInBrowser(input, { ...options, signal: controller.signal }).then(async (result) => {
 			if (result.status === 'aborted') return;
@@ -119,9 +142,11 @@
 				place(result.html);
 				return;
 			}
+			failedRenders.add(key);
+			// A part of an older release that is gone: the new release renders the note. Not while
+			// the editor is open, whose unsaved text a reload would drop.
+			if (result.phase === 'load' && !quiet && (await reloadPageIfOutdated(() => !quiet))) return;
 			report(result);
-			// A part of an older release that is gone: the new release renders the note.
-			if (result.phase === 'load' && (await reloadPageIfOutdated())) return;
 			if (controller.signal.aborted) return;
 			place(plain);
 		});

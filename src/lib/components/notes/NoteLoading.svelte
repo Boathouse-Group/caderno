@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { tick, untrack, type Snippet } from 'svelte';
+	import { onMount, tick, untrack, type Snippet } from 'svelte';
 	import { MARK, MARK_LINE_VIEWBOX } from '#lib/brand.ts';
 	import { announce, clearAnnouncement } from '#lib/components/ui/live.svelte.ts';
 	import { NOTE_LOADING_DELAY } from '#lib/notes/loading.ts';
@@ -31,6 +31,15 @@
 	let { loading, delay = NOTE_LOADING_DELAY, since = null, children }: Props = $props();
 
 	const arrival = useNoteArrival();
+	/**
+	 * The page runs in a browser. The loading attributes wait for it: the HTML from the server
+	 * holds the note as plain text for a page without JavaScript, and nothing there would clear
+	 * a busy mark.
+	 */
+	let mounted = $state(false);
+	onMount(() => {
+		mounted = true;
+	});
 	let waited = $state(false);
 	const shown = $derived(loading && waited);
 	let content = $state<HTMLElement>();
@@ -95,7 +104,7 @@
 		bind:this={content}
 		class="content"
 		inert={shown}
-		aria-busy={loading}
+		aria-busy={mounted ? loading : undefined}
 		data-testid="note-loading-content"
 	>
 		{@render children()}

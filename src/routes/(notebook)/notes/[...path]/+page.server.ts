@@ -13,7 +13,7 @@ import {
 	metaOf
 } from '#lib/server/render/note-parse.ts';
 import { parseStored, REPARSE_MAX_ATTEMPTS } from '#lib/server/notes/reparse.ts';
-import { logPlainNote, PARSE_GAVE_UP, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
+import { logParseGaveUp, logPlainNote, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
 import { ranOutOfTimeRecently, rememberTimeout } from '#lib/server/render/timeouts.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
@@ -74,30 +74,32 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	// which stores a pending note's front matter, tags and links. A note whose parse is cut
 	// would not render in time either, so it shows as plain text at once, with its file name as
 	// the title. So does a text that ran out of time for this person a moment ago, without a
-	// worker (decision 0145). A pending note whose parse the background job gave up on shows as
-	// plain text too, without a parse, with what is stored of it (`keptNoteMeta`): the reader's
-	// browser gets no render input for these notes (decision 0150).
+	// worker (decision 0145). A pending note whose parse the background job gave up on is parsed
+	// the same way, which ends its pending state (the pool's fallback, decision 0151); when that
+	// parse is cut too, the note shows as plain text with what is stored of it (`keptNoteMeta`).
 	const timedOut = await ranOutOfTimeRecently(locals.user.id, note.content);
-	const gaveUp = !timedOut && note.metaPending && note.metaAttempts >= REPARSE_MAX_ATTEMPTS;
+	const gaveUp = note.metaPending && note.metaAttempts >= REPARSE_MAX_ATTEMPTS;
 	if (timedOut) logPlainNote(TIMED_OUT_BEFORE, note.id);
-	if (gaveUp) logPlainNote(PARSE_GAVE_UP, note.id);
-	let meta = timedOut
-		? null
-		: gaveUp && note.kept
-			? keptNoteMeta(note.kept, note.content)
-			: note.stored;
+	else if (gaveUp) logParseGaveUp(note.id);
+	let meta = timedOut ? null : note.stored;
+	let parsed = true;
 	if (!meta && !timedOut) {
 		const parse = await parseStored(note, { logId: note.id, owner: locals.user.id });
 		if ('cut' in parse && parse.cut === 'RenderTimeout') {
 			await rememberTimeout(locals.user.id, note.content);
 		}
-		meta = 'result' in parse ? metaOf(parse.result, note.content) : null;
+		if ('result' in parse) {
+			meta = metaOf(parse.result, note.content);
+		} else if (gaveUp && note.kept) {
+			meta = keptNoteMeta(note.kept, note.content);
+			parsed = false;
+		}
 	}
 	const title = meta ? pageTitle(meta.pageMeta, note.path) : cutAnalysis(note.path).title;
 	const wikilinks = meta?.links ?? [];
 	// The browser renders the note from this (decision 0150); null shows it as plain text.
 	const { render, resolved } =
-		meta && !gaveUp
+		meta && parsed
 			? await noteRenderInput(scope, { ...note, stored: meta }, wikilinks, {
 					missingLabel: m.notes_missing_link(),
 					title

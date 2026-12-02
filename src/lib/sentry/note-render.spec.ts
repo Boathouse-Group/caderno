@@ -27,6 +27,18 @@ describe('captureNoteRender', () => {
 		});
 	});
 
+	it('adds the name of the error that threw in the worker as a tag, and no message', () => {
+		captureNoteRender({ status: 'failed', phase: 'work', size: '0-10 KB', error: 'RangeError' });
+		const [, options] = vi.mocked(Sentry.captureMessage).mock.calls[0];
+		expect(options).toMatchObject({
+			tags: { 'note_render.phase': 'work', 'note_render.error': 'RangeError' },
+			fingerprint: ['note-render', 'failed', 'work']
+		});
+		captureNoteRender({ status: 'failed', phase: 'load', size: '0-10 KB' });
+		const [, without] = vi.mocked(Sentry.captureMessage).mock.calls[1];
+		expect(Object.keys((without as { tags: object }).tags)).not.toContain('note_render.error');
+	});
+
 	it('holds no path and no text of the note, even when the problem carries them', () => {
 		const problem = {
 			status: 'failed',

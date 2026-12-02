@@ -26,8 +26,9 @@ export function startBrowserSentry(dsn: string, dev: boolean): void {
 
 /**
  * A note the browser could not render (decision 0150): its status, the phase it ended in and a
- * size bucket, as tags, so the events group by them. The event carries the build's release; it
- * holds no path and no text of the note.
+ * size bucket, as tags, so the events group by them, and the name of the error that threw in the
+ * worker. The event carries the build's release; it holds no path, no text of the note and no
+ * error message.
  */
 export function captureNoteRender(problem: RenderProblem): void {
 	Sentry.captureMessage(`Note render ${problem.status}`, {
@@ -35,7 +36,8 @@ export function captureNoteRender(problem: RenderProblem): void {
 		tags: {
 			'note_render.status': problem.status,
 			'note_render.phase': problem.phase,
-			'note_render.size': problem.size
+			'note_render.size': problem.size,
+			...(problem.error && { 'note_render.error': problem.error })
 		},
 		fingerprint: ['note-render', problem.status, problem.phase]
 	});

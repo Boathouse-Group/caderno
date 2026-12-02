@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import type { AfterNavigate, OnNavigate } from '$app/navigation';
+import { live, liveRegionReady } from '#lib/components/ui/live.svelte.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { NoteArrival } from './arrival.svelte.ts';
+import { NOTE_LOADING_DELAY } from './loading.ts';
 
 type Kind = 'link' | 'popstate' | 'enter';
 
@@ -174,6 +177,63 @@ describe('NoteArrival', () => {
 		arrival.arrived(afterNavigate('link', '/notes/B.md'));
 		arrival.placed(second);
 		expect(scrollY).toBe(0);
+	});
+
+	describe('the line that screen readers hear for the wait', () => {
+		const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+		const past = NOTE_LOADING_DELAY + 200;
+
+		it('is not read out while the editor is open, and is once the body is in sight again', async () => {
+			liveRegionReady();
+			const arrival = new NoteArrival();
+			const note = {};
+			arrival.wait(note);
+			arrival.setQuiet(note, true);
+			await pause(past);
+			expect(live.text).toBe('');
+			arrival.setQuiet(note, false);
+			await pause(200);
+			expect(live.text).toBe(m.notes_loading());
+			arrival.placed(note);
+			expect(live.text).toBe('');
+		});
+
+		it('is read out when the editor closes before the delay ends, with no second line', async () => {
+			liveRegionReady();
+			const arrival = new NoteArrival();
+			const note = {};
+			arrival.wait(note);
+			arrival.setQuiet(note, true);
+			arrival.setQuiet(note, false);
+			await pause(past);
+			expect(live.text).toBe(m.notes_loading());
+			arrival.placed(note);
+		});
+
+		it('is not read out for a navigation while the body on screen has the editor open', async () => {
+			liveRegionReady();
+			const arrival = new NoteArrival();
+			const note = {};
+			arrival.setQuiet(note, true);
+			arrival.navigationOn(true);
+			await pause(past);
+			expect(live.text).toBe('');
+			arrival.navigationOn(false);
+		});
+
+		it('is read out for a wait that goes on when the body with the editor open leaves', async () => {
+			liveRegionReady();
+			const arrival = new NoteArrival();
+			const note = {};
+			arrival.setQuiet(note, true);
+			arrival.navigationOn(true);
+			await pause(past);
+			arrival.left(note);
+			await pause(200);
+			expect(live.text).toBe(m.notes_loading());
+			arrival.navigationOn(false);
+			expect(live.text).toBe('');
+		});
 	});
 
 	it('leaves the scroll alone for a note that was in place before its navigation ended', () => {

@@ -132,8 +132,8 @@ export { plainNoteHtml };
 export const TIMED_OUT_BEFORE = 'RenderTimeoutRemembered';
 
 /**
- * The reason the note page logs for a note whose parse the background job gave up on: it would
- * not render in the reader's browser in time either, so it shows as plain text at once.
+ * The reason the note page logs for a note whose parse the background job gave up on: the page
+ * parses it itself, which ends its pending state when the parse succeeds.
  */
 export const PARSE_GAVE_UP = 'ParseGaveUp';
 
@@ -143,6 +143,25 @@ export function logPlainNote(err: unknown, note: string): void {
 		{ note, reason: typeof err === 'string' ? err : err instanceof Error ? err.name : 'Error' },
 		'note shown as plain text'
 	);
+}
+
+/** How many notes this process remembers it logged a gave-up parse of. */
+export const GAVE_UP_LOGGED_MAX = 1000;
+
+const gaveUpLogged = new Set<string>();
+
+/**
+ * Logs that the background job gave up on the parse of `note`, once per note in this process: a
+ * note stays in that state until a view parses it, and every view must not log it again.
+ */
+export function logParseGaveUp(note: string): void {
+	if (gaveUpLogged.has(note)) return;
+	for (const oldest of gaveUpLogged) {
+		if (gaveUpLogged.size < GAVE_UP_LOGGED_MAX) break;
+		gaveUpLogged.delete(oldest);
+	}
+	gaveUpLogged.add(note);
+	logger.warn({ note, reason: PARSE_GAVE_UP }, 'note parse given up by the background job');
 }
 
 export interface WorkerRenderOptions extends Omit<RenderWords, 'words'> {

@@ -45,3 +45,31 @@ export class RenderedHtml {
 
 /** The tab's renders. Read and written only in the browser. */
 export const renderedHtml = new RenderedHtml();
+
+/**
+ * The inputs whose render timed out or failed in this tab, so a page that shows one again (Back,
+ * Forward, a link to the same note) shows the plain text at once and does not wait out the time
+ * limit again. Bounded like the renders; a reload of the tab starts it afresh.
+ */
+export class FailedRenders {
+	readonly #keys = new Set<string>();
+
+	constructor(readonly size = KEPT_RENDERS) {}
+
+	has(key: string): boolean {
+		return this.#keys.has(key);
+	}
+
+	/** Remembers `key`; past `size` the oldest goes. */
+	add(key: string): void {
+		this.#keys.delete(key);
+		this.#keys.add(key);
+		for (const oldest of this.#keys) {
+			if (this.#keys.size <= this.size) break;
+			this.#keys.delete(oldest);
+		}
+	}
+}
+
+/** The tab's failed renders. Read and written only in the browser. */
+export const failedRenders = new FailedRenders();

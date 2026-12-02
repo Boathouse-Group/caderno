@@ -94,6 +94,48 @@ describe('renderInBrowser', () => {
 		expect(terminate).toHaveBeenCalledTimes(1);
 	});
 
+	describe('a render the worker says failed', () => {
+		/** The worker answers the job with a failure that names `error`. */
+		function failWith(error: unknown) {
+			vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (
+				this: Worker,
+				job: { id: number }
+			) {
+				queueMicrotask(() =>
+					this.dispatchEvent(
+						new MessageEvent('message', { data: { id: job.id, type: 'failed', error } })
+					)
+				);
+			});
+		}
+
+		it('carries the name of the error that threw in the worker, and nothing else', async () => {
+			failWith('RangeError');
+			await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+				status: 'failed',
+				phase: 'work',
+				error: 'RangeError'
+			});
+		});
+
+		it('names no error that is not a plain identifier', async () => {
+			failWith('Error: the note says secret things');
+			await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+				status: 'failed',
+				phase: 'work',
+				error: 'Error'
+			});
+		});
+
+		it('puts a part that did not load in the load phase, with no error name', async () => {
+			failWith('PartNotLoaded');
+			await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+				status: 'failed',
+				phase: 'load'
+			});
+		});
+	});
+
 	it('fails a call whose job throws, and the queue goes on', async () => {
 		const add = vi.spyOn(Worker.prototype, 'addEventListener');
 		add.mockImplementationOnce(() => {
