@@ -2111,3 +2111,9 @@ Issue [#73](https://github.com/Boathouse-Group/caderno/issues/73). The new rules
 - Some inline constructs, and the check for links inside labels, render in time linear in the size of the note: `linear-inline.ts` reads them with constructs of our own, each read once from left to right, that give micromark's trees, and the renderer has its own handler for footnote references. Its header names the versions of micromark's packages it follows, and a test fails when one changes. Tests compare the trees on generated inputs in both builds of micromark, check that the time of the inline constructs grows with the size of the note, and that trees of many inline nodes turn into HTML in linear time.
 
 Pages: [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [decision 0142](decisions/0142-turns-between-people-and-bounded-parse-work.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [index](index.md).
+
+## [2026-12-02] fix | The linearity tests run a small part of their inputs
+
+The tests of the inline constructs took too long on the CI runner and slowed the tests beside them. `render.spec.ts` now reads 5 constructs at 8 KB and 32 KB, and `linear-inline.spec.ts` compares 1,540 generated inputs instead of 12,300. A new script, `scripts/inline-linearity.ts`, runs every construct at larger sizes and all the generated inputs; it is not part of the test suite. The inputs live in `src/lib/markdown/linear-inline-cases.ts`.
+
+Pages: [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [development](operations/development.md).

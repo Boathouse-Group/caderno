@@ -4,98 +4,17 @@ import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import { remarkHighlightMark } from 'remark-highlight-mark';
-import { remarkObsidianSyntax } from './obsidian';
-import { remarkLinearInline, STRIKETHROUGH_MIN } from './linear-inline';
+import { STRIKETHROUGH_MIN } from './linear-inline';
+import { differences, generatedInputs, parser } from './linear-inline-cases';
 
 /**
  * The extension must read every input as micromark and its extensions do: the same tree, with
  * the same positions. Generated inputs from the characters these constructs react to are
- * parsed with and without it, with the reader's extensions and with the note analysis's.
+ * parsed with and without it, with the reader's extensions and with the note analysis's. This
+ * runs a part of them; `node scripts/inline-linearity.ts` runs all of them.
  */
 
-const SEED = 0x11ea_0073;
-
-const PIECES = [
-	...'*_~=*_~=[]()!^`\\$<>|#. ,a\n',
-	'b',
-	'é',
-	'**',
-	'__',
-	'~~',
-	'==',
-	'***',
-	'___',
-	'[a](b)',
-	'[[',
-	']]',
-	'![',
-	'^[',
-	'[^1]',
-	'\\*',
-	'<b>',
-	'a@b.c',
-	'_a@b.c',
-	'www.a.b',
-	'http://a.b/c',
-	'https://a',
-	'h',
-	'w',
-	'](b)',
-	'[a]',
-	'> ',
-	'- ',
-	'| a |\n| - |\n'
-];
-
-/** mulberry32: a small seeded generator, the same sequence on every runner. */
-function random(seed: number): () => number {
-	let state = seed >>> 0;
-	return () => {
-		state = (state + 0x6d2b79f5) >>> 0;
-		let t = state;
-		t = Math.imul(t ^ (t >>> 15), t | 1);
-		t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-		return ((t ^ (t >>> 14)) >>> 0) / 2 ** 32;
-	};
-}
-
-function generate(seed: number, count: number, max: number): string[] {
-	const next = random(seed);
-	const inputs: string[] = [];
-	for (let i = 0; i < count; i++) {
-		const length = 1 + Math.floor(next() * max);
-		let text = '';
-		for (let j = 0; j < length; j++) text += PIECES[Math.floor(next() * PIECES.length)];
-		inputs.push(text);
-	}
-	return inputs;
-}
-
-const INPUTS = [...generate(SEED, 12_000, 24), ...generate(SEED + 1, 300, 300)];
-
-/** The reader's extensions, or the note analysis's (no highlights, no Obsidian syntax). */
-function parser(reader: boolean, linear: boolean): { parse(markdown: string): unknown } {
-	const processor = unified().use(remarkParse).use(remarkGfm);
-	if (reader) processor.use(remarkHighlightMark).use(remarkObsidianSyntax);
-	if (linear) processor.use(remarkLinearInline);
-	return processor;
-}
-
-function differences(reader: boolean): string[] {
-	const theirs = parser(reader, false);
-	const ours = parser(reader, true);
-	const found: string[] = [];
-	for (const [index, markdown] of INPUTS.entries()) {
-		if (JSON.stringify(ours.parse(markdown)) !== JSON.stringify(theirs.parse(markdown))) {
-			found.push(`input ${index}: ${JSON.stringify(markdown)}`);
-		}
-	}
-	return found;
-}
+const INPUTS = generatedInputs(1500, 40);
 
 /** The version of the package `name` that the module at `from` imports, and where it is. */
 function installed(name: string, from: string): { version: string; from: string } {
@@ -113,11 +32,11 @@ function installed(name: string, from: string): { version: string; from: string 
 
 describe('the inline constructs of linear-inline.ts', () => {
 	it('give the same trees as micromark, with the reader’s extensions', () => {
-		expect(differences(true).slice(0, 5)).toEqual([]);
+		expect(differences(INPUTS, true).slice(0, 5)).toEqual([]);
 	});
 
 	it('give the same trees as micromark, with the note analysis’s extensions', () => {
-		expect(differences(false).slice(0, 5)).toEqual([]);
+		expect(differences(INPUTS, false).slice(0, 5)).toEqual([]);
 	});
 
 	it('give the same trees in the production build of micromark', () => {
@@ -126,7 +45,7 @@ describe('the inline constructs of linear-inline.ts', () => {
 		const modules = ['./obsidian.ts', './linear-inline.ts'].map(
 			(path) => new URL(path, import.meta.url).href
 		);
-		const inputs = INPUTS.slice(0, 3000);
+		const inputs = [...INPUTS.slice(0, 560), ...INPUTS.slice(-40)];
 		const script = `
 			import { unified } from 'unified';
 			import remarkParse from 'remark-parse';
