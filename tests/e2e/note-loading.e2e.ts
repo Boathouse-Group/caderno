@@ -113,9 +113,9 @@ test('a slow note is in view when the scroll and the heading of a link are resto
 		await page.getByTestId('notes-home-place').getByRole('link').click();
 		await expect(page.getByRole('heading', { level: 1 })).toContainText('Your notes');
 
+		// The notes home has no note body to cover, and the tab still holds the HTML of this note:
+		// it comes into the page at once, with the scroll of its entry restored.
 		await page.goBack();
-		await expect(loading).toBeVisible();
-		await expect(loading).toBeHidden();
 		await expect(title).toContainText('Long');
 		await expect
 			.poll(async () => Math.abs((await page.evaluate(() => window.scrollY)) - scrolled))

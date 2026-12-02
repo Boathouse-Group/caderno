@@ -2266,3 +2266,10 @@ Second review of the same step:
 - New tests: `note-body-ssr.spec.ts`, and cases in `NoteBody.svelte.spec.ts`, `arrival.svelte.spec.ts`, `render-problem.spec.ts`, `rendered-html.spec.ts`, `note-render.spec.ts` (Sentry), `render-in-browser.browser.spec.ts` and `note-page.spec.ts`.
 
 Pages: [decision 0150](decisions/0150-the-note-page-renders-in-the-browser.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [hosted service](operations/hosted-service.md), [self-hosting](features/self-hosting.md).
+
+## [2026-12-02] fix | CI of the note page's render in the browser
+
+- The end-to-end tests that read a note without JavaScript now expect the plain text of decision 0150: the link of a moved note and of a moved folder are checked in the text of the note, and the width test measures the column and the plain-text block. The Back test that left from the notes home no longer waits for a loading state, since that page has no note body to cover and the tab still holds the note's HTML.
+- The `NoteBody` story gives the render input to the body in a template, since Storybook makes each arg reactive state and a worker's message cannot carry its proxies. The story of the time limit renders a note of plain paragraphs, and the waits stay under the test time of 15 seconds.
+
+Pages: [decision 0150](decisions/0150-the-note-page-renders-in-the-browser.md).

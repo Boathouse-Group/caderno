@@ -376,8 +376,15 @@ interface Edge {
 	width: number;
 }
 
-/** The note column (the article's box) and the box of each block, with `extra` ones too. */
-async function edges(page: Page, extra: Record<string, string> = {}) {
+/**
+ * The note column (the article's box) and the box of each block, with `extra` ones too. `own`
+ * replaces the note's blocks, for a page that shows the note as plain text.
+ */
+async function edges(
+	page: Page,
+	extra: Record<string, string> = {},
+	own: Record<string, string> = BLOCKS
+) {
 	return page.evaluate(
 		(selectors) => {
 			const edge = (name: string, selector: string): Edge => {
@@ -389,7 +396,7 @@ async function edges(page: Page, extra: Record<string, string> = {}) {
 				blocks: Object.entries(selectors).map(([name, selector]) => edge(name, selector))
 			};
 		},
-		{ ...BLOCKS, ...extra }
+		{ ...own, ...extra }
 	);
 }
 
@@ -472,7 +479,8 @@ test('every block of a note takes the column, and collapsing the sidebar gives i
 		const { context, bare } = await withoutScripts(browser, page, baseURL!, viewport);
 		await bare.goto('/notes/Casa/Leitura.md');
 		await expect(bare.getByTestId('notebook')).toHaveAttribute('data-sidebar', 'collapsed');
-		const measured = await edges(bare);
+		// The note shows as plain text there (decision 0150): its one block takes the column.
+		const measured = await edges(bare, {}, { plain: '[data-testid="note-content"] .note-plain' });
 		expectFlush(measured);
 		expect(Math.abs(measured.column.width - collapsed)).toBeLessThanOrEqual(1);
 		await context.close();

@@ -73,9 +73,10 @@ test('a folder moves into another folder without scripts', async ({ page, browse
 
 	await test.step('the link follows the folder', async () => {
 		await bare.goto('/notes/Index.md');
-		await expect(
-			bare.getByTestId('note-content').getByRole('link', { name: 'Team/Projects/Plan' })
-		).toHaveAttribute('href', /\/notes\/Team\/Projects\/Plan\.md$/);
+		// Without scripts the note shows as plain text (decision 0150): the link is in its text.
+		await expect(bare.getByTestId('note-content').locator('.note-plain')).toHaveText(
+			'See [[Team/Projects/Plan]].'
+		);
 	});
 
 	await test.step('a folder leaving a private folder warns that assistants will see it', async () => {

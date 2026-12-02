@@ -65,9 +65,10 @@ test('a note with a link to a moved note offers to fix it', async ({ page, brows
 		await bare.getByRole('button', { name: 'Fix the link' }).click();
 		await expect(bare.getByTestId('links-fixed')).toHaveText('Links fixed in this note.');
 		await expect(bare.getByTestId('moved-links')).toHaveCount(0);
-		await expect(
-			bare.getByTestId('note-content').getByRole('link', { name: 'Projects/Goals' })
-		).toBeVisible();
+		// Without scripts the note shows as plain text (decision 0150): the link is in its text.
+		await expect(bare.getByTestId('note-content').locator('.note-plain')).toHaveText(
+			'See [[Projects/Goals]].'
+		);
 		await context.close();
 	});
 });
