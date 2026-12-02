@@ -4,7 +4,7 @@ How any install brings its database back from a dump and knows that the app work
 
 ## Before you start
 
-- **Which release.** Run the release that made the dump, or a newer one: the app applies the newer migrations when it starts. An older release than the dump's may not run on its schema.
+- **Which release.** Run the release that made the dump, or a newer one: the app applies the newer migrations when it starts. An older release than the dump's may not run on its schema ([rollback](rollback.md)).
 - **What a restore brings back.** Everything as it was at the dump. Writes made since then are lost, and so are the deletions: accounts deleted since the dump come back, and the steps below delete them again before anyone can sign in ([decision 0104](../decisions/0104-a-person-deletes-their-own-account-in-the-settings.md)).
 - **The settings volume.** A self-hosted install keeps its auth secret in `/data/settings.json` unless `BETTER_AUTH_SECRET` is set in the environment. Restoring only the database keeps the install's current secret, which is what the people signed in now use. To move to another machine, restore the settings archive too (see "An empty install" below).
 - **Where.** Into a new database next to the live one, then a switch by renaming. The live database stays untouched until the switch, and stays as `notebook_before_restore` after it, until you drop it.
@@ -122,6 +122,7 @@ None.
 
 ## Related
 
+- [Rollback](rollback.md)
 - [Self-hosting](../features/self-hosting.md)
 - [Kubernetes](kubernetes.md)
 - [Hosted service](hosted-service.md)

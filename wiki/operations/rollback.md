@@ -1,0 +1,93 @@
+# Rollback
+
+How any install goes back to the previous release after an upgrade, in a known number of steps, and how it knows before it starts when it cannot. The steps cover the Compose install and the Helm chart; the hosted service follows the same order with its own image tags ([hosted service](hosted-service.md)).
+
+## Before you start
+
+- **Read the release's notes.** Each release says whether the previous release can run on its schema (see "Releases and their schemas" below, and the release steps in [self-hosting](../features/self-hosting.md)). When it can, a rollback is a deploy of the previous image. When it cannot, or the notes say nothing, the way back is a restore of the dump made before the upgrade ([restore](restore.md)), which loses every write made since.
+- **Which image.** The previous release's tag, `X.Y.Z`, never a moving tag: `CADERNO_VERSION` in Compose, `image.tag` in the Helm chart. The hosted service deploys the `sha-<commit>` image it ran before.
+- **What happens to the migrations already applied.** They stay. Migrations only go forward, and nothing undoes them. The previous release starts, reads the last migration applied, finds it newer than every migration it knows, applies nothing and runs on the newer schema ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)). That is why each release keeps its migrations compatible with the previous one ([decision 0152](../decisions/0152-the-app-runs-more-than-one-process.md)).
+- **Back up first.** A backup of the current state (both volumes in Compose) lets you go forward again with nothing lost ([self-hosting](../features/self-hosting.md#backups)).
+
+## Compose
+
+Run next to `compose.yaml`. With the https profile, add `--profile https` to the two `docker compose` commands that start containers.
+
+1. Back up both volumes and check the backup ([self-hosting](../features/self-hosting.md#backups)).
+2. Set `CADERNO_VERSION` in `.env` to the previous release, for example `CADERNO_VERSION=1.4.0`.
+3. Pull it and start it. Compose replaces the app's container and keeps the database:
+
+   ```sh
+   docker compose pull app
+   docker compose up -d --wait
+   ```
+
+4. Check after the start (below).
+
+An install that builds its image from source (`compose.build.yaml`) checks out the previous release's tag (`git checkout vX.Y.Z`) and runs `docker compose up -d --build --wait` instead of step 3.
+
+## Helm
+
+For a release `notes`, never run against a cluster, like the rest of the chart ([Kubernetes](kubernetes.md)):
+
+1. Back up both volumes ([Kubernetes](kubernetes.md#backups)).
+2. Deploy the previous image, with the chart's other values as they are:
+
+   ```sh
+   helm upgrade notes deploy/helm/notebook --reuse-values --set image.tag=1.4.0
+   kubectl rollout status deployment/notes-notebook
+   ```
+
+   `helm rollback notes <revision>` also works when the previous revision ran the previous release, and it brings back that revision's chart too (`helm history notes` lists them).
+
+3. Check after the start (below).
+
+## Checks after the start
+
+- The app answers: `/healthz` returns 200, and in Compose the container shows `healthy`.
+- The log of the start has `database migrations applied` and no error line. When the start fails on the schema, the log shows the error and the app never becomes healthy: go back to the release you came from, and restore instead.
+- The Admin tab's Status shows the previous release.
+- A person signs in and opens a note.
+
+## The next upgrade after a rollback
+
+The previous release writes in its own way while it runs. A release before 1.4.0 has no plain text of search excerpts: the notes it writes lose theirs (a trigger clears it), and the fill, which has recorded its end, does not look again. After a rollback across 1.4.0 and a new upgrade, delete the fill's record and restart ([hosted service](hosted-service.md), [decision 0148](../decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md)):
+
+```sh
+docker compose exec -T db psql -U notebook -d notebook -c "delete from operation_run where kind = 'note_plain_text_filled'"
+docker compose restart app
+```
+
+Page metadata (1.5.0) needs no such step: a release before it leaves the old page metadata of a note it writes, the note page checks it against the text and parses the note instead, and the next write stores it again ([decision 0146](../decisions/0146-the-note-page-reads-what-the-write-stored.md)).
+
+## Releases and their schemas
+
+Whether the previous release runs on each release's schema, as each release's notes say:
+
+| Release | Previous release | Runs on the new schema | Migrations of the release                                                 |
+| ------- | ---------------- | ---------------------- | ------------------------------------------------------------------------- |
+| 1.5.0   | 1.4.0            | Yes                    | `0028`, a nullable column                                                 |
+| 1.4.0   | 1.3.1            | Yes                    | `0026`, a table; `0027`, a nullable column and a trigger for the rollback |
+
+Earlier releases did not record it. A rollback to a release older than migration `0016` needs the manual check in [hosted service](hosted-service.md).
+
+## Practised
+
+Once, on 2026-12-02, on a throwaway Compose install on the maintainers' development server, with the published images and the generated data of the restore test (200 people, 5 000 notes):
+
+1. Installed 1.4.0, wrote the data, upgraded to 1.5.0 after a backup: migration `0028` applied (29 migrations recorded), and the page metadata fill started.
+2. Rolled back to 1.4.0 by the Compose steps above, after a backup: `CADERNO_VERSION=1.4.0`, `docker compose pull app`, `docker compose up -d --wait`. With the image already pulled, it took 9 s until the container was healthy. 1.4.0 applied nothing (29 migrations still recorded), its log had `database migrations applied` and no error line, `/healthz` answered 200, and a generated person signed in with the code from the log and opened a note, which showed its text.
+3. Upgraded again to 1.5.0 with the same checks, all passed.
+
+The setup was marked done in the database instead of the wizard, and the checks ran with `curl` against the forms; the Admin tab was not opened, since the install had no admin. The Helm steps were not practised.
+
+## Open questions
+
+None.
+
+## Related
+
+- [Restore](restore.md)
+- [Self-hosting](../features/self-hosting.md)
+- [Kubernetes](kubernetes.md)
+- [Hosted service](hosted-service.md)

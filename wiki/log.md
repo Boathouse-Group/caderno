@@ -2362,3 +2362,11 @@ Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [a
 [#126](https://github.com/Boathouse-Group/caderno/issues/126). The new [restore](operations/restore.md) page gives the restore of a database from a dump for Compose and Helm, and the order for the hosted service: stop the app, keep the hashes of the accounts deleted since the dump, restore into a new database, check it, switch by renaming, delete those accounts again while the app is still stopped, start the app, check, clean up. `pnpm test:selfhost` now runs the Compose steps as written on generated data (200 people, 5 000 notes with 3 versions each, shared folders, notes in the recycle bin, two accounts deleted after the dump). Locally the dump was 34 MB, `pg_restore` took 3.9 s and the runbook 12.3 s from the stop until the app was healthy. The Helm commands follow the same steps and have not run against a cluster.
 
 Pages: [restore](operations/restore.md), [testing](operations/testing.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-02] setup | A rollback runbook and a line on the schema in each release
+
+[#127](https://github.com/Boathouse-Group/caderno/issues/127). The new [rollback](operations/rollback.md) page gives the way back to the previous release for Compose and Helm: which image, the migrations that stay applied and why the previous release runs on them, when a restore is needed instead, the checks after the start, and the step after a rollback across 1.4.0. A table records, per release, whether the previous release runs on its schema (1.5.0 and 1.4.0: yes). The release steps in [self-hosting](features/self-hosting.md) now require that line in each release's notes and in the table.
+
+Practised once, from 1.5.0 back to 1.4.0 and forward again, on a throwaway Compose install with the published images and generated data: 1.4.0 applied nothing, started healthy in 9 s, and a person signed in and read a note. The Helm steps were not practised.
+
+Pages: [rollback](operations/rollback.md), [restore](operations/restore.md), [self-hosting](features/self-hosting.md), [hosted service](operations/hosted-service.md).

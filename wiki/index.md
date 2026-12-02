@@ -200,4 +200,5 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [Owner review](operations/owner-review.md): the state of v1 for the owner's review, the ui-sdk migration and redesign on `main`, the PM decisions to check and what is missing.
 - [Kubernetes](operations/kubernetes.md): the Helm chart, how to install it, pin settings and check it offline.
 - [Restore](operations/restore.md): the restore of a database from a dump for Compose, Helm and the hosted service, into a new database with a switch, the accounts deleted since the dump deleted again, the checks, and how long a tested restore of generated data took.
+- [Rollback](operations/rollback.md): going back to the previous release for Compose and Helm, which image, the migrations left applied, when a restore is needed instead, the checks, the table of releases whose previous release runs on their schema, and the practice of 1.5.0 to 1.4.0.
 - [Hosted service](operations/hosted-service.md): how caderno.io is run, the configuration it sets and why, error reports, product analytics, the tick, backups and deleting an account on request.
