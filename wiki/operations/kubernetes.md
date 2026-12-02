@@ -14,7 +14,7 @@ The chart has never been applied to a cluster by the maintainers' tooling. It is
 
 ## Memory
 
-A render worker holds up to about 432 MB, and the server starts 2 of them. A container therefore needs about 1.5 GiB for dense notes, more with a larger `--max-old-space-size` for the main process ([decision 0144](../decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)). `resources` in `values.yaml` is empty by default; set a memory limit at least that high.
+A parse worker (the server's pool; pages render in the reader's browser) holds up to about 432 MB, and the server starts 2 of them. A container therefore needs about 1.5 GiB for dense notes, more with a larger `--max-old-space-size` for the main process ([decision 0144](../decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)). `resources` in `values.yaml` is empty by default; set a memory limit at least that high.
 
 ## Install
 

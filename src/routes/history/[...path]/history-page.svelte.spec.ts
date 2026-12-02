@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { render } from 'vitest-browser-svelte';
+import '../../layout.css';
+import type { AfterNavigate, OnNavigate } from '$app/navigation';
+import { NOTE_ARRIVAL, NoteArrival } from '#lib/notes/arrival.svelte.ts';
 import { stopBrowserRenderer } from '#lib/markdown/browser/render-in-browser.ts';
 import { corpus } from '#lib/markdown/browser/corpus.ts';
 import { mixedNote } from '#lib/markdown/mixed-note.ts';
@@ -80,6 +83,86 @@ describe('the history page', () => {
 		await screen.rerender(props(2, '# Second title\n\nWords.'));
 		expect(heading()?.textContent).toBe('Plan');
 		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toBe('Second title');
+	});
+
+	it('keeps the height of the heading when the file name gives way to the version title', async () => {
+		// A title with glyphs from other fonts must not make the line taller than the file name's.
+		await render(Page, props(1, '---\ntitle: 日本語 😀 Ωμέγα Zażółć\n---\n# A heading'));
+		const lineHeight = () => getComputedStyle(heading()!).lineHeight;
+		const before = { height: heading()!.getBoundingClientRect().height, line: lineHeight() };
+		expect(heading()?.textContent).toBe('Plan');
+		await expect.poll(() => heading()?.textContent, { timeout: 30_000 }).toContain('日本語');
+		expect(heading()!.getBoundingClientRect().height).toBe(before.height);
+		expect(lineHeight()).toBe(before.line);
+	});
+
+	describe('the place a navigation asked for', () => {
+		/** A page far taller than the window, so that a scroll far down is possible. */
+		function tallPage() {
+			const tall = document.createElement('div');
+			tall.style.height = '6000px';
+			document.body.append(tall);
+			return tall;
+		}
+
+		const to = (url: string, scroll: { x: number; y: number } | null) => ({
+			url: new URL(url, location.href),
+			params: {},
+			route: { id: '/history/[...path]' },
+			scroll
+		});
+
+		afterEach(() => {
+			scrollTo({ top: 0, behavior: 'instant' });
+		});
+
+		it('is reached once the version is in place: the scroll of Back, as SvelteKit left it undone', async () => {
+			const tall = tallPage();
+			const arrival = new NoteArrival();
+			arrival.navigating({
+				type: 'popstate',
+				to: to('/history/Plan.md?v=1', { x: 0, y: 1200 })
+			} as OnNavigate);
+			await render(Page, {
+				props: props(1, '**First** words.'),
+				context: new Map([[NOTE_ARRIVAL, arrival]])
+			});
+			arrival.arrived({ type: 'popstate', to: to('/history/Plan.md?v=1', null) } as AfterNavigate);
+			// The version is not in the page yet: the scroll waits for it.
+			expect(scrollY).toBe(0);
+			await expect
+				.poll(() => content()?.querySelector('strong')?.textContent, { timeout: 30_000 })
+				.toBe('First');
+			await expect.poll(() => scrollY).toBe(1200);
+			tall.remove();
+		});
+
+		it('is reached once the version is in place: the heading an address names', async () => {
+			const tall = tallPage();
+			scrollTo({ top: 0, behavior: 'instant' });
+			const arrival = new NoteArrival();
+			const filler = Array.from({ length: 150 }, (_, i) => `Paragraph ${i}. `.repeat(20));
+			const note = `**First** words.\n\n${filler.join('\n\n')}\n\n## Bottom\n\nEnd.`;
+			arrival.navigating({
+				type: 'link',
+				to: to('/history/Plan.md?v=1#user-content-h-bottom', null)
+			} as OnNavigate);
+			await render(Page, {
+				props: props(1, note),
+				context: new Map([[NOTE_ARRIVAL, arrival]])
+			});
+			arrival.arrived({
+				type: 'link',
+				to: to('/history/Plan.md?v=1#user-content-h-bottom', null)
+			} as AfterNavigate);
+			// The page lands at the top, and the heading is reached once the version is in place.
+			expect(scrollY).toBe(0);
+			await expect
+				.poll(() => document.getElementById('user-content-h-bottom'), { timeout: 10_000 })
+				.not.toBeNull();
+			await expect.poll(() => scrollY, { timeout: 5_000 }).toBeGreaterThan(1000);
+			tall.remove();
+		});
 	});
 
 	it('never shows the text of the version before under the header of the next one', async () => {

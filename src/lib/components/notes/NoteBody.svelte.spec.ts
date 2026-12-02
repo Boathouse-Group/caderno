@@ -38,7 +38,7 @@ afterEach(() => {
 	stopBrowserRenderer();
 });
 
-/** The notebook layout's arrival, as the context a note body finds. */
+/** The root layout's arrival, as the context a note body finds. */
 function withArrival(arrival = new NoteArrival()) {
 	return { arrival, context: new Map([[NOTE_ARRIVAL, arrival]]) };
 }

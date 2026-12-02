@@ -10,7 +10,7 @@ type Scroll = { x: number; y: number };
 /**
  * A note page whose note renders in the browser (decision 0150) is put in place before its
  * HTML. SvelteKit then restores the scroll of a history entry, or follows the heading of a
- * link, on a page that does not hold the note yet. The notebook layout tells this object about
+ * link, on a page that does not hold the note yet. The root layout tells this object about
  * each navigation, and the note tells it when it waits for its first HTML and when that HTML is
  * in the page: the scroll SvelteKit could not reach is done then.
  *
@@ -175,7 +175,7 @@ function scrollAfter(url: URL, scroll: Scroll | null): void {
 	else element.setAttribute('tabindex', tabindex);
 }
 
-/** The context key of the notebook layout's `NoteArrival`. */
+/** The context key of the root layout's `NoteArrival`. */
 export const NOTE_ARRIVAL = Symbol('note-arrival');
 
 export function provideNoteArrival(): NoteArrival {

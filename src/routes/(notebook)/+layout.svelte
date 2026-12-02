@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { flushSync, onMount, untrack } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
-	import { afterNavigate, beforeNavigate, invalidate, onNavigate } from '$app/navigation';
-	import { navigating, page } from '$app/state';
+	import { afterNavigate, beforeNavigate, invalidate } from '$app/navigation';
+	import { page } from '$app/state';
 	import House from '@lucide/svelte/icons/house';
 	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
@@ -37,7 +37,6 @@
 	} from '#lib/notes/sidebar.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
 	import { preloadRendererWhenIdle } from '#lib/markdown/browser/preload.ts';
-	import { provideNoteArrival } from '#lib/notes/arrival.svelte.ts';
 	import NoteTree from '#lib/components/notes/NoteTree.svelte';
 	import { rendersNote } from '#lib/notes/loading.ts';
 	import type { LayoutProps } from './$types';
@@ -68,20 +67,9 @@
 		listOpen = false;
 	});
 
-	// The loading state covers a note's body only (`NoteBody`). `arrival` tells it about a
-	// navigation to a note page, so the body on screen gives way to it from the start of the
-	// navigation and the new note's body carries it on with no gap. The scroll SvelteKit could not
-	// reach on a page that does not hold the note's HTML yet happens when that HTML is in place.
 	// On a phone the list closes when a note is the target, so the page is not left behind it.
-	const arrival = provideNoteArrival();
 	beforeNavigate(({ to }) => {
 		if (rendersNote(to?.route.id)) listOpen = false;
-	});
-	onNavigate((navigation) => arrival.navigating(navigation));
-	afterNavigate((navigation) => arrival.arrived(navigation));
-	$effect(() => {
-		const on = rendersNote(navigating.to?.route.id);
-		untrack(() => arrival.navigationOn(on));
 	});
 
 	// Once the notebook has loaded, the browser loads the note renderer's core when it is idle.

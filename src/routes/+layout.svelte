@@ -3,7 +3,7 @@
 	import '@fontsource-variable/dm-sans';
 	import './layout.css';
 	import { afterNavigate, onNavigate } from '$app/navigation';
-	import { page } from '$app/state';
+	import { navigating, page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import { m } from '#lib/paraglide/messages.js';
 	import SiteHeader from '#lib/components/site/SiteHeader.svelte';
@@ -11,8 +11,10 @@
 	import { isPublicRoute } from '#lib/components/site/public-routes.ts';
 	import { pageTransition } from '#lib/components/site/page-transition.ts';
 	import { live, liveRegionReady } from '#lib/components/ui/live.svelte.ts';
+	import { provideNoteArrival } from '#lib/notes/arrival.svelte.ts';
+	import { rendersNote } from '#lib/notes/loading.ts';
 	import { analytics } from '#lib/posthog/index.ts';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { prefersReducedMotion } from 'svelte/motion';
 	import type { LayoutProps } from './$types';
 
@@ -26,6 +28,19 @@
 	afterNavigate(() => {
 		const id = data.analyticsId;
 		void analytics()?.then((module) => module?.pageView(id));
+	});
+
+	// A note's text renders in the browser (decision 0150), so a note body is put in place before
+	// its HTML. `arrival` keeps what each navigation asked for, the scroll of a history entry or a
+	// heading of the address, until that HTML is in the page, and it times the loading state of a
+	// note's body from the start of a navigation to a note page. Every page with a `NoteBody`
+	// finds it, in or outside the notebook view.
+	const arrival = provideNoteArrival();
+	onNavigate((navigation) => arrival.navigating(navigation));
+	afterNavigate((navigation) => arrival.arrived(navigation));
+	$effect(() => {
+		const on = rendersNote(navigating.to?.route.id);
+		untrack(() => arrival.navigationOn(on));
 	});
 
 	// The page transition, by the View Transitions API: the styles in layout.css. It starts once

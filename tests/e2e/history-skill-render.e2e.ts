@@ -12,6 +12,8 @@ const PLAN = 'Render/Plan.md';
 const FIRST =
 	'# Old plan\n\nEnergy $E=mc^2$ and **first** words.\n\n```python\nprint("hi")\n```\n\n![[Render/Other]]';
 const SECOND = '---\ntitle: New plan\n---\nThe **second** words.';
+const LONG = 'Render/Long.md';
+const LONG_CONTENT = `${Array.from({ length: 80 }, (_, i) => `Paragraph ${i} of filler words. `.repeat(12)).join('\n\n')}\n\n## Bottom\n\nThe end.`;
 
 async function writeVersions(page: Page, baseURL: string) {
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'H'));
@@ -23,6 +25,10 @@ async function writeVersions(page: Page, baseURL: string) {
 		for (const content of [FIRST, SECOND]) {
 			await client.callTool({ name: 'write_note', arguments: { path: PLAN, content } });
 		}
+		await client.callTool({
+			name: 'write_note',
+			arguments: { path: LONG, content: LONG_CONTENT }
+		});
 	} finally {
 		await client.close();
 	}
@@ -59,6 +65,22 @@ test('a version and a built-in skill render in the browser', async ({ page, brow
 		await expect(content.locator('strong')).toHaveText('second');
 		await expect(content.locator('math')).toHaveCount(0);
 		await expect(page.getByTestId('history-version-title')).toHaveText('New plan');
+	});
+
+	await test.step('a reload and a heading in the address land at their place once the version is in', async () => {
+		const long = `/history/${LONG}?v=1`;
+		const scrolled = () => page.evaluate(() => scrollY);
+		await page.goto(long);
+		await expect(content).toContainText('The end.');
+		await page.evaluate(() => scrollTo({ top: 700, behavior: 'instant' }));
+		await page.reload();
+		await expect(content).toContainText('The end.');
+		await expect.poll(async () => Math.abs((await scrolled()) - 700)).toBeLessThan(4);
+
+		await page.goto('/notes');
+		await page.goto(`${long}#user-content-h-bottom`);
+		await expect(content).toContainText('The end.');
+		await expect.poll(scrolled).toBeGreaterThan(1500);
 	});
 
 	await test.step('without JavaScript a version shows as plain text', async () => {

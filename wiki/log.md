@@ -2297,4 +2297,11 @@ Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110), fifth step,
 - The pool's workers import `render-core.ts`, so they never load KaTeX or Prism. `WIKILINK` and `INLINE_TAG` moved to `link-syntax.ts`, so the browser's renderer core does not load `extract.ts`. `noteLogId` is gone.
 - New tests: `run-job-engines.spec.ts`, and cases in `render-job.spec.ts`, `rendered-html.spec.ts`, `history-page.spec.ts`, `history-page.svelte.spec.ts` and `history-skill-render.e2e.ts`.
 
-Pages: [decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md), [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [versions and activity](features/versions-and-activity.md).
+Second review of the same step:
+
+- `NoteArrival` moved from the notebook layout to the root layout, so the history pages find it too: a reload, an uncached Back or Forward and a heading in the address reach their place once the version is in the page, as on the note page. The note page's behaviour is the same.
+- The heading of a version keeps its height when the file name gives way to the title (a test with glyphs of other fonts).
+- The pool only parses now: the architecture overview, the Kubernetes and self-hosting pages, the hosted-service page and the Helm values say "parse worker" where they said "render worker".
+- New tests: the scroll cases and the heading case in `history-page.svelte.spec.ts`, and a reload and a fragment step in `history-skill-render.e2e.ts` (not run locally).
+
+Pages: [decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md), [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [versions and activity](features/versions-and-activity.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).

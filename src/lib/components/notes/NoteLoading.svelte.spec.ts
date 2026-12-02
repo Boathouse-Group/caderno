@@ -27,7 +27,7 @@ function watchLive() {
 	return { stop, said: () => seen.filter((text) => text === LINE).length };
 }
 
-/** An arrival the way the notebook layout provides it, as a render context. */
+/** An arrival the way the root layout provides it, as a render context. */
 function inArrival() {
 	const arrival = new NoteArrival();
 	return { arrival, context: new Map([[NOTE_ARRIVAL, arrival]]) };
