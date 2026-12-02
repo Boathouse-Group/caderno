@@ -5,7 +5,11 @@ import { runBillingTick } from '#lib/server/billing/subscription.ts';
 import { logger } from '#lib/server/logger.ts';
 import { plansConfig } from '#lib/server/plans/config.ts';
 import { countNotes, getPlan } from '#lib/server/plans/plans.ts';
-import { reparsePendingNotes } from '#lib/server/notes/reparse.ts';
+import {
+	fillPlainTexts,
+	REPARSE_BUDGET_MS,
+	reparsePendingNotes
+} from '#lib/server/notes/reparse.ts';
 import { pruneExpired } from '#lib/server/retention.ts';
 import { closeEndedTrials } from '#lib/server/teams/trial.ts';
 import { flowSettings, HOUR_MS, type EmailId } from './flows';
@@ -86,14 +90,20 @@ export async function runEmailTick(now = new Date(), userId?: string): Promise<n
 let reparsing: Promise<void> | null = null;
 
 /**
- * The notes whose metadata is pending (decision 0138), after a tick of the whole instance and
- * outside its transaction: the parses take up to `REPARSE_BUDGET_MS` and more, and no
- * connection stays open in a transaction meanwhile. One pass at a time in a process.
+ * The notes whose metadata is pending (decision 0138), then the plain text of older notes
+ * (decision 0148) with the time left, after a tick of the whole instance and outside its
+ * transaction: the parses take up to `REPARSE_BUDGET_MS` and more, and no connection stays open
+ * in a transaction meanwhile. One pass at a time in a process.
  */
 function reparseAfterTick(now: Date): Promise<void> {
 	reparsing ??= step('note metadata', async () => {
+		const started = performance.now();
 		const r = await reparsePendingNotes(now);
 		if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
+		const f = await fillPlainTexts({
+			budgetMs: REPARSE_BUDGET_MS - (performance.now() - started)
+		});
+		if (f.filled > 0 || f.cut > 0) logger.debug(f, 'note plain texts filled');
 		return 0;
 	})
 		.then(() => undefined)

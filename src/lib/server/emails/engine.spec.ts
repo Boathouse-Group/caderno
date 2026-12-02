@@ -35,6 +35,7 @@ vi.mock('./weekly', async (importOriginal) => {
 // The note metadata step stands still until the test lets it end.
 const reparse = vi.hoisted(() => ({
 	calls: 0,
+	fills: 0,
 	hold: null as Promise<void> | null,
 	started: () => {}
 }));
@@ -48,6 +49,10 @@ vi.mock('#lib/server/notes/reparse.ts', async (importOriginal) => {
 			reparse.started();
 			if (reparse.hold) await reparse.hold;
 			return { parsed: 0, cut: 0 };
+		},
+		fillPlainTexts: () => {
+			reparse.fills++;
+			return Promise.resolve({ filled: 0, cut: 0, done: true });
 		}
 	};
 });
@@ -315,8 +320,11 @@ describe('the note metadata step', () => {
 		reparse.hold = new Promise((resolve) => (release = resolve));
 		const started = new Promise<void>((resolve) => (reparse.started = resolve));
 		const calls = reparse.calls;
+		const fills = reparse.fills;
 		const tick = runEmailTickLocked(new Date(), { waitMs: 5000 });
 		await started;
+		// The fill of the plain texts comes after the pending notes, in the same pass.
+		expect(reparse.fills).toBe(fills);
 		try {
 			// While the parses run, another instance can take the tick's lock.
 			const [lock] = await db.transaction((tx) =>
@@ -330,8 +338,10 @@ describe('the note metadata step', () => {
 		}
 		expect(typeof (await tick)).toBe('number');
 		expect(reparse.calls).toBe(calls + 1);
+		expect(reparse.fills).toBe(fills + 1);
 		// Not in a tick for one person, as retention.
 		await runEmailTickLocked(new Date(), { userId, waitMs: 5000 });
 		expect(reparse.calls).toBe(calls + 1);
+		expect(reparse.fills).toBe(fills + 1);
 	});
 });

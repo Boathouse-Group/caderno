@@ -2117,3 +2117,30 @@ Pages: [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), 
 The tests of the inline constructs took too long on the CI runner and slowed the tests beside them. `render.spec.ts` now reads 5 constructs at 8 KB and 32 KB, and `linear-inline.spec.ts` compares 1,540 generated inputs instead of 12,300. A new script, `scripts/inline-linearity.ts`, runs every construct at larger sizes and all the generated inputs; it is not part of the test suite. The inputs live in `src/lib/markdown/linear-inline-cases.ts`.
 
 Pages: [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [development](operations/development.md).
+
+## [2026-12-02] fix | Search excerpts come from plain text stored at write time
+
+Issue [#80](https://github.com/Boathouse-Group/caderno/issues/80). The new rules are in the new [decision 0148](decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md), which partly supersedes decisions 0138 and 0142; both keep their text and gain one line that points to it.
+
+- The parse that stores a note's metadata also stores its plain text, from the same tree, in the new column `note.plain_text` (migration 0027, a nullable column and the trigger `note_plain_text_clear`).
+- The trigger sets `plain_text` to null when an update changes `content` and leaves `plain_text` as it was, so a write of the previous release (a rollback or a rolling update) never leaves deleted text in an excerpt. The hosted service page says to delete the `note_plain_text_filled` record after a rollback and a new upgrade.
+- A search parses nothing. The excerpt job, its priority and its 3 s limits are gone. A note without stored plain text gives its markdown after the front matter, and the text form of every excerpt escapes each `*` and `\`, in a match too, so `**` marks only matches.
+- A link rewrite that knows the metadata leaves the note pending, so the background job stores its plain text, and starts the tries of a note that was not pending again. A note restored from the recycle bin without a plain text comes back pending.
+- The background job fills the plain text of older notes after the pending notes, within the same 10 s, without marking them pending. A cut parse gets the back-off of a pending note. The job records in `operation_run` when none is left.
+- Changes read notes without the `plain_text` column.
+- Measured: on 11.3 MB of real markdown the plain text adds 29 % to the `note` table and 25 % to a custom-format dump of it; `note_version` is unchanged, so the whole database grows by less.
+
+Pages: [decision 0148](decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md), [decision 0138](decisions/0138-notes-are-parsed-in-a-worker-too.md), [decision 0142](decisions/0142-turns-between-people-and-bounded-parse-work.md), [architecture overview](architecture/overview.md), [MCP connector](features/mcp-connector.md), [notes and folders](features/notes-and-folders.md), [hosted service](operations/hosted-service.md), [index](index.md).
+
+## [2026-12-02] fix | A value the database cannot store no longer stops the background job
+
+Part of the release 1.4.0 fixes. A value parsed from a note can hold a character that `text` and `jsonb` cannot store, for example in a front matter key or value, a tag or a link. The store failed, the note stayed pending, and the background job threw at that note on every tick, so the pending notes of other people were never parsed, and the fill of the plain text could stop the same way. The rule is in [decision 0148](decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md).
+
+- `metaOf` and the stored plain text replace each such character with U+FFFD (`storable`), in keys, values, arrays, tags and links. The same helper makes a string that is not well formed (a lone surrogate) well formed, because `jsonb` rejects it too.
+- The job's parse of a pending note and the fill catch a failed store per note. The log has the note's id and the error, through the logger's `serializeError`, which keeps the parameters of a failed query out. The note counts a try with the existing back-off, and the pass goes on with the next note.
+- The store after a write (`parseWritten`) and the site's log line of a failed note change (`siteFailure`) log the error the same way.
+- A link rewrite of a note that was not pending sets its tries to zero, and only a note that was already pending keeps them.
+- The text form of an excerpt also escapes `\`, and a `*` or `\` inside a match too (a match can hold a star, such as a URL path token), and the `search_notes` description says so.
+- Tests: "stores nothing the database cannot hold from a parse" (the parse, the job and the fill), "goes on with the pass when one note cannot be stored" (the pending pass and the fill) and "logs the note's id and no note text when the store after a write fails".
+
+Pages: [decision 0148](decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md), [index](index.md).

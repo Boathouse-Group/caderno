@@ -174,7 +174,7 @@ async function throughPool(name: string): Promise<Series> {
 	const series: Series = { name, targets: [], render: [] };
 	try {
 		// Loads the worker before the first timed job, as a server that already served a page.
-		await pool.run({ kind: 'plain', contents: [''] }, 60_000);
+		await pool.run({ kind: 'analyze', path: 'a.md', content: '' }, 60_000);
 		for (let i = 0; i < warmup + runs; i++) {
 			const t0 = now();
 			const a = await pool.run(targetsJob, 60_000);

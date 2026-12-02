@@ -1,5 +1,5 @@
 import { analyzeNote } from '#lib/markdown/extract.ts';
-import { plainText } from '#lib/markdown/plain.ts';
+import { analyzeWithPlainText } from '#lib/markdown/plain.ts';
 import { noteLinkTargets, renderNote } from '#lib/markdown/render.ts';
 import { contextOptions } from '#lib/markdown/render-data.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
@@ -13,9 +13,9 @@ export function runJob(job: RenderJob): unknown {
 				noteLinkTargets(note.content, note.path, { title: note.title, words: job.words })
 			);
 		case 'analyze':
-			return analyzeNote(job.content, job.path);
-		case 'plain':
-			return job.contents.map((content) => plainText(content));
+			return job.plainText
+				? analyzeWithPlainText(job.content, job.path)
+				: analyzeNote(job.content, job.path);
 		case 'render':
 			return renderNote(job.content, { ...contextOptions(job.context), ...job.words });
 	}

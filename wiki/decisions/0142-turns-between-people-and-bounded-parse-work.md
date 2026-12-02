@@ -8,6 +8,8 @@ status: accepted
 
 Partly superseded on 2026-12-01 by [decision 0145](0145-a-slow-note-holds-up-only-its-reader.md).
 
+Partly superseded on 2026-12-01 by [decision 0148](0148-search-excerpts-come-from-plain-text-stored-at-write-time.md): the search excerpt jobs and their priority are gone, so the priorities are write, read and background.
+
 ## Context
 
 [Decision 0138](0138-notes-are-parsed-in-a-worker-too.md) moved the parse of a note into the render's worker threads. Its goal is that one person's slow notes never take the pool from other people. An independent review of it found six gaps against that goal ([#93](https://github.com/Boathouse-Group/caderno/issues/93)):

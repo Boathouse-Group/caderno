@@ -240,7 +240,7 @@ describe('the jobs of a note', () => {
 	it('name the note to the pool, beside the person', async () => {
 		const run = vi.spyOn(workerPool(), 'run');
 		const budget = new RenderBudget(undefined, { person: 'reader', note: 'note-1' });
-		await budget.run({ kind: 'plain', contents: ['a'] });
+		await budget.run({ kind: 'analyze', path: 'a.md', content: 'a' });
 		expect(run.mock.calls[0][2]).toEqual({ owner: 'reader', note: 'note-1' });
 		await renderInWorker('a', { logId: 'x', owner: 'reader', note: 'note-2' });
 		expect(run.mock.calls[1][2]).toEqual({ owner: 'reader', note: 'note-2' });

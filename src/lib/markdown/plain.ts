@@ -1,16 +1,11 @@
-import { unified } from 'unified';
-import remarkParse from 'remark-parse';
-import remarkGfm from 'remark-gfm';
-import remarkFrontmatter from 'remark-frontmatter';
-import type { Nodes } from 'mdast';
-import { WIKILINK } from './extract.ts';
-import { remarkLinearInline } from './linear-inline.ts';
-
-const parser = unified()
-	.use(remarkParse)
-	.use(remarkGfm)
-	.use(remarkFrontmatter, ['yaml'])
-	.use(remarkLinearInline);
+import type { Nodes, Root } from 'mdast';
+import {
+	analyzeNote,
+	parseTree,
+	splitFrontmatterBlock,
+	WIKILINK,
+	type NoteAnalysis
+} from './extract.ts';
 
 /** Nodes that end a run of words: their text never runs into the next block's. */
 const BLOCKS = new Set([
@@ -66,14 +61,39 @@ function collect(node: Nodes, out: string[]): void {
  * wikilinks as their text, images as their alt text. Blocks are separated by a newline.
  */
 export function plainText(markdown: string): string {
+	return plainTextOf(parseTree(markdown));
+}
+
+function plainTextOf(tree: Root): string {
 	const out: string[] = [];
-	collect(parser.parse(markdown), out);
+	collect(tree, out);
 	return out
 		.join('')
 		.replaceAll(MATCH_START, '')
 		.replaceAll(MATCH_END, '')
 		.replace(/[ \t]+/g, ' ')
 		.replace(/ *\n[\s]*/g, '\n')
+		.trim();
+}
+
+/** `analyzeNote` and `plainText` of a note from one parse, as a write stores them. */
+export function analyzeWithPlainText(
+	content: string,
+	path = ''
+): NoteAnalysis & { plainText: string } {
+	const tree = parseTree(content);
+	return { ...analyzeNote(content, path, tree), plainText: plainTextOf(tree) };
+}
+
+/**
+ * The text of a search excerpt for a note whose plain text is not stored yet, without a parse:
+ * its markdown after the front matter. Its `*` stay, as those of a stored plain text do:
+ * `excerptLine` escapes them.
+ */
+export function unparsedExcerptText(markdown: string): string {
+	return splitFrontmatterBlock(markdown)
+		.body.replaceAll(MATCH_START, '')
+		.replaceAll(MATCH_END, '')
 		.trim();
 }
 
@@ -93,7 +113,12 @@ export function excerptParts(marked: string): ExcerptPart[] {
 	return parts;
 }
 
-/** An excerpt as one line of text, matches wrapped in `**`, for an assistant. */
+/**
+ * An excerpt as one line of text, matches wrapped in `**`, for an assistant. Every `*` and `\`
+ * in the text, inside a match or outside, is escaped (`\*`, `\\`), so `**` only ever marks a
+ * match, and a part that ends in `\` cannot escape the first `*` of the marker after it.
+ */
 export function excerptLine(parts: ExcerptPart[]): string {
-	return parts.map((p) => (p.match ? `**${p.text}**` : p.text)).join('');
+	const esc = (text: string) => text.replace(/[*\\]/g, '\\$&');
+	return parts.map((p) => (p.match ? `**${esc(p.text)}**` : esc(p.text))).join('');
 }

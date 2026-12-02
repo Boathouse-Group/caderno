@@ -1039,8 +1039,15 @@ describe('the recycle bin and the history of the team space', () => {
 		const plano = trash.find((t) => t.path === 'Plano.md')!;
 		expect(await errorCode(restoreTeamTrash(ana, plano.id))).toBe('forbidden');
 
-		// The path is taken again, so the note comes back beside the new one.
+		// The path is taken again, so the note comes back beside the new one. A note without plain
+		// text comes back pending, for the background job (decision 0148).
+		await db.update(note).set({ plainText: null }).where(eq(note.id, plano.id));
 		expect(await restoreTeamTrash(admin, plano.id)).toEqual({ path: 'Plano (restored).md' });
+		const [back] = await db
+			.select({ pending: note.metaPending })
+			.from(note)
+			.where(eq(note.id, plano.id));
+		expect(back.pending).toBe(true);
 		const skill = trash.find((t) => t.path === 'Skills/tom.md')!;
 		expect(await restoreTeamTrash(admin, skill.id)).toEqual({ path: 'Skills/tom.md' });
 		expect((await ws.readNote(siteScope(ana), `${mount}/Plano (restored).md`)).content).toBe(

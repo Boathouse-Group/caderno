@@ -115,7 +115,7 @@ describe('the inline constructs of linear-inline.ts', () => {
 	it('read a single `~` as GFM does without options, as every parser here sets it', () => {
 		expect(STRIKETHROUGH_MIN).toBe(1);
 		expect(JSON.stringify(parser(false, false).parse('~a~'))).toContain('"type":"delete"');
-		for (const file of ['./extract.ts', './plain.ts', './render.ts']) {
+		for (const file of ['./extract.ts', './render.ts']) {
 			const source = readFileSync(new URL(file, import.meta.url), 'utf8');
 			expect(source, file).toContain('.use(remarkGfm)');
 			expect(source, file).not.toMatch(/\.use\(\s*remarkGfm\s*,/);

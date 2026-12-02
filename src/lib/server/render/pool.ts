@@ -80,10 +80,10 @@ export function isRenderError(err: unknown): boolean {
 
 /**
  * Who waits for a job, in the order the queue serves them within one round of turns: a write
- * first (what it stores stays), then a page or a tool that reads a note, then a search excerpt,
- * then the background job. Jobs of the same round and priority wait in the order they came.
+ * first (what it stores stays), then a page or a tool that reads a note, then the background
+ * job. Jobs of the same round and priority wait in the order they came.
  */
-export const PRIORITIES = ['write', 'read', 'excerpt', 'background'] as const;
+export const PRIORITIES = ['write', 'read', 'background'] as const;
 export type Priority = (typeof PRIORITIES)[number];
 
 export interface RunOptions {

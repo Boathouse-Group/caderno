@@ -11,6 +11,7 @@ import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
 import {
 	ensureFolders,
+	noteColumns,
 	parseWritten,
 	recordVersion,
 	transactionAt,
@@ -67,7 +68,7 @@ export interface VersionSummary {
 
 async function liveNote(userId: string, path: string, q: Q = db): Promise<NoteRow> {
 	const [row] = await q
-		.select()
+		.select(noteColumns)
 		.from(note)
 		.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
 		.limit(1);
@@ -146,7 +147,7 @@ export async function restoreVersion(
 	const scope = actorScope(userId, opts.actorId);
 	const restore = async (tx: Tx, turn?: NoteTurn) => {
 		const [row] = await tx
-			.select()
+			.select(noteColumns)
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
 			.for('update');
@@ -227,7 +228,7 @@ export async function restoreFromTrash(
 ): Promise<{ path: string }> {
 	const restore = async (tx: Tx) => {
 		const [row] = await tx
-			.select()
+			.select(noteColumns)
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.id, noteId), isNotNull(note.deletedAt)))
 			.for('update');
@@ -246,11 +247,22 @@ export async function restoreFromTrash(
 			path = row.path.replace(/\.md$/i, `${suffix}.md`);
 		}
 		await ensureFolders(tx, userId, path);
+		// A note that has no plain text comes back pending, so the background job parses it
+		// (decision 0148); one that has keeps it.
+		const noText = sql`${note.plainText} is null`;
 		const [restored] = await tx
 			.update(note)
-			.set({ path, deletedAt: null, version: row.version + 1, updatedAt: new Date() })
+			.set({
+				path,
+				deletedAt: null,
+				version: row.version + 1,
+				updatedAt: new Date(),
+				metaPending: sql`${note.metaPending} or ${noText}`,
+				metaAttempts: sql`case when ${noText} then 0 else ${note.metaAttempts} end`,
+				metaRetryAt: sql`case when ${noText} then null else ${note.metaRetryAt} end`
+			})
 			.where(eq(note.id, row.id))
-			.returning();
+			.returning(noteColumns);
 		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore', row.path);
 		return { path };
 	};

@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { excerptLine, excerptParts, MATCH_END, MATCH_START, plainText } from './plain';
+import { analyzeNote } from './extract';
+import {
+	analyzeWithPlainText,
+	excerptLine,
+	excerptParts,
+	MATCH_END,
+	MATCH_START,
+	plainText,
+	unparsedExcerptText
+} from './plain';
 
 describe('a note as plain text, for search excerpts', () => {
 	it('drops the front matter and every markdown symbol', () => {
@@ -50,6 +59,62 @@ describe('a note as plain text, for search excerpts', () => {
 
 	it('removes the characters the search uses as markers', () => {
 		expect(plainText(`a${MATCH_START}b${MATCH_END}c`)).toBe('abc');
+	});
+
+	it('comes with the analysis from one parse, the same as each on its own', () => {
+		const note = '---\ntags: [a]\n---\n# H\n\n**b** [[T#P|alias]] #c\n\n## Sub\n\n- [ ] `x`\n';
+		expect(analyzeWithPlainText(note, 'n.md')).toEqual({
+			...analyzeNote(note, 'n.md'),
+			plainText: plainText(note)
+		});
+	});
+});
+
+describe('the excerpt text of a note without a stored plain text', () => {
+	it('is the markdown after the front matter, without a parse, with no markers', () => {
+		expect(
+			unparsedExcerptText(
+				`---\ndescription: d\n---\n# **Bold**, *em*, 2*3 ${MATCH_START}x${MATCH_END}\n`
+			)
+		).toBe('# **Bold**, *em*, 2*3 x');
+		expect(unparsedExcerptText('no front matter')).toBe('no front matter');
+	});
+
+	it('gives an excerpt line with no `**` outside a match, as a stored plain text does', () => {
+		const fallback = unparsedExcerptText('# **Bold**, *em*, ***both*** and 2*3 needle');
+		expect(fallback).toContain('**Bold**');
+		const stored = plainText('f(**kwargs) and \\*\\*not bold\\*\\* and `a **b`');
+		expect(stored).toContain('**kwargs');
+		for (const text of [fallback, stored]) {
+			const line = excerptLine([
+				{ text: `${text} `, match: false },
+				{ text: 'needle', match: true }
+			]);
+			expect(line.endsWith(' **needle**')).toBe(true);
+			// Every star of the text is escaped: what is left, once the escapes and the one match
+			// are removed, has no star.
+			expect(line.slice(0, -'**needle**'.length).replaceAll('\\*', '')).not.toContain('*');
+		}
+		expect(excerptLine([{ text: '**a** *b*', match: false }])).toBe('\\*\\*a\\*\\* \\*b\\*');
+	});
+
+	it('escapes a backslash outside a match, so it cannot escape the marker of a match', () => {
+		const line = excerptLine([
+			{ text: 'path C:\\', match: false },
+			{ text: 'needle', match: true },
+			{ text: ' and \\* here', match: false }
+		]);
+		expect(line).toBe('path C:\\\\**needle** and \\\\\\* here');
+	});
+
+	it('escapes a star and a backslash inside a match, so a match cannot break the marker', () => {
+		expect(excerptLine([{ text: '/q*', match: true }])).toBe('**/q\\***');
+		expect(excerptLine([{ text: 'a\\b', match: true }])).toBe('**a\\\\b**');
+		const parts = [
+			{ text: 'a**b', match: true },
+			{ text: ' c', match: false }
+		];
+		expect(excerptLine(parts)).toBe('**a\\*\\*b** c');
 	});
 });
 

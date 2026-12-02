@@ -19,6 +19,13 @@ vi.mock('$app/server', () => ({
 	})
 }));
 
+// The notes of earlier test files are not this file's: the tick's fill of their plain text,
+// which can parse for up to 10 s, has nothing to do here.
+vi.mock('#lib/server/notes/reparse.ts', async (importOriginal) => ({
+	...(await importOriginal<typeof import('#lib/server/notes/reparse.ts')>()),
+	fillPlainTexts: () => Promise.resolve({ filled: 0, cut: 0, done: true })
+}));
+
 const WELCOME = /^(Your notebook is ready|O teu caderno está pronto)$/;
 
 beforeEach(async () => {

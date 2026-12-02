@@ -206,10 +206,10 @@ describe('the render pool', () => {
 		}
 	});
 
-	it('serves writes first, then reads, then search excerpts, then the background job', async () => {
+	it('serves writes first, then reads, then the background job', async () => {
 		const pool = new RenderPool({ size: 2, resourceLimits: {}, maxWaitMs: 30_000 });
 		try {
-			const job = { kind: 'plain' as const, contents: ['a'] };
+			const job = { kind: 'analyze' as const, path: 'a.md', content: 'a' };
 			// The other worker, busy with a person's job until it runs out of time.
 			const other = pool.run(
 				{
@@ -236,18 +236,17 @@ describe('the render pool', () => {
 			const done: string[] = [];
 			const queue = (name: string, priority?: Priority) =>
 				pool.run(job, 5000, { priority }).then(() => done.push(name));
-			// A search's excerpts and the background job queued first, as a burst.
+			// The background job and the reads queued first, as a burst.
 			const all = [
 				queue('background', 'background'),
-				queue('excerpt 1', 'excerpt'),
-				queue('excerpt 2', 'excerpt'),
-				queue('read'),
+				queue('read 1'),
+				queue('read 2'),
 				queue('write', 'write')
 			];
 			await expect(busy).rejects.toBeInstanceOf(RenderTimeout);
 			await expect(other).rejects.toBeInstanceOf(RenderTimeout);
 			await Promise.all(all);
-			expect(done).toEqual(['write', 'read', 'excerpt 1', 'excerpt 2', 'background']);
+			expect(done).toEqual(['write', 'read 1', 'read 2', 'background']);
 		} finally {
 			await pool.close();
 		}
@@ -256,7 +255,7 @@ describe('the render pool', () => {
 	it('starts a background job only while another worker is idle', async () => {
 		const pool = new RenderPool({ size: 2, resourceLimits: {}, maxWaitMs: 30_000 });
 		try {
-			const quick = { kind: 'plain' as const, contents: ['a'] };
+			const quick = { kind: 'analyze' as const, path: 'a.md', content: 'a' };
 			// Both workers idle once they have started: a background job runs.
 			await pool.run(quick, 5000, { priority: 'background', maxWaitMs: 10_000 });
 			// One worker busy with a person's slow job: the idle one is the last free worker.
@@ -275,7 +274,7 @@ describe('the render pool', () => {
 			// A person's job takes the idle worker at once, and so does the background job's next
 			// try once the slow job has ended.
 			const started = performance.now();
-			await pool.run(quick, 5000, { owner: 'B', priority: 'excerpt' });
+			await pool.run(quick, 5000, { owner: 'B' });
 			expect(performance.now() - started).toBeLessThan(1000);
 			await expect(slow).rejects.toBeInstanceOf(RenderTimeout);
 			await pool.run(quick, 5000, { priority: 'background', maxWaitMs: 5000 });
@@ -293,7 +292,7 @@ describe('the render pool', () => {
 				context: { notes: new Map() },
 				words: { words: rendererWords('en') }
 			};
-			const quick = { kind: 'plain' as const, contents: ['a'] };
+			const quick = { kind: 'analyze' as const, path: 'a.md', content: 'a' };
 			const done: string[] = [];
 			// A's slow job holds one worker; A's next job waits although the other worker is free.
 			const slow = pool.run(slowJob, 1500, { owner: 'A', priority: 'write' });

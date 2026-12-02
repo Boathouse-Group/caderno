@@ -1,5 +1,5 @@
-import { eq } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { and, eq } from 'drizzle-orm';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { createApiToken } from '#lib/server/connections.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -15,6 +15,7 @@ import {
 	restoreFromTrash,
 	restoreVersion
 } from './history';
+import { reparsePendingNotes } from './reparse';
 import { NoteError, siteScope, type Scope } from './scope';
 import * as notes from './service';
 
@@ -79,6 +80,45 @@ describe('recycle bin', () => {
 		expect(await listTrash(userId)).toEqual([]);
 		await expect(purgeFromTrash(userId, again.id)).rejects.toBeInstanceOf(NoteError);
 	});
+
+	it('brings back a note without plain text pending, so the job parses it (decision 0148)', async () => {
+		const state = async (path: string) => {
+			const [r] = await db
+				.select({
+					pending: note.metaPending,
+					plain: note.plainText,
+					attempts: note.metaAttempts,
+					retryAt: note.metaRetryAt
+				})
+				.from(note)
+				.where(and(eq(note.ownerId, userId), eq(note.path, path)));
+			return r;
+		};
+		await notes.writeNote(site, 'Has.md', '# Has **text**');
+		await notes.writeNote(site, 'Lacks.md', '# Lacks **text**');
+		await vi.waitFor(async () => {
+			expect((await state('Has.md')).pending).toBe(false);
+			expect((await state('Lacks.md')).pending).toBe(false);
+		});
+		// As a note stored before the column, whose fill has not reached it: one try counted.
+		await db
+			.update(note)
+			.set({ plainText: null, metaAttempts: 2, metaRetryAt: new Date(Date.now() + 3_600_000) })
+			.where(and(eq(note.ownerId, userId), eq(note.path, 'Lacks.md')));
+		await notes.deleteNote(site, 'Has.md');
+		await notes.deleteNote(site, 'Lacks.md');
+		for (const item of await listTrash(userId)) await restoreFromTrash(userId, item.id);
+		expect(await state('Has.md')).toMatchObject({ pending: false, plain: 'Has text' });
+		expect(await state('Lacks.md')).toEqual({
+			pending: true,
+			plain: null,
+			attempts: 0,
+			retryAt: null
+		});
+		// The job reads the pending notes of every person: others may be pending too.
+		expect((await reparsePendingNotes(new Date())).cut).toBe(0);
+		expect(await state('Lacks.md')).toMatchObject({ pending: false, plain: 'Lacks text' });
+	}, 30_000);
 
 	it('never touches another person’s bin', async () => {
 		await notes.writeNote(site, 'mine.md', 'x');

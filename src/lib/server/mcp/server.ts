@@ -386,7 +386,7 @@ export function buildMcpServer(
 		{
 			title: 'Search notes',
 			description:
-				"Search note text and paths. Returns each note's path, its description when the note has one (the description key of its front matter: one sentence that says what the note holds), and a short plain-text excerpt around the matches, each match between **. Use the descriptions to choose which notes to read.",
+				"Search note text and paths. Returns each note's path, its description when the note has one (the description key of its front matter: one sentence that says what the note holds), and a short plain-text excerpt around the matches, each match between **. Every star and backslash of the text comes escaped (\\* and \\\\), so ** only marks a match. Use the descriptions to choose which notes to read.",
 			inputSchema: z.object({
 				query: z
 					.string()

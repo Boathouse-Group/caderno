@@ -1,10 +1,11 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import { analyzeNote } from '#lib/markdown/extract.ts';
+import { plainText } from '#lib/markdown/plain.ts';
 import { db } from '#lib/server/db/index.ts';
-import { note } from '#lib/server/db/schema.ts';
+import { note, operationRun } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { parseLimits } from '#lib/server/render/note-parse.ts';
 import { workerPool } from '#lib/server/render/note-render.ts';
@@ -12,15 +13,37 @@ import { RenderBusy, RenderClosed, RenderTimeout } from '#lib/server/render/pool
 import { parseRestored, restoreVersion } from './history';
 import {
 	countCutParse,
+	fillPlainTexts,
+	PLAIN_TEXT_RUN,
 	REPARSE_BACKOFF_MS,
 	REPARSE_MAX_ATTEMPTS,
 	REPARSE_MAX_BACKOFF_MS,
 	reparseBackoffMs,
-	reparsePendingNotes
+	reparsePendingNotes,
+	resetFill
 } from './reparse';
 import { NoteError, siteScope, type Scope } from './scope';
 import * as notes from './service';
 import { TURN_WAIT_MS } from './turns';
+import { serializeError } from '#lib/server/log-errors.ts';
+
+/** A failed store as Drizzle reports it: the note's text is in the parameters. */
+function failedStore() {
+	return Object.assign(new Error('Failed query: update "note" set "x" = $1\nparams: SECRET TEXT'), {
+		code: '22P05',
+		params: ['SECRET TEXT']
+	});
+}
+
+/** The lines a spied logger method got, as the logger writes them. */
+function written(spy: { mock: { calls: unknown[][] } }): string {
+	return JSON.stringify(
+		spy.mock.calls.map(([fields, message]) => {
+			const { err, ...rest } = fields as { err?: unknown };
+			return [{ ...rest, err: serializeError(err) }, message];
+		})
+	);
+}
 
 let userId: string;
 let site: Scope;
@@ -52,6 +75,16 @@ async function pendingOf(path: string): Promise<boolean | undefined> {
 		.from(note)
 		.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)));
 	return row?.pending;
+}
+
+/** The pool's parses answer with `text` as the note's plain text. */
+function parsesWithPlainText(text: string) {
+	const pool = workerPool();
+	const real = pool.run.bind(pool);
+	return vi.spyOn(pool, 'run').mockImplementation(async (...args: Parameters<typeof real>) => {
+		const ran = (await real(...args)) as { result: object; ms: number };
+		return { ...ran, result: { ...ran.result, plainText: text } } as never;
+	});
 }
 
 beforeEach(async () => {
@@ -643,7 +676,8 @@ describe('pending metadata (decision 0138)', () => {
 				links: note.links,
 				pending: note.metaPending,
 				attempts: note.metaAttempts,
-				retryAt: note.metaRetryAt
+				retryAt: note.metaRetryAt,
+				plain: note.plainText
 			})
 			.from(note)
 			.where(and(eq(note.ownerId, owner), eq(note.path, path), isNull(note.deletedAt)));
@@ -658,7 +692,7 @@ describe('pending metadata (decision 0138)', () => {
 	) {
 		await db
 			.update(note)
-			.set({ metaPending: true, ...set })
+			.set({ metaPending: true, plainText: null, ...set })
 			.where(and(eq(note.ownerId, owner), eq(note.path, path)));
 	}
 
@@ -824,6 +858,80 @@ describe('pending metadata (decision 0138)', () => {
 		expect(await stored('Deep.md')).toMatchObject({ tags: ['ok'], pending: false, attempts: 0 });
 	}, 30_000);
 
+	it('stores nothing the database cannot hold from a parse', async () => {
+		// A YAML escape gives the character in a key, a value, a tag and a list item.
+		const escape = ['\\', 'u', '0', '0', '0', '0'].join('');
+		const content = `---\n"k${escape}": "v${escape}"\ntags: ["t${escape}"]\nlist:\n  - "i${escape}"\n---\nbody`;
+		await notes.writeNote(site, 'Unstorable.md', content);
+		await vi.waitFor(async () => expect((await stored('Unstorable.md')).pending).toBe(false), {
+			timeout: 20_000,
+			interval: 100
+		});
+		const metaOf = async () => {
+			const [meta] = await db
+				.select({ frontmatter: note.frontmatter, tags: note.tags })
+				.from(note)
+				.where(and(eq(note.ownerId, userId), eq(note.path, 'Unstorable.md')));
+			return meta;
+		};
+		expect(await metaOf()).toEqual({
+			frontmatter: { 'k�': 'v�', tags: ['t�'], list: ['i�'] },
+			tags: ['t�']
+		});
+		// The background job stores the same, plain text included.
+		parsesWithPlainText(`p${String.fromCharCode(0)}q${String.fromCharCode(0xd800)}`);
+		await markPending('Unstorable.md', userId, { tags: [], frontmatter: {} });
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 1, cut: 0 });
+		expect(await metaOf()).toMatchObject({ tags: ['t�'] });
+		expect(await stored('Unstorable.md')).toMatchObject({ pending: false, plain: 'p�q�' });
+	}, 30_000);
+
+	it('goes on with the pass when one note cannot be stored', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		const otherId = await createUser();
+		await notes.writeNote(site, 'One.md', 'one #one');
+		await notes.writeNote(siteScope(otherId), 'Two.md', 'two #two');
+		for (const [path, owner] of [
+			['One.md', userId],
+			['Two.md', otherId]
+		] as const) {
+			await vi.waitFor(async () => expect((await stored(path, owner)).pending).toBe(false), {
+				timeout: 20_000,
+				interval: 100
+			});
+			await markPending(path, owner, { tags: [] });
+		}
+		// The store of the first note fails, with the note's text in the error's parameters.
+		vi.spyOn(db, 'update').mockImplementationOnce(() => {
+			throw failedStore();
+		});
+		expect(await reparsePendingNotes(new Date(), { budgetMs: 60_000 })).toEqual({
+			parsed: 1,
+			cut: 1
+		});
+		// That note counts a try and waits; the other note is stored.
+		const left = [await stored('One.md'), await stored('Two.md', otherId)];
+		const failed = left.filter((meta) => meta.pending);
+		expect(failed).toHaveLength(1);
+		expect(failed[0]).toMatchObject({ attempts: 1, tags: [] });
+		expect(failed[0].retryAt).not.toBeNull();
+		expect(left.filter((meta) => !meta.pending)).toHaveLength(1);
+		// The log has the note's id and the error, and nothing of the note's text.
+		expect(warn).toHaveBeenCalledWith(
+			{
+				note: expect.any(String) as string,
+				err: expect.objectContaining({ code: '22P05' }) as unknown
+			},
+			'note metadata could not be stored'
+		);
+		expect(written(warn)).not.toContain('SECRET');
+		// The next pass leaves it until its back-off is over.
+		expect(await reparsePendingNotes(new Date(), { budgetMs: 60_000 })).toEqual({
+			parsed: 0,
+			cut: 0
+		});
+	}, 30_000);
+
 	it('stores the metadata of a read whose parse finishes', async () => {
 		await notes.writeNote(site, 'Read.md', '---\ntags: [x]\n---\n# H\n');
 		await markPending('Read.md', userId, { tags: [] });
@@ -834,7 +942,7 @@ describe('pending metadata (decision 0138)', () => {
 		expect(await stored('Read.md')).toMatchObject({ tags: ['x'], pending: false });
 	});
 
-	it('rewrites links on a move without a parse, and keeps the metadata when the front matter stays', async () => {
+	it('rewrites links on a move without a parse, keeps the metadata when the front matter stays, and leaves the plain text to the job', async () => {
 		await notes.writeNote(site, 'Old/Target.md', '# T');
 		await notes.writeNote(site, 'Linker.md', 'See [[Old/Target]] #a');
 		await notes.writeNote(site, 'Plain.md', 'Also [[Old/Target]]');
@@ -842,6 +950,11 @@ describe('pending metadata (decision 0138)', () => {
 		// A pending note the job has tried 3 times already, due again.
 		const retryAt = new Date(Date.now() - 60_000);
 		await markPending('Linker.md', userId, { metaAttempts: 3, metaRetryAt: retryAt });
+		// Notes that are not pending, with the tries of a plain text fill that was cut.
+		await db
+			.update(note)
+			.set({ metaAttempts: 2, metaRetryAt: new Date(Date.now() + 3_600_000) })
+			.where(and(eq(note.ownerId, userId), inArray(note.path, ['Plain.md', 'Front.md'])));
 		const run = vi.spyOn(workerPool(), 'run');
 		const moved = await notes.moveNote(site, 'Old/Target.md', 'New/Target.md');
 		expect(run).not.toHaveBeenCalled();
@@ -855,13 +968,24 @@ describe('pending metadata (decision 0138)', () => {
 			attempts: 3,
 			retryAt
 		});
-		// A rewrite in the body keeps the stored metadata, with the links rewritten: not pending.
-		expect(await stored('Plain.md')).toMatchObject({ links: ['New/Target'], pending: false });
-		// A rewrite in the front matter waits for a parse.
+		// A rewrite in the body keeps the stored metadata, with the links rewritten, and is pending
+		// for its plain text, which needs a parse, due at once: the tries of the fill do not hold
+		// the pending job back.
+		expect(await stored('Plain.md')).toMatchObject({
+			links: ['New/Target'],
+			tags: [],
+			pending: true,
+			plain: null,
+			attempts: 0,
+			retryAt: null
+		});
+		// A rewrite in the front matter waits for a parse, due at once for the same reason.
 		expect(await stored('Front.md')).toMatchObject({
 			links: ['New/Target'],
 			tags: ['f'],
-			pending: true
+			pending: true,
+			attempts: 0,
+			retryAt: null
 		});
 		run.mockRestore();
 		expect((await notes.getNoteMetadata(site, 'New/Target.md')).backlinks).toEqual([
@@ -869,8 +993,9 @@ describe('pending metadata (decision 0138)', () => {
 			'Linker.md',
 			'Plain.md'
 		]);
-		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 2, cut: 0 });
+		expect(await reparsePendingNotes(new Date())).toEqual({ parsed: 3, cut: 0 });
 		expect(await stored('Front.md')).toMatchObject({ links: ['New/Target'], pending: false });
+		expect(await stored('Plain.md')).toMatchObject({ pending: false, plain: 'Also New/Target' });
 	}, 30_000);
 
 	it('renames a folder without reading or locking pending notes that do not link to it', async () => {
@@ -1140,6 +1265,404 @@ describe('pending metadata (decision 0138)', () => {
 		await parseRestored(restored, userId);
 		expect(await stored('R.md')).toMatchObject({ tags: ['two'], links: ['B'], pending: false });
 	});
+});
+
+describe('search excerpts from the stored plain text (decision 0148)', () => {
+	afterEach(() => {
+		vi.restoreAllMocks();
+	});
+
+	async function row(path: string, owner = userId) {
+		const [found] = await db
+			.select({
+				id: note.id,
+				content: note.content,
+				plain: note.plainText,
+				pending: note.metaPending,
+				attempts: note.metaAttempts,
+				version: note.version,
+				updatedAt: note.updatedAt
+			})
+			.from(note)
+			.where(and(eq(note.ownerId, owner), eq(note.path, path), isNull(note.deletedAt)));
+		return found;
+	}
+
+	/** Waits until the parse of each write has stored its metadata and plain text. */
+	async function parsed(...paths: string[]): Promise<void> {
+		await vi.waitFor(
+			async () => {
+				for (const path of paths) expect((await row(path))?.pending).toBe(false);
+			},
+			{ timeout: 20_000, interval: 100 }
+		);
+	}
+
+	/** As a note stored before the plain text existed: its metadata parsed, no plain text. */
+	async function withoutPlainText(path: string, owner = userId): Promise<void> {
+		await db
+			.update(note)
+			.set({ plainText: null })
+			.where(and(eq(note.ownerId, owner), eq(note.path, path)));
+	}
+
+	/**
+	 * A new process with no record of the fill, where the notes of other tests have their plain
+	 * text, so that a pass sees only the notes of this test.
+	 */
+	async function freshFill(): Promise<void> {
+		await db
+			.update(note)
+			.set({ plainText: '' })
+			.where(and(isNull(note.plainText), eq(note.metaPending, false)));
+		await db.delete(operationRun).where(eq(operationRun.kind, PLAIN_TEXT_RUN));
+		resetFill();
+	}
+
+	/** How many times the end of the fill is recorded. */
+	async function runRecorded(): Promise<number> {
+		const runs = await db
+			.select({ id: operationRun.id })
+			.from(operationRun)
+			.where(eq(operationRun.kind, PLAIN_TEXT_RUN));
+		return runs.length;
+	}
+
+	it('stores the plain text from the parse of each write, as a fresh parse gives it', async () => {
+		const texts: Record<string, string> = {
+			'A.md': '---\ntags: [x]\ndescription: d\n---\n# Title\n\n**Bold** and _em_ and ~~gone~~',
+			'B.md': '- [ ] Ask [the builder](https://example.test) about [[Tiles|the tiles]]\n- `code`',
+			'C.md':
+				'| a | b |\n| - | - |\n| 1 | 2 |\n\n> quote ^[inline] <!-- hidden -->\n\n```\nx = 1\n```',
+			'D.md': `${'word '.repeat(20_000)}\n\n![alt text](i.png) [[Other]] #tag`
+		};
+		for (const [path, content] of Object.entries(texts)) await notes.writeNote(site, path, content);
+		await parsed(...Object.keys(texts));
+		for (const [path, content] of Object.entries(texts)) {
+			expect((await row(path)).plain).toBe(plainText(content));
+		}
+		expect((await row('A.md')).plain).toBe('Title\nBold and em and gone');
+		// Each write stores the plain text of its own text.
+		await notes.editNote(site, 'A.md', { operation: 'append', content: '\n\nMore **text**' });
+		await parsed('A.md');
+		expect((await row('A.md')).plain).toBe('Title\nBold and em and gone\nMore text');
+		// Shipped starter notes are parsed on the event loop and stored with it, not pending.
+		await notes.createTemplateNotes(userId, [{ path: 'Start.md', content: '# Start\n\n**Go**' }]);
+		expect(await row('Start.md')).toMatchObject({ plain: 'Start\nGo', pending: false });
+	}, 30_000);
+
+	it("logs the note's id and no note text when the store after a write fails", async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		// The store fails with the note's text in the error's parameters.
+		vi.spyOn(db, 'update').mockImplementationOnce(() => {
+			throw failedStore();
+		});
+		await notes.writeNote(site, 'Leak.md', 'SECRET TEXT');
+		const { id } = await row('Leak.md');
+		await vi.waitFor(() =>
+			expect(warn).toHaveBeenCalledWith(
+				{ note: id, err: expect.objectContaining({ code: '22P05' }) as unknown },
+				'note metadata not stored'
+			)
+		);
+		expect(written(warn)).not.toContain('SECRET');
+		expect(await row('Leak.md')).toMatchObject({ pending: true });
+	}, 30_000);
+
+	it('searches large notes without a parse, and gives plain excerpts', async () => {
+		const part = (n: number) =>
+			`## Part ${n}\n\nThe **kitchen** plan, see [the list](https://example.test/${n}) and \`code\` and _more_.\n\n- [ ] a task about **tiles** and [[Floor|the floor]]\n- one more item\n\n`;
+		// About 120 KB each.
+		const big = (i: number) => Array.from({ length: 600 }, (_, n) => part(i * 1000 + n)).join('');
+		const paths = Array.from({ length: 8 }, (_, i) => `Big ${i}.md`);
+		for (const [i, path] of paths.entries()) await notes.writeNote(site, path, big(i));
+		await parsed(...paths);
+		const run = vi.spyOn(workerPool(), 'run');
+		const hits = await notes.searchNotes(site, 'tiles', 50);
+		expect(run).not.toHaveBeenCalled();
+		expect(hits.map((h) => h.path).sort()).toEqual(paths);
+		for (const hit of hits) {
+			const text = hit.parts.map((p) => p.text).join('');
+			expect(text).not.toMatch(/[*#`[\]|_]|https?:|\]\(/);
+			expect(hit.parts.filter((p) => p.match).map((p) => p.text)).toContain('tiles');
+			// `**` marks the matches and nothing else.
+			expect(hit.excerpt).toContain('**tiles**');
+			expect(hit.excerpt.replaceAll('**tiles**', '')).not.toContain('*');
+		}
+	}, 60_000);
+
+	it('gives a pending note an excerpt without a parse and with every `*` of the note escaped', async () => {
+		await notes.writeNote(
+			site,
+			'Bold.md',
+			'---\ndescription: d\n---\n# Title\n\n2*3 **Strong** words, *one* and ***two*** and a needle\n'
+		);
+		await parsed('Bold.md');
+		// As after a write whose parse was cut: pending, no plain text.
+		await db
+			.update(note)
+			.set({ metaPending: true, plainText: null })
+			.where(and(eq(note.ownerId, userId), eq(note.path, 'Bold.md')));
+		const run = vi.spyOn(workerPool(), 'run');
+		const [hit] = await notes.searchNotes(site, 'needle');
+		expect(run).not.toHaveBeenCalled();
+		expect(hit.path).toBe('Bold.md');
+		expect(hit.excerpt).toContain('**needle**');
+		expect(hit.excerpt.replaceAll('**needle**', '').replaceAll('\\*', '')).not.toContain('*');
+		expect(hit.excerpt).toContain('2\\*3 \\*\\*Strong\\*\\* words');
+		const text = hit.parts.map((p) => p.text).join('');
+		expect(text).not.toContain('description');
+		expect(text).toContain('2*3 **Strong** words, *one* and ***two*** and a needle');
+	});
+
+	it('keeps `**` out of an excerpt line for stored plain text with stars of its own', async () => {
+		await notes.writeNote(
+			site,
+			'Stars.md',
+			'call `f(**kwargs)` and \\*\\*not bold\\*\\* and a needle'
+		);
+		await parsed('Stars.md');
+		expect((await row('Stars.md')).plain).toContain('**kwargs');
+		const [hit] = await notes.searchNotes(site, 'needle');
+		expect(hit.excerpt).toContain('**needle**');
+		expect(hit.excerpt).toContain('f(\\*\\*kwargs)');
+		expect(hit.excerpt.replaceAll('**needle**', '').replaceAll('\\*', '')).not.toContain('*');
+	});
+
+	it('fills the plain text of older notes in the background, and stops when none is left', async () => {
+		await freshFill();
+		const otherId = await createUser();
+		const mine = ['Old 1.md', 'Old 2.md'];
+		for (const path of mine) await notes.writeNote(site, path, `# ${path}\n\n**old** text`);
+		await notes.writeNote(siteScope(otherId), 'Theirs.md', 'their *text*');
+		await parsed(...mine);
+		await vi.waitFor(async () => expect((await row('Theirs.md', otherId)).pending).toBe(false));
+		for (const path of mine) await withoutPlainText(path);
+		await withoutPlainText('Theirs.md', otherId);
+		const before = await row('Old 1.md');
+		const run = vi.spyOn(workerPool(), 'run');
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 3, cut: 0, done: false });
+		expect(run).toHaveBeenCalledTimes(3);
+		for (const [job, , options] of run.mock.calls) {
+			expect(job).toMatchObject({ kind: 'analyze', plainText: true });
+			expect(options).toMatchObject({ priority: 'background' });
+			// For the background job's key and the note's last writer, and naming the note.
+			expect(options?.owner).toHaveLength(2);
+			expect(options?.note).toEqual(expect.any(String));
+		}
+		// The first note of each owner comes before the second note of any.
+		const owners = run.mock.calls.map(([job]) => (job.kind === 'analyze' ? job.path : ''));
+		expect(owners.slice(0, 2)).toContain('Theirs.md');
+		// Only the plain text changes: not pending, the same version and time.
+		const after = await row('Old 1.md');
+		expect(after).toMatchObject({
+			plain: plainText(after.content),
+			pending: false,
+			version: before.version,
+			updatedAt: before.updatedAt
+		});
+		expect((await row('Theirs.md', otherId)).plain).toBe('their text');
+		// A pass that finds none left records it, and no later pass reads the notes again.
+		expect(await fillPlainTexts()).toEqual({ filled: 0, cut: 0, done: true });
+		const runs = await db
+			.select({ id: operationRun.id })
+			.from(operationRun)
+			.where(eq(operationRun.kind, PLAIN_TEXT_RUN));
+		expect(runs).toHaveLength(1);
+		await withoutPlainText('Old 2.md');
+		expect(await fillPlainTexts()).toEqual({ filled: 0, cut: 0, done: true });
+		// A new process reads the record and does not look either.
+		resetFill();
+		expect(await fillPlainTexts()).toEqual({ filled: 0, cut: 0, done: true });
+		expect((await row('Old 2.md')).plain).toBeNull();
+		expect(run).toHaveBeenCalledTimes(3);
+	}, 30_000);
+
+	it('starts no parse past its budget, and reads at most the notes of one pass', async () => {
+		await freshFill();
+		for (const name of ['1', '2', '3']) {
+			await notes.writeNote(site, `N${name}.md`, `# ${name}`);
+		}
+		await parsed('N1.md', 'N2.md', 'N3.md');
+		for (const name of ['1', '2', '3']) await withoutPlainText(`N${name}.md`);
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		const run = vi.spyOn(pool, 'run');
+		expect(await fillPlainTexts({ budgetMs: -1 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(run).not.toHaveBeenCalled();
+		// The budget runs out after the first parse: the clock jumps when it ends.
+		let late = false;
+		const clock = performance.now.bind(performance);
+		vi.spyOn(performance, 'now').mockImplementation(() => clock() + (late ? 1e6 : 0));
+		run.mockImplementation(async (...args: Parameters<typeof real>) => {
+			const ran = await real(...args);
+			late = true;
+			return ran;
+		});
+		expect(await fillPlainTexts({ budgetMs: 1000 })).toEqual({ filled: 1, cut: 0, done: false });
+		late = false;
+		expect(await fillPlainTexts({ budgetMs: 60_000, notesPerPass: 1 })).toEqual({
+			filled: 1,
+			cut: 0,
+			done: false
+		});
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 0, done: false });
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: true });
+	}, 30_000);
+
+	it('stores the plain text of a finished parse only for the version it parsed', async () => {
+		await freshFill();
+		await notes.writeNote(site, 'Race.md', '# one');
+		await parsed('Race.md');
+		await withoutPlainText('Race.md');
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		vi.spyOn(pool, 'run').mockImplementation(async (...args: Parameters<typeof real>) => {
+			const ran = await real(...args);
+			// A write lands while the parse of the old version finishes.
+			await db
+				.update(note)
+				.set({ version: sql`${note.version} + 1` })
+				.where(and(eq(note.ownerId, userId), eq(note.path, 'Race.md')));
+			return ran;
+		});
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect((await row('Race.md')).plain).toBeNull();
+	}, 30_000);
+
+	it('clears the plain text in the database when a write that does not name it changes the content', async () => {
+		await notes.writeNote(site, 'Trigger.md', 'alpha secret words');
+		await parsed('Trigger.md');
+		expect((await row('Trigger.md')).plain).toBe('alpha secret words');
+		// What the previous release's write does: the content and the version, no plain text.
+		await db.execute(
+			sql`update note set content = 'alpha public words', version = version + 1 where owner_id = ${userId} and path = 'Trigger.md'`
+		);
+		expect((await row('Trigger.md')).plain).toBeNull();
+		const [hit] = await notes.searchNotes(site, 'alpha');
+		expect(hit.excerpt).toContain('**alpha** public words');
+		expect(hit.excerpt).not.toContain('secret');
+		// An update that leaves the content as it is keeps the plain text.
+		await notes.writeNote(site, 'Trigger.md', 'beta text');
+		await parsed('Trigger.md');
+		await db.execute(
+			sql`update note set content = content, version = version + 1 where owner_id = ${userId} and path = 'Trigger.md'`
+		);
+		expect((await row('Trigger.md')).plain).toBe('beta text');
+		// The app's writes set the plain text themselves, and the trigger leaves what they set.
+		await notes.createTemplateNotes(userId, [{ path: 'Shipped.md', content: '# Shipped\n\nbody' }]);
+		expect((await row('Shipped.md')).plain).toBe('Shipped\nbody');
+		await db
+			.update(note)
+			.set({ content: '# Shipped\n\nbody again', plainText: 'Shipped\nbody again' })
+			.where(and(eq(note.ownerId, userId), eq(note.path, 'Shipped.md')));
+		expect((await row('Shipped.md')).plain).toBe('Shipped\nbody again');
+		await notes.editNote(site, 'Trigger.md', { operation: 'append', content: ' more' });
+		await parsed('Trigger.md');
+		expect((await row('Trigger.md')).plain).toBe('beta text\nmore');
+	}, 30_000);
+
+	it('counts a cut parse as a try without marking the note pending, and leaves it after 5', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await freshFill();
+		await notes.writeNote(site, 'Slow.md', '# slow');
+		await notes.writeNote(site, 'Changed.md', '# changed');
+		await parsed('Slow.md', 'Changed.md');
+		await withoutPlainText('Slow.md');
+		const run = vi.spyOn(workerPool(), 'run').mockRejectedValue(new RenderTimeout('too slow'));
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 1, done: false });
+		expect(await row('Slow.md')).toMatchObject({ plain: null, pending: false, attempts: 1 });
+		expect(warn).toHaveBeenCalledWith(
+			{ note: (await row('Slow.md')).id, reason: 'RenderTimeout', attempts: 1 },
+			'note plain text not filled'
+		);
+		// The note waits out a back-off as a pending note does: the next pass reads nothing and
+		// does not record the end, while the note is waiting.
+		const [{ retryAt }] = await db
+			.select({ retryAt: note.metaRetryAt })
+			.from(note)
+			.where(eq(note.id, (await row('Slow.md')).id));
+		expect(retryAt!.getTime() - Date.now()).toBeGreaterThan(REPARSE_BACKOFF_MS - 60_000);
+		expect(retryAt!.getTime() - Date.now()).toBeLessThanOrEqual(REPARSE_BACKOFF_MS);
+		run.mockClear();
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(run).not.toHaveBeenCalled();
+		expect(await runRecorded()).toBe(0);
+		// A pool with no free worker ends the pass and counts no try.
+		const due = new Date(retryAt!.getTime() + 1000);
+		run.mockRejectedValue(new RenderBusy('busy'));
+		expect(await fillPlainTexts({ budgetMs: 60_000, now: due })).toEqual({
+			filled: 0,
+			cut: 0,
+			done: false
+		});
+		expect(run).toHaveBeenCalledTimes(1);
+		expect(await row('Slow.md')).toMatchObject({ attempts: 1 });
+		// A note written while its parse ran keeps the plain text of its own write.
+		await withoutPlainText('Changed.md');
+		run.mockImplementation(async () => {
+			await db
+				.update(note)
+				.set({ version: sql`${note.version} + 1` })
+				.where(and(eq(note.ownerId, userId), eq(note.path, 'Changed.md')));
+			throw new RenderTimeout('too slow');
+		});
+		await db
+			.update(note)
+			.set({ metaAttempts: REPARSE_MAX_ATTEMPTS })
+			.where(and(eq(note.ownerId, userId), eq(note.path, 'Slow.md')));
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+		expect(await row('Changed.md')).toMatchObject({ plain: null, attempts: 0 });
+		run.mockRestore();
+		await db
+			.update(note)
+			.set({ metaAttempts: REPARSE_MAX_ATTEMPTS })
+			.where(and(eq(note.ownerId, userId), eq(note.path, 'Changed.md')));
+		// After 5 cut parses a note waits for its next write, which stores its plain text.
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: true });
+		await notes.writeNote(site, 'Slow.md', '# slow again');
+		await parsed('Slow.md');
+		expect(await row('Slow.md')).toMatchObject({ plain: 'slow again', attempts: 0 });
+	}, 30_000);
+
+	it('stores nothing the database cannot hold from a parse in the fill', async () => {
+		await freshFill();
+		await notes.writeNote(site, 'Unstorable.md', '# text');
+		await parsed('Unstorable.md');
+		await withoutPlainText('Unstorable.md');
+		parsesWithPlainText(`p${String.fromCharCode(0)}q${String.fromCharCode(0xd800)}`);
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 0, done: false });
+		expect((await row('Unstorable.md')).plain).toBe('p�q�');
+	}, 30_000);
+
+	it('goes on with the pass when one note cannot be stored', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await freshFill();
+		const otherId = await createUser();
+		await notes.writeNote(site, 'One.md', 'one');
+		await notes.writeNote(siteScope(otherId), 'Two.md', 'two');
+		await parsed('One.md');
+		await vi.waitFor(async () => expect((await row('Two.md', otherId)).pending).toBe(false));
+		await withoutPlainText('One.md');
+		await withoutPlainText('Two.md', otherId);
+		// The store of the first note fails, with the note's text in the error's parameters.
+		vi.spyOn(db, 'update').mockImplementationOnce(() => {
+			throw failedStore();
+		});
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 1, cut: 1, done: false });
+		// That note counts a try and waits out the back-off; the other has its plain text.
+		const left = [await row('One.md'), await row('Two.md', otherId)];
+		const failed = left.filter((found) => found.plain === null);
+		expect(failed).toHaveLength(1);
+		expect(failed[0]).toMatchObject({ pending: false, attempts: 1 });
+		expect(left.filter((found) => found.plain !== null)).toHaveLength(1);
+		expect(warn).toHaveBeenCalledWith(
+			{ note: failed[0].id, err: expect.objectContaining({ code: '22P05' }) as unknown },
+			'note plain text could not be stored'
+		);
+		expect(written(warn)).not.toContain('SECRET');
+		expect(await fillPlainTexts({ budgetMs: 60_000 })).toEqual({ filled: 0, cut: 0, done: false });
+	}, 30_000);
 });
 
 describe('writes and the parse (decision 0138)', () => {

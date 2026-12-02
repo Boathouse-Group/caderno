@@ -74,10 +74,19 @@ export const note = pgTable(
 		 * the note again.
 		 */
 		metaPending: boolean('meta_pending').notNull().default(false),
-		/** How many times the background job's parse of this text was cut. */
+		/**
+		 * How many times the background job's parse of this text was cut: of a pending note, or
+		 * of a note it parses for its plain text.
+		 */
 		metaAttempts: integer('meta_attempts').notNull().default(0),
 		/** When the background job tries a pending note again; null for at once. */
 		metaRetryAt: timestamp('meta_retry_at', { withTimezone: true }),
+		/**
+		 * The text as a person reads it (`plainText`), from the same parse as `frontmatter`, for
+		 * search excerpts (decision 0148). Null while the note is pending, and for a note stored
+		 * before the column, until the background job parses it.
+		 */
+		plainText: text('plain_text'),
 		/** Agents can read but not write. */
 		isProtected: boolean('is_protected').notNull().default(false),
 		/** Came from a starter vault: never counts toward the note limit. */
@@ -593,7 +602,10 @@ export const operationRun = pgTable(
 	'operation_run',
 	{
 		id: uuid('id').primaryKey().defaultRandom(),
-		/** `db_dump`, or `skill_copies_returned` (`returnUnchangedCopiesOnce`). */
+		/**
+		 * `db_dump`, `skill_copies_returned` (`returnUnchangedCopiesOnce`), or
+		 * `note_plain_text_filled` (`fillPlainTexts`).
+		 */
 		kind: text('kind').notNull(),
 		finishedAt: timestamp('finished_at', { withTimezone: true }).notNull().defaultNow(),
 		bytes: bigint('bytes', { mode: 'number' })

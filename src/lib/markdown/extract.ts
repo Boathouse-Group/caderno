@@ -70,7 +70,8 @@ const parser = unified()
 	.use(remarkFrontmatter, ['yaml'])
 	.use(remarkLinearInline);
 
-function parseTree(content: string): Root {
+/** The tree `analyzeNote` reads, for another reader of the same parse (`analyzeWithPlainText`). */
+export function parseTree(content: string): Root {
 	return parser.parse(content);
 }
 
@@ -91,9 +92,8 @@ function frontmatterTags(frontmatter: Record<string, unknown>): string[] {
 		.filter(Boolean);
 }
 
-export function analyzeNote(content: string, path = ''): NoteAnalysis {
+export function analyzeNote(content: string, path = '', tree = parseTree(content)): NoteAnalysis {
 	const { frontmatter } = splitFrontmatter(content);
-	const tree = parseTree(content);
 	const tags = new Set(frontmatterTags(frontmatter));
 	const links: Wikilink[] = [];
 	const headings: Heading[] = [];

@@ -3,6 +3,7 @@ import {
 	asc,
 	desc,
 	eq,
+	getTableColumns,
 	gt,
 	inArray,
 	isNotNull,
@@ -29,24 +30,20 @@ import { searchText, withoutSearchMarks } from '#lib/server/db/search-text.ts';
 import { isLockedPath, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import {
+	analyzeWithPlainText,
 	excerptLine,
 	excerptParts,
 	MATCH_END,
 	MATCH_START,
+	unparsedExcerptText,
 	type ExcerptPart
 } from '#lib/markdown/plain.ts';
-import {
-	metaOf,
-	parseLimits,
-	plainTextsInWorker,
-	type NoteMeta
-} from '#lib/server/render/note-parse.ts';
+import { metaOf, parseLimits, storable, type NoteMeta } from '#lib/server/render/note-parse.ts';
 import { countCutParse, countsAsTry, parseStored } from './reparse';
 import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from './turns';
 import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
-	analyzeNote,
 	linkKey,
 	linkResolver,
 	noteDescription,
@@ -76,7 +73,14 @@ import {
 } from './scope';
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
-export type NoteRow = typeof note.$inferSelect;
+/**
+ * The columns of `note` that changes read back: all but `plain_text`, which only a search
+ * excerpt and the parse's store use, and which can be as long as the note.
+ */
+export const noteColumns = Object.fromEntries(
+	Object.entries(getTableColumns(note)).filter(([key]) => key !== 'plainText')
+) as Omit<(typeof note)['_']['columns'], 'plainText'>;
+export type NoteRow = Omit<typeof note.$inferSelect, 'plainText'>;
 
 export interface FolderFlags {
 	privatePaths: string[];
@@ -280,7 +284,7 @@ async function loadVisible(
 ) {
 	if (!canSeePath(scope, flags, path)) throw notFound(path);
 	const query = q
-		.select()
+		.select(noteColumns)
 		.from(note)
 		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
 		.limit(1);
@@ -364,18 +368,29 @@ async function moveKeys(ownerId: string, moved: SQL): Promise<string[]> {
 export type { NoteMeta } from '#lib/server/render/note-parse.ts';
 
 /**
- * The metadata columns a change of text sets inside its transaction (decision 0138). With
- * `meta` (known without a parse: a link rewrite that leaves the front matter as it was), those.
- * Without it the metadata is pending: the front matter and tags stay as they were, and the link
- * targets are the ones the wikilink pattern finds in the text, so moves and backlinks find the
- * note before its parse. The write parses the text after its commit (`parseWritten`); the
- * background job parses what is still pending. A write starts the job's count of tries again;
- * a link rewrite (`rewrite`) keeps it, since the links do not change how slow the note is.
+ * The metadata columns a change of text sets inside its transaction (decisions 0138 and 0148).
+ * A shipped text comes with its metadata and plain text, parsed on the event loop: not pending.
+ * Any other text is pending until a parse stores its metadata and plain text, which stays null
+ * until then. The front matter and tags stay as they were, or are the ones a link rewrite knows
+ * without a parse (`meta`), and the link targets are the ones the wikilink pattern finds in the
+ * text (or the rewrite gives), so moves and backlinks find the note before its parse. The write
+ * parses the text after its commit (`parseWritten`); the background job parses what is still
+ * pending. A write starts the job's count of tries again. A link rewrite of a note that was
+ * already pending keeps its tries (`keepTries`), since the links do not change how slow the note
+ * is. One of a note that was not pending starts them again, because the tries it holds are those
+ * of the plain text fill, which must not hold back the pending job.
  */
-function metaColumns(content: string, meta: NoteMeta | null = null, rewrite = false) {
-	if (meta) return { ...meta, metaPending: false, metaAttempts: 0, metaRetryAt: null };
-	const tries = rewrite ? {} : { metaAttempts: 0, metaRetryAt: null };
-	return { links: linkTargetsInText(content), metaPending: true, ...tries };
+function metaColumns(
+	content: string,
+	meta: (NoteMeta & { plainText?: string }) | null = null,
+	keepTries = false
+) {
+	const tries = keepTries ? {} : { metaAttempts: 0, metaRetryAt: null };
+	if (meta?.plainText !== undefined) {
+		return { ...meta, metaPending: false, metaAttempts: 0, metaRetryAt: null };
+	}
+	const known = meta ?? { links: linkTargetsInText(content) };
+	return { ...known, plainText: null, metaPending: true, ...tries };
 }
 
 /** How long a write waits for the parse of its text before it answers. */
@@ -406,7 +421,7 @@ export async function parseWritten(
 		.then(async (parsed) => {
 			if ('cut' in parsed && countsAsTry(parsed.cut)) await countCutParse(row);
 		})
-		.catch((err: unknown) => logger.warn({ err, note: row.id }, 'note metadata not stored'));
+		.catch((err: unknown) => logger.warn({ note: row.id, err }, 'note metadata not stored'));
 	let timer: ReturnType<typeof setTimeout> | undefined;
 	const waited = new Promise<void>((resolve) => (timer = setTimeout(resolve, WRITE_PARSE_WAIT_MS)));
 	try {
@@ -417,13 +432,14 @@ export async function parseWritten(
 }
 
 /** Shipped starter texts, parsed once on the event loop: they are ours, never a person's. */
-const shippedMeta = new Map<string, NoteMeta>();
+const shippedMeta = new Map<string, NoteMeta & { plainText: string }>();
 
-function shippedNoteMeta(path: string, content: string): NoteMeta {
+function shippedNoteMeta(path: string, content: string): NoteMeta & { plainText: string } {
 	const key = `${path}\0${content}`;
 	let meta = shippedMeta.get(key);
 	if (!meta) {
-		meta = metaOf(analyzeNote(content, path));
+		const analysis = analyzeWithPlainText(content, path);
+		meta = { ...metaOf(analysis), plainText: storable(analysis.plainText) };
 		shippedMeta.set(key, meta);
 	}
 	return meta;
@@ -559,8 +575,8 @@ function isUniqueViolation(err: unknown): boolean {
 
 /**
  * Stores `content` as the note's new version, with its metadata pending (`metaColumns`). A link
- * rewrite passes `rewrite`: the metadata it knows without a parse, or null, and the note keeps
- * the background job's count of tries. Nothing here waits for a worker: the caller parses after
+ * rewrite passes `rewrite`: the metadata it knows without a parse, or null, and a note that was
+ * pending keeps the background job's count of tries. Nothing here waits for a worker: the caller parses after
  * its commit.
  */
 export async function updateContent(
@@ -579,12 +595,12 @@ export async function updateContent(
 		.update(note)
 		.set({
 			content,
-			...metaColumns(content, rewrite?.meta, rewrite !== undefined),
+			...metaColumns(content, rewrite?.meta, rewrite !== undefined && row.metaPending),
 			version: row.version + 1,
 			updatedAt: new Date()
 		})
 		.where(eq(note.id, row.id))
-		.returning();
+		.returning(noteColumns);
 	await recordVersion(tx, scope, updated, kind);
 	return updated;
 }
@@ -1094,7 +1110,13 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	const flags = await folderFlags(scope.userId);
 	const tsq = sql`websearch_to_tsquery('simple', ${q})`;
 	const rows = await db
-		.select({ path: note.path, content: note.content, frontmatter: note.frontmatter })
+		.select({
+			path: note.path,
+			plainText: note.plainText,
+			// The markdown only when the plain text is not stored yet.
+			content: sql<string | null>`case when ${note.plainText} is null then ${note.content} end`,
+			frontmatter: note.frontmatter
+		})
 		.from(note)
 		.where(
 			and(
@@ -1106,13 +1128,11 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 		.limit(Math.min(Math.max(limit, 1), 100));
 	if (rows.length === 0) return [];
 	// The excerpt comes from the note as a person reads it (no front matter, no markdown
-	// symbols); PostgreSQL picks the fragments and marks the matches, as the search matched. The
-	// plain text comes from one job in a parse worker for all hits, or is the markdown when that
-	// job is cut.
-	const texts = await plainTextsInWorker(
-		rows.map((r) => r.content),
-		{ owner: personOf(scope) }
-	);
+	// symbols), as the parse of its last write stored it; PostgreSQL picks the fragments and
+	// marks the matches, as the search matched. A search parses nothing (decision 0148): a note
+	// whose plain text is not stored yet gives its markdown after the front matter. Its `*` stay,
+	// and `excerptLine` escapes them.
+	const texts = rows.map((r) => r.plainText ?? unparsedExcerptText(r.content ?? ''));
 	const marked = await db.execute<{ i: number; h: string }>(sql`
 		select (x.ord - 1)::int as i,
 			${withoutSearchMarks(sql`ts_headline('simple', ${searchText(sql`x.t`)}, ${tsq}, ${HEADLINE_OPTIONS})`)} as h
@@ -1172,7 +1192,7 @@ export async function writeNote(
 			// answers as a missing note, so a write never tells that the folder exists.
 			if (!canSeePath(scope, flags, path)) throw notFound(path);
 			const [existing] = await tx
-				.select()
+				.select(noteColumns)
 				.from(note)
 				.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
 				.for('update');
@@ -1206,7 +1226,7 @@ export async function writeNote(
 					// No front matter or tags until the parse.
 					...metaColumns(content)
 				})
-				.returning();
+				.returning(noteColumns);
 			await recordVersion(tx, scope, created, 'create');
 			return { path, version: created.version, created: true, row: created };
 		});
@@ -1298,7 +1318,7 @@ export async function createTemplateNotes(
 			)
 			// A note created at the same moment keeps its place, as a conflict does in `writeNote`.
 			.onConflictDoNothing()
-			.returning();
+			.returning(noteColumns);
 		await recordVersions(tx, scope, rows, 'create');
 		const made = new Set(rows.map((r) => r.path));
 		return { created: fitting.filter((n) => made.has(n.path)).map((n) => n.path), storageFull };
@@ -1492,7 +1512,7 @@ async function moveToTrash(tx: Tx, scope: Scope, row: NoteRow): Promise<void> {
 		.update(note)
 		.set({ deletedAt: new Date(), version: row.version + 1, updatedAt: new Date() })
 		.where(eq(note.id, row.id))
-		.returning();
+		.returning(noteColumns);
 	await recordVersion(tx, scope, deleted, 'delete');
 }
 
@@ -1565,7 +1585,8 @@ function rewriteLinkTargets(
 /**
  * The metadata a link rewrite stores without a parse: when the note is not pending and its
  * front matter block is the same, the stored front matter and tags with the stored link
- * targets `rewrite` gives. Null otherwise: the note is then pending (`metaColumns`).
+ * targets `rewrite` gives. Null otherwise. Either way the note is pending for its plain text
+ * (`metaColumns`).
  */
 function rewriteMeta(
 	row: NoteRow,
@@ -1639,7 +1660,7 @@ async function moveInTx(
 		.update(note)
 		.set({ path: to, version: row.version + 1, updatedAt: new Date() })
 		.where(eq(note.id, row.id))
-		.returning();
+		.returning(noteColumns);
 	await recordVersion(tx, scope, moved, 'move', from);
 
 	// A bare-name link only points here if no other live note has the same name. Inside a share
@@ -1669,7 +1690,7 @@ async function moveInTx(
 	// the wikilink pattern finds in its text, the ones the rewrite changes (`metaColumns`).
 	const linking = targets.length
 		? await tx
-				.select()
+				.select(noteColumns)
 				.from(note)
 				.where(and(visibleWhere(scope, flags), linksAny(targets)))
 				.orderBy(asc(note.id))
@@ -1754,7 +1775,7 @@ async function lockFolderTree(tx: Tx, scope: Scope, flags: FolderFlags, path: st
 /** The live notes of a folder and its sub-folders, locked. */
 async function lockNotesWithin(tx: Tx, userId: string, path: string): Promise<NoteRow[]> {
 	return tx
-		.select()
+		.select(noteColumns)
 		.from(note)
 		.where(and(eq(note.ownerId, userId), isNull(note.deletedAt), startsWith(`${path}/`)))
 		.orderBy(asc(note.path))

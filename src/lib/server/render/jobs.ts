@@ -27,20 +27,15 @@ export type RenderJob =
 			kind: 'analyze';
 			path: string;
 			content: string;
-	  }
-	| {
-			/** The notes of a search's hits as plain text, for their excerpts (`plainText`). */
-			kind: 'plain';
-			contents: string[];
+			/** Also the note's plain text from the same parse, for search excerpts (`plainText`). */
+			plainText?: boolean;
 	  };
 
 export type RenderResult<J extends RenderJob> = J extends { kind: 'targets' }
 	? { links: string[]; embeds: string[] }[]
 	: J extends { kind: 'analyze' }
-		? NoteAnalysis
-		: J extends { kind: 'plain' }
-			? string[]
-			: string;
+		? NoteAnalysis & { plainText?: string }
+		: string;
 
 /** What the worker sends back: ready once it has loaded, then one answer per job. */
 export type WorkerMessage =

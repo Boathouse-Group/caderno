@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { analyzeNote } from '#lib/markdown/extract.ts';
+import { analyzeNote, type NoteAnalysis } from '#lib/markdown/extract.ts';
 import { outlineOf, sectionIn } from '#lib/markdown/sections.ts';
 import { logger } from '#lib/server/logger.ts';
-import { analyzeInWorker, cutAnalysis, plainTextsInWorker } from './note-parse';
+import { plainText } from '#lib/markdown/plain.ts';
+import { analyzeInWorker, analyzeParsed, cutAnalysis, metaOf, storable } from './note-parse';
 import { renderInWorker, RESOURCE_LIMITS, WORKERS, workerPool } from './note-render';
 
 /** 250 KB of `unit`, the largest note (MAX_NOTE_KB). */
@@ -47,27 +48,19 @@ describe('notes parse in a worker', () => {
 		const note =
 			'---\ntags: [a]\ntitle: T\n---\n# H\n\nSee [[Other#Part|alias]] and #b\n\n## Sub\n';
 		expect(await analyzeInWorker(note, 'x.md', { logId: 'x' })).toEqual(analyzeNote(note, 'x.md'));
-		expect(await plainTextsInWorker(['# H\n\n**bold** [[Other|alias]]', '_b_'], {})).toEqual([
-			'H\nbold alias',
-			'b'
-		]);
 	});
 
-	it("make one job of a search's excerpts, cut as a whole", async () => {
-		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-		const run = vi.spyOn(workerPool(), 'run');
-		const hits = Array.from({ length: 20 }, (_, i) => `---\na: ${i}\n---\n**hit ${i}**`);
-		const texts = await plainTextsInWorker(hits, { owner: 'searcher' });
-		expect(texts).toEqual(hits.map((_, i) => `hit ${i}`));
-		const jobs = run.mock.calls.map(([job]) => job.kind);
-		expect(jobs).toEqual(['plain']);
-		expect(run.mock.calls[0][2]).toMatchObject({ priority: 'excerpt', owner: 'searcher' });
-		// Past the time limit every excerpt is its markdown, with one log line.
-		const slow = [...hits.slice(0, 2), fill('a <!-- b ')];
-		const cut = await plainTextsInWorker(slow, { owner: 'searcher', timeLimitMs: 200 });
-		expect(cut.slice(0, 2)).toEqual(['**hit 0**', '**hit 1**']);
-		expect(warn).toHaveBeenCalledWith({ hits: 3, reason: 'RenderTimeout' }, 'search excerpts cut');
-	}, 30_000);
+	it('give the plain text from the same parse when asked, as plainText itself', async () => {
+		const note = '---\ntags: [a]\n---\n# H\n\n**bold** [[Other|alias]] #b\n';
+		const parsed = await analyzeParsed(note, 'x.md', { logId: 'x', plainText: true });
+		expect(parsed).toEqual({
+			result: { ...analyzeNote(note, 'x.md'), plainText: plainText(note) }
+		});
+		expect(plainText(note)).toBe('H\nbold alias #b');
+		// Without the option the job sends no plain text back.
+		const meta = await analyzeParsed(note, 'x.md', { logId: 'x' });
+		expect('result' in meta && 'plainText' in meta.result).toBe(false);
+	});
 
 	it('read 250 KB of headings without holding the event loop, sections in linear time', async () => {
 		const note = fill('# a\n## b\n### c\n');
@@ -137,7 +130,7 @@ describe('notes parse in a worker', () => {
 		const results = await Promise.all([
 			renderInWorker(note.slice(0, 20_000), { logId: 'r1' }),
 			analyzeInWorker(note.slice(0, 20_000), 'a.md', { logId: 'a1', priority: 'write' }),
-			plainTextsInWorker([note.slice(0, 20_000)], {}),
+			analyzeParsed(note.slice(0, 20_000), 'p.md', { logId: 'p', plainText: true }),
 			renderInWorker('**b**', { logId: 'r2' }),
 			analyzeInWorker('# b', 'b.md', { logId: 'a2' })
 		]);
@@ -155,8 +148,6 @@ describe('notes parse in a worker', () => {
 			{ note: 'deep', reason: 'RenderFailed', job: 'analyze' },
 			'note parse cut'
 		);
-		// A search excerpt then comes from the markdown after the front matter.
-		expect(await plainTextsInWorker([`---\na: 1\n---\n${deep}`], {})).toEqual([deep]);
 		expect(cutAnalysis('Work/Deep note.md')).toEqual({
 			frontmatter: {},
 			tags: [],
@@ -165,4 +156,52 @@ describe('notes parse in a worker', () => {
 			title: 'Deep note'
 		});
 	}, 30_000);
+
+	it('stores nothing the database cannot hold from a parse', () => {
+		const bad = String.fromCharCode(0);
+		const fixed = String.fromCharCode(0xfffd);
+		const analysis = {
+			...cutAnalysis('a.md'),
+			frontmatter: {
+				[`k${bad}`]: `v${bad}`,
+				list: [`a${bad}`, 1, null, { [`n${bad}`]: true }]
+			},
+			tags: [`t${bad}`],
+			links: [
+				{ target: `x${bad}`, alias: null, heading: null },
+				{ target: `x${bad}`, alias: null, heading: null }
+			]
+		} as unknown as NoteAnalysis;
+		const meta = metaOf(analysis);
+		expect(meta).toEqual({
+			frontmatter: {
+				[`k${fixed}`]: `v${fixed}`,
+				list: [`a${fixed}`, 1, null, { [`n${fixed}`]: true }]
+			},
+			tags: [`t${fixed}`],
+			links: [`x${fixed}`]
+		});
+		expect(JSON.stringify(meta)).not.toContain(bad);
+		expect(JSON.stringify(meta)).not.toContain(['\\', 'u', '0', '0', '0', '0'].join(''));
+		expect(storable(`p${bad}q${bad}`)).toBe(`p${fixed}q${fixed}`);
+		const date = new Date(0);
+		expect(storable({ date }).date).toBe(date);
+	});
+
+	it('makes a string that is not well formed well formed', () => {
+		const lone = String.fromCharCode(0xd800);
+		const fixed = String.fromCharCode(0xfffd);
+		const meta = metaOf({
+			...cutAnalysis('a.md'),
+			frontmatter: { [`k${lone}`]: `v${lone}` },
+			tags: [`t${lone}`]
+		});
+		expect(meta).toMatchObject({
+			frontmatter: { [`k${fixed}`]: `v${fixed}` },
+			tags: [`t${fixed}`]
+		});
+		expect(storable(`a${lone}b`)).toBe(`a${fixed}b`);
+		// A pair is a character, not a lone surrogate.
+		expect(storable('a\u{1f600}b')).toBe('a\u{1f600}b');
+	});
 });

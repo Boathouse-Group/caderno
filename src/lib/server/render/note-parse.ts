@@ -1,8 +1,4 @@
-import {
-	noteNameFromPath,
-	splitFrontmatterBlock,
-	type NoteAnalysis
-} from '#lib/markdown/extract.ts';
+import { noteNameFromPath, type NoteAnalysis } from '#lib/markdown/extract.ts';
 import { logger } from '#lib/server/logger.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
 import {
@@ -19,25 +15,20 @@ import { ranOutOfTimeRecently, rememberTimeout } from './timeouts.ts';
 
 /**
  * Notes are parsed in worker threads too (decision 0138): the parse that reads a note's front
- * matter, title, tags, links and headings, and the plain text of a search excerpt. micromark
- * and the YAML parser take seconds on some notes of 250 KB, and a note anyone can write must
- * never hold up the server for other people. Parses share the render's workers
+ * matter, title, tags, links and headings, and the plain text a search excerpt reads (decision
+ * 0148). micromark and the YAML parser take seconds on some notes of 250 KB, and a note anyone
+ * can write must never hold up the server for other people. Parses share the render's workers
  * (`workerPool`); the queue takes turns between people, and within a round serves writes
- * first, then reads, then search excerpts, then the background job (`RenderPool`).
+ * first, then reads, then the background job (`RenderPool`).
  */
 export const parseLimits = {
 	/** Worker time per parse; past it, or when it throws, the caller does without it. */
 	timeLimitMs: 15_000,
-	/** Worker time per search excerpt, which has the note's markdown to fall back on. */
-	excerptTimeLimitMs: 3_000,
 	/**
 	 * How long a job waits for a free worker. A write waits longest; when it still finds none,
 	 * its note's metadata stays pending until the background job parses it.
 	 */
-	maxWaitMs: { write: 30_000, read: 10_000, excerpt: 3_000, background: 2_000 } satisfies Record<
-		Priority,
-		number
-	>
+	maxWaitMs: { write: 30_000, read: 10_000, background: 2_000 } satisfies Record<Priority, number>
 };
 
 export interface ParseOptions {
@@ -71,18 +62,13 @@ async function parse<J extends RenderJob>(
 ): Promise<Parsed<RenderResult<J>>> {
 	const priority = options.priority ?? 'read';
 	try {
-		const { result } = await workerPool().run(
-			job,
-			options.timeLimitMs ??
-				(priority === 'excerpt' ? parseLimits.excerptTimeLimitMs : parseLimits.timeLimitMs),
-			{
-				priority,
-				maxWaitMs: options.maxWaitMs ?? parseLimits.maxWaitMs[priority],
-				owner: options.owner,
-				note: options.note,
-				latest: options.latest
-			}
-		);
+		const { result } = await workerPool().run(job, options.timeLimitMs ?? parseLimits.timeLimitMs, {
+			priority,
+			maxWaitMs: options.maxWaitMs ?? parseLimits.maxWaitMs[priority],
+			owner: options.owner,
+			note: options.note,
+			latest: options.latest
+		});
 		return { result };
 	} catch (err) {
 		if (!isRenderError(err)) throw err;
@@ -95,13 +81,17 @@ async function parse<J extends RenderJob>(
 	}
 }
 
-/** `analyzeNote` in a worker, or why it was cut. */
+/**
+ * `analyzeNote` in a worker, or why it was cut. With `plainText`, the same parse also gives the
+ * note's plain text, for a write to store (`analyzeWithPlainText`).
+ */
 export function analyzeParsed(
 	content: string,
 	path: string,
-	options: ParseOptions
-): Promise<Parsed<NoteAnalysis>> {
-	return parse({ kind: 'analyze', path, content }, options);
+	options: ParseOptions & { plainText?: boolean }
+): Promise<Parsed<NoteAnalysis & { plainText?: string }>> {
+	const { plainText, ...rest } = options;
+	return parse({ kind: 'analyze', path, content, ...(plainText ? { plainText } : {}) }, rest);
 }
 
 /** `analyzeNote` in a worker; null when the parse was cut. */
@@ -122,13 +112,45 @@ export interface NoteMeta {
 	links: string[];
 }
 
-/** The front matter, tags and link targets of a note's analysis, as a write stores them. */
+/** U+FFFD, the character that takes the place of one the database cannot store. */
+const REPLACEMENT = String.fromCharCode(0xfffd);
+const UNSTORABLE = String.fromCharCode(0);
+
+/**
+ * `value` with each character the database cannot store replaced by U+FFFD, in a string, a
+ * key or an array item: `text` and `jsonb` hold no such character, and `jsonb` also rejects a
+ * string that is not well formed (a lone surrogate).
+ */
+export function storable<T>(value: T): T {
+	if (typeof value === 'string') {
+		const text = value.includes(UNSTORABLE) ? value.replaceAll(UNSTORABLE, REPLACEMENT) : value;
+		return text.toWellFormed() as T;
+	}
+	if (Array.isArray(value)) return value.map(storable) as T;
+	if (value !== null && typeof value === 'object') {
+		const proto: unknown = Object.getPrototypeOf(value);
+		if (proto === Object.prototype || proto === null) {
+			return Object.fromEntries(
+				Object.entries(value as Record<string, unknown>).map(([key, item]) => [
+					storable(key),
+					storable(item)
+				])
+			) as T;
+		}
+	}
+	return value;
+}
+
+/**
+ * The front matter, tags and link targets of a note's analysis, as a write stores them, with no
+ * character the database cannot store.
+ */
 export function metaOf(analysis: NoteAnalysis): NoteMeta {
-	return {
+	return storable({
 		frontmatter: analysis.frontmatter,
 		tags: analysis.tags,
 		links: [...new Set(analysis.links.map((l) => l.target))]
-	};
+	});
 }
 
 /**
@@ -165,24 +187,4 @@ export async function versionPage(
 	// A budget of its own: the memory was checked above.
 	const budget = new RenderBudget(undefined, { person: owner, note });
 	return { title: parsed.result.title, html: await renderInWorker(content, { logId, budget }) };
-}
-
-/**
- * `plainText` of each of a search's hits, in one job in a worker, behind writes and reads in
- * the queue and with a shorter wait and time limit for the whole job. When the job is cut, each
- * note's text after its front matter, markdown and all, and one log line with the number of
- * hits.
- */
-export async function plainTextsInWorker(
-	contents: string[],
-	options: Pick<ParseOptions, 'owner' | 'timeLimitMs'>
-): Promise<string[]> {
-	if (contents.length === 0) return [];
-	const parsed = await parse(
-		{ kind: 'plain', contents },
-		{ ...options, logId: '', priority: 'excerpt', quiet: true }
-	);
-	if ('result' in parsed) return parsed.result;
-	logger.warn({ hits: contents.length, reason: parsed.cut }, 'search excerpts cut');
-	return contents.map((content) => splitFrontmatterBlock(content).body.trim());
 }
