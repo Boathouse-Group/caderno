@@ -2429,3 +2429,9 @@ Issue [#119](https://github.com/Boathouse-Group/caderno/issues/119): the long-pr
 - `hold-for-tooltip.spec.ts` runs the real `bindHold` and pins the rule: a click that comes after `bindHold`'s guard is still dropped, a short tap runs, a mouse is left alone.
 
 Pages: [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-02] feature | The privacy policy names the encrypted copy of the backups in Cloudflare R2
+
+The privacy policy, in both languages, now says that an encrypted copy of the backups is kept with Cloudflare R2 in the European Union, encrypted before it leaves the company's servers so that Cloudflare cannot read it, and the Cloudflare processor entry says it stores that copy in its European Union region. Cloudflare was already one of the four processors, so their number is unchanged. Last updated: 2 December 2026. The pages that list where the hosted service keeps data say the same.
+
+Pages: [public site](features/public-site.md), [directory listing](operations/directory-listing.md), [hosted service](operations/hosted-service.md).

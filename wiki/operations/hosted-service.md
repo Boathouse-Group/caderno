@@ -101,7 +101,7 @@ The email scheduler runs one tick a minute under a PostgreSQL advisory lock, so 
 
 ## Backups
 
-Two layers, both on encrypted volumes on the company's own servers in Portugal, as the privacy policy says:
+Two layers, both on encrypted volumes on the company's own servers in Portugal, and an encrypted copy of the backups off site in Cloudflare R2, in the European Union, encrypted before it leaves the company's servers, as the privacy policy says. Its job lives outside this repository, and its retention has to stay inside the 30-day promise below:
 
 - **A nightly logical dump.** A job runs `pg_dump -Fc` shortly before the volume backups, writes to a temporary name, reads the whole archive back with `pg_restore` and only then gives it its final name, so a half-written dump never counts. It keeps two weeks of dumps and removes old ones only after a successful new one. After each successful dump it inserts a row (time and size) into `operation_run`, which the Admin tab's Status shows as the last daily dump; a failed insert leaves the dump as it is ([decision 0094](../decisions/0094-the-status-section-and-email-send-failures.md)).
 - **Dump size from 1.2.2.** The search column of `note` is a plain column from release 1.2.2, so the dump holds its values with the data and the nightly dumps grow by about 2.5 times (a review measured 10.5 MB growing to 26.4 MB in custom format on 40 MB of markdown). A restore copies the values instead of computing them ([decision 0141](../decisions/0141-the-search-column-is-set-by-a-trigger.md)).

@@ -36,11 +36,11 @@ The product never runs AI models on your notes. When you connect an assistant (f
 
 ## Where it is kept and who we share it with
 
-Your notes, your account and the backups are kept on Boathouse Group's own servers, in Portugal.
+Your notes, your account and the backups are kept on Boathouse Group's own servers, in Portugal. An encrypted copy of the backups is also kept with Cloudflare R2, in the European Union. We encrypt it before it leaves our servers, so Cloudflare cannot read it.
 
 We use four processors:
 
-- **Cloudflare, Inc.** (United States). All traffic between your browser or your assistant and our server goes through Cloudflare's network, which ends the encrypted connection on its servers and encrypts it again on the way to us. Cloudflare therefore handles your IP address and the content of requests as they pass, including the text of the notes you read or write. It handles this data only to provide its service to us, under the data processing agreement it has with us. This can happen on Cloudflare servers outside the European Union, with the safeguards the GDPR requires for international transfers.
+- **Cloudflare, Inc.** (United States). All traffic between your browser or your assistant and our server goes through Cloudflare's network, which ends the encrypted connection on its servers and encrypts it again on the way to us. Cloudflare therefore handles your IP address and the content of requests as they pass, including the text of the notes you read or write. It handles this data only to provide its service to us, under the data processing agreement it has with us. This can happen on Cloudflare servers outside the European Union, with the safeguards the GDPR requires for international transfers. It also stores the encrypted copy of the backups, in its European Union region.
 - **Brevo (Sendinblue SAS)** (France). It sends our emails: it receives your email address and the content of each email we send you.
 - **Sentry (Functional Software, Inc.)** (United States), with the data stored in its European Union region, in Germany. It receives technical reports of the errors that happen on the server or in your browser, and the warnings and errors in the server's logs, so that we can fix them. Before we send them, we remove the content, titles and paths of notes, IP addresses and email addresses. Reports from your browser go through our server, so Sentry never sees your IP address.
 - **PostHog, Inc.** (United States), with the data stored in its European Union region, in Frankfurt, Germany. From your browser it receives the pages you open, the clicks you make, the kind of browser and device, the screen size, the language and the time zone, and recordings of your sessions in which all text and everything you type is masked, so that we can understand how the service is used. The content, titles and paths of notes and the names of folders never reach PostHog: page addresses reach it without them (for example, "/notes/[...path]"), without searches and without the page title. When you are signed in, PostHog knows you by an identifier we derive from your account, which is not your email or your name. From our server it also receives a count of attempts to create an account while sign-ups are closed, with the page, the language and whether the attempt was by email or through an identity provider, without the email address or the IP address. PostHog sets no cookies and keeps nothing in your browser, and the requests from your browser go through our server, so it never sees your IP address.
@@ -69,4 +69,4 @@ You can ask for access, rectification, erasure, portability and restriction of p
 
 If we change this policy in an important way, we tell you by email before the change applies.
 
-Last updated: 30 November 2026.
+Last updated: 2 December 2026.
