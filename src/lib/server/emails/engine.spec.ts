@@ -6,6 +6,7 @@ import { db } from '#lib/server/db/index.ts';
 import { emailIssue, emailLog, userMilestone, userPlan } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
+import { REPARSE_LOCK_ID } from '#lib/server/notes/reparse.ts';
 import {
 	EMAIL_TICK_LOCK_ID,
 	emailPreferences,
@@ -334,6 +335,13 @@ describe('the note metadata step', () => {
 				)
 			);
 			expect(lock.ok).toBe(true);
+			// The job's own lock is held, so another instance's pass waits for its next tick.
+			const [job] = await db.transaction((tx) =>
+				tx.execute<{ ok: boolean }>(
+					sql`select pg_try_advisory_xact_lock(${REPARSE_LOCK_ID}::int, 0) as ok`
+				)
+			);
+			expect(job.ok).toBe(false);
 		} finally {
 			release();
 		}

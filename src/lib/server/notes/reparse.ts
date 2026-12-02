@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { PAGE_META_VERSION, type NoteParse } from '#lib/markdown/page-meta.ts';
-import { db } from '#lib/server/db/index.ts';
+import { db, withAdvisoryLockIfFree } from '#lib/server/db/index.ts';
 import { note, noteVersion, operationRun } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import {
@@ -34,6 +34,18 @@ export const REPARSE_MAX_ATTEMPTS = 5;
 
 /** The most people one turn of the job serves, one note each. */
 const OWNERS_PER_TURN = 50;
+
+/** The session advisory lock (with 0) that one pass of the job holds, in any process. */
+export const REPARSE_LOCK_ID = 7_100_405;
+
+/**
+ * Runs one pass of the job while this process holds `REPARSE_LOCK_ID`, and answers null at once
+ * when another process runs one: two passes at a time would parse the same pending note twice,
+ * and one cut parse would count two tries.
+ */
+export function withReparseLock<T>(pass: () => Promise<T>): Promise<T | null> {
+	return withAdvisoryLockIfFree(REPARSE_LOCK_ID, 0, pass);
+}
 
 /** How long to wait before the job tries a note again, after `attempts` cut parses. */
 export function reparseBackoffMs(attempts: number): number {
@@ -171,7 +183,7 @@ const BACKGROUND_OWNER = '\0background';
 /**
  * The owner whose note the last pass tried last: the next pass starts with the owner after
  * them, so a pass that runs out of time does not hand the same owners the first turn on every
- * tick. Per process; the tick runs in one process at a time.
+ * tick. Per process; the job runs in one process at a time (`withReparseLock`).
  */
 let lastOwner: string | null = null;
 

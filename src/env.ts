@@ -297,6 +297,11 @@ export const variables = defineEnvVars({
 			'Set by scripts/start.ts (`on`): the app may exit so that it starts again with new settings.',
 		schema: (value) => value === 'on'
 	},
+	AUTH_SECRET_FROM_FILE: {
+		description:
+			'Set by scripts/start.ts (`on`): BETTER_AUTH_SECRET comes from the settings file, generated or saved there, and not from the environment.',
+		schema: (value) => value === 'on'
+	},
 	EMAIL_FLOWS_CONFIG: {
 		description:
 			'Optional JSON file that overrides lifecycle email categories, delays and on/off (see src/lib/server/emails/flows.ts).',

@@ -609,6 +609,8 @@
 			<Alert kind="info">{m.instance_restart_by_hand()}</Alert>
 		{:else if $message?.kind === 'not-savable'}
 			<Alert kind="error">{m.instance_not_savable()}</Alert>
+		{:else if $message?.kind === 'other-processes'}
+			<Alert kind="error">{m.instance_other_processes()}</Alert>
 		{:else if $message?.kind === 'sign-in-again' && !recent}
 			<Alert kind="error" data-testid="settings-sign-in-again">{m.instance_reauth_needed()}</Alert>
 		{/if}

@@ -29,6 +29,7 @@ import { checkStripeConfig, checkStripeKeys } from '#lib/server/billing/stripe-s
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
+import { holdProcessLock, releaseProcessLock } from '#lib/server/instance/processes.ts';
 import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
 import {
 	isSuspended,
@@ -64,6 +65,7 @@ export const init: ServerInit = async () => {
 	checkStripeKeys();
 	await runMigrations();
 	logger.info('database migrations applied');
+	await holdProcessLock();
 	const renamed = await normalizeStoredMountNames();
 	if (renamed) logger.info({ renamed }, 'mount names brought to the safe form');
 	const returned = await returnUnchangedCopiesOnce();
@@ -87,7 +89,9 @@ export const init: ServerInit = async () => {
 	shutDownOnSignal(
 		{
 			stopScheduler: stopEmailScheduler,
-			closeDatabase,
+			closeDatabase: async () => {
+				await Promise.all([closeDatabase(), releaseProcessLock()]);
+			},
 			closeSentry: sentry?.closeSentry,
 			closePostHog: postHogEnabled ? closePostHog : undefined
 		},
@@ -131,9 +135,6 @@ const handleParaglide: Handle = ({ event, resolve }) =>
 		);
 	});
 
-/** Last language stored per person in this process, so the database is written only on a change. */
-const emailLocales = new Map<string, string>();
-
 const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	const session = await auth.api.getSession({ headers: event.request.headers });
 
@@ -143,9 +144,8 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	}
 
 	const chosen = event.cookies.get(cookieName);
-	if (session && chosen && emailLocales.get(session.user.id) !== chosen) {
+	if (session && chosen) {
 		// Emails follow the language the person picked in the footer's switch.
-		emailLocales.set(session.user.id, chosen);
 		await setEmailLocale(session.user.id, chosen);
 	}
 

@@ -114,6 +114,7 @@ export type SettingsMessage =
 	| { kind: 'restart-by-hand' }
 	| { kind: 'address-unverified' }
 	| { kind: 'not-savable' }
+	| { kind: 'other-processes' }
 	| { kind: 'sign-in-again' }
 	| { kind: 'test-sent'; to: string }
 	| { kind: 'test-failed'; reason: string }

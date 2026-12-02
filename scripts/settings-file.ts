@@ -107,7 +107,8 @@ export function serverEnvironment(
 		...processEnv,
 		SETTINGS_FILE: file,
 		SETTINGS_FROM_ENV: pinned.join(','),
-		SETTINGS_RESTART: 'on'
+		SETTINGS_RESTART: 'on',
+		AUTH_SECRET_FROM_FILE: processEnv.BETTER_AUTH_SECRET ? '' : 'on'
 	};
 	return { env, saved, secretGenerated };
 }

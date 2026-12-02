@@ -2341,3 +2341,18 @@ Migration `0028` (a nullable `jsonb` column with no default and no index) was re
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.5.0` on this commit makes CI publish the image `1.5.0`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
 
 Pages: none.
+
+## [2026-12-02] decision | The app runs more than one process
+
+Points 1 to 5 of [#101](https://github.com/Boathouse-Group/caderno/issues/101), checked in the code first ([decision 0152](decisions/0152-the-app-runs-more-than-one-process.md)):
+
+- Migrations take turns under the advisory lock 7100404, so two processes that start together apply each migration once.
+- `setEmailLocale` reads the stored language and writes only on a change; the per-process cache in `hooks.server.ts` is gone.
+- The background parse after the tick runs under its own lock, in one process at a time.
+- More than one app process needs the auth secret and every setting in the environment, with no settings volume. A process lock refuses a settings-file secret beside a process with another secret, and a settings save while another process runs.
+- Point 5 needed no change: a pinned `ORIGIN` needs no address proof, and a save beside another process is refused first.
+- The hosted service runs two replicas with anti-affinity, a PodDisruptionBudget and a rolling update, from manifests outside this repository. Its two nodes share one physical host, so the replicas cover deploys and the loss of a node, and not a failure of that host.
+
+New tests: the concurrent case in `migrations.spec.ts`, `send.spec.ts`, the concurrent pass in `service.spec.ts`, the lock assertion in `engine.spec.ts`, `processes.spec.ts`, and `AUTH_SECRET_FROM_FILE` in `settings-file.spec.ts`.
+
+Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).

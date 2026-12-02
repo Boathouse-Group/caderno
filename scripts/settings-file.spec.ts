@@ -44,12 +44,14 @@ describe('serverEnvironment', () => {
 		expect(env).toMatchObject({
 			SETTINGS_FILE: '/data/s.json',
 			SETTINGS_FROM_ENV: '',
-			SETTINGS_RESTART: 'on'
+			SETTINGS_RESTART: 'on',
+			AUTH_SECRET_FROM_FILE: 'on'
 		});
 
 		const again = serverEnvironment({}, saved, '/data/s.json');
 		expect(again.secretGenerated).toBe(false);
 		expect(again.env.BETTER_AUTH_SECRET).toBe(saved.BETTER_AUTH_SECRET);
+		expect(again.env.AUTH_SECRET_FROM_FILE).toBe('on');
 	});
 
 	it('lets the environment win over saved values and names the pinned settings', () => {
@@ -90,6 +92,7 @@ describe('serverEnvironment', () => {
 		expect(again.env.BETTER_AUTH_SECRET).toBe('a'.repeat(64));
 		expect(again.env.ORIGIN).toBe('https://saved.example.com');
 		expect(again.env.SETTINGS_FROM_ENV).toBe('');
+		expect(again.env.AUTH_SECRET_FROM_FILE).toBe('on');
 	});
 
 	it('keeps a secret passed from the host, as an upgraded Compose install does', () => {
@@ -101,6 +104,7 @@ describe('serverEnvironment', () => {
 		expect(secretGenerated).toBe(false);
 		expect(env.BETTER_AUTH_SECRET).toBe('host-secret-'.repeat(4));
 		expect(env.SETTINGS_FROM_ENV).toBe('ORIGIN');
+		expect(env.AUTH_SECRET_FROM_FILE).toBe('');
 	});
 });
 

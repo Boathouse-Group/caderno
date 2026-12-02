@@ -21,7 +21,8 @@ import {
 	REPARSE_MAX_BACKOFF_MS,
 	reparseBackoffMs,
 	reparsePendingNotes,
-	resetFill
+	resetFill,
+	withReparseLock
 } from './reparse';
 import { NoteError, siteScope, type Scope } from './scope';
 import * as notes from './service';
@@ -1218,6 +1219,28 @@ describe('pending metadata (decision 0138)', () => {
 			.where(and(eq(note.ownerId, userId), eq(note.path, 'Race.md')));
 		await Promise.all([countCutParse(row), countCutParse(row)]);
 		expect(await stored('Race.md')).toMatchObject({ pending: true, attempts: 2 });
+	});
+
+	it('parses a pending note once and counts one try when two processes run the job at the same time', async () => {
+		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		await notes.writeNote(site, 'Twice.md', '#t');
+		await markPending('Twice.md');
+		const pool = workerPool();
+		const real = pool.run.bind(pool);
+		let parses = 0;
+		// The parse of this note is cut, after long enough for the other pass to start.
+		vi.spyOn(pool, 'run').mockImplementation(async (...args: Parameters<typeof real>) => {
+			const [job] = args;
+			if (job.kind !== 'analyze' || job.path !== 'Twice.md') return real(...args);
+			parses++;
+			await new Promise((resolve) => setTimeout(resolve, 300));
+			throw new RenderTimeout('too slow');
+		});
+		const pass = () => withReparseLock(() => reparsePendingNotes(new Date()));
+		const results = await Promise.all([pass(), pass()]);
+		expect(results.filter((result) => result === null)).toHaveLength(1);
+		expect(parses).toBe(1);
+		expect(await stored('Twice.md')).toMatchObject({ pending: true, attempts: 1 });
 	});
 
 	it('answers a write after about 2 s when the workers are busy, and parses it after', async () => {

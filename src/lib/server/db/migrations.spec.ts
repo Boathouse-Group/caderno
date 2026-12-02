@@ -9,17 +9,17 @@ import { db, MIGRATION_LOCK_TIMEOUT_MS, runMigrations } from './index';
 
 const TABLE = 'lock_timeout_probe';
 const MIGRATIONS_TABLE = 'lock_timeout_probe_migrations';
+const TOGETHER_TABLE = 'migrations_together_probe';
+const TOGETHER_MIGRATIONS_TABLE = 'migrations_together_probe_migrations';
 
 const holder = postgres(loadEnv('test', process.cwd(), '').DATABASE_URL, {
 	max: 1,
 	onnotice: () => {}
 });
 
-let folder: string;
-const config = () => ({ migrationsFolder: folder, migrationsTable: MIGRATIONS_TABLE });
-
-beforeAll(async () => {
-	folder = await mkdtemp(path.join(os.tmpdir(), 'migrations-'));
+/** A folder of one migration, `0000_probe`, made of `statements`. */
+async function migrationFolder(statements: string[]): Promise<string> {
+	const folder = await mkdtemp(path.join(os.tmpdir(), 'migrations-'));
 	await mkdir(path.join(folder, 'meta'));
 	const entry = { idx: 0, version: '7', when: Date.now(), tag: '0000_probe', breakpoints: true };
 	await writeFile(
@@ -28,17 +28,44 @@ beforeAll(async () => {
 	);
 	await writeFile(
 		path.join(folder, '0000_probe.sql'),
-		`ALTER TABLE "${TABLE}" ADD COLUMN "added" boolean DEFAULT false NOT NULL;`
+		statements.join('\n--> statement-breakpoint\n')
 	);
-	await db.execute(sql.raw(`drop table if exists "${TABLE}"; create table "${TABLE}" (id int)`));
-	await db.execute(sql.raw(`drop table if exists drizzle."${MIGRATIONS_TABLE}"`));
+	return folder;
+}
+
+let folder: string;
+let togetherFolder: string;
+const config = () => ({ migrationsFolder: folder, migrationsTable: MIGRATIONS_TABLE });
+
+beforeAll(async () => {
+	folder = await migrationFolder([
+		`ALTER TABLE "${TABLE}" ADD COLUMN "added" boolean DEFAULT false NOT NULL;`
+	]);
+	// Longer than the lock timeout, with the table locked: a second run that does not wait for
+	// the first one would give up on that lock or add the column a second time.
+	togetherFolder = await migrationFolder([
+		`ALTER TABLE "${TOGETHER_TABLE}" ADD COLUMN "added" boolean DEFAULT false NOT NULL;`,
+		`SELECT pg_sleep(${(MIGRATION_LOCK_TIMEOUT_MS + 1_000) / 1_000});`,
+		`INSERT INTO "${TOGETHER_TABLE}" (id) VALUES (1);`
+	]);
+	for (const table of [TABLE, TOGETHER_TABLE]) {
+		await db.execute(sql.raw(`drop table if exists "${table}"; create table "${table}" (id int)`));
+	}
+	for (const table of [MIGRATIONS_TABLE, TOGETHER_MIGRATIONS_TABLE]) {
+		await db.execute(sql.raw(`drop table if exists drizzle."${table}"`));
+	}
 });
 
 afterAll(async () => {
-	await db.execute(sql.raw(`drop table if exists "${TABLE}"`));
-	await db.execute(sql.raw(`drop table if exists drizzle."${MIGRATIONS_TABLE}"`));
+	for (const table of [TABLE, TOGETHER_TABLE]) {
+		await db.execute(sql.raw(`drop table if exists "${table}"`));
+	}
+	for (const table of [MIGRATIONS_TABLE, TOGETHER_MIGRATIONS_TABLE]) {
+		await db.execute(sql.raw(`drop table if exists drizzle."${table}"`));
+	}
 	await holder.end();
 	await rm(folder, { recursive: true, force: true });
+	await rm(togetherFolder, { recursive: true, force: true });
 });
 
 /** Holds a lock on the probe table, as a long transaction of a running server would. */
@@ -94,6 +121,22 @@ describe('runMigrations', () => {
 		await runMigrations(config());
 		expect(await columnAdded()).toBe(true);
 	}, 20_000);
+
+	it('applies each migration once when two processes start together, the second waiting past the lock timeout', async () => {
+		const together = {
+			migrationsFolder: togetherFolder,
+			migrationsTable: TOGETHER_MIGRATIONS_TABLE
+		};
+		const results = await Promise.allSettled([runMigrations(together), runMigrations(together)]);
+
+		expect(results.map((r) => r.status)).toEqual(['fulfilled', 'fulfilled']);
+		const rows = await db.execute(sql.raw(`select id from "${TOGETHER_TABLE}"`));
+		expect(rows).toHaveLength(1);
+		const applied = await db.execute(
+			sql.raw(`select 1 from drizzle."${TOGETHER_MIGRATIONS_TABLE}"`)
+		);
+		expect(applied).toHaveLength(1);
+	}, 30_000);
 
 	it('leaves the app pool without a lock timeout', async () => {
 		const [row] = await db.execute<{ lock_timeout: string }>(sql`show lock_timeout`);

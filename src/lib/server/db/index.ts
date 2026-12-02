@@ -42,6 +42,30 @@ export async function withAdvisoryLock<T>(
 	}
 }
 
+/**
+ * Runs `fn` as `withAdvisoryLock` does when no other session holds the lock, and answers null
+ * at once when one does.
+ */
+export async function withAdvisoryLockIfFree<T>(
+	first: number,
+	second: number,
+	fn: () => Promise<T>
+): Promise<T | null> {
+	const conn = await lockClient.reserve();
+	try {
+		const [lock] = await conn<{ ok: boolean }[]>`
+			select pg_try_advisory_lock(${first}::int, ${second}::int) as ok`;
+		if (!lock?.ok) return null;
+		try {
+			return await fn();
+		} finally {
+			await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
+		}
+	} finally {
+		conn.release();
+	}
+}
+
 /** Closes the pools, letting running queries finish for up to two seconds. */
 export async function closeDatabase(): Promise<void> {
 	await Promise.all([client.end({ timeout: 2 }), lockClient.end({ timeout: 2 })]);
@@ -61,6 +85,9 @@ function logMigrationNotice(notice: { message?: string }): void {
 	if (notice.message?.startsWith(MIGRATION_NOTICE_PREFIX)) logger.info(notice.message);
 }
 
+/** The session advisory lock that lets one process at a time run the migrations. */
+export const MIGRATIONS_LOCK_ID = 7_100_404;
+
 /** SQLSTATE `lock_not_available`, which a statement fails with when its lock times out. */
 const LOCK_NOT_AVAILABLE = '55P03';
 
@@ -79,6 +106,10 @@ function hasCode(error: unknown, code: string): boolean {
  * pending migrations share one transaction, so a failure applies none. The app's pool has no
  * lock timeout. A notice that starts with `MIGRATION_NOTICE_PREFIX` goes to the log; the others
  * are dropped.
+ *
+ * Processes that start together take turns under `MIGRATIONS_LOCK_ID`: the next one waits,
+ * without the lock timeout, until the one before has ended, then reads what is still pending.
+ * The lock ends with the connection.
  */
 export async function runMigrations(
 	config: MigrationConfig = { migrationsFolder: 'drizzle' }
@@ -89,6 +120,9 @@ export async function runMigrations(
 		connection: { lock_timeout: MIGRATION_LOCK_TIMEOUT_MS }
 	});
 	try {
+		await migrations`select set_config('lock_timeout', '0', false)`;
+		await migrations`select pg_advisory_lock(${MIGRATIONS_LOCK_ID}::bigint)`;
+		await migrations`select set_config('lock_timeout', ${`${MIGRATION_LOCK_TIMEOUT_MS}ms`}, false)`;
 		await migrate(drizzle(migrations), config);
 	} catch (error) {
 		if (!hasCode(error, LOCK_NOT_AVAILABLE)) throw error;

@@ -1499,6 +1499,7 @@
 	"instance_restart_slow": "This is taking longer than usual. If the page does not go on, check the app's log and reload.",
 	"instance_restart_by_hand": "Settings saved. Restart the app to apply them.",
 	"instance_not_savable": "This server cannot save settings (SETTINGS_FILE is not set). Set them in its environment instead.",
+	"instance_other_processes": "Another process of the app serves this install, and a save here would change this process only. With more than one process, set these settings in the environment of each one.",
 	"instance_admin_title": "This notebook",
 	"instance_admin_intro": "Only you, as the admin, see these settings. Saving a change restarts the app for a few seconds.",
 	"instance_admin_submit": "Save the settings",

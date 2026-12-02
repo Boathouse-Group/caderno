@@ -2,6 +2,7 @@ import { fail } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { addressAccepted } from './browser-origin.ts';
+import { otherProcessRuns } from './processes.ts';
 import { logger } from '#lib/server/logger.ts';
 import {
 	instanceSettingsSchema,
@@ -97,6 +98,15 @@ export async function saveSettingsAction(
 	if (!settingsCapabilities.canSave) {
 		const notSavable: SettingsMessage = { kind: 'not-savable' };
 		return { saved: false, response: message(form, notSavable, { status: 409 }) } as const;
+	}
+	// The file and the restart belong to this process only, so another process would keep the
+	// old settings.
+	if (await otherProcessRuns()) {
+		form.data.smtpPass = '';
+		form.data.oidcClientSecret = '';
+		form.data.originProof = '';
+		const others: SettingsMessage = { kind: 'other-processes' };
+		return { saved: false, response: message(form, others, { status: 409 }) } as const;
 	}
 	if (form.data.mail === 'smtp' && !pinnedSettings.includes('SMTP_PASS')) {
 		// The saved password is not sent to a different server, port or user.

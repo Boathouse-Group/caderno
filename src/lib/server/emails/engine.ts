@@ -8,7 +8,8 @@ import { countNotes, getPlan } from '#lib/server/plans/plans.ts';
 import {
 	fillStoredValues,
 	REPARSE_BUDGET_MS,
-	reparsePendingNotes
+	reparsePendingNotes,
+	withReparseLock
 } from '#lib/server/notes/reparse.ts';
 import { pruneExpired } from '#lib/server/retention.ts';
 import { closeEndedTrials } from '#lib/server/teams/trial.ts';
@@ -93,18 +94,22 @@ let reparsing: Promise<void> | null = null;
  * The notes whose metadata is pending (decision 0138), then the plain text and page metadata of
  * older notes (decisions 0146 and 0148) with the time left, after a tick of the whole instance
  * and outside its transaction: the parses take up to `REPARSE_BUDGET_MS` and more, and no
- * connection stays open in a transaction meanwhile. One pass at a time in a process.
+ * connection stays open in a transaction meanwhile. One pass at a time in a process, and under
+ * `withReparseLock` one in all processes: a process whose tick comes while another process's
+ * pass runs skips its own.
  */
 function reparseAfterTick(now: Date): Promise<void> {
 	reparsing ??= step('note metadata', async () => {
-		const started = performance.now();
-		const r = await reparsePendingNotes(now);
-		if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
-		const f = await fillStoredValues({
-			now,
-			budgetMs: REPARSE_BUDGET_MS - (performance.now() - started)
+		await withReparseLock(async () => {
+			const started = performance.now();
+			const r = await reparsePendingNotes(now);
+			if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
+			const f = await fillStoredValues({
+				now,
+				budgetMs: REPARSE_BUDGET_MS - (performance.now() - started)
+			});
+			if (f.filled > 0 || f.cut > 0) logger.debug(f, 'note plain texts and page metadata filled');
 		});
-		if (f.filled > 0 || f.cut > 0) logger.debug(f, 'note plain texts and page metadata filled');
 		return 0;
 	})
 		.then(() => undefined)
