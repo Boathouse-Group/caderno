@@ -33,8 +33,8 @@ import { appPaths } from '#lib/paths.ts';
 import { attachPendingShares } from '#lib/server/sharing/sharing.ts';
 import { markFirstSignIn, markWelcomeDue } from '#lib/server/onboarding/milestones.ts';
 import { createDemoFolder } from '#lib/server/onboarding/demo.ts';
-import { emailPreferences } from '#lib/server/emails/engine.ts';
-import { getLocale } from '#lib/paraglide/runtime.js';
+import { emailPreferences, setEmailLocale } from '#lib/server/emails/engine.ts';
+import { cookieName, getLocale, toLocale } from '#lib/paraglide/runtime.js';
 import { logBetterAuth, logger } from '#lib/server/logger.ts';
 import { captureSignInLink } from '#lib/server/instance/sign-in-link.ts';
 import { accountRefusal, maySendSignInLink } from '#lib/server/instance/signups.ts';
@@ -62,6 +62,18 @@ async function addDemoFolder(userId: string, locale: string): Promise<void> {
 	await createDemoFolder(userId, locale).catch((err: unknown) =>
 		logger.error({ err }, 'Demo folder not created')
 	);
+}
+
+/**
+ * The language in the request's language cookie. Every sign-in comes from a request (a form
+ * action of the sign-in page or the wizard, or Better Auth's handler); none outside one.
+ */
+function chosenLanguage(): string | undefined {
+	try {
+		return toLocale(getRequestEvent().cookies.get(cookieName));
+	} catch {
+		return undefined;
+	}
 }
 
 /** Error codes of the hook's refusals in `hooks.before`. */
@@ -234,6 +246,13 @@ export const auth = betterAuth({
 					await ensureConfiguredAdmin(session.userId).catch((err: unknown) =>
 						logger.error({ err }, 'admin from the configuration not added')
 					);
+					// Emails follow the language chosen in the switch before this sign-in.
+					const chosen = chosenLanguage();
+					if (chosen) {
+						await setEmailLocale(session.userId, chosen).catch((err: unknown) =>
+							logger.warn({ err }, 'email language not stored at sign-in')
+						);
+					}
 				}
 			}
 		}

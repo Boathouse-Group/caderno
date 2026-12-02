@@ -15,10 +15,11 @@ export const db = drizzle(client, { schema });
  * A small pool of its own for advisory locks held across slow work, such as calls to Stripe.
  * The work inside queries through `db`, so a held lock never takes a connection that the work
  * needs, and many locks at once cannot exhaust the app's pool. Nothing connects until the
- * first lock.
+ * first lock. Four connections serve Stripe's waits (`withAdvisoryLock`), and one more lets the
+ * background pass (`withAdvisoryLockIfFree`) run beside them.
  */
 const lockClient = postgres(DATABASE_URL, {
-	max: 4,
+	max: 5,
 	onnotice: () => {},
 	connection: KEEPALIVE_PARAMETERS
 });
@@ -37,6 +38,31 @@ export async function withAdvisoryLock<T>(
 	const conn = await lockClient.reserve();
 	try {
 		await conn`select pg_advisory_lock(${first}::int, ${second}::int)`;
+		try {
+			return await fn();
+		} finally {
+			await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
+		}
+	} finally {
+		conn.release();
+	}
+}
+
+/**
+ * Runs `fn` while this process holds the session advisory lock (`first`, `second`), as
+ * `withAdvisoryLock` does, and answers null at once, without running it, when another session
+ * holds the lock. The connection stays reserved while `fn` runs.
+ */
+export async function withAdvisoryLockIfFree<T>(
+	first: number,
+	second: number,
+	fn: () => Promise<T>
+): Promise<T | null> {
+	const conn = await lockClient.reserve();
+	try {
+		const [row] = await conn<{ ok: boolean }[]>`
+			select pg_try_advisory_lock(${first}::int, ${second}::int) as ok`;
+		if (!row.ok) return null;
 		try {
 			return await fn();
 		} finally {

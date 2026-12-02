@@ -15,11 +15,7 @@ import {
 } from '#lib/server/oauth-clients/registration.ts';
 import { closeDatabase, runMigrations } from '#lib/server/db/index.ts';
 import { logger } from '#lib/server/logger.ts';
-import {
-	setEmailLocale,
-	startEmailScheduler,
-	stopEmailScheduler
-} from '#lib/server/emails/engine.ts';
+import { startEmailScheduler, stopEmailScheduler } from '#lib/server/emails/engine.ts';
 import { shutDownOnSignal } from '#lib/server/shutdown.ts';
 import { closePostHog, postHogEnabled } from '#lib/server/posthog.ts';
 import { PUBLIC_SENTRY_DSN } from '$app/env/public';
@@ -29,7 +25,7 @@ import { checkStripeConfig, checkStripeKeys } from '#lib/server/billing/stripe-s
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
-import { holdProcessLock, releaseProcessLock } from '#lib/server/instance/processes.ts';
+import { forgetProcess, registerProcess } from '#lib/server/instance/processes.ts';
 import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
 import {
 	isSuspended,
@@ -48,7 +44,7 @@ import {
 	trustedProxyList
 } from '#lib/server/rate-limit/client-ip.ts';
 import { EMAIL_SCHEDULER, OPENAI_APPS_CHALLENGE, ORIGIN, TRUSTED_PROXIES } from '$app/env/private';
-import { cookieName, getTextDirection } from '#lib/paraglide/runtime.js';
+import { getTextDirection } from '#lib/paraglide/runtime.js';
 import { paraglideMiddleware } from '#lib/paraglide/server.js';
 import { languageTag, withOurLocales } from '#lib/locale.ts';
 import { isIconPath } from '#lib/icons.ts';
@@ -63,10 +59,10 @@ export const init: ServerInit = async () => {
 	if (building) return;
 	// Half a Stripe configuration stops the start before anything is applied.
 	checkStripeKeys();
-	// First, so a process that is refused for another auth secret migrates nothing.
-	await holdProcessLock();
 	await runMigrations();
 	logger.info('database migrations applied');
+	// After the migrations, which make its table; a process refused here has migrated already.
+	await registerProcess();
 	const renamed = await normalizeStoredMountNames();
 	if (renamed) logger.info({ renamed }, 'mount names brought to the safe form');
 	const returned = await returnUnchangedCopiesOnce();
@@ -90,8 +86,13 @@ export const init: ServerInit = async () => {
 	shutDownOnSignal(
 		{
 			stopScheduler: stopEmailScheduler,
+			// The row goes first: it needs the pool.
 			closeDatabase: async () => {
-				await Promise.all([closeDatabase(), releaseProcessLock()]);
+				try {
+					await forgetProcess();
+				} finally {
+					await closeDatabase();
+				}
 			},
 			closeSentry: sentry?.closeSentry,
 			closePostHog: postHogEnabled ? closePostHog : undefined
@@ -142,12 +143,6 @@ const handleBetterAuth: Handle = async ({ event, resolve }) => {
 	if (session) {
 		event.locals.session = session.session;
 		event.locals.user = session.user;
-	}
-
-	const chosen = event.cookies.get(cookieName);
-	if (session && chosen) {
-		// Emails follow the language the person picked in the footer's switch.
-		await setEmailLocale(session.user.id, chosen);
 	}
 
 	// A suspended account sees only the notice and the export; every write is refused here,

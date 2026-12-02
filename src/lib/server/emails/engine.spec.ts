@@ -1,7 +1,6 @@
 import { eq, sql } from 'drizzle-orm';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { sentMails } from '../../../../tests/setup/mail';
-import { holdProcessLock, releaseProcessLock } from '#lib/server/instance/processes.ts';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { emailIssue, emailLog, userMilestone, userPlan } from '#lib/server/db/schema.ts';
@@ -312,9 +311,6 @@ describe('waiting for the tick lock', () => {
 });
 
 describe('the note metadata step', () => {
-	// The job's lock sits on the connection of the process lock.
-	beforeAll(() => holdProcessLock({ secret: 'e'.repeat(64), secretFromFile: false }));
-	afterAll(releaseProcessLock);
 	afterEach(() => {
 		reparse.hold = null;
 		reparse.started = () => {};

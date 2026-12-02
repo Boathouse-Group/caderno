@@ -1,18 +1,19 @@
+import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
-import postgres from 'postgres';
-import { loadEnv } from 'vite';
+import { eq, sql } from 'drizzle-orm';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
+import { db } from '#lib/server/db/index.ts';
+import { appProcess } from '#lib/server/db/schema.ts';
+import { logger } from '#lib/server/logger.ts';
 import {
 	AnotherAuthSecret,
-	holdProcessLock,
+	forgetProcess,
 	otherProcessRuns,
-	PROCESS_LOCK_ID,
-	releaseProcessLock,
-	secretNumber,
-	withProcessLockIfFree
+	registerProcess,
+	secretFingerprint
 } from './processes.ts';
 import { saveSettingsAction } from './settings-form.ts';
-import { runningSettings } from './settings.ts';
+import { restartSoon, runningSettings, settingsCapabilities } from './settings.ts';
 
 const files = vi.hoisted(() => ({
 	settings: `${process.env.TMPDIR ?? '/tmp'}/processes-spec-${process.pid}-settings.json`
@@ -24,58 +25,29 @@ vi.mock('$app/env/private', async (importOriginal) => ({
 	SETTINGS_FILE: files.settings
 }));
 
-const url = loadEnv('test', process.cwd(), '').DATABASE_URL;
-const others: postgres.Sql[] = [];
-
-/** Another app process on the same database, running with `secret`. */
-async function otherProcess(secret: string): Promise<void> {
-	const sql = postgres(url, { max: 1, onnotice: () => {} });
-	others.push(sql);
-	await sql`select pg_advisory_lock_shared(${PROCESS_LOCK_ID}::int, ${secretNumber(secret)}::int)`;
-}
-
-/** The sessions that hold the process lock with this secret. */
-async function holders(secret: string): Promise<number> {
-	const sql = postgres(url, { max: 1, onnotice: () => {} });
-	try {
-		const [row] = await sql<{ n: number }[]>`
-			select count(*)::int as n from pg_locks
-			where locktype = 'advisory' and objsubid = 2 and granted and mode = 'ShareLock'
-				and classid = ${PROCESS_LOCK_ID}::oid and objid = ${secretNumber(secret)}::oid`;
-		return row.n;
-	} finally {
-		await sql.end();
-	}
-}
-
 const secretA = 'a'.repeat(64);
 const secretB = 'b'.repeat(64);
 
-/** Ends the backend that holds the lock for `secret`, as a restart of the database does. */
-async function terminateHolder(secret: string): Promise<void> {
-	const admin = postgres(url, { max: 1, onnotice: () => {} });
-	others.push(admin);
-	await admin`
-		select pg_terminate_backend(pid) from pg_locks
-		where locktype = 'advisory' and objsubid = 2 and classid = ${PROCESS_LOCK_ID}::oid
-			and objid = ${secretNumber(secret)}::oid`;
+/** Another app process's row, running with `secret` and last seen `secondsAgo` before now. */
+async function otherProcess(secret: string, secondsAgo = 0): Promise<string> {
+	const id = randomUUID();
+	await db.insert(appProcess).values({
+		id,
+		secretFingerprint: secretFingerprint(secret),
+		seenAt: sql`now() - make_interval(secs => ${secondsAgo})`
+	});
+	return id;
 }
 
-// The slot that processes.ts keeps its state in.
-const SLOT = Symbol.for('caderno.process-lock');
-const slots = globalThis as unknown as Record<symbol, unknown>;
-const heldState = () => slots[SLOT] as { sql: postgres.Sql; lost: boolean };
-
-/** Runs `run` as a second process: one that holds nothing yet, while the first one keeps its lock. */
-async function asAnotherProcess<T>(run: () => Promise<T>): Promise<T> {
-	const first = slots[SLOT];
-	slots[SLOT] = null;
-	try {
-		return await run();
-	} finally {
-		await releaseProcessLock();
-		slots[SLOT] = first;
-	}
+/** The rows of app processes, by fingerprint. */
+async function rows(): Promise<{ id: string; fingerprint: string; seenAt: Date }[]> {
+	return db
+		.select({
+			id: appProcess.id,
+			fingerprint: appProcess.secretFingerprint,
+			seenAt: appProcess.seenAt
+		})
+		.from(appProcess);
 }
 
 /** The settings form of the instance, saved with the values it shows. */
@@ -87,131 +59,112 @@ function save() {
 }
 
 afterEach(async () => {
-	await releaseProcessLock();
-	await Promise.all(others.splice(0).map((sql) => sql.end()));
+	vi.restoreAllMocks();
+	await forgetProcess();
+	await db.delete(appProcess);
 	rmSync(files.settings, { force: true });
 });
 
 afterAll(() => rmSync(files.settings, { force: true }));
 
-describe('the process lock', () => {
-	it('tells two secrets apart with a positive number', () => {
-		expect(secretNumber(secretA)).not.toBe(secretNumber(secretB));
-		for (const secret of [secretA, secretB]) {
-			expect(secretNumber(secret)).toBeGreaterThan(0);
-			expect(secretNumber(secret)).toBeLessThan(2 ** 31);
-		}
+describe('the app process row', () => {
+	it('tells two secrets apart without storing them', () => {
+		expect(secretFingerprint(secretA)).not.toBe(secretFingerprint(secretB));
+		expect(secretFingerprint(secretA)).toBe(secretFingerprint(secretA));
+		expect(secretFingerprint(secretA)).not.toContain('a'.repeat(8));
 	});
 
 	it('refuses to start with a secret from the settings file beside a process with another secret', async () => {
-		await otherProcess(secretA);
-		await expect(holdProcessLock({ secret: secretB, secretFromFile: true })).rejects.toThrow(
+		const logged = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		const other = await otherProcess(secretA);
+		await expect(registerProcess({ secret: secretB, secretFromFile: true })).rejects.toThrow(
 			AnotherAuthSecret
 		);
-		expect(await holders(secretB)).toBe(0);
+		expect(logged).toHaveBeenCalledOnce();
+		expect((await rows()).map((row) => row.id)).toEqual([other]);
+	});
+
+	it('ignores and deletes the row of a process not seen for a minute', async () => {
+		await otherProcess(secretA, 61);
+		await registerProcess({ secret: secretB, secretFromFile: true });
+		const left = await rows();
+		expect(left).toHaveLength(1);
+		expect(left[0].fingerprint).toBe(secretFingerprint(secretB));
 	});
 
 	it('starts with a secret from the environment beside a process with another secret', async () => {
 		await otherProcess(secretA);
-		await holdProcessLock({ secret: secretB, secretFromFile: false });
-		expect(await holders(secretB)).toBe(1);
+		await registerProcess({ secret: secretB, secretFromFile: false });
+		expect((await rows()).map((row) => row.fingerprint).sort()).toEqual(
+			[secretFingerprint(secretA), secretFingerprint(secretB)].sort()
+		);
 	});
 
 	it('starts with a secret from the settings file beside a process with the same secret', async () => {
 		await otherProcess(secretA);
-		await holdProcessLock({ secret: secretA, secretFromFile: true });
-		expect(await holders(secretA)).toBe(2);
+		await registerProcess({ secret: secretA, secretFromFile: true });
+		expect(await rows()).toHaveLength(2);
 	});
 
-	it('sees another process, and not this one', async () => {
-		await holdProcessLock({ secret: secretA, secretFromFile: true });
+	it('sees another process, and neither this one nor one not seen for a minute', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: true });
 		expect(await otherProcessRuns()).toBe(false);
-		await otherProcess(secretA);
+		await otherProcess(secretA, 61);
+		expect(await otherProcessRuns()).toBe(false);
+		await otherProcess(secretA, 30);
 		expect(await otherProcessRuns()).toBe(true);
 	});
 
-	it('takes its lock again when its connection was terminated', async () => {
-		await holdProcessLock({ secret: secretA, secretFromFile: true });
-		expect(await holders(secretA)).toBe(1);
+	it('marks its row as seen on its timer, and puts it back when it was deleted', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: false, heartbeatMs: 100 });
+		await db.update(appProcess).set({ seenAt: sql`now() - interval '50 seconds'` });
+		const [old] = await rows();
+		await vi.waitFor(async () => expect((await rows())[0].seenAt > old.seenAt).toBe(true));
 
-		// A database restart or a terminated backend ends the connection; postgres.js opens a new one
-		// quietly, which holds nothing.
-		const admin = postgres(url, { max: 1, onnotice: () => {} });
-		others.push(admin);
-		await admin`
-			select pg_terminate_backend(pid) from pg_locks
-			where locktype = 'advisory' and objsubid = 2 and classid = ${PROCESS_LOCK_ID}::oid
-				and objid = ${secretNumber(secretA)}::oid`;
-		await vi.waitFor(async () => expect(await holders(secretA)).toBe(0));
-
-		// The check sees this process again and does not count it as another one.
-		expect(await otherProcessRuns()).toBe(false);
-		expect(await holders(secretA)).toBe(1);
-		await otherProcess(secretA);
-		expect(await otherProcessRuns()).toBe(true);
+		await db.delete(appProcess).where(eq(appProcess.id, old.id));
+		await vi.waitFor(async () => expect((await rows()).map((row) => row.id)).toEqual([old.id]));
 	});
 
-	it('takes its lock again on its own timer, so another process is refused meanwhile', async () => {
-		// Process B, whose timer checks every 100 ms.
-		await holdProcessLock({ secret: secretB, secretFromFile: false, checkEveryMs: 100 });
-		await terminateHolder(secretB);
-		await vi.waitFor(async () => expect(await holders(secretB)).toBe(0));
-		// Nothing asks: the timer alone takes the lock again.
-		await vi.waitFor(async () => expect(await holders(secretB)).toBe(1), { timeout: 5_000 });
-
-		// Process A, started after the break and sharing the database.
-		await asAnotherProcess(async () => {
-			await expect(holdProcessLock({ secret: secretA, secretFromFile: true })).rejects.toThrow(
-				AnotherAuthSecret
-			);
-			await holdProcessLock({ secret: secretA, secretFromFile: false });
-			const outcome = await save();
-			expect(outcome.saved).toBe(false);
-			expect(JSON.stringify(outcome.response)).toContain('other-processes');
-		});
-		expect(existsSync(files.settings)).toBe(false);
+	it('deletes its row when it is forgotten, and its timer puts nothing back', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: false, heartbeatMs: 50 });
+		expect(await rows()).toHaveLength(1);
+		await forgetProcess();
+		expect(await rows()).toHaveLength(0);
+		await new Promise((resolve) => setTimeout(resolve, 200));
+		expect(await rows()).toHaveLength(0);
 	});
 
-	it('ends a statement of the check after the statement timeout and tries again at the next check', async () => {
-		await holdProcessLock({
-			secret: secretA,
-			secretFromFile: false,
-			checkEveryMs: 400,
-			statementTimeoutMs: 200
-		});
-		const current = heldState();
-		await expect(current.sql`select pg_sleep(2)`).rejects.toMatchObject({ code: '57014' });
-
-		// A lost lock that another session holds exclusively cannot be taken again: the check waits
-		// for it, hits the timeout and leaves the lock marked lost, without hanging.
-		await terminateHolder(secretA);
-		await vi.waitFor(async () => expect(await holders(secretA)).toBe(0));
-		const blocker = postgres(url, { max: 1, onnotice: () => {} });
-		others.push(blocker);
-		await blocker`select pg_advisory_lock(${PROCESS_LOCK_ID}::int, ${secretNumber(secretA)}::int)`;
-		await vi.waitFor(() => expect(current.lost).toBe(true), { timeout: 5_000 });
-		expect(await holders(secretA)).toBe(0);
-		expect(await withProcessLockIfFree(7_100_498, 1, () => Promise.resolve('ran'))).toBeNull();
-
-		await blocker`select pg_advisory_unlock(${PROCESS_LOCK_ID}::int, ${secretNumber(secretA)}::int)`;
-		await vi.waitFor(async () => expect(await holders(secretA)).toBe(1), { timeout: 5_000 });
-		expect(current.lost).toBe(false);
-		expect(await withProcessLockIfFree(7_100_498, 1, () => Promise.resolve('ran'))).toBe('ran');
-	});
-
-	it('holds one connection when the module is loaded again', async () => {
-		await holdProcessLock({ secret: secretA, secretFromFile: true });
+	it('registers once when the module is loaded again', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: false });
 		vi.resetModules();
 		const reloaded = await import('./processes.ts');
-		await reloaded.holdProcessLock({ secret: secretA, secretFromFile: true });
-		expect(await holders(secretA)).toBe(1);
+		await reloaded.registerProcess({ secret: secretA, secretFromFile: false });
+		expect(await rows()).toHaveLength(1);
 		expect(await reloaded.otherProcessRuns()).toBe(false);
+	});
+
+	it('deletes its row before it exits to restart with saved settings', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: false });
+		vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+		const exited = vi.fn();
+		vi.spyOn(process, 'exit').mockImplementation(((code: number) => {
+			exited(code);
+		}) as typeof process.exit);
+		const canRestart = settingsCapabilities.canRestart;
+		settingsCapabilities.canRestart = true;
+		try {
+			expect(restartSoon()).toBe(true);
+			await vi.waitFor(() => expect(exited).toHaveBeenCalled(), { timeout: 3_000 });
+		} finally {
+			settingsCapabilities.canRestart = canRestart;
+		}
+		expect(await rows()).toHaveLength(0);
 	});
 });
 
 describe('saving the instance settings', () => {
 	it('is refused while another process serves the same database, and saves nothing', async () => {
-		await holdProcessLock({ secret: secretA, secretFromFile: false });
+		await registerProcess({ secret: secretA, secretFromFile: false });
 		await otherProcess(secretA);
 		const outcome = await save();
 		expect(outcome.saved).toBe(false);
@@ -220,7 +173,7 @@ describe('saving the instance settings', () => {
 	});
 
 	it('saves when this process is the only one', async () => {
-		await holdProcessLock({ secret: secretA, secretFromFile: false });
+		await registerProcess({ secret: secretA, secretFromFile: false });
 		const outcome = await save();
 		expect(outcome.saved).toBe(true);
 		expect(existsSync(files.settings)).toBe(true);

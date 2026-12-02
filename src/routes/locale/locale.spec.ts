@@ -1,21 +1,33 @@
 import { isRedirect } from '@sveltejs/kit';
+import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
+import { createUser } from '../../../tests/helpers/users';
 import { cookieName } from '#lib/paraglide/runtime.js';
+import { db } from '#lib/server/db/index.ts';
+import { emailPreference } from '#lib/server/db/schema.ts';
 import { GET } from './+server';
 
 /** A choice in the switch: the cookies it sets and where it goes back to. */
-function choose(query: Record<string, string>, headers: Record<string, string> = {}) {
+async function choose(
+	query: Record<string, string>,
+	headers: Record<string, string> = {},
+	userId?: string
+) {
 	const url = new URL(`http://localhost/locale?${new URLSearchParams(query)}`);
 	const set: { name: string; value: string; options: Record<string, unknown> }[] = [];
 	const cookies = {
 		set: (name: string, value: string, options: Record<string, unknown>) =>
 			set.push({ name, value, options })
 	};
+	const locals = userId ? { user: { id: userId } } : {};
 	try {
-		// The handler redirects by throwing before it returns.
-		void GET({ request: new Request(url, { headers }), url, cookies } as unknown as Parameters<
-			typeof GET
-		>[0]);
+		// The handler redirects by throwing.
+		await GET({
+			request: new Request(url, { headers }),
+			url,
+			cookies,
+			locals
+		} as unknown as Parameters<typeof GET>[0]);
 	} catch (thrown) {
 		if (!isRedirect(thrown)) throw thrown;
 		return { set, status: thrown.status, location: thrown.location };
@@ -24,8 +36,8 @@ function choose(query: Record<string, string>, headers: Record<string, string> =
 }
 
 describe('choosing a language', () => {
-	it('stores the language and goes back to the same page, with its query', () => {
-		const { set, status, location } = choose(
+	it('stores the language and goes back to the same page, with its query', async () => {
+		const { set, status, location } = await choose(
 			{ locale: 'pt-pt', back: '/precos?from=test' },
 			{ 'sec-fetch-site': 'same-origin' }
 		);
@@ -39,39 +51,59 @@ describe('choosing a language', () => {
 		});
 	});
 
-	it('takes the locale in any case, as Paraglide does', () => {
-		expect(choose({ locale: 'PT-PT', back: '/' }).set[0].value).toBe('pt-pt');
-		expect(choose({ locale: 'en', back: '/' }).set[0].value).toBe('en');
+	it('takes the locale in any case, as Paraglide does', async () => {
+		expect((await choose({ locale: 'PT-PT', back: '/' })).set[0].value).toBe('pt-pt');
+		expect((await choose({ locale: 'en', back: '/' })).set[0].value).toBe('en');
 	});
 
-	it('stores nothing for an unknown or missing language, and still goes back', () => {
+	it('stores the language of the emails of a person who is signed in', async () => {
+		const userId = await createUser();
+		const stored = async () =>
+			(
+				await db
+					.select({ locale: emailPreference.locale })
+					.from(emailPreference)
+					.where(eq(emailPreference.userId, userId))
+			)[0]?.locale;
+		await choose({ locale: 'en', back: '/' }, {}, userId);
+		expect(await stored()).toBe('en');
+		await choose({ locale: 'pt-pt', back: '/' }, {}, userId);
+		expect(await stored()).toBe('pt-pt');
+		// A link from another site changes neither the cookie nor the emails.
+		await choose({ locale: 'en', back: '/' }, { 'sec-fetch-site': 'cross-site' }, userId);
+		expect(await stored()).toBe('pt-pt');
+	});
+
+	it('stores nothing for an unknown or missing language, and still goes back', async () => {
 		const queries: Record<string, string>[] = [
 			{ locale: 'xx', back: '/precos' },
 			{ back: '/precos' }
 		];
 		for (const query of queries) {
-			const { set, location } = choose(query);
+			const { set, location } = await choose(query);
 			expect(set).toEqual([]);
 			expect(location).toBe('/precos');
 		}
 	});
 
-	it('goes back only to a path of this site', () => {
+	it('goes back only to a path of this site', async () => {
 		for (const back of ['https://elsewhere.test/x', '//elsewhere.test/x', '/\\elsewhere.test']) {
-			expect(choose({ locale: 'en', back }).location, back).toBe('/notes');
+			expect((await choose({ locale: 'en', back })).location, back).toBe('/notes');
 		}
-		expect(choose({ locale: 'en' }).location).toBe('/notes');
+		expect((await choose({ locale: 'en' })).location).toBe('/notes');
 	});
 
-	it('stores nothing when another site sends the person here', () => {
+	it('stores nothing when another site sends the person here', async () => {
 		for (const site of ['cross-site', 'same-site']) {
-			const { set, location } = choose({ locale: 'pt-pt', back: '/' }, { 'sec-fetch-site': site });
+			const { set, location } = await choose(
+				{ locale: 'pt-pt', back: '/' },
+				{ 'sec-fetch-site': site }
+			);
 			expect(set, site).toEqual([]);
 			expect(location).toBe('/');
 		}
 		// Typed in the address bar or opened from a bookmark.
-		expect(choose({ locale: 'pt-pt', back: '/' }, { 'sec-fetch-site': 'none' }).set).toHaveLength(
-			1
-		);
+		const typed = await choose({ locale: 'pt-pt', back: '/' }, { 'sec-fetch-site': 'none' });
+		expect(typed.set).toHaveLength(1);
 	});
 });

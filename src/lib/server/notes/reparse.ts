@@ -1,7 +1,6 @@
 import { and, eq, inArray, isNull, lt, or, sql, type SQL } from 'drizzle-orm';
 import { PAGE_META_VERSION, type NoteParse } from '#lib/markdown/page-meta.ts';
-import { db } from '#lib/server/db/index.ts';
-import { withProcessLockIfFree } from '#lib/server/instance/processes.ts';
+import { db, withAdvisoryLockIfFree } from '#lib/server/db/index.ts';
 import { note, noteVersion, operationRun } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import {
@@ -41,12 +40,12 @@ export const REPARSE_LOCK_ID = 7_100_405;
 
 /**
  * Runs one pass of the job while this process holds `REPARSE_LOCK_ID`, and answers null at once
- * when another process runs one, or when this process's lock connection is not available: two
- * passes at a time would parse the same pending note twice, and one cut parse would count two
- * tries. The lock sits on the process lock's connection, and the pass runs on the normal pool.
+ * when another pass runs, in this process or another: two passes at a time would parse the same
+ * pending note twice, and one cut parse would count two tries. The lock sits on a connection of
+ * the lock pool, and the pass runs on the normal pool.
  */
 export function withReparseLock<T>(pass: () => Promise<T>): Promise<T | null> {
-	return withProcessLockIfFree(REPARSE_LOCK_ID, 0, pass);
+	return withAdvisoryLockIfFree(REPARSE_LOCK_ID, 0, pass);
 }
 
 /** How long to wait before the job tries a note again, after `attempts` cut parses. */

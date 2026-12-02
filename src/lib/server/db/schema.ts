@@ -761,4 +761,16 @@ export const renderTimeout = pgTable(
 	(t) => [index('render_timeout_expires_idx').on(t.expiresAt)]
 );
 
+/**
+ * The app processes that run on this database, one row each, kept fresh by the process's
+ * heartbeat (`src/lib/server/instance/processes.ts`). A row not seen for a minute, by the
+ * database's clock, belongs to a process that ended. The fingerprint tells two auth secrets
+ * apart and says nothing of them.
+ */
+export const appProcess = pgTable('app_process', {
+	id: uuid('id').primaryKey(),
+	secretFingerprint: text('secret_fingerprint').notNull(),
+	seenAt: timestamp('seen_at', { withTimezone: true }).notNull()
+});
+
 export * from './auth.schema';

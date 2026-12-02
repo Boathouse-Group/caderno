@@ -20,6 +20,7 @@ import {
 } from '$app/env/private';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { logger } from '#lib/server/logger.ts';
+import { forgetProcess } from './processes.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { parseAllowList, type InstanceSettingsInput } from '#lib/schemas/instance.ts';
 import {
@@ -209,12 +210,17 @@ export function saveSettings(input: InstanceSettingsInput): {
 	return { changed, groups: [...groups] };
 }
 
-/** Exits shortly, after the response is sent, so scripts/start.ts starts the app again. */
+/**
+ * Exits shortly, after the response is sent, so scripts/start.ts starts the app again. The
+ * process's row goes first, so the new process does not count it as another process.
+ */
 export function restartSoon(): boolean {
 	if (!settingsCapabilities.canRestart) return false;
 	setTimeout(() => {
 		logger.info('restarting to apply the saved settings');
-		process.exit(RESTART_EXIT_CODE);
+		void forgetProcess()
+			.catch((err: unknown) => logger.warn({ err }, 'the app process row was not deleted'))
+			.finally(() => process.exit(RESTART_EXIT_CODE));
 	}, 500);
 	return true;
 }

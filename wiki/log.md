@@ -2397,3 +2397,14 @@ Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [a
 - [Decision 0152](decisions/0152-the-app-runs-more-than-one-process.md): the connection count now says what the code does (the process lock, which also carries the reparse lock), and the two replicas of the hosted service are planned, not running: the manifests are prepared and not applied. The same change is made in the [hosted service](operations/hosted-service.md) page and in the entries above.
 
 Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-02] decision | App processes are tracked by a heartbeat row, and the email language is written when it changes
+
+A design review replaced the process lock, whose edge cases two review rounds kept finding, with a simpler design. Decision 0152 is not released yet and is corrected in place.
+
+- Each app process has a row in the new table `app_process` (migration `0029`): a random id, an HKDF fingerprint of the auth secret and `seen_at`, written after the migrations under a transaction advisory lock, kept fresh every 20 s and deleted at shutdown and before the restart after a save of the settings. A row not seen for 60 s is a process that ended. The two refusals stay: a settings-file secret beside a fresh row with another fingerprint, and a save of the settings while another process's row is fresh. A process that crashed blocks them for up to 60 s, and a refused process has already migrated.
+- The dedicated connection of the process lock, its timer and its statement timeout are gone. The background parse tries its lock on a connection reserved from the lock pool (`withAdvisoryLockIfFree`), whose size goes from 4 to 5.
+- The email language is no longer handled per request: `/locale` writes it for a signed-in person, and every sign-in writes the language cookie's value (`session.create.after`). `setEmailLocale` is one upsert.
+- Multi-process Kubernetes manifests need a `startupProbe` longer than the 120 s migration wait, since adapter-node opens its port only after `init`. The rollback table has the next release: 1.5.0 runs on its schema.
+
+Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [i18n](features/i18n.md), [Kubernetes](operations/kubernetes.md), [rollback](operations/rollback.md), [testing](operations/testing.md), [index](index.md).

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { and, eq, ne, sql, type SQL } from 'drizzle-orm';
+import { eq, sql, type SQL } from 'drizzle-orm';
 import { ORIGIN } from '$app/env/private';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { m } from '#lib/paraglide/messages.js';
@@ -55,22 +55,15 @@ export async function setReleasesConsent(userId: string, releases: boolean): Pro
 }
 
 /**
- * Stores the language of a person's emails. It reads the stored one and writes only when they
- * differ, so it can run on every request that carries the language, and it keeps nothing in
- * the process: another process may have changed the row since.
+ * Stores the language of a person's emails, creating their preferences when they have none.
+ * Called when the language changes: a choice in the switch, and a sign-in.
  */
 export async function setEmailLocale(userId: string, locale: string): Promise<void> {
 	const wanted = locale === 'en' ? 'en' : 'pt-pt';
-	const [row] = await db
-		.select({ locale: emailPreference.locale })
-		.from(emailPreference)
-		.where(eq(emailPreference.userId, userId));
-	if (row?.locale === wanted) return;
-	if (!row) await emailPreferences(userId, { locale: wanted });
 	await db
-		.update(emailPreference)
-		.set({ locale: wanted })
-		.where(and(eq(emailPreference.userId, userId), ne(emailPreference.locale, wanted)));
+		.insert(emailPreference)
+		.values({ userId, locale: wanted, unsubscribeToken: randomBytes(24).toString('base64url') })
+		.onConflictDoUpdate({ target: emailPreference.userId, set: { locale: wanted } });
 }
 
 export type EmailList = 'marketing' | 'releases';
