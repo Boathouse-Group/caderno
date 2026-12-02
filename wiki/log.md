@@ -2314,3 +2314,30 @@ Third review of the same step:
 - New tests: cases in `render-job.spec.ts`, `render-in-browser.browser.spec.ts`, `NoteBody.svelte.spec.ts`, `rendered-html.spec.ts`, `loading.spec.ts`, `history.spec.ts` and `history-page.svelte.spec.ts`, and `team-history-page.svelte.spec.ts`.
 
 Pages: [decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md), [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [versions and activity](features/versions-and-activity.md), [self-hosting](features/self-hosting.md), [Kubernetes](operations/kubernetes.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-02] setup | Release 1.5.0
+
+The minor release 1.5.0 moves the render of notes to the reader's browser (#110). A slow note then costs only the tab of the person who opens it, and a page view no longer takes a worker on the server:
+
+- The note page reads the page metadata that the write stored, and a background job fills it for older notes ([decision 0146](decisions/0146-the-note-page-reads-what-the-write-stored.md), migration `0028`).
+- The browser renders a note in a web worker with the same syntax, allowlist, sanitiser and limits as the server. Formulas and code colours load only when a note needs them ([decision 0149](decisions/0149-the-browser-renderer-and-its-build.md)).
+- The note page renders in the browser, with a loading state past about 300 ms ([decision 0150](decisions/0150-the-note-page-renders-in-the-browser.md)).
+- The version histories and the built-in skill pages render in the browser. The server's pool now only parses, and the note page keeps a server parse as a fallback ([decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md)).
+
+Visible changes:
+
+- While a note renders for more than about 300 ms, its body shows the animated logo and "Loading the note…". The title, the tags and the actions stay usable. With reduced motion the logo stands still, and screen readers hear the line once.
+- On a click to another note, the header of the new note shows as soon as its data arrives, and the old note's body never shows under it.
+- Back, Forward and a link to one of the last notes opened in the tab show the note at once. A note that failed to render in the tab shows as plain text at once.
+- A link to a heading scrolls to it at once, without the smooth scroll.
+- Without JavaScript, notes, versions and skills show as plain text.
+- A version in the history shows its own title in a heading above its date.
+- A slow note no longer slows the server: past 15 s of render work in the browser, it shows as plain text under its notice.
+
+Tabs left open across the deploy run the old page code, and can show an empty note body until the reader reloads.
+
+Migration `0028` (a nullable `jsonb` column with no default and no index) was rehearsed on a copy of the development database: 12 to 13 ms in one transaction, `note` locked for about 8 ms, a second run applied nothing, every other value stayed the same, and the queries of 1.4.0 work on the new schema.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.5.0` on this commit makes CI publish the image `1.5.0`. It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
+
+Pages: none.
