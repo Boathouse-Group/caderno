@@ -8,14 +8,13 @@ size to screen readers. The page draws `data-note-size` around the note's conten
 -->
 <script lang="ts">
 	import type { Component } from 'svelte';
-	import type { Attachment } from 'svelte/attachments';
-	import { bindHold } from '@ui-sdk/core';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import AArrowDown from '@lucide/svelte/icons/a-arrow-down';
 	import AArrowUp from '@lucide/svelte/icons/a-arrow-up';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
+	import { holdForTooltip } from '#lib/components/ui/hold-for-tooltip.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import {
 		DEFAULT_NOTE_SIZE,
@@ -62,16 +61,10 @@ size to screen readers. The page draws `data-note-size` around the note's conten
 	/** Tooltips shown by a long press: touch screens have no hover. */
 	let tips = $state<Record<string, boolean>>({});
 
-	function holdForName(step: NoteSizeStep): Attachment<HTMLElement> {
-		return (el) =>
-			bindHold(el, {
-				keys: [],
-				onPress: ({ input }) => input === 'touch' || input === 'pen',
-				onHold: () => {
-					tips[step] = true;
-				}
-			});
-	}
+	const holdForName = (step: NoteSizeStep) =>
+		holdForTooltip(() => {
+			tips[step] = true;
+		});
 
 	function onSubmit(event: SubmitEvent) {
 		// With scripts the text changes in place; the form posts only before or without them.

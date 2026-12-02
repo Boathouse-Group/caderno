@@ -4,9 +4,8 @@
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import type { Attachment } from 'svelte/attachments';
-	import { bindHold } from '@ui-sdk/core';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
+	import { holdForTooltip } from '#lib/components/ui/hold-for-tooltip.ts';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import FileText from '@lucide/svelte/icons/file-text';
@@ -221,16 +220,10 @@
 
 	let tips = $state<Record<Mark, boolean>>({ private: false, protected: false });
 
-	function holdForHint(flag: Mark): Attachment<HTMLElement> {
-		return (el) =>
-			bindHold(el, {
-				keys: [],
-				onPress: ({ input }) => input === 'touch' || input === 'pen',
-				onHold: () => {
-					tips[flag] = true;
-				}
-			});
-	}
+	const holdForHint = (flag: Mark) =>
+		holdForTooltip(() => {
+			tips[flag] = true;
+		});
 
 	// The page stays mounted from one folder to the next, so this runs after every navigation.
 	afterNavigate(({ from, to }) => {

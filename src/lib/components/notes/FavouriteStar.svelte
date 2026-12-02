@@ -5,11 +5,10 @@ to `?/favourite`, so it works without scripts; with them `use:enhance` reloads t
 Its frame is the same in both states: the star is filled navy when on, an outline when off.
 -->
 <script lang="ts">
-	import type { Attachment } from 'svelte/attachments';
-	import { bindHold } from '@ui-sdk/core';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import Star from '@lucide/svelte/icons/star';
 	import { enhance } from '$app/forms';
+	import { holdForTooltip } from '#lib/components/ui/hold-for-tooltip.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { noteName } from '#lib/notes/tree.ts';
 
@@ -27,14 +26,9 @@ Its frame is the same in both states: the star is filled navy when on, an outlin
 	let tip = $state(false);
 
 	// Touch screens have no hover: a long press shows the name without pressing the star.
-	const hold: Attachment<HTMLElement> = (el) =>
-		bindHold(el, {
-			keys: [],
-			onPress: ({ input }) => input === 'touch' || input === 'pen',
-			onHold: () => {
-				tip = true;
-			}
-		});
+	const hold = holdForTooltip(() => {
+		tip = true;
+	});
 </script>
 
 <form method="POST" action="?/favourite" use:enhance class={className}>

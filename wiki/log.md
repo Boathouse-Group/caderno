@@ -2420,3 +2420,12 @@ Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [a
 - The message of a refused save ends with a sentence that says to try again in a minute after a restart (en and pt-pt).
 
 Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md).
+
+## [2026-12-02] fix | A long press on an action does not run it when the browser's click comes late
+
+Issue [#119](https://github.com/Boathouse-Group/caderno/issues/119): the long-press check of `tests/e2e/note-layout.e2e.ts` opened the rename dialog once in CI. Chrome sends a click after a touch shorter than its own long press, in a later task than the `pointerup`. `bindHold` from `@ui-sdk/core` drops that click only until its next `setTimeout(0)`, so on a slow device or runner the click ran the action after the tooltip showed. The trace of the failed run shows the tooltip visible about 820 ms after `touchStart`, a `touchEnd` that took 78 ms, and the dialog open in the next screenshot.
+
+- `holdForTooltip` (`src/lib/components/ui/hold-for-tooltip.ts`) wraps `bindHold` for every tooltip trigger with a long press: the note's actions, the text size buttons, the favourite star of Home and the folder page's toggles. It drops the one click of the pointer that held, whenever it comes; the next press on the trigger forgets it, and a click from the keyboard or another pointer runs.
+- `hold-for-tooltip.spec.ts` runs the real `bindHold` and pins the rule: a click that comes after `bindHold`'s guard is still dropped, a short tap runs, a mouse is left alone.
+
+Pages: [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md).

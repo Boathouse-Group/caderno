@@ -1,7 +1,5 @@
 <script lang="ts">
 	import { onMount, untrack, type Component } from 'svelte';
-	import type { Attachment } from 'svelte/attachments';
-	import { bindHold } from '@ui-sdk/core';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { superForm } from 'sveltekit-superforms';
 	import type { Infer } from 'sveltekit-superforms';
@@ -25,6 +23,7 @@
 		DialogContent,
 		DialogTitle
 	} from '@ui-sdk/svelte/dialog';
+	import { holdForTooltip } from '#lib/components/ui/hold-for-tooltip.ts';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { MAX_NOTE_KB } from '#lib/notes/limits.ts';
 	import { useNoteWatch } from '#lib/notes/note-watch.ts';
@@ -191,16 +190,10 @@
 	/** Tooltips shown by a long press: touch screens have no hover. */
 	let tips = $state<Record<string, boolean>>({});
 
-	function holdForName(id: string): Attachment<HTMLElement> {
-		return (el) =>
-			bindHold(el, {
-				keys: [],
-				onPress: ({ input }) => input === 'touch' || input === 'pen',
-				onHold: () => {
-					tips[id] = true;
-				}
-			});
-	}
+	const holdForName = (id: string) =>
+		holdForTooltip(() => {
+			tips[id] = true;
+		});
 
 	// The size of the note's text while reading; the cookie set the first HTML, so nothing jumps.
 	// It follows the size the server read only when that value changes: a refresh of the

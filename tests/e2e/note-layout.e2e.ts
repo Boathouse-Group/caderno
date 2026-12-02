@@ -209,7 +209,8 @@ test('a blocked image, its link, and the note layout at 390 and 1440 px', async 
 		expect((await page.getByTestId('note-content').boundingBox())!.y).toBeLessThan(844);
 		await page.screenshot({ path: test.info().outputPath('note-390.png'), fullPage: true });
 
-		// A finger has no hover: holding an action shows its name, and does not run it.
+		// A finger has no hover: holding an action shows its name, and does not run it. Chrome still
+		// sends a click after a touch shorter than its own long press, at a time of its choosing.
 		const cdp = await page.context().newCDPSession(page);
 		await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true, maxTouchPoints: 1 });
 		const box = (await page.getByTestId('note-rename').boundingBox())!;
