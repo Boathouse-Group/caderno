@@ -1,26 +1,36 @@
 <script lang="ts">
-	import { tick, type Snippet } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import { MARK, MARK_LINE_VIEWBOX } from '#lib/brand.ts';
 	import { announce, clearAnnouncement } from '#lib/components/ui/live.svelte.ts';
 	import { NOTE_LOADING_DELAY } from '#lib/notes/loading.ts';
+	import { useNoteArrival } from '#lib/notes/arrival.svelte.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	/**
 	 * The region of a note that is on its way: while `loading`, its content is busy for screen
 	 * readers, and past the delay the drawn logo and a line of text show over it. The content stays
 	 * in the layout, invisible and inert, so the page keeps its height and its scroll position while
-	 * the logo stays in view. Screen readers hear the line once: from the live region, or, when the
-	 * focus was in the content, from the loading state that takes the focus (it has the line as its
-	 * name, and the visible line is hidden from them). The live line goes with the loading state.
+	 * the logo stays in view. Screen readers hear the line once for the wait: from the live region,
+	 * or, when the focus was in the content, from the loading state that takes the focus (it has the
+	 * line as its name, and the visible line is hidden from them).
+	 *
+	 * The delay counts from `since` (a `performance.now()` time) when the wait began before this
+	 * component did, so a loading state that passes to a new component shows at once. Inside a
+	 * `NoteArrival` the arrival holds the line, so it is read out once for the wait however many
+	 * loading states it passes through; on its own, this component reads the line out itself, and
+	 * takes it back when it goes.
 	 */
 	interface Props {
 		loading: boolean;
 		delay?: number;
+		/** When the wait began; by default, when `loading` turned on. */
+		since?: number | null;
 		children: Snippet;
 	}
 
-	let { loading, delay = NOTE_LOADING_DELAY, children }: Props = $props();
+	let { loading, delay = NOTE_LOADING_DELAY, since = null, children }: Props = $props();
 
+	const arrival = useNoteArrival();
 	let waited = $state(false);
 	const shown = $derived(loading && waited);
 	let content = $state<HTMLElement>();
@@ -28,22 +38,28 @@
 
 	$effect(() => {
 		if (!loading) return;
-		const timer = setTimeout(() => {
+		const from = untrack(() => since) ?? performance.now();
+		const show = () => {
 			// An inert page drops the focus on the body, so the loading state takes it.
 			const focused = content?.contains(document.activeElement) ?? false;
 			waited = true;
 			if (focused) {
 				void tick().then(() => {
-					if (shown) loader?.focus({ preventScroll: true });
+					if (!shown) return;
+					loader?.focus({ preventScroll: true });
+					arrival?.spoken();
 				});
-			} else {
+			} else if (!arrival) {
 				announce(m.notes_loading());
 			}
-		}, delay);
+		};
+		const left = delay - (performance.now() - from);
+		const timer = left > 0 ? setTimeout(show, left) : undefined;
+		if (!timer) untrack(show);
 		return () => {
 			clearTimeout(timer);
 			waited = false;
-			clearAnnouncement(m.notes_loading());
+			if (!arrival) clearAnnouncement(m.notes_loading());
 		};
 	});
 </script>
@@ -91,10 +107,18 @@
 		position: relative;
 	}
 
+	/* Reduced motion gives every element a transition of 0.01 ms. `opacity` does not inherit, so
+	   only this box can fade, and it has no transition; `visibility` inherits, and every element
+	   under it would stay hidden for one frame after the loading state goes. */
+	.content {
+		transition-property: none;
+	}
+
 	/* The old page keeps its place in the layout, so the document keeps its height and SvelteKit
-	   reads the scroll of the history entry right. */
+	   reads the scroll of the history entry right. `inert` takes it out of the accessibility tree
+	   and off the pointer and the keyboard. */
 	.content[inert] {
-		visibility: hidden;
+		opacity: 0;
 	}
 
 	/* As tall as the page it covers, so the logo can follow the scroll inside it. */

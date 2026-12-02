@@ -3,6 +3,7 @@ import { commands } from 'vitest/browser';
 import { mixedNote } from '../mixed-note.ts';
 import { corpus } from './corpus.ts';
 import {
+	preloadBrowserRenderer,
 	renderInBrowser,
 	stopBrowserRenderer,
 	type BrowserRenderInput
@@ -41,7 +42,8 @@ describe('renderInBrowser', () => {
 		const terminate = vi.spyOn(Worker.prototype, 'terminate');
 		const note = input(mixedNote(200_000));
 		await expect(renderInBrowser(note, { timeLimitMs: 1 })).resolves.toEqual({
-			status: 'timed-out'
+			status: 'timed-out',
+			phase: 'work'
 		});
 		expect(terminate).toHaveBeenCalledTimes(1);
 		await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
@@ -85,7 +87,10 @@ describe('renderInBrowser', () => {
 		vi.spyOn(Worker.prototype, 'postMessage').mockImplementation(function (this: Worker) {
 			queueMicrotask(() => this.dispatchEvent(new MessageEvent('messageerror')));
 		});
-		await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({ status: 'failed' });
+		await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+			status: 'failed',
+			phase: 'load'
+		});
 		expect(terminate).toHaveBeenCalledTimes(1);
 	});
 
@@ -96,7 +101,7 @@ describe('renderInBrowser', () => {
 		});
 		const first = renderInBrowser(input('First.'));
 		const second = renderInBrowser(input('Second.'));
-		await expect(first).resolves.toEqual({ status: 'failed' });
+		await expect(first).resolves.toEqual({ status: 'failed', phase: 'load' });
 		add.mockRestore();
 		await expect(second).resolves.toEqual({ status: 'rendered', html: '<p>Second.</p>' });
 	});
@@ -107,5 +112,100 @@ describe('renderInBrowser', () => {
 		await expect(renderInBrowser(input('Never.'), { signal: controller.signal })).resolves.toEqual({
 			status: 'aborted'
 		});
+	});
+});
+
+describe('preloadBrowserRenderer', () => {
+	/** Counts the workers the page starts and the jobs they get. */
+	function watchWorkers() {
+		const RealWorker = window.Worker;
+		const seen = { started: 0, jobs: 0 };
+		const post = vi.spyOn(RealWorker.prototype, 'postMessage');
+		window.Worker = class extends RealWorker {
+			constructor(...args: ConstructorParameters<typeof Worker>) {
+				super(...args);
+				seen.started++;
+			}
+		};
+		return {
+			seen: {
+				get started() {
+					return seen.started;
+				},
+				get jobs() {
+					return post.mock.calls.length;
+				}
+			},
+			restore: () => (window.Worker = RealWorker)
+		};
+	}
+
+	it('starts the worker with no job, and the first render uses it', async () => {
+		const { seen, restore } = watchWorkers();
+		try {
+			preloadBrowserRenderer();
+			preloadBrowserRenderer();
+			expect(seen).toEqual({ started: 1, jobs: 0 });
+			await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+				status: 'rendered',
+				html: '<p>Fine.</p>'
+			});
+			expect(seen).toEqual({ started: 1, jobs: 1 });
+		} finally {
+			restore();
+		}
+	});
+
+	it('leaves a worker that a render started alone', async () => {
+		const { seen, restore } = watchWorkers();
+		try {
+			const render = renderInBrowser(input('Fine.'));
+			preloadBrowserRenderer();
+			await render;
+			expect(seen.started).toBe(1);
+		} finally {
+			restore();
+		}
+	});
+
+	it('is silent when the worker cannot start, and the first render still works', async () => {
+		const RealWorker = window.Worker;
+		window.Worker = class {
+			constructor() {
+				throw new Error('no workers');
+			}
+		} as unknown as typeof Worker;
+		try {
+			expect(() => preloadBrowserRenderer()).not.toThrow();
+		} finally {
+			window.Worker = RealWorker;
+		}
+		await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+			status: 'rendered',
+			html: '<p>Fine.</p>'
+		});
+	});
+
+	it('drops a worker that fails while no job runs, so the next render starts a new one', async () => {
+		const RealWorker = window.Worker;
+		const workers: Worker[] = [];
+		window.Worker = class extends RealWorker {
+			constructor(...args: ConstructorParameters<typeof Worker>) {
+				super(...args);
+				workers.push(this);
+			}
+		};
+		try {
+			preloadBrowserRenderer();
+			// What the browser fires when the worker's script did not load.
+			workers[0].dispatchEvent(new ErrorEvent('error'));
+			await expect(renderInBrowser(input('Fine.'))).resolves.toEqual({
+				status: 'rendered',
+				html: '<p>Fine.</p>'
+			});
+			expect(workers).toHaveLength(2);
+		} finally {
+			window.Worker = RealWorker;
+		}
 	});
 });

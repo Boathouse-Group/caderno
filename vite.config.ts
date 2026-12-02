@@ -86,6 +86,26 @@ const emitSourceMaps = Boolean(process.env.SENTRY_AUTH_TOKEN);
 /** The directory of the built client files in the URL (SvelteKit's `appDir`). */
 const APP_DIR = '_app';
 
+/**
+ * The browser render worker's chunks keep their module's name (`math-[hash].js` for KaTeX), in
+ * SvelteKit's immutable worker directory, so a test can tell which part a request loads.
+ * SvelteKit sets the worker's file names in a `pre` config hook, which overrides the top-level
+ * `worker` option; this hook runs after it.
+ */
+function workerChunkNames(): Plugin {
+	return {
+		name: 'worker-chunk-names',
+		apply: 'build',
+		config: () => ({
+			worker: {
+				rolldownOptions: {
+					output: { chunkFileNames: `${APP_DIR}/immutable/workers/chunks/[name]-[hash].js` }
+				}
+			}
+		})
+	};
+}
+
 /** Where the client's built files and maps are copied for the upload. */
 const STAGED_MAPS = '.svelte-kit/sentry-source-maps';
 
@@ -138,6 +158,7 @@ export default defineConfig({
 	plugins: [
 		devHttps(),
 		renderWorker(),
+		workerChunkNames(),
 		refractorLanguagesModule(),
 		...(emitSourceMaps ? [uploadClientMaps()] : []),
 		tailwindcss(),

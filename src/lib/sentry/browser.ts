@@ -1,6 +1,7 @@
 import * as Sentry from '@sentry/sveltekit';
 import type { HandleClientError } from '@sveltejs/kit/hooks';
 import { resolve } from '$app/paths';
+import type { RenderProblem } from '#lib/notes/render-problem.ts';
 import { privacyOptions } from './options.ts';
 
 /**
@@ -20,6 +21,23 @@ export function startBrowserSentry(dsn: string, dev: boolean): void {
 		tunnel: resolve('/erros'),
 		sendClientReports: false,
 		integrations: (defaults) => defaults.filter((integration) => !LEFT_OUT.has(integration.name))
+	});
+}
+
+/**
+ * A note the browser could not render (decision 0150): its status, the phase it ended in and a
+ * size bucket, as tags, so the events group by them. The event carries the build's release; it
+ * holds no path and no text of the note.
+ */
+export function captureNoteRender(problem: RenderProblem): void {
+	Sentry.captureMessage(`Note render ${problem.status}`, {
+		level: 'warning',
+		tags: {
+			'note_render.status': problem.status,
+			'note_render.phase': problem.phase,
+			'note_render.size': problem.size
+		},
+		fingerprint: ['note-render', problem.status, problem.phase]
 	});
 }
 

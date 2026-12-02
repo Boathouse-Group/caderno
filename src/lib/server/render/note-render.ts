@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
-import { m } from '#lib/paraglide/messages.js';
 import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
+import { plainNoteHtml } from '#lib/notes/plain-note.ts';
 import '#lib/markdown/extract.ts';
 import '#lib/markdown/plain.ts';
 import '#lib/markdown/render.ts';
@@ -123,24 +123,19 @@ export function noteLogId(path: string): string {
 	return createHash('sha256').update(path).digest('hex').slice(0, 16);
 }
 
-function escapeHtml(text: string): string {
-	return text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-}
-
-/** The note as plain text, its line breaks kept, under a notice that says why. */
-export function plainNoteHtml(content: string, locale?: Locale): string {
-	const notice = m.notes_render_fallback({}, locale ? { locale } : undefined);
-	return (
-		`<p class="note-render-fallback" role="note">${escapeHtml(notice)}</p>` +
-		`<div class="note-plain">${escapeHtml(content)}</div>`
-	);
-}
+export { plainNoteHtml };
 
 /**
  * The reason a page logs for a text that ran out of time for the same person a moment ago
  * (`timeouts.ts`): it shows as plain text without a worker.
  */
 export const TIMED_OUT_BEFORE = 'RenderTimeoutRemembered';
+
+/**
+ * The reason the note page logs for a note whose parse the background job gave up on: it would
+ * not render in the reader's browser in time either, so it shows as plain text at once.
+ */
+export const PARSE_GAVE_UP = 'ParseGaveUp';
 
 /** Logs, once per page, why a note shows as plain text: an error, or `TIMED_OUT_BEFORE`. */
 export function logPlainNote(err: unknown, note: string): void {

@@ -43,6 +43,7 @@ import {
 	parseLimits,
 	storable,
 	textHash,
+	type KeptMeta,
 	type NoteMeta
 } from '#lib/server/render/note-parse.ts';
 import { countCutParse, countsAsTry, parseStored } from './reparse';
@@ -652,6 +653,12 @@ export interface ReadResult {
 	 * metadata, and for a `section` or an `outline`.
 	 */
 	stored: NoteMeta | null;
+	/**
+	 * For a read with `pageMeta`: the front matter, tags and link targets stored with the note
+	 * now, pending or not, and the page metadata of its last parse with it, of the current
+	 * version (null otherwise), possibly of an earlier text. Null for other reads.
+	 */
+	kept: KeptMeta | null;
 	section?: string;
 	/** Each heading with the `section` value that chooses it alone (null when none can). */
 	outline?: OutlineEntry[];
@@ -677,7 +684,8 @@ export async function readNote(
 		isProtected: row.isProtected,
 		metaPending: row.metaPending,
 		metaAttempts: row.metaAttempts,
-		stored: null
+		stored: null,
+		kept: null
 	};
 	if (opts.outline) {
 		const headings = await noteHeadings(scope, row, 'read the whole note instead.');
@@ -688,7 +696,23 @@ export async function readNote(
 		const h = sectionOrThrow(headings, opts.section);
 		return { ...base, section: h.text, content: sliceLines(row.content, h.line, h.endLine) };
 	}
-	return { ...base, content: row.content, stored: pageRow ? storedMeta(pageRow) : null };
+	return {
+		...base,
+		content: row.content,
+		stored: pageRow ? storedMeta(pageRow) : null,
+		kept: pageRow ? keptMeta(pageRow) : null
+	};
+}
+
+/** What a row holds of its metadata now, without a parse (`ReadResult.kept`). */
+function keptMeta(row: NoteRow & { pageMeta: PageMeta | null }): KeptMeta {
+	const { frontmatter, tags, links, pageMeta } = row;
+	return {
+		frontmatter,
+		tags,
+		links,
+		pageMeta: pageMeta?.version === PAGE_META_VERSION ? pageMeta : null
+	};
 }
 
 /**

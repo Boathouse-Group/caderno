@@ -5,8 +5,10 @@ import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { user } from '#lib/server/db/schema.ts';
 import * as engine from '#lib/server/emails/engine.ts';
-import { MAX_EMBED_CHARS } from '#lib/markdown/render.ts';
-import { EMBED_READS_AT_ONCE, noteReaderHtml } from './note-html';
+import { MAX_EMBED_CHARS, renderNote } from '#lib/markdown/render.ts';
+import { contextOptions } from '#lib/markdown/render-data.ts';
+import { stringify } from 'devalue';
+import { EMBED_READS_AT_ONCE, noteRenderInput } from './note-html';
 import { siteScope, type Scope } from './scope';
 import * as service from './service';
 import * as ws from './workspace';
@@ -14,10 +16,17 @@ import * as ws from './workspace';
 let owner: string;
 let friend: string;
 
+/** The note page's render input for this scope, as HTML: the renderer the browser runs. */
+async function readerHtml(scope: Scope, note: { id: string; path: string; content: string }) {
+	const { render } = await noteRenderInput(scope, note, [], { missingLabel: 'No note' });
+	if (!render) throw new Error('no render input');
+	return { html: renderNote(note.content, { ...contextOptions(render.context), ...render.words }) };
+}
+
 /** The note as the reader page renders it for this scope. */
 async function shown(scope: Scope, path: string): Promise<string> {
 	const note = await ws.readNote(scope, path);
-	return (await noteReaderHtml(scope, note, [], { missingLabel: 'No note' })).html;
+	return (await readerHtml(scope, note)).html;
 }
 
 beforeEach(async () => {
@@ -114,7 +123,7 @@ describe('note embeds on the site', () => {
 		vi.spyOn(ws, 'resolveLinks').mockImplementation((...args) =>
 			counted(() => originalResolve(...args))
 		);
-		const { html } = await noteReaderHtml(site, note, [], { missingLabel: 'No note' });
+		const { html } = await readerHtml(site, note);
 
 		expect(html.match(/class="note-embed"/g)).toHaveLength(6);
 		expect(most).toBe(EMBED_READS_AT_ONCE);
@@ -147,7 +156,7 @@ describe('note embeds on the site', () => {
 			}
 			return originalRead(scope, path, opts);
 		});
-		const { html } = await noteReaderHtml(site, note, [], { missingLabel: 'No note' });
+		const { html } = await readerHtml(site, note);
 
 		expect(fifthStartedWhileFirstRan).toBe(true);
 		const order = names.map((n) => html.indexOf(`text ${n}`));
@@ -163,7 +172,7 @@ describe('note embeds on the site', () => {
 		const note = await ws.readNote(scope, '@Projetos/Plano.md');
 
 		const queries = vi.spyOn(db.$client, 'unsafe');
-		const { html } = await noteReaderHtml(scope, note, [], { missingLabel: 'No note' });
+		const { html } = await readerHtml(scope, note);
 
 		expect(html).toContain('Bacalhau');
 		expect(html).not.toContain('secreto');
@@ -173,6 +182,28 @@ describe('note embeds on the site', () => {
 		);
 		const sql = queries.mock.calls.map((call) => String(call[0]));
 		expect(sql.filter((q) => /"is_private" or "folder"\."is_protected"/.test(q))).toHaveLength(1);
+	});
+
+	it('send the browser only the notes the reader can open', async () => {
+		const email = (await db.select({ e: user.email }).from(user).where(eq(user.id, friend)))[0].e;
+		const [folderId] = await service.folderIdsByPath(owner, ['Projetos']);
+		await shareAccepted({ ownerId: owner, folderId, email, access: 'read' });
+		const scope = siteScope(friend);
+		const note = await ws.readNote(scope, '@Projetos/Plano.md');
+
+		const { render } = await noteRenderInput(scope, note, [], { missingLabel: 'No note' });
+		expect(render).not.toBeNull();
+		const { notes } = render!.context;
+		expect([...notes.keys()]).toEqual(['@Projetos/Plano.md', '@Projetos/Menu.md']);
+		// A private note in the share and a note outside it: targets that open nothing.
+		const links = notes.get('@Projetos/Plano.md')!.links;
+		expect(links.get('Projetos/Diário/hoje')).toBeNull();
+		expect(links.get('Pessoal/x')).toBeNull();
+		const sent = stringify(render);
+		expect(sent).not.toContain('secreto');
+		expect(sent).not.toContain('pessoal');
+		expect(sent).not.toContain('Diário/hoje.md');
+		expect(sent).not.toContain('/notes/Pessoal');
 	});
 
 	it('stop embedding past the text budget, and leave that note as a link', async () => {

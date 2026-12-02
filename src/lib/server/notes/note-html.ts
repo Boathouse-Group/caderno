@@ -3,12 +3,7 @@ import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH, type RendererWords } from '#lib/markd
 import { rendererWords } from '#lib/markdown/words.ts';
 import { targetsAt, type TargetParts } from '#lib/markdown/obsidian.ts';
 import type { LinkTarget, NoteContext, ReadNote, RenderWords } from '#lib/markdown/render-data.ts';
-import {
-	logPlainNote,
-	plainNoteHtml,
-	RenderBudget,
-	renderInWorker
-} from '#lib/server/render/note-render.ts';
+import { logPlainNote, RenderBudget } from '#lib/server/render/note-render.ts';
 import { isRenderError } from '#lib/server/render/pool.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
 import type { NoteMeta } from '#lib/server/render/note-parse.ts';
@@ -183,30 +178,37 @@ export async function noteRenderContext(
 }
 
 /**
- * The HTML of a note page for this reader, rendered in the render worker within the page's
- * time limit (decision 0135), and where the note's `targets` go. A note that runs out of time
- * or fails to render shows as plain text; its `targets` are then resolved without it. The
- * folder flags and mounts it reads are those of the moment it starts, after the note's parse.
- * A note whose metadata is `stored` (decision 0146) takes its link and embed targets from it,
- * so the page's only job in the worker is the render, when its embedded notes have stored
- * targets too. Its jobs hold at most one worker for the reader and go behind other notes' jobs
- * while the note has a job running. A note that runs out of time in a job that reads it alone
- * is remembered for the reader (`RenderBudget`, decision 0145); the page checks that memory
- * first.
+ * What the reader's browser renders a note page from (decision 0150): the context of the note
+ * for this reader and the page's words. The browser gets the note's text apart.
  */
-export async function noteReaderHtml(
+export interface NoteRender {
+	context: NoteContext;
+	words: RenderWords;
+}
+
+/**
+ * What the reader's browser needs to render a note page (decision 0150), and where the note's
+ * `targets` go. Only notes this reader can open are in it (decision 0115). A note whose
+ * metadata is `stored` (decision 0146) takes its link and embed targets from it, so the page
+ * runs no job in the worker pool when its embedded notes have stored targets too; for the
+ * notes without them a `targets` job runs, as before. When that job runs out of time or fails,
+ * `render` is null: the page shows the note as plain text, and its `targets` are resolved
+ * without it. Such a job holds at most one worker for the reader, and a time-out in a job that
+ * reads the note alone is remembered for the reader (`RenderBudget`, decision 0145). The folder
+ * flags and mounts it reads are those of the moment it starts.
+ */
+export async function noteRenderInput(
 	scope: Scope,
 	note: { id: string; path: string; content: string; stored?: NoteMeta | null },
 	targets: string[],
 	words: Omit<RenderWords, 'words'>
-): Promise<{ html: string; resolved: Map<string, string | null> }> {
+): Promise<{ render: NoteRender | null; resolved: Map<string, string | null> }> {
 	const reads = new PageReads();
 	const person = personOf(scope);
 	const budget = new RenderBudget(undefined, { person, note: note.id });
-	let context: NoteContext;
-	let resolved: Map<string, string | null>;
+	const pageWords = { ...words, words: rendererWords(getLocale()) };
 	try {
-		({ context, resolved } = await noteRenderContext(
+		const { context, resolved } = await noteRenderContext(
 			scope,
 			note.path,
 			note.content,
@@ -214,24 +216,18 @@ export async function noteReaderHtml(
 			budget,
 			{
 				title: words.title,
-				words: rendererWords(getLocale()),
+				words: pageWords.words,
 				reads,
 				targets: note.stored?.pageMeta.targets
 			}
-		));
+		);
+		return { render: { context, words: pageWords }, resolved };
 	} catch (err) {
 		if (!isRenderError(err)) throw err;
 		logPlainNote(err, note.id);
 		return {
-			html: plainNoteHtml(note.content, getLocale()),
+			render: null,
 			resolved: await resolveLinks(scope, note.path, [...new Set(targets)], reads)
 		};
 	}
-	const html = await renderInWorker(note.content, {
-		...words,
-		context,
-		logId: note.id,
-		budget
-	});
-	return { html, resolved };
 }

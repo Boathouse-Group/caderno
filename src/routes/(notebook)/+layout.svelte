@@ -36,9 +36,10 @@
 		type SidebarState
 	} from '#lib/notes/sidebar.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
-	import NoteLoading from '#lib/components/notes/NoteLoading.svelte';
+	import { preloadRendererWhenIdle } from '#lib/markdown/browser/preload.ts';
+	import { provideNoteArrival } from '#lib/notes/arrival.svelte.ts';
 	import NoteTree from '#lib/components/notes/NoteTree.svelte';
-	import { rendersNote, waitsForNote } from '#lib/notes/loading.ts';
+	import { rendersNote } from '#lib/notes/loading.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
@@ -67,19 +68,24 @@
 		listOpen = false;
 	});
 
-	// On the way to a note, the column shows the loading state until its page is about to be put in
-	// place, before `navigating` ends (see `waitsForNote`). `onNavigate` runs at that point, before
-	// SvelteKit restores the scroll and the focus. On a phone the list closes when a note is the
-	// target, so the loading state is not left off screen.
-	let arrived = $state(false);
+	// The loading state covers a note's body only (`NoteBody`). `arrival` tells it about a
+	// navigation to a note page, so the body on screen gives way to it from the start of the
+	// navigation and the new note's body carries it on with no gap. The scroll SvelteKit could not
+	// reach on a page that does not hold the note's HTML yet happens when that HTML is in place.
+	// On a phone the list closes when a note is the target, so the page is not left behind it.
+	const arrival = provideNoteArrival();
 	beforeNavigate(({ to }) => {
-		arrived = false;
 		if (rendersNote(to?.route.id)) listOpen = false;
 	});
-	onNavigate(() => {
-		arrived = true;
+	onNavigate((navigation) => arrival.navigating(navigation));
+	afterNavigate((navigation) => arrival.arrived(navigation));
+	$effect(() => {
+		const on = rendersNote(navigating.to?.route.id);
+		untrack(() => arrival.navigationOn(on));
 	});
-	const opening = $derived(waitsForNote(navigating.to?.route.id, arrived));
+
+	// Once the notebook has loaded, the browser loads the note renderer's core when it is idle.
+	onMount(() => preloadRendererWhenIdle());
 
 	// What assistants and other people change shows without a reload: see `refresh.ts`.
 	const noteWatch = provideNoteWatch();
@@ -411,12 +417,10 @@
 
 	<!-- Moving inside the view, only this column rises into place (layout.css); the sidebar stays. -->
 	<div bind:this={column} class="min-w-0" data-page-transition-inner>
-		<NoteLoading loading={opening}>
-			<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
-			{#key note ?? skill ?? folder}
-				{@render children()}
-			{/key}
-		</NoteLoading>
+		<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
+		{#key note ?? skill ?? folder}
+			{@render children()}
+		{/key}
 	</div>
 </div>
 

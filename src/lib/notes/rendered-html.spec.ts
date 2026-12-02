@@ -1,0 +1,39 @@
+import { describe, expect, it } from 'vitest';
+import { RenderedHtml, renderKey } from './rendered-html.ts';
+
+const WORDS = { title: 'A', words: {} } as never;
+
+function input(content: string, links: [string, { path: string; href: string } | null][] = []) {
+	return {
+		content,
+		context: { path: 'A.md', notes: new Map([['A.md', { content, links: new Map(links) }]]) },
+		words: WORDS
+	};
+}
+
+describe('renderKey', () => {
+	it('is the same for the same input, and differs when a text or a link answer differs', () => {
+		const base = renderKey(input('Text [[B]]', [['B', { path: 'B.md', href: '/notes/B.md' }]]));
+		expect(renderKey(input('Text [[B]]', [['B', { path: 'B.md', href: '/notes/B.md' }]]))).toBe(
+			base
+		);
+		expect(renderKey(input('Text [[B]]', [['B', null]]))).not.toBe(base);
+		expect(
+			renderKey(input('Other [[B]]', [['B', { path: 'B.md', href: '/notes/B.md' }]]))
+		).not.toBe(base);
+	});
+});
+
+describe('RenderedHtml', () => {
+	it('keeps the newest renders and lets the oldest go', () => {
+		const kept = new RenderedHtml(2);
+		kept.set('a', '<p>a</p>');
+		kept.set('b', '<p>b</p>');
+		// Reading a render makes it the newest.
+		expect(kept.get('a')).toBe('<p>a</p>');
+		kept.set('c', '<p>c</p>');
+		expect(kept.get('b')).toBeNull();
+		expect(kept.get('a')).toBe('<p>a</p>');
+		expect(kept.get('c')).toBe('<p>c</p>');
+	});
+});

@@ -9,8 +9,29 @@ import {
 	live,
 	liveRegionReady
 } from '#lib/components/ui/live.svelte.ts';
+import { NOTE_ARRIVAL, NoteArrival } from '#lib/notes/arrival.svelte.ts';
 import { NOTE_LOADING_DELAY } from '#lib/notes/loading.ts';
 import NoteLoading from './NoteLoading.svelte';
+
+const LINE = 'Loading the note…';
+
+/** Counts how many times the live region took the line, and stops watching when told. */
+function watchLive() {
+	const seen: string[] = [];
+	const stop = $effect.root(() => {
+		$effect(() => {
+			seen.push(live.text);
+		});
+	});
+	flushSync();
+	return { stop, said: () => seen.filter((text) => text === LINE).length };
+}
+
+/** An arrival the way the notebook layout provides it, as a render context. */
+function inArrival() {
+	const arrival = new NoteArrival();
+	return { arrival, context: new Map([[NOTE_ARRIVAL, arrival]]) };
+}
 
 const children = createRawSnippet(() => ({
 	render: () => '<p data-testid="note-body">The note</p>'
@@ -24,6 +45,11 @@ const withButton = createRawSnippet(() => ({
 function wait(ms: number) {
 	vi.advanceTimersByTime(ms);
 	flushSync();
+}
+
+/** The same, in steps of 10 ms, so that each change of the live region is seen. */
+function run(ms: number) {
+	for (let left = ms; left > 0; left -= 10) wait(Math.min(10, left));
 }
 
 const region = () => document.querySelector('[data-testid="note-loading-region"]');
@@ -65,7 +91,7 @@ describe('NoteLoading', () => {
 		expect(loader()?.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
 		expect(loader()?.querySelector('svg')?.getAttribute('viewBox')).toBe(MARK_LINE_VIEWBOX);
 		expect(body()?.closest('[inert]')).not.toBeNull();
-		expect(body() && getComputedStyle(body()!).visibility).toBe('hidden');
+		expect(getComputedStyle(busy()!).opacity).toBe('0');
 	});
 
 	it('keeps the note in the layout, and the loading state in view wherever the page is scrolled', async () => {
@@ -104,6 +130,120 @@ describe('NoteLoading', () => {
 		expect(body()?.closest('[inert]')).toBeNull();
 	});
 
+	it('counts the delay from the start of a wait that began before it', async () => {
+		await render(NoteLoading, { loading: true, since: performance.now() - 250, children });
+		expect(loader()).toBeNull();
+		wait(60);
+		expect(loader()).not.toBeNull();
+	});
+
+	it('shows at once when the wait is older than the delay, and reads the line out', async () => {
+		liveRegionReady();
+		await render(NoteLoading, { loading: true, since: performance.now() - 1_000, children });
+		expect(loader()).not.toBeNull();
+		wait(100);
+		expect(live.text).toBe('Loading the note…');
+	});
+
+	describe('inside a NoteArrival, which holds the line for the wait', () => {
+		it('reads it out once for a first load, and takes it back when the note is in place', async () => {
+			liveRegionReady();
+			const watch = watchLive();
+			try {
+				const { arrival, context } = inArrival();
+				const note = {};
+				arrival.wait(note);
+				await render(NoteLoading, {
+					props: { loading: true, since: arrival.since, children },
+					context
+				});
+				run(NOTE_LOADING_DELAY + 500);
+				expect(loader()).not.toBeNull();
+				expect(live.text).toBe(LINE);
+				expect(watch.said()).toBe(1);
+				arrival.placed(note);
+				flushSync();
+				expect(live.text).toBe('');
+			} finally {
+				watch.stop();
+			}
+		});
+
+		it('reads it out once for a navigation whose focus was in the body, by the focus move alone', async () => {
+			liveRegionReady();
+			const watch = watchLive();
+			try {
+				const { arrival, context } = inArrival();
+				arrival.navigationOn(true);
+				const since = arrival.since;
+				const first = await render(NoteLoading, {
+					props: { loading: true, since, children: withButton },
+					context
+				});
+				document.querySelector<HTMLElement>('[data-testid="note-button"]')!.focus();
+				run(NOTE_LOADING_DELAY + 20);
+				await tick();
+				expect(document.activeElement).toBe(loader());
+				// The new page's body takes the wait over.
+				await first.unmount();
+				flushSync();
+				await render(NoteLoading, { props: { loading: true, since, children }, context });
+				run(NOTE_LOADING_DELAY + 500);
+				expect(loader()).not.toBeNull();
+				expect(watch.said()).toBe(0);
+				arrival.navigationOn(false);
+			} finally {
+				watch.stop();
+			}
+		});
+
+		it('keeps the line of a wait that passes to a new body within 100 ms of it', async () => {
+			liveRegionReady();
+			const watch = watchLive();
+			try {
+				const { arrival, context } = inArrival();
+				arrival.navigationOn(true);
+				const since = arrival.since;
+				const first = await render(NoteLoading, {
+					props: { loading: true, since, children },
+					context
+				});
+				run(NOTE_LOADING_DELAY + 40);
+				expect(loader()).not.toBeNull();
+				await first.unmount();
+				flushSync();
+				await render(NoteLoading, { props: { loading: true, since, children }, context });
+				run(NOTE_LOADING_DELAY + 500);
+				expect(live.text).toBe(LINE);
+				expect(watch.said()).toBe(1);
+				arrival.navigationOn(false);
+				flushSync();
+				expect(live.text).toBe('');
+			} finally {
+				watch.stop();
+			}
+		});
+
+		it('says nothing for a wait that ends before the delay', async () => {
+			liveRegionReady();
+			const watch = watchLive();
+			try {
+				const { arrival, context } = inArrival();
+				arrival.navigationOn(true);
+				await render(NoteLoading, {
+					props: { loading: true, since: arrival.since, children },
+					context
+				});
+				run(NOTE_LOADING_DELAY - 50);
+				arrival.navigationOn(false);
+				run(NOTE_LOADING_DELAY * 2);
+				expect(watch.said()).toBe(0);
+			} finally {
+				watch.stop();
+			}
+		});
+	});
+
 	it('goes away and frees the region once the note is there', async () => {
 		const screen = await render(NoteLoading, { loading: true, children });
 		wait(NOTE_LOADING_DELAY);
@@ -113,7 +253,30 @@ describe('NoteLoading', () => {
 		expect(loader()).toBeNull();
 		expect(busy()?.getAttribute('aria-busy')).toBe('false');
 		expect(body()?.closest('[inert]')).toBeNull();
-		expect(body() && getComputedStyle(body()!).visibility).toBe('visible');
+		expect(getComputedStyle(busy()!).opacity).toBe('1');
+	});
+
+	it('hides the waiting note without a property that its elements inherit, so none of them transitions when it shows', async () => {
+		vi.useRealTimers();
+		try {
+			await setMotion('reduce');
+			const screen = await render(NoteLoading, { loading: true, delay: 0, children });
+			await vi.waitFor(() => expect(loader()).not.toBeNull());
+			expect(body()?.closest('[inert]')).not.toBeNull();
+			expect(getComputedStyle(busy()!).opacity).toBe('0');
+			// An element under the cover has the app's 0.01 ms transition for reduced motion.
+			expect(getComputedStyle(body()!).transitionProperty).toBe('all');
+			expect(getComputedStyle(body()!).visibility).toBe('visible');
+
+			await screen.rerender({ loading: false });
+			flushSync();
+			expect(loader()).toBeNull();
+			expect(getComputedStyle(busy()!).opacity).toBe('1');
+			expect(getComputedStyle(body()!).visibility).toBe('visible');
+			expect(region()?.getAnimations({ subtree: true })).toEqual([]);
+		} finally {
+			await cdp().send('Emulation.setEmulatedMedia', { features: [] });
+		}
 	});
 
 	it('tells screen readers through the live region when it shows', async () => {
@@ -209,6 +372,8 @@ describe('NoteLoading', () => {
 			}
 
 			await setMotion('reduce');
+			// The cover itself has no transition, so it cannot fade for a frame.
+			expect(getComputedStyle(busy()!).transitionProperty).toBe('none');
 			for (const path of paths) {
 				const style = getComputedStyle(path);
 				expect(style.animationName).toBe('none');

@@ -7,24 +7,46 @@ import { note, user } from '#lib/server/db/schema.ts';
 import * as engine from '#lib/server/emails/engine.ts';
 import type { RenderJob } from '#lib/server/render/jobs.ts';
 import { workerPool } from '#lib/server/render/note-render.ts';
-import { reparsePendingNotes } from '#lib/server/notes/reparse.ts';
+import { REPARSE_MAX_ATTEMPTS, reparsePendingNotes } from '#lib/server/notes/reparse.ts';
+import type { NoteRender } from '#lib/server/notes/note-html.ts';
+import { rememberTimeout } from '#lib/server/render/timeouts.ts';
+import { plainNoteHtml } from '#lib/notes/plain-note.ts';
+import { renderNote } from '#lib/markdown/render.ts';
+import { contextOptions } from '#lib/markdown/render-data.ts';
+import { stringify } from 'devalue';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import { load } from './+page.server';
 
 let owner: string;
 
+type PageNote = {
+	content: string;
+	render: NoteRender | null;
+} & Record<string, unknown>;
+
 /** The note page's data, as the signed-in person opens it. */
-async function view(path: string, userId = owner) {
+async function pageData(path: string, userId = owner) {
 	const event = {
 		params: { path },
 		locals: { user: { id: userId } },
 		cookies: { get: () => undefined },
 		depends: () => undefined
 	};
-	const data = (await load(event as never)) as { note: Record<string, unknown> };
-	const { title, description, tags, properties, html, movedLinks } = data.note;
-	return { title, description, tags, properties, html, movedLinks };
+	return (await load(event as never)) as unknown as { note: PageNote };
+}
+
+/** The HTML the browser makes of the page's render input: the same renderer as the worker's. */
+function htmlOf({ content, render }: PageNote): string {
+	if (!render) return plainNoteHtml(content);
+	return renderNote(content, { ...contextOptions(render.context), ...render.words });
+}
+
+/** The page as the reader sees it once the browser rendered the note. */
+async function view(path: string, userId = owner) {
+	const { note: data } = await pageData(path, userId);
+	const { title, description, tags, properties, movedLinks } = data;
+	return { title, description, tags, properties, html: htmlOf(data), movedLinks };
 }
 
 /** The jobs the pool was given: their kinds, with an analyze job's `targets` flag and a targets job's notes. */
@@ -74,11 +96,11 @@ afterEach(() => {
 	vi.restoreAllMocks();
 });
 
-describe('the note page (decision 0146)', () => {
-	it('takes only the render from the worker pool when the write stored the metadata', async () => {
+describe('the note page (decisions 0146 and 0150)', () => {
+	it('takes nothing from the worker pool when the write stored the metadata', async () => {
 		const run = vi.spyOn(workerPool(), 'run');
 		const page = await view('Projetos/Plano.md');
-		expect(jobsOf(run)).toEqual(['render']);
+		expect(jobsOf(run)).toEqual([]);
 		expect(page).toMatchObject({
 			title: 'Plano de maio',
 			description: 'O plano do mês',
@@ -97,8 +119,77 @@ describe('the note page (decision 0146)', () => {
 		expect(page.html).not.toContain('<h1');
 	});
 
-	/** The page's jobs when nothing is stored: a parse, the targets of each level, the render. */
-	const BEFORE = ['analyze', 'targets(Projetos/Plano.md)', 'targets(Projetos/Menu.md)', 'render'];
+	it('sends the markdown and the render input, and no HTML', async () => {
+		const { note: data } = await pageData('Projetos/Plano.md');
+		expect(data).not.toHaveProperty('html');
+		expect(data.content).toBe(PLAN);
+		const sent = stringify(data);
+		expect(sent).not.toMatch(/<(p|a|h2|div|span)[\s>]/);
+		expect([...(data.render?.context.notes.keys() ?? [])]).toEqual([
+			'Projetos/Plano.md',
+			'Projetos/Menu.md'
+		]);
+		expect(data.render?.words).toMatchObject({ title: 'Plano de maio' });
+	});
+
+	it('sends plain text for a text that ran out of time for the reader a moment ago', async () => {
+		await rememberTimeout(owner, PLAN);
+		const run = vi.spyOn(workerPool(), 'run');
+		const { note: data } = await pageData('Projetos/Plano.md');
+		expect(jobsOf(run)).toEqual([]);
+		expect(data.render).toBeNull();
+		expect(data.title).toBe('Plano');
+		expect(htmlOf(data)).toBe(plainNoteHtml(PLAN));
+		expect(htmlOf(data)).toContain('note-render-fallback');
+	});
+
+	it('sends plain text for a note whose parse the background job gave up on, with what is stored', async () => {
+		const stored = await view('Projetos/Plano.md');
+		await setMeta(['Projetos/Plano.md'], {
+			metaPending: true,
+			metaAttempts: REPARSE_MAX_ATTEMPTS
+		});
+		const run = vi.spyOn(workerPool(), 'run');
+		const { note: data } = await pageData('Projetos/Plano.md');
+		expect(jobsOf(run)).toEqual([]);
+		run.mockRestore();
+		expect(data.render).toBeNull();
+		expect(htmlOf(data)).toBe(plainNoteHtml(PLAN));
+		const { title, description, tags, properties } = stored;
+		expect(data).toMatchObject({ title, description, tags, properties });
+		// The note stays pending for its next write.
+		expect(await pendingOf(['Projetos/Plano.md'])).toEqual([true]);
+
+		// A note that is not pending renders, whatever the fill of its values counted.
+		await setMeta(['Projetos/Plano.md'], { metaPending: false });
+		expect(await view('Projetos/Plano.md')).toEqual(stored);
+	});
+
+	it('keeps the moved-links notice of a note whose parse the background job gave up on', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Projetos/Velho.md', 'velho');
+		await service.writeNote(site, 'Pessoal/Ligado.md', '# Ligado\n\nVer [[Velho]].');
+		// An assistant limited to Projetos moves the note: the link outside its folder stays.
+		const limited = { ...site, agent: true, folderPaths: ['Projetos'], sharedFolderIds: [] };
+		await service.moveNote(limited, 'Projetos/Velho.md', 'Projetos/Novo.md');
+		const before = await view('Pessoal/Ligado.md');
+		expect(before.movedLinks).toEqual([{ target: 'Velho', path: 'Projetos/Novo.md' }]);
+
+		await setMeta(['Pessoal/Ligado.md'], {
+			metaPending: true,
+			metaAttempts: REPARSE_MAX_ATTEMPTS
+		});
+		const run = vi.spyOn(workerPool(), 'run');
+		const after = await view('Pessoal/Ligado.md');
+		expect(jobsOf(run)).toEqual([]);
+		expect(after.movedLinks).toEqual(before.movedLinks);
+		// The title of the last parse: the stored front matter has none.
+		expect(after.title).toBe('Ligado');
+		expect(after.html).toContain('note-render-fallback');
+	});
+
+	/** The page's jobs when nothing is stored: a parse and the targets of each level. */
+	const BEFORE = ['analyze', 'targets(Projetos/Plano.md)', 'targets(Projetos/Menu.md)'];
 
 	it('shows the same page for a pending note, which it parses as before', async () => {
 		const stored = await view('Projetos/Plano.md');
@@ -119,7 +210,7 @@ describe('the note page (decision 0146)', () => {
 		expect(await pendingOf(['Projetos/Plano.md', 'Projetos/Menu.md'])).toEqual([false, false]);
 		run = vi.spyOn(workerPool(), 'run');
 		expect(await view('Projetos/Plano.md')).toEqual(stored);
-		expect(jobsOf(run)).toEqual(['render']);
+		expect(jobsOf(run)).toEqual([]);
 		run.mockRestore();
 
 		// A note stored before the page metadata: parsed as before, not stored by a view.
@@ -155,7 +246,7 @@ describe('the note page (decision 0146)', () => {
 		await setMeta(['Projetos/Plano.md'], { content: text });
 		const run = vi.spyOn(workerPool(), 'run');
 		expect((await view('Projetos/Plano.md')).title).toBe('Plano de junho');
-		expect(jobsOf(run)).toEqual(['analyze', 'targets(Projetos/Plano.md)', 'render']);
+		expect(jobsOf(run)).toEqual(['analyze', 'targets(Projetos/Plano.md)']);
 	});
 
 	it('resolves the stored markdown links from the place the note has for each reader', async () => {
@@ -169,11 +260,60 @@ describe('the note page (decision 0146)', () => {
 
 		const run = vi.spyOn(workerPool(), 'run');
 		const page = await view('@Projetos/Plano.md', friend);
-		expect(jobsOf(run)).toEqual(['render']);
+		expect(jobsOf(run)).toEqual([]);
 		expect(page.html).toMatch(/<a href="\/notes\/(@|%40)Projetos\/Menu\.md">o menu<\/a>/);
 		// Outside the share: no note the reader can open.
 		expect(page.html).toContain('<span class="wikilink-missing" title="');
 		expect(page.html).not.toContain('href="/notes/Fora.md"');
 		expect(page.html).toContain('Bacalhau');
+		// Nothing of the note outside the share reaches the reader's browser.
+		const { note: data } = await pageData('@Projetos/Plano.md', friend);
+		const links = [...(data.render?.context.notes.values() ?? [])].flatMap((n) =>
+			n ? [...n.links.values()] : []
+		);
+		expect(links.filter((target) => target && !target.path.startsWith('@Projetos/'))).toEqual([]);
+		expect(stringify(data)).not.toContain('/notes/Fora');
+	});
+
+	it('sends nothing of a private folder or of notes outside a share through an embed of an embed', async () => {
+		const site = siteScope(owner);
+		await service.writeNote(site, 'Partilha/Plano.md', 'Plano\n\n![[Carta]]\n\n![[Carta#Pratos]]');
+		// The embedded note embeds a private note and a note outside the share, and links both.
+		await service.writeNote(
+			site,
+			'Partilha/Carta.md',
+			'## Pratos\n\nBacalhau\n\n![[Partilha/Diário/hoje]]\n\n![[Pessoal/x]]\n\n[[Pessoal/x]] [y](../Pessoal/y.md)\n\n## Outro\n\nsobremesa'
+		);
+		await service.writeNote(site, 'Partilha/Diário/hoje.md', 'SECRETOPRIV ![[Pessoal/x]]');
+		await service.writeNote(site, 'Pessoal/x.md', 'PESSOALX');
+		await service.writeNote(site, 'Pessoal/y.md', 'PESSOALY');
+		await service.setFolderFlags(owner, 'Partilha/Diário', { isPrivate: true });
+		const friend = await createUser('Rui');
+		const [{ email }] = await db
+			.select({ email: user.email })
+			.from(user)
+			.where(eq(user.id, friend));
+		const [folderId] = await service.folderIdsByPath(owner, ['Partilha']);
+		await shareAccepted({ ownerId: owner, folderId, email, access: 'read' });
+
+		const run = vi.spyOn(workerPool(), 'run');
+		const { note: data } = await pageData('@Partilha/Plano.md', friend);
+		expect(jobsOf(run)).toEqual([]);
+		const sent = stringify(data);
+		expect(sent).toContain('Bacalhau');
+		// The shared text names them; their texts and paths stay out.
+		for (const hidden of ['SECRETOPRIV', 'PESSOALX', 'PESSOALY', 'Pessoal/x.md', 'hoje.md']) {
+			expect(sent).not.toContain(hidden);
+		}
+		expect(sent).not.toMatch(/\/notes\/(%40)?Pessoal/);
+		expect([...(data.render?.context.notes.keys() ?? [])].sort()).toEqual([
+			'@Partilha/Carta.md',
+			'@Partilha/Plano.md'
+		]);
+
+		// The owner reads them all.
+		const own = stringify((await pageData('Partilha/Plano.md')).note);
+		expect(own).toContain('SECRETOPRIV');
+		expect(own).toContain('PESSOALX');
 	});
 });

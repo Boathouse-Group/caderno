@@ -3,10 +3,10 @@ import { createTokenInUi, signIn } from './helpers/flows';
 import { connectWithToken } from './helpers/mcp-client';
 
 /**
- * The loading state of a note shows after 300 ms over the old page, which keeps its place in the
- * layout and so its scroll for the history entry. The new page comes into view before SvelteKit
- * restores the scroll and follows a link's heading, so a slow note still lands where the history
- * or the link says.
+ * The loading state of a note shows after 300 ms over the body of the note on screen, which keeps
+ * its place in the layout and so its scroll for the history entry. The new page comes into view
+ * before SvelteKit restores the scroll and follows a link's heading, so a slow note still lands
+ * where the history or the link says.
  */
 
 const LONG = 'Loading/Long.md';

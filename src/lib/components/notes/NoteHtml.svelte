@@ -4,7 +4,8 @@
 	import { renderMermaidBlocks } from '#lib/markdown/mermaid.ts';
 
 	/**
-	 * A note's HTML as the reader shows it, sanitised on the server by the note renderer.
+	 * A note's HTML as the reader shows it, sanitised by the note renderer, on the server or in
+	 * the reader's render worker (`NoteBody`).
 	 * Mermaid blocks are drawn in the browser once the HTML is on the page.
 	 */
 	interface Props {
@@ -99,6 +100,6 @@
 	class={['prose-note prose', kind === 'page' && 'prose-page', className]}
 	{...rest}
 >
-	<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by rehype-sanitize on the server -->
+	<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised by the renderer's rehype-sanitize -->
 	{@html html}
 </div>

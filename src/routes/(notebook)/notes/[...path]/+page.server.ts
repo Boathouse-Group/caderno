@@ -6,9 +6,14 @@ import { builtInCopyOf } from '#lib/server/skills/skills.ts';
 import { NOTE_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { pageTitle } from '#lib/markdown/page-meta.ts';
-import { analyzeInWorker, cutAnalysis, metaOf } from '#lib/server/render/note-parse.ts';
-import { parseStored } from '#lib/server/notes/reparse.ts';
-import { logPlainNote, plainNoteHtml, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
+import {
+	analyzeInWorker,
+	cutAnalysis,
+	keptNoteMeta,
+	metaOf
+} from '#lib/server/render/note-parse.ts';
+import { parseStored, REPARSE_MAX_ATTEMPTS } from '#lib/server/notes/reparse.ts';
+import { logPlainNote, PARSE_GAVE_UP, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
 import { ranOutOfTimeRecently, rememberTimeout } from '#lib/server/render/timeouts.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
@@ -24,9 +29,10 @@ import {
 	movedLinks,
 	readNote,
 	repairMovedLinks,
+	resolveLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
-import { noteReaderHtml } from '#lib/server/notes/note-html.ts';
+import { noteRenderInput } from '#lib/server/notes/note-html.ts';
 import {
 	favouriteSchema,
 	isStaleNoteId,
@@ -68,10 +74,18 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	// which stores a pending note's front matter, tags and links. A note whose parse is cut
 	// would not render in time either, so it shows as plain text at once, with its file name as
 	// the title. So does a text that ran out of time for this person a moment ago, without a
-	// worker (decision 0145).
+	// worker (decision 0145). A pending note whose parse the background job gave up on shows as
+	// plain text too, without a parse, with what is stored of it (`keptNoteMeta`): the reader's
+	// browser gets no render input for these notes (decision 0150).
 	const timedOut = await ranOutOfTimeRecently(locals.user.id, note.content);
+	const gaveUp = !timedOut && note.metaPending && note.metaAttempts >= REPARSE_MAX_ATTEMPTS;
 	if (timedOut) logPlainNote(TIMED_OUT_BEFORE, note.id);
-	let meta = timedOut ? null : note.stored;
+	if (gaveUp) logPlainNote(PARSE_GAVE_UP, note.id);
+	let meta = timedOut
+		? null
+		: gaveUp && note.kept
+			? keptNoteMeta(note.kept, note.content)
+			: note.stored;
 	if (!meta && !timedOut) {
 		const parse = await parseStored(note, { logId: note.id, owner: locals.user.id });
 		if ('cut' in parse && parse.cut === 'RenderTimeout') {
@@ -81,12 +95,19 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	}
 	const title = meta ? pageTitle(meta.pageMeta, note.path) : cutAnalysis(note.path).title;
 	const wikilinks = meta?.links ?? [];
-	const { html, resolved } = meta
-		? await noteReaderHtml(scope, { ...note, stored: meta }, wikilinks, {
-				missingLabel: m.notes_missing_link(),
-				title
-			})
-		: { html: plainNoteHtml(note.content), resolved: new Map<string, string | null>() };
+	// The browser renders the note from this (decision 0150); null shows it as plain text.
+	const { render, resolved } =
+		meta && !gaveUp
+			? await noteRenderInput(scope, { ...note, stored: meta }, wikilinks, {
+					missingLabel: m.notes_missing_link(),
+					title
+				})
+			: {
+					render: null,
+					resolved: wikilinks.length
+						? await resolveLinks(scope, note.path, wikilinks)
+						: new Map<string, string | null>()
+				};
 	// The note's wikilinks, the ones a move can leave behind.
 	const links = new Map(wikilinks.map((target) => [target, resolved.get(target) ?? null]));
 	// Links to notes that moved, among the ones that open nothing: free when there are none.
@@ -118,7 +139,9 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			description: meta?.pageMeta.description ?? null,
 			tags: meta?.tags ?? [],
 			properties: meta?.pageMeta.properties ?? [],
-			html,
+			/** The note's markdown, which the browser renders, or shows as plain text. */
+			content: note.content,
+			render,
 			movedLinks: moved,
 			/** A copy of a built-in skill: "Back to the default", and whether the default changed since. */
 			builtInCopy: isSharedPath(note.path)

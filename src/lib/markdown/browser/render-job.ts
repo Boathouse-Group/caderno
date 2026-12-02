@@ -26,6 +26,11 @@ export class RenderIncomplete extends Error {
 	name = 'RenderIncomplete';
 }
 
+/** A part the note needs (KaTeX, Prism or a language) did not load. */
+export class PartNotLoaded extends Error {
+	name = 'PartNotLoaded';
+}
+
 /**
  * The note's HTML. `loading` tells when the worker waits for a part to load, and when it works
  * again: the time limit counts only the work.
@@ -55,6 +60,8 @@ export async function renderInput(
 		loading(true);
 		try {
 			return await load(needs);
+		} catch (err) {
+			throw new PartNotLoaded('a part did not load', { cause: err });
 		} finally {
 			loading(false);
 		}

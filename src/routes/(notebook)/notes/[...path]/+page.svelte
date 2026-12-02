@@ -61,7 +61,7 @@
 	import { formatDateTime } from '#lib/format.ts';
 	import type { noteEditSchema, NoteSaveMessage } from '#lib/schemas/notes.ts';
 	import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
-	import NoteHtml from '#lib/components/notes/NoteHtml.svelte';
+	import NoteBody from '#lib/components/notes/NoteBody.svelte';
 	import NoteSizeButtons from '#lib/components/notes/NoteSizeButtons.svelte';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -582,8 +582,17 @@
 				{/if}
 			</Alert>
 		{/if}
-		<NoteHtml html={note.html} data-testid="note-content" />
 	{/if}
+	<!-- Mounted while editing too, so Save and Cancel find the note's HTML in place: a saved text
+	     renders again behind it, as on a refresh. -->
+	<div hidden={editing}>
+		<NoteBody
+			content={note.content}
+			render={note.render}
+			quiet={editing}
+			data-testid="note-content"
+		/>
+	</div>
 </article>
 
 {#if note.canChange}

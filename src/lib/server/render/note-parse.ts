@@ -181,6 +181,42 @@ export function metaOf(analysis: NoteParse, content: string): NoteMeta {
 	});
 }
 
+/**
+ * What a note's row holds of its metadata, pending or not, without a parse: the front matter,
+ * tags and link targets stored with it now, and the page metadata of its last parse with it
+ * (null when there is none of the current version), possibly of an earlier text.
+ */
+export interface KeptMeta extends Omit<NoteMeta, 'pageMeta'> {
+	pageMeta: PageMeta | null;
+}
+
+/**
+ * The page of a note whose parse the background job gave up on, from what is stored and
+ * without a parse (decision 0150). The page metadata of the last parse when it comes from this
+ * text; else the description and properties of the stored front matter (the database keeps its
+ * keys in its own order), and its title, else the title of the last parse, else the file name.
+ * No targets: such a note shows as plain text.
+ */
+export function keptNoteMeta(kept: KeptMeta, content: string): NoteMeta {
+	const { frontmatter, tags, links } = kept;
+	const text = textHash(content);
+	const fromText = kept.pageMeta?.text === text ? kept.pageMeta : null;
+	const shown = fromText ?? pageMetaOf({ frontmatter, tags, links: [], headings: [], title: '' });
+	return {
+		frontmatter,
+		tags,
+		links,
+		pageMeta: {
+			title: shown.title ?? kept.pageMeta?.title ?? null,
+			description: shown.description,
+			properties: shown.properties,
+			targets: null,
+			version: PAGE_META_VERSION,
+			text
+		}
+	};
+}
+
 /** The hash that ties page metadata to the text it was parsed from (`PageMeta.text`). */
 export function textHash(content: string): string {
 	return createHash('sha256').update(content).digest('base64url');

@@ -10,13 +10,20 @@ export type { BrowserRenderInput } from './render-job.ts';
 
 /**
  * `rendered` with the HTML; `timed-out` past the time limit; `failed` when the render threw, or
- * when the renderer or a part it needs did not load; `aborted` when the caller stopped it.
+ * when the renderer or a part it needs did not load; `aborted` when the caller stopped it. The
+ * `phase` says where a render that did not end ended: `load` while the renderer or a part
+ * loaded (in time or not), `work` while the worker rendered.
  */
 export type BrowserRenderResult =
 	| { status: 'rendered'; html: string }
-	| { status: 'timed-out' }
-	| { status: 'failed' }
+	| { status: 'timed-out'; phase: 'work' }
+	| { status: 'failed'; phase: RenderPhase }
 	| { status: 'aborted' };
+
+export type RenderPhase = 'load' | 'work';
+
+/** The name of the error a worker sends when a part did not load (`PartNotLoaded`). */
+const PART_NOT_LOADED = 'PartNotLoaded';
 
 export interface BrowserRenderOptions {
 	/** Time the worker may work on the note: the server's limit by default. */
@@ -48,6 +55,29 @@ function startWorker(): Worker {
 		type: 'module',
 		name: 'note-render'
 	});
+}
+
+/**
+ * Starts the worker with no job, so its script and core chunks are loaded by the time the first
+ * note needs them. The heavy parts stay on demand. Does nothing when a worker exists. A worker
+ * that fails to start is dropped without a sound, and the first job starts a new one.
+ */
+export function preloadBrowserRenderer(): void {
+	if (worker) return;
+	try {
+		const started = (worker = startWorker());
+		const drop = (event: Event) => {
+			// A job that runs has its own listener, which ends the job and the worker.
+			if (stopRunning || worker !== started) return;
+			event.preventDefault();
+			started.terminate();
+			worker = null;
+		};
+		started.addEventListener('error', drop);
+		started.addEventListener('messageerror', drop);
+	} catch {
+		worker = null;
+	}
 }
 
 /**
@@ -103,7 +133,7 @@ function next(): void {
 			stopRunning = null;
 			worker?.terminate();
 			worker = null;
-			return { status: 'failed' };
+			return { status: 'failed', phase: 'load' };
 		})
 		.then((result) => {
 			call.settle(result);
@@ -123,7 +153,7 @@ function runJob(
 	try {
 		current = worker ??= startWorker();
 	} catch {
-		return Promise.resolve({ status: 'failed' });
+		return Promise.resolve({ status: 'failed', phase: 'load' });
 	}
 	const id = ++lastId;
 	return new Promise((resolve) => {
@@ -153,7 +183,13 @@ function runJob(
 			phase = next;
 			clearTimeout(timer);
 			timer = setTimeout(
-				() => finish({ status: phase === 'working' ? 'timed-out' : 'failed' }, true),
+				() =>
+					finish(
+						phase === 'working'
+							? { status: 'timed-out', phase: 'work' }
+							: { status: 'failed', phase: 'load' },
+						true
+					),
 				Math.max(0, left[phase])
 			);
 		};
@@ -161,12 +197,16 @@ function runJob(
 			if (data.id !== id) return;
 			if (data.type === 'working' || data.type === 'loading') enter(data.type);
 			else if (data.type === 'rendered') finish({ status: 'rendered', html: data.html }, false);
-			else finish({ status: 'failed' }, false);
+			else
+				finish(
+					{ status: 'failed', phase: data.error === PART_NOT_LOADED ? 'load' : 'work' },
+					false
+				);
 		}
 		// The worker's script did not load, it threw outside a job, or a reply could not be read.
 		function onError(event: Event) {
 			event.preventDefault();
-			finish({ status: 'failed' }, true);
+			finish({ status: 'failed', phase: phase === 'loading' ? 'load' : 'work' }, true);
 		}
 		function onAbort() {
 			finish({ status: 'aborted' }, true);
@@ -181,7 +221,7 @@ function runJob(
 			current.postMessage({ id, input } satisfies WorkerJob);
 		} catch {
 			// The input could not be copied to the worker.
-			finish({ status: 'failed' }, false);
+			finish({ status: 'failed', phase: 'work' }, false);
 			return;
 		}
 		enter('loading');

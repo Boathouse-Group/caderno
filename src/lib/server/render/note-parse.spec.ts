@@ -3,7 +3,14 @@ import { analyzeNote, type NoteAnalysis } from '#lib/markdown/extract.ts';
 import { outlineOf, sectionIn } from '#lib/markdown/sections.ts';
 import { logger } from '#lib/server/logger.ts';
 import { plainText } from '#lib/markdown/plain.ts';
-import { analyzeInWorker, analyzeParsed, cutAnalysis, metaOf, storable } from './note-parse';
+import {
+	analyzeInWorker,
+	analyzeParsed,
+	cutAnalysis,
+	keptNoteMeta,
+	metaOf,
+	storable
+} from './note-parse';
 import { renderInWorker, RESOURCE_LIMITS, WORKERS, workerPool } from './note-render';
 
 /** 250 KB of `unit`, the largest note (MAX_NOTE_KB). */
@@ -208,5 +215,43 @@ describe('notes parse in a worker', () => {
 		expect(storable(`a${lone}b`)).toBe(`a${fixed}b`);
 		// A pair is a character, not a lone surrogate.
 		expect(storable('a\u{1f600}b')).toBe('a\u{1f600}b');
+	});
+});
+
+describe('keptNoteMeta', () => {
+	const OLD = '---\nstatus: velho\n---\n# Antigo\n\ntexto';
+	const NOW = '---\ndescription: Agora\nstatus: novo\n---\n# Novo\n\ntexto';
+
+	it('takes the page metadata of the last parse when it comes from the same text', () => {
+		const meta = metaOf(analyzeNote(NOW, 'Pasta/Nota.md'), NOW);
+		const kept = keptNoteMeta({ ...meta, pageMeta: meta.pageMeta }, NOW);
+		expect(kept.pageMeta).toEqual({ ...meta.pageMeta, targets: null });
+	});
+
+	it('takes the stored front matter for a newer text, and the last title when it has none', () => {
+		const old = metaOf(analyzeNote(OLD, 'Pasta/Nota.md'), OLD);
+		const kept = keptNoteMeta(
+			{
+				frontmatter: { description: 'Agora', status: 'novo' },
+				tags: [],
+				links: [],
+				pageMeta: old.pageMeta
+			},
+			NOW
+		);
+		expect(kept.pageMeta).toMatchObject({
+			title: 'Antigo',
+			description: 'Agora',
+			properties: [{ key: 'status', value: 'novo' }],
+			targets: null
+		});
+		const titled = keptNoteMeta(
+			{ frontmatter: { title: 'Dado' }, tags: [], links: [], pageMeta: null },
+			NOW
+		);
+		expect(titled.pageMeta.title).toBe('Dado');
+		expect(
+			keptNoteMeta({ frontmatter: {}, tags: [], links: [], pageMeta: null }, NOW).pageMeta.title
+		).toBeNull();
 	});
 });
