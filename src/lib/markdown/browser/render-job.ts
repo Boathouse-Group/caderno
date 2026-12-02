@@ -17,6 +17,17 @@ export interface BrowserRenderInput {
 	content: string;
 	context: NoteContext;
 	words: RenderWords;
+	/**
+	 * The path whose file name is the title of a text that gives none: the render then also
+	 * gives the text's title. Set by the page, never sent by the server.
+	 */
+	titleOf?: string;
+}
+
+/** A rendered note: its HTML, and its title when the input asked for it (`titleOf`). */
+export interface RenderedNote {
+	html: string;
+	title?: string;
 }
 
 /** Renders after a render that lacked a part, at most: then the render fails. */
@@ -74,4 +85,35 @@ export async function renderInput(
 		if (!missed || !(await ensure(missed))) return html;
 		if (run >= MAX_RUNS) throw new RenderIncomplete('a part kept missing');
 	}
+}
+
+/** The note's HTML, and its title when the input asks for it. */
+export async function renderJob(
+	input: BrowserRenderInput,
+	loading: (waiting: boolean) => void = () => {}
+): Promise<RenderedNote> {
+	const html = await renderInput(input, loading);
+	if (input.titleOf === undefined) return { html };
+	return { html, title: await noteTitle(input.content, input.titleOf, loading) };
+}
+
+/**
+ * The title the server's parse of a write gives this text (`title.ts`), from a part that loads
+ * only when a page asks for a title.
+ */
+async function noteTitle(
+	content: string,
+	path: string,
+	loading: (waiting: boolean) => void
+): Promise<string> {
+	loading(true);
+	let part: typeof import('./title.ts');
+	try {
+		part = await import('./title.ts');
+	} catch (err) {
+		throw new PartNotLoaded('a part did not load', { cause: err });
+	} finally {
+		loading(false);
+	}
+	return part.noteTitle(content, path);
 }

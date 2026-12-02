@@ -56,8 +56,7 @@ function jobsOf(run: { mock: { calls: unknown[][] } }): string[] {
 	return run.mock.calls.map(([job]) => {
 		const j = job as RenderJob;
 		if (j.kind === 'analyze') return j.targets ? 'analyze+targets' : 'analyze';
-		if (j.kind === 'targets') return `targets(${j.notes.map((n) => n.path).join(', ')})`;
-		return j.kind;
+		return `targets(${j.notes.map((n) => n.path).join(', ')})`;
 	});
 }
 

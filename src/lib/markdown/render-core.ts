@@ -12,7 +12,7 @@ import { SKIP, visit } from './visit.ts';
 import { toString } from 'mdast-util-to-string';
 import type { FootnoteReference, Image, ImageReference, Nodes, PhrasingContent, Root } from 'mdast';
 import type { Element, ElementContent, Root as HastRoot, RootContent as HastContent } from 'hast';
-import { WIKILINK } from './extract.ts';
+import { WIKILINK } from './link-syntax.ts';
 import { replaceChild } from './note-node.ts';
 import { remarkLinearInline } from './linear-inline.ts';
 import {
@@ -738,8 +738,8 @@ function prepareTree(content: string, options: RenderOptions): Root {
 }
 
 /**
- * The trees `noteLinkTargets` prepared, for the render of the same page that follows on this
- * thread: so a page parses each of its notes once. Each is taken by the render that uses it,
+ * The trees `noteRenderNeeds` (or `noteLinkTargets`) prepared, for the render that follows on
+ * this thread, the browser's render worker: so a render parses each of its notes once. Each is taken by the render that uses it,
  * and the note's render drops the rest. They hold at most the text of a note and its embeds;
  * a render that finds no tree prepares its own, with the same result.
  */
@@ -864,8 +864,10 @@ export interface TargetOptions {
 
 /**
  * The link and embed targets a note's text names, as the renderer will ask for them (markdown
- * links once per place they may point to), so a page can resolve them all before rendering.
- * The tree it prepares is kept for that render (`prepared`).
+ * links once per place they may point to). The tree it prepares is kept for a render on the
+ * same thread (`prepared`). No page calls it: the server stores targets apart from the note's
+ * place (`noteTargetParts`). It stays for the browser renderer's corpus (`corpus.ts`), the
+ * linearity script and the renderer's tests.
  */
 export function noteLinkTargets(
 	content: string,

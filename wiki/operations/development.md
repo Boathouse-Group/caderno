@@ -150,7 +150,7 @@ Options: `--base <url>` (default `ORIGIN`, else `http://localhost:5190`; over th
 
 ## Measuring the render worker
 
-`node scripts/worker-job-cost.ts`, run alone on the machine, compares a render job in the main thread, through the pool and in a probe worker with any heap limits (`--profile` adds CPU profiles). It is not part of the test suite ([decision 0144](../decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)).
+`node scripts/worker-job-cost.ts`, run alone on the machine, compares a targets job and a parse job in the main thread, through the pool and in a probe worker with any heap limits (`--profile` adds CPU profiles). It is not part of the test suite ([decision 0144](../decisions/0144-a-worker-job-costs-what-its-heap-limit-costs.md)).
 
 `node scripts/inline-linearity.ts`, run alone on the machine, checks the inline constructs of `linear-inline.ts` in full: every construct's time at two sizes, and the trees of all the generated inputs against micromark's. The tests run a small part of it ([decision 0145](../decisions/0145-a-slow-note-holds-up-only-its-reader.md)).
 

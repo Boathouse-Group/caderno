@@ -1,5 +1,7 @@
 import { and, desc, eq, gte, isNotNull, isNull, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
+import { PAGE_META_VERSION, pageTitle } from '#lib/markdown/page-meta.ts';
+import { textHash } from '#lib/server/render/note-parse.ts';
 import {
 	connection,
 	connectionChange,
@@ -104,22 +106,68 @@ export async function listVersions(
 		.orderBy(desc(noteVersion.version));
 }
 
+/** A version of a note, with the title the note has now. */
+export interface ShownVersion {
+	noteId: string;
+	content: string;
+	version: number;
+	createdAt: Date;
+	/** The title the note has now (`currentTitle`): the history page parses nothing. */
+	title: string;
+}
+
+/** The title fields of a note's stored page metadata, without its targets. */
+interface StoredTitle {
+	title: string | null;
+	version: number | null;
+	text: string | null;
+}
+
+/**
+ * The title the note page shows for a note now: the title its last parse stored (decision
+ * 0146) when that parse read the note's current text, else the stored front matter `title`,
+ * else its file name.
+ */
+function currentTitle(row: NoteRow, stored: StoredTitle): string {
+	if (stored.version === PAGE_META_VERSION && stored.text === textHash(row.content)) {
+		return pageTitle(stored, row.path);
+	}
+	const { title } = row.frontmatter;
+	return typeof title === 'string' ? title : pageTitle({ title: null }, row.path);
+}
+
 export async function getVersion(
 	userId: string,
 	rawPath: string,
 	version: number,
 	q: Q = db
-): Promise<{ noteId: string; content: string; version: number; createdAt: Date }> {
+): Promise<ShownVersion> {
 	const row = await liveNote(userId, normalizeNotePath(rawPath), q);
-	const [v] = await q
+	const [found] = await q
 		.select({
 			noteId: noteVersion.noteId,
 			content: noteVersion.content,
 			version: noteVersion.version,
-			createdAt: noteVersion.createdAt
+			createdAt: noteVersion.createdAt,
+			// Three small values of the stored page metadata, not its targets.
+			metaTitle: sql<string | null>`${note.pageMeta}->>'title'`,
+			metaVersion: sql<number | null>`(${note.pageMeta}->>'version')::int`,
+			metaText: sql<string | null>`${note.pageMeta}->>'text'`
 		})
 		.from(noteVersion)
+		.innerJoin(note, eq(note.id, noteVersion.noteId))
 		.where(and(eq(noteVersion.noteId, row.id), eq(noteVersion.version, version)));
+	const v = found && {
+		noteId: found.noteId,
+		content: found.content,
+		version: found.version,
+		createdAt: found.createdAt,
+		title: currentTitle(row, {
+			title: found.metaTitle,
+			version: found.metaVersion,
+			text: found.metaText
+		})
+	};
 	const since = await historySince(userId);
 	// Versions older than the plan's history window are kept but not offered.
 	if (v && since && v.createdAt < since && v.version !== row.version) {

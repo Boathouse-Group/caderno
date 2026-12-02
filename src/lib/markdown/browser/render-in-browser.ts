@@ -9,14 +9,14 @@ import type { BrowserRenderInput } from './render-job.ts';
 export type { BrowserRenderInput } from './render-job.ts';
 
 /**
- * `rendered` with the HTML; `timed-out` past the time limit; `failed` when the render threw, or
+ * `rendered` with the HTML, and the text's title when the input asked for it; `timed-out` past the time limit; `failed` when the render threw, or
  * when the renderer or a part it needs did not load; `aborted` when the caller stopped it. The
  * `phase` says where a render that did not end ended: `load` while the renderer or a part
  * loaded (in time or not), `work` while the worker rendered. A render that threw in the worker
  * has the name of its error (`error`), never its message, which can quote the note.
  */
 export type BrowserRenderResult =
-	| { status: 'rendered'; html: string }
+	| { status: 'rendered'; html: string; title?: string }
 	| { status: 'timed-out'; phase: 'work' }
 	| { status: 'failed'; phase: RenderPhase; error?: string }
 	| { status: 'aborted' };
@@ -202,8 +202,10 @@ function runJob(
 		function onMessage({ data }: MessageEvent<WorkerReply>) {
 			if (data.id !== id) return;
 			if (data.type === 'working' || data.type === 'loading') enter(data.type);
-			else if (data.type === 'rendered') finish({ status: 'rendered', html: data.html }, false);
-			else
+			else if (data.type === 'rendered') {
+				const { html, title } = data;
+				finish({ status: 'rendered', html, ...(title !== undefined && { title }) }, false);
+			} else
 				finish(
 					data.error === PART_NOT_LOADED
 						? { status: 'failed', phase: 'load' }

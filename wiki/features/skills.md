@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-01
+updated: 2026-12-02
 ---
 
 # Skills
@@ -58,7 +58,7 @@ Skills live in the notes tree; the settings have no skills tab ([decision 0125](
 
 ### Editing a built-in skill ([decision 0124](../decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [decision 0125](../decisions/0125-skills-as-a-folder-in-the-notes-tree.md))
 
-- A built-in skill opens read only at `/skills/<name>`, in the notebook view: name, description, rendered text, the "Built in" badge and "Edit". With a copy it shows "Open your copy" and the default text under "The default text". Its text reads like a note's, at the size the person chose, with the same text size buttons after "Edit" ([decision 0126](../decisions/0126-the-reader-chooses-the-size-of-a-notes-text.md)).
+- A built-in skill opens read only at `/skills/<name>`, in the notebook view: name, description, rendered text (rendered in the reader's browser, as a note, [decision 0151](../decisions/0151-history-and-skill-pages-render-in-the-browser.md)), the "Built in" badge and "Edit". With a copy it shows "Open your copy" and the default text under "The default text". Its text reads like a note's, at the size the person chose, with the same text size buttons after "Edit" ([decision 0126](../decisions/0126-the-reader-chooses-the-size-of-a-notes-text.md)).
 - "Edit" opens `/skills/<name>/edit`: the shipped file, with `default-version: "<hash>"` added to its front matter, in the note editor, with Save and Cancel. It writes nothing. A person who has a copy is sent to it. The shipped file never changes.
 - The person's copy, `Skills/<name>.md`, is written at the first save whose text differs from the shipped file, and then opens as a note. A save with no change writes nothing and goes back to `/skills/<name>`, as Cancel does. Line endings and trailing whitespace are no change; any other difference is. At the note limit or the storage cap the save is refused and the text stays in the editor.
 - Copies the old "Edit" made with no change are sent to the recycle bin once, at the first start of a version with this rule, on the hosted service and on every self-hosted install: a copy with a `default-version` line whose text is the current shipped file, or the shipped file of that version, apart from line endings and trailing whitespace. A copy with any other change stays. The server log names each copy it sent to the bin (the owner's id and the path, no text), and the copy's history shows the person as the one who deleted it ([decision 0124](../decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md)).

@@ -1,7 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
-import { versionPage } from '#lib/server/render/note-parse.ts';
+import { textRender } from '#lib/server/notes/note-html.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
@@ -33,18 +33,19 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies }) => 
 		const { path, versions } = await listTeamNoteVersions(me, params.path);
 		const requested = Number(url.searchParams.get('v') ?? versions[0]?.version);
 		const shown = await getTeamNoteVersion(me, params.path, requested);
-		const { title, html } = await versionPage(shown.content, path, me, shown.noteId);
 		return {
 			path,
 			notePath: `@${team.mount}/${path}`,
-			title,
+			title: shown.title,
 			versions,
 			current: versions[0]?.version ?? 0,
 			ended: team.state === 'ended',
 			shown: {
 				version: shown.version,
 				createdAt: shown.createdAt,
-				html
+				/** The version's markdown, which the browser renders with its title (decision 0151). */
+				content: shown.content,
+				render: textRender()
 			},
 			/** A version reads at the size this browser chose for notes. */
 			noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE))

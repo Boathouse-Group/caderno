@@ -6,12 +6,13 @@
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { noteName } from '#lib/notes/tree.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
-	import NoteHtml from '#lib/components/notes/NoteHtml.svelte';
+	import NoteBody from '#lib/components/notes/NoteBody.svelte';
 	import { teamErrorText } from '../../texts';
 	import type { PageProps } from './$types';
 
@@ -31,10 +32,21 @@
 	const refusal = $derived(
 		form && 'teamError' in form ? teamErrorText(form.teamError as string) : null
 	);
+	/**
+	 * The version's own title (decision 0151): the note's file name, until the browser's render
+	 * of the version gives the title its text gives. Each version starts again from the file name.
+	 */
+	let versionTitle = $derived.by(() => {
+		void data.shown.version;
+		return noteName(data.path);
+	});
+	function showTitle(title: string) {
+		versionTitle = title;
+	}
 </script>
 
 <svelte:head>
-	<title>{m.history_title()} · {data.title} · {PUBLIC_APP_NAME}</title>
+	<title>{m.history_title()} · {versionTitle} · {PUBLIC_APP_NAME}</title>
 </svelte:head>
 
 <div class="grid w-full gap-8 lg:grid-cols-[20rem_minmax(0,1fr)] lg:gap-12">
@@ -86,9 +98,14 @@
 			<Alert kind="error" data-testid="team-refusal">{refusal}</Alert>
 		{/if}
 		<div class="flex flex-wrap items-center justify-between gap-4">
-			<p class="text-lg text-ink-soft">
-				{m.notes_version({ version: data.shown.version })} · {formatDateTime(data.shown.createdAt)}
-			</p>
+			<div class="flex min-w-0 flex-col gap-1">
+				<h2 class="text-2xl wrap-anywhere" data-testid="history-version-title">{versionTitle}</h2>
+				<p class="text-lg text-ink-soft">
+					{m.notes_version({ version: data.shown.version })} · {formatDateTime(
+						data.shown.createdAt
+					)}
+				</p>
+			</div>
 			{#if data.shown.version === data.current}
 				<Badge tone="sun">{m.history_current()}</Badge>
 			{:else if data.ended}
@@ -104,7 +121,16 @@
 			{/if}
 		</div>
 		<Card>
-			<NoteHtml html={data.shown.html} data-testid="history-content" />
+			<!-- A fresh body per version shown, so the text of another version never shows under its header. -->
+			{#key `${data.path}#${data.shown.version}`}
+				<NoteBody
+					content={data.shown.content}
+					render={data.shown.render}
+					titleOf={data.path}
+					ontitle={showTitle}
+					data-testid="history-content"
+				/>
+			{/key}
 		</Card>
 	</div>
 </div>

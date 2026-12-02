@@ -1,5 +1,5 @@
 /**
- * The worker side of `worker-job-cost.ts`: runs render jobs as the render worker does
+ * The worker side of `worker-job-cost.ts`: runs jobs as the render worker does
  * (`runJob`), and times each one from inside the thread, with the garbage collection it
  * caused. It can also take a CPU profile of its jobs. Not used by the app.
  */

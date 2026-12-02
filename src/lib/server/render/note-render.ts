@@ -1,33 +1,23 @@
-import { createHash } from 'node:crypto';
-import { getLocale, type Locale } from '#lib/paraglide/runtime.js';
-import { plainNoteHtml } from '#lib/notes/plain-note.ts';
 import '#lib/markdown/extract.ts';
 import '#lib/markdown/plain.ts';
-import '#lib/markdown/render.ts';
-import { NO_CONTEXT, type NoteContext, type RenderWords } from '#lib/markdown/render-data.ts';
-import { rendererWords } from '#lib/markdown/words.ts';
+import '#lib/markdown/render-core.ts';
 import { logger } from '#lib/server/logger.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
-import { RenderBusy, RenderNoTimeLeft, RenderPool, RenderTimeout } from './pool.ts';
-import {
-	ranOutOfTime,
-	ranOutOfTimeAmong,
-	ranOutOfTimeRecently,
-	rememberTimeout
-} from './timeouts.ts';
+import { RenderNoTimeLeft, RenderPool, RenderTimeout } from './pool.ts';
+import { ranOutOfTime, rememberTimeout } from './timeouts.ts';
 
 /**
- * Notes render in worker threads (decision 0135): a note anyone can write must never hold up
- * the server for other people, whatever part of the renderer it makes slow. A page has
- * `RENDER_TIME_LIMIT_MS` of worker time for its note; past it, or when the render throws, the
- * page shows the note as plain text under a notice.
+ * The worker time a note page has for the jobs of its note, its parse and its `targets` jobs
+ * (decision 0135): a note anyone can write must never hold up the server for other people.
+ * Past it, or when a job throws, the page shows the note as plain text under a notice. Pages
+ * render their notes in the reader's browser, with the same limit (decisions 0150 and 0151).
  */
 export const RENDER_TIME_LIMIT_MS = 15_000;
 
 /**
- * Two workers for renders and parses together (decision 0138): one note that runs out of time
- * holds one of them, never every page. Both busy on dense notes of 250 KB take about 0.9 GB
- * beside the main process, which must stay within the deployment's memory limit.
+ * Two workers for the parses and the `targets` jobs together (decision 0138): one note that
+ * runs out of time holds one of them, never every page. Both busy on dense notes of 250 KB take
+ * about 0.9 GB beside the main process, which must stay within the deployment's memory limit.
  */
 export const WORKERS = 2;
 
@@ -44,14 +34,15 @@ const POOL = Symbol.for('caderno.renderPool');
 type WithPool = typeof globalThis & { [POOL]?: RenderPool };
 
 /*
- * This module imports the markdown modules the worker runs and never calls them, so that in
- * development a change to them loads this module again; the new copy stops the workers of the
+ * This module imports the markdown modules the worker runs (the parse, the plain text and the
+ * renderer's core for the targets, never its math and code engines) and never calls them, so
+ * that in development a change to them loads this module again; the new copy stops the workers of the
  * previous one, which run the old code, and the next job starts new ones.
  */
 void (globalThis as WithPool)[POOL]?.close();
 (globalThis as WithPool)[POOL] = undefined;
 
-/** The server's one pool for renders and parses, started at the first job. */
+/** The server's one pool for parses and `targets` jobs, started at the first job. */
 export function workerPool(): RenderPool {
 	const global = globalThis as WithPool;
 	global[POOL] ??= new RenderPool({
@@ -63,34 +54,27 @@ export function workerPool(): RenderPool {
 }
 
 /**
- * The worker time one page has left for its note, over the steps of its render. A job that
- * runs out of its time is remembered for the page's person (`timeouts.ts`) only when it read
- * one text and that text had the page's whole time: no job of another text, or of several
- * texts, used any of it before.
+ * The worker time one page has left for its note, over the jobs it runs. A job that runs out of
+ * its time is remembered for the page's person (`timeouts.ts`) only when it read one text and
+ * that text had the page's whole time: no job of another text, or of several texts, used any
+ * of it before.
  */
 export class RenderBudget {
 	#left: number;
 	/** The person the page is for, whose time-outs are remembered. */
 	readonly person?: string;
 	readonly #note?: string;
-	/** When the page stops waiting for a free worker, on `performance.now()`; none by default. */
-	readonly #deadline?: number;
 	/** The one text the jobs so far read, or null once a job of another text or of several ran. */
 	#spentOn: string | null | undefined;
 
 	/**
-	 * `person` is who the page is for (one running job per person), `note` the id of the note it
-	 * shows (`RunOptions`) and `waitMs` how long all its jobs together wait for a free worker;
-	 * by default each waits as long as the pool allows.
+	 * `person` is who the page is for (one running job per person) and `note` the id of the
+	 * note it shows (`RunOptions`).
 	 */
-	constructor(
-		ms = RENDER_TIME_LIMIT_MS,
-		page: { person?: string; note?: string; waitMs?: number } = {}
-	) {
+	constructor(ms = RENDER_TIME_LIMIT_MS, page: { person?: string; note?: string } = {}) {
 		this.#left = ms;
 		this.person = page.person;
 		this.#note = page.note;
-		if (page.waitMs !== undefined) this.#deadline = performance.now() + page.waitMs;
 	}
 
 	/** Runs `job` within the time left. `text` is the one text it reads, when it reads one. */
@@ -101,10 +85,7 @@ export class RenderBudget {
 		try {
 			const { result, ms } = await workerPool().run(job, this.#left, {
 				owner: this.person,
-				note: this.#note,
-				...(this.#deadline === undefined
-					? {}
-					: { maxWaitMs: Math.max(0, this.#deadline - performance.now()) })
+				note: this.#note
 			});
 			this.#left -= ms;
 			return result;
@@ -117,13 +98,6 @@ export class RenderBudget {
 		}
 	}
 }
-
-/** What the logs name a note by: never its path, which is the person's own words. */
-export function noteLogId(path: string): string {
-	return createHash('sha256').update(path).digest('hex').slice(0, 16);
-}
-
-export { plainNoteHtml };
 
 /**
  * The reason a page logs for a text that ran out of time for the same person a moment ago
@@ -162,121 +136,4 @@ export function logParseGaveUp(note: string): void {
 	}
 	gaveUpLogged.add(note);
 	logger.warn({ note, reason: PARSE_GAVE_UP }, 'note parse given up by the background job');
-}
-
-export interface WorkerRenderOptions extends Omit<RenderWords, 'words'> {
-	/** The links and embeds, as the page resolved them; none by default. */
-	context?: NoteContext;
-	/** The language of the page; by default the request's. */
-	locale?: Locale;
-	/** The note's id, or `noteLogId` of its path, for the log line of a fallback. */
-	logId: string;
-	/**
-	 * The page's worker time, when an earlier step already used some or other texts share it.
-	 * The page then checks the time-outs it remembers itself.
-	 */
-	budget?: RenderBudget;
-	/** The person the page is for, when no `budget` is given. */
-	owner?: string;
-	/** The id of the note it shows, when no `budget` is given (`RunOptions.note`). */
-	note?: string;
-}
-
-/** Whether a render with `context` reads the text of a note other than the one it shows. */
-export function readsOtherNotes(context: NoteContext | undefined): boolean {
-	for (const [path, note] of context?.notes ?? []) {
-		if (path !== context?.path && note !== null) return true;
-	}
-	return false;
-}
-
-/** The HTML of `content` within `budget`, or the error that cut its render. */
-async function renderWithin(
-	content: string,
-	options: WorkerRenderOptions,
-	budget: RenderBudget,
-	locale: Locale
-): Promise<{ html: string } | { cut: unknown }> {
-	try {
-		const html = await budget.run(
-			{
-				kind: 'render',
-				content,
-				context: options.context ?? NO_CONTEXT,
-				words: {
-					title: options.title,
-					missingLabel: options.missingLabel,
-					words: rendererWords(locale)
-				}
-			},
-			// A time-out with embedded notes says nothing about this text alone.
-			readsOtherNotes(options.context) ? undefined : content
-		);
-		return { html };
-	} catch (err) {
-		return { cut: err };
-	}
-}
-
-/**
- * A note's HTML, rendered in a worker. A render that runs out of time or throws gives the
- * note as plain text, never an error. A text that ran out of time for the page's person is
- * remembered for a few minutes (`RenderBudget`), and without a `budget` such a text shows as
- * plain text at once.
- */
-export async function renderInWorker(
-	content: string,
-	options: WorkerRenderOptions
-): Promise<string> {
-	const locale = options.locale ?? getLocale();
-	const budget =
-		options.budget ?? new RenderBudget(undefined, { person: options.owner, note: options.note });
-	const person = budget.person;
-	if (!options.budget && person !== undefined && (await ranOutOfTimeRecently(person, content))) {
-		logPlainNote(TIMED_OUT_BEFORE, options.logId);
-		return plainNoteHtml(content, locale);
-	}
-	const rendered = await renderWithin(content, options, budget, locale);
-	if ('html' in rendered) return rendered.html;
-	logPlainNote(rendered.cut, options.logId);
-	return plainNoteHtml(content, locale);
-}
-
-/**
- * The HTML of several texts of one page (a team's skills), rendered one after another within
- * one time limit for all of them, so the page holds one worker for at most that long whatever
- * the number of texts, and with one deadline for the wait for a free worker, shared by all the
- * jobs. Past the limit the rest show as plain text, and so do all the rest when no worker was
- * free in time. A text that ran out of time for `owner` a moment ago shows as plain text at
- * once.
- */
-export async function renderAllInWorker(
-	texts: { content: string; logId: string }[],
-	options: { owner: string; locale?: Locale; timeLimitMs?: number; maxWaitMs?: number }
-): Promise<string[]> {
-	const locale = options.locale ?? getLocale();
-	const budget = new RenderBudget(options.timeLimitMs, {
-		person: options.owner,
-		waitMs: options.maxWaitMs ?? MAX_WAIT_MS
-	});
-	const timedOut = await ranOutOfTimeAmong(
-		options.owner,
-		texts.map((text) => text.content)
-	);
-	let busy: RenderBusy | undefined;
-	const html: string[] = [];
-	for (const [index, { content, logId }] of texts.entries()) {
-		let rendered: { html: string } | { cut: unknown };
-		if (timedOut[index]) rendered = { cut: TIMED_OUT_BEFORE };
-		else if (busy) rendered = { cut: busy };
-		else rendered = await renderWithin(content, { logId }, budget, locale);
-		if ('html' in rendered) {
-			html.push(rendered.html);
-			continue;
-		}
-		if (rendered.cut instanceof RenderBusy) busy = rendered.cut;
-		logPlainNote(rendered.cut, logId);
-		html.push(plainNoteHtml(content, locale));
-	}
-	return html;
 }

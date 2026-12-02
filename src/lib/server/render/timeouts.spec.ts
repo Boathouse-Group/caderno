@@ -1,21 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { NoteContext } from '#lib/markdown/render-data.ts';
 import { db } from '#lib/server/db/index.ts';
 import { renderTimeout } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { parseStored } from '#lib/server/notes/reparse.ts';
 import { pruneExpired } from '#lib/server/retention.ts';
-import {
-	plainNoteHtml,
-	RenderBudget,
-	renderAllInWorker,
-	renderInWorker,
-	TIMED_OUT_BEFORE,
-	workerPool
-} from './note-render';
-import { RenderBusy, RenderNoTimeLeft, RenderTimeout } from './pool';
+import type { RenderJob } from './jobs';
+import { RenderBudget, workerPool } from './note-render';
+import { RenderNoTimeLeft, RenderTimeout } from './pool';
 import {
 	ranOutOfTime,
 	ranOutOfTimeAmong,
@@ -25,8 +18,13 @@ import {
 	timeoutKey
 } from './timeouts';
 
-/** A note no render finishes in time (`note-render.spec.ts`). */
+/** A note no job reads in time (`note-render.spec.ts`). */
 const hostile = 'a <!-- '.repeat(36_000);
+
+/** The targets job of a page that shows `content` alone. */
+function targetsOf(content: string): RenderJob {
+	return { kind: 'targets', notes: [{ path: 'Here.md', content }] };
+}
 
 afterEach(() => {
 	vi.restoreAllMocks();
@@ -104,135 +102,38 @@ describe('the memory of texts that ran out of time', () => {
 });
 
 describe('a text that ran out of time', () => {
-	it('is remembered for its person and shows as plain text at once, without a worker', async () => {
-		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	it('is remembered for its person when the job read that text alone', async () => {
 		const person = randomUUID();
 		const budget = new RenderBudget(300, { person });
-		const first = await renderInWorker(hostile, { logId: 'slow', locale: 'en', budget });
-		expect(first).toBe(plainNoteHtml(hostile, 'en'));
+		await expect(budget.run(targetsOf(hostile), hostile)).rejects.toBeInstanceOf(RenderTimeout);
 		expect(await ranOutOfTimeRecently(person, hostile)).toBe(true);
-
-		const run = vi.spyOn(workerPool(), 'run');
-		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-		const again = await renderInWorker(hostile, { logId: 'slow', locale: 'en', owner: person });
-		expect(again).toBe(plainNoteHtml(hostile, 'en'));
-		expect(run).not.toHaveBeenCalled();
-		expect(warn).toHaveBeenCalledWith(
-			{ note: 'slow', reason: TIMED_OUT_BEFORE },
-			'note shown as plain text'
-		);
-		// Another person's page renders it again.
-		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-		await renderInWorker(hostile, {
-			logId: 'slow',
-			budget: new RenderBudget(300, { person: randomUUID() })
-		});
-		expect(run).toHaveBeenCalledTimes(1);
+		expect(await ranOutOfTimeRecently(randomUUID(), hostile)).toBe(false);
 	}, 30_000);
 
 	it('of a page whose time another text used up is not remembered', async () => {
-		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		const person = randomUUID();
 		const budget = new RenderBudget(300, { person });
-		await renderInWorker(hostile, { logId: 'slow', budget });
-		const html = await renderInWorker('**fine**', { logId: 'fine', locale: 'en', budget });
-		expect(html).toBe(plainNoteHtml('**fine**', 'en'));
-		expect(await ranOutOfTimeRecently(person, '**fine**')).toBe(false);
-		expect(warn).toHaveBeenLastCalledWith(
-			{ note: 'fine', reason: 'RenderNoTimeLeft' },
-			'note shown as plain text'
+		await expect(budget.run(targetsOf(hostile), hostile)).rejects.toBeInstanceOf(RenderTimeout);
+		await expect(budget.run(targetsOf('**fine**'), '**fine**')).rejects.toBeInstanceOf(
+			RenderNoTimeLeft
 		);
+		expect(await ranOutOfTimeRecently(person, '**fine**')).toBe(false);
 	}, 30_000);
 
-	it('with embedded notes is not remembered under the note’s own text', async () => {
-		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	it('in a job that reads other notes is not remembered under the note’s own text', async () => {
 		const person = randomUUID();
 		const own = `![[Slow]] ${randomUUID()}`;
-		const context: NoteContext = {
-			path: 'Here.md',
-			notes: new Map([
-				['Here.md', { content: own, links: new Map() }],
-				['Slow.md', { content: hostile, links: new Map() }]
-			])
-		};
 		const budget = new RenderBudget(300, { person });
 		vi.spyOn(workerPool(), 'run').mockRejectedValueOnce(new RenderTimeout('too long'));
-		const html = await renderInWorker(own, { logId: 'here', locale: 'en', budget, context });
-		expect(html).toBe(plainNoteHtml(own, 'en'));
+		const job: RenderJob = {
+			kind: 'targets',
+			notes: [
+				{ path: 'Here.md', content: own },
+				{ path: 'Slow.md', content: hostile }
+			]
+		};
+		await expect(budget.run(job)).rejects.toBeInstanceOf(RenderTimeout);
 		expect(await ranOutOfTimeRecently(person, own)).toBe(false);
-	});
-});
-
-describe('the texts of one page (a team’s skills)', () => {
-	it('render within one time limit for all of them', async () => {
-		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-		const person = randomUUID();
-		const texts = [
-			{ content: '**one**', logId: 'one' },
-			{ content: hostile, logId: 'slow' },
-			{ content: '**three**', logId: 'three' },
-			{ content: hostile.slice(1), logId: 'slow too' }
-		];
-		const html = await renderAllInWorker(texts, { owner: person, locale: 'en', timeLimitMs: 500 });
-		expect(html).toEqual([
-			'<p><strong>one</strong></p>',
-			plainNoteHtml(hostile, 'en'),
-			plainNoteHtml('**three**', 'en'),
-			plainNoteHtml(hostile.slice(1), 'en')
-		]);
-		// The slow text started after another one used some of the time: it is not remembered.
-		expect(await ranOutOfTimeAmong(person, [hostile, '**three**', hostile.slice(1)])).toEqual([
-			false,
-			false,
-			false
-		]);
-	}, 30_000);
-
-	it('remember a text that ran out of the whole time, and skip it on the next load', async () => {
-		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-		const person = randomUUID();
-		const texts = [
-			{ content: hostile, logId: 'slow' },
-			{ content: '**two**', logId: 'two' }
-		];
-		await renderAllInWorker(texts, { owner: person, locale: 'en', timeLimitMs: 500 });
-		expect(await ranOutOfTimeAmong(person, [hostile, '**two**'])).toEqual([true, false]);
-
-		const run = vi.spyOn(workerPool(), 'run');
-		const next = await renderAllInWorker(texts, {
-			owner: person,
-			locale: 'en',
-			timeLimitMs: 500
-		});
-		expect(next).toEqual([plainNoteHtml(hostile, 'en'), '<p><strong>two</strong></p>']);
-		expect(run).toHaveBeenCalledTimes(1);
-	}, 30_000);
-
-	it('wait for a free worker within one deadline for all of them', async () => {
-		const run = vi.spyOn(workerPool(), 'run').mockImplementation(async () => {
-			await new Promise((resolve) => setTimeout(resolve, 200));
-			return { result: '<p>done</p>', ms: 200 };
-		});
-		const texts = ['**a**', '**b**', '**c**'].map((content) => ({ content, logId: content }));
-		await renderAllInWorker(texts, { owner: randomUUID(), locale: 'en', maxWaitMs: 4000 });
-		expect(run).toHaveBeenCalledTimes(3);
-		const waits = run.mock.calls.map((call) => call[2]?.maxWaitMs ?? Number.NaN);
-		expect(waits[0]).toBeLessThanOrEqual(4000);
-		expect(waits[0]).toBeGreaterThan(3500);
-		// Each job gets what is left of the one deadline, not a wait of its own.
-		expect(waits[0] - waits[1]).toBeGreaterThanOrEqual(150);
-		expect(waits[1] - waits[2]).toBeGreaterThanOrEqual(150);
-	});
-
-	it('show the rest as plain text when no worker was free in time', async () => {
-		vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
-		const run = vi
-			.spyOn(workerPool(), 'run')
-			.mockRejectedValueOnce(new RenderBusy('no render worker was free in time'));
-		const texts = ['**a**', '**b**', '**c**'].map((content) => ({ content, logId: content }));
-		const html = await renderAllInWorker(texts, { owner: randomUUID(), locale: 'en' });
-		expect(html).toEqual(texts.map(({ content }) => plainNoteHtml(content, 'en')));
-		expect(run).toHaveBeenCalledTimes(1);
 	});
 });
 
@@ -242,12 +143,10 @@ describe('the jobs of a note', () => {
 		const budget = new RenderBudget(undefined, { person: 'reader', note: 'note-1' });
 		await budget.run({ kind: 'analyze', path: 'a.md', content: 'a' });
 		expect(run.mock.calls[0][2]).toEqual({ owner: 'reader', note: 'note-1' });
-		await renderInWorker('a', { logId: 'x', owner: 'reader', note: 'note-2' });
-		expect(run.mock.calls[1][2]).toEqual({ owner: 'reader', note: 'note-2' });
 		// The parse of a stored note: a page's, a write's, the background job's.
 		const row = { id: 'note-3', version: 1, path: 'a.md', content: 'a', metaPending: false };
 		await parseStored(row, { logId: 'x', owner: ['\0background', 'writer'] });
-		expect(run.mock.calls[2][2]).toMatchObject({
+		expect(run.mock.calls[1][2]).toMatchObject({
 			owner: ['\0background', 'writer'],
 			note: 'note-3'
 		});

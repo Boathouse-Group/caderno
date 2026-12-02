@@ -11,7 +11,7 @@ import {
 	metaOf,
 	storable
 } from './note-parse';
-import { renderInWorker, RESOURCE_LIMITS, WORKERS, workerPool } from './note-render';
+import { RenderBudget, RESOURCE_LIMITS, WORKERS, workerPool } from './note-render';
 
 /** 250 KB of `unit`, the largest note (MAX_NOTE_KB). */
 function fill(unit: string): string {
@@ -129,20 +129,22 @@ describe('notes parse in a worker', () => {
 		30_000
 	);
 
-	it('share the render workers: two in all, with the render memory limit', async () => {
+	it('share the workers of the targets jobs: two in all, with their memory limit', async () => {
 		expect(WORKERS).toBe(2);
 		expect(RESOURCE_LIMITS).toEqual({ maxOldGenerationSizeMb: 384, maxYoungGenerationSizeMb: 32 });
 		const note = fill('- [[a]] #t\n');
-		// Renders and parses at once, more than there are workers.
+		const targets = (content: string) =>
+			new RenderBudget().run({ kind: 'targets', notes: [{ path: 't.md', content }] });
+		// Targets jobs and parses at once, more than there are workers.
 		const results = await Promise.all([
-			renderInWorker(note.slice(0, 20_000), { logId: 'r1' }),
+			targets(note.slice(0, 20_000)),
 			analyzeInWorker(note.slice(0, 20_000), 'a.md', { logId: 'a1', priority: 'write' }),
 			analyzeParsed(note.slice(0, 20_000), 'p.md', { logId: 'p', plainText: true }),
-			renderInWorker('**b**', { logId: 'r2' }),
+			targets('[[b]]'),
 			analyzeInWorker('# b', 'b.md', { logId: 'a2' })
 		]);
 		expect(results[4]?.title).toBe('b');
-		expect(results[3]).toBe('<p><strong>b</strong></p>');
+		expect(results[3]).toEqual([{ links: ['b'], embeds: [] }]);
 		expect(workerPool().workers).toBeLessThanOrEqual(WORKERS);
 	}, 30_000);
 

@@ -21,12 +21,15 @@ describe('renderKey', () => {
 		expect(
 			renderKey(input('Other [[B]]', [['B', { path: 'B.md', href: '/notes/B.md' }]]))
 		).not.toBe(base);
+		// A render that also gives the title is another render.
+		const text = input('Text [[B]]', [['B', { path: 'B.md', href: '/notes/B.md' }]]);
+		expect(renderKey({ ...text, titleOf: 'A.md' })).not.toBe(base);
 	});
 });
 
 describe('RenderedHtml', () => {
 	it('keeps the newest renders and lets the oldest go', () => {
-		const kept = new RenderedHtml(2);
+		const kept = new RenderedHtml<string>(2);
 		kept.set('a', '<p>a</p>');
 		kept.set('b', '<p>b</p>');
 		// Reading a render makes it the newest.

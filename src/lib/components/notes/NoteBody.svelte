@@ -41,27 +41,33 @@
 		limits?: Omit<BrowserRenderOptions, 'signal'>;
 		/** The body is out of sight (the editor is open): it shows no loading state of its own. */
 		quiet?: boolean;
+		/**
+		 * The note's path, when the page wants the title the text gives: the render then also
+		 * gives it to `ontitle`, as the server's parse of a write would.
+		 */
+		titleOf?: string;
+		ontitle?: (title: string) => void;
 		'data-testid'?: string;
 	}
 
-	let { content, render, limits = {}, quiet = false, ...rest }: Props = $props();
+	let { content, render, limits = {}, quiet = false, titleOf, ontitle, ...rest }: Props = $props();
 
 	const arrival = useNoteArrival();
 	/** This note's turn in `arrival`. */
 	const self = {};
 	const plain = $derived(plainNoteHtml(content));
 	/** The tab's key for the render input; only read in the browser. */
-	const key = $derived(render ? renderKey({ content, ...render }) : null);
-	/** What the tab already knows of the input: its HTML, or the plain text for one that failed. */
-	function known(input: string): string | null {
-		return renderedHtml.get(input) ?? (failedRenders.has(input) ? plain : null);
+	const key = $derived(render ? renderKey({ content, ...render, titleOf }) : null);
+	/** What the tab already knows of the input: its render, or the plain text for one that failed. */
+	function known(input: string): { html: string; title?: string } | null {
+		return renderedHtml.get(input) ?? (failedRenders.has(input) ? { html: plain } : null);
 	}
 	/**
 	 * The note's HTML once rendered, or its plain text when it could not be rendered; null until
 	 * the first render ends.
 	 */
 	let html = $state.raw<string | null>(
-		untrack(() => (!render ? plain : browser && key ? known(key) : null))
+		untrack(() => (!render ? plain : browser && key ? (known(key)?.html ?? null) : null))
 	);
 	/** The HTML on screen is of an earlier text, and the render of the new one is in flight. */
 	let stale = $state(false);
@@ -92,9 +98,10 @@
 	let reportedIn: number | null = null;
 
 	/** The HTML is in place: the wait ends, and the scroll of the navigation happens. */
-	function place(next: string) {
+	function place(next: string, title?: string) {
 		html = next;
 		stale = false;
+		if (title !== undefined) untrack(() => ontitle)?.(title);
 		void tick().then(() => arrival?.placed(self));
 	}
 
@@ -120,11 +127,11 @@
 		}
 		const kept = known(key);
 		if (kept !== null) {
-			place(kept);
+			place(kept.html, kept.title);
 			return;
 		}
 		const input = untrack(
-			() => render && { content, context: render.context, words: render.words }
+			() => render && { content, context: render.context, words: render.words, titleOf }
 		);
 		if (!input) return;
 		const options = untrack(() => limits);
@@ -137,9 +144,10 @@
 		void renderInBrowser(input, { ...options, signal: controller.signal }).then(async (result) => {
 			if (result.status === 'aborted') return;
 			if (result.status === 'rendered') {
-				renderedHtml.set(key, result.html);
+				const { html: rendered, title } = result;
+				renderedHtml.set(key, { html: rendered, ...(title !== undefined && { title }) });
 				renderedHere();
-				place(result.html);
+				place(rendered, title);
 				return;
 			}
 			failedRenders.add(key);

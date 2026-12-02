@@ -8,17 +8,8 @@ import {
 } from '#lib/markdown/page-meta.ts';
 import { logger } from '#lib/server/logger.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
-import {
-	logPlainNote,
-	noteLogId,
-	plainNoteHtml,
-	RenderBudget,
-	renderInWorker,
-	TIMED_OUT_BEFORE,
-	workerPool
-} from './note-render.ts';
+import { workerPool } from './note-render.ts';
 import { isRenderError, RenderSuperseded, type Priority } from './pool.ts';
-import { ranOutOfTimeRecently, rememberTimeout } from './timeouts.ts';
 
 /**
  * Notes are parsed in worker threads too (decision 0138): the parse that reads a note's front
@@ -39,7 +30,7 @@ export const parseLimits = {
 };
 
 export interface ParseOptions {
-	/** The note's id, or `noteLogId` of its path, for the log line when the parse is cut. */
+	/** The note's id, for the log line when the parse is cut: never its path. */
 	logId: string;
 	/** Where the parse waits in the queue; `read` by default. */
 	priority?: Priority;
@@ -228,32 +219,4 @@ export function textHash(content: string): string {
  */
 export function cutAnalysis(path: string): NoteAnalysis {
 	return { frontmatter: {}, tags: [], links: [], headings: [], title: noteNameFromPath(path) };
-}
-
-/**
- * A page of a note's version: its title from the parse, and its HTML from the render worker.
- * A version whose parse is cut would not render in time either, so it shows as plain text at
- * once, with its file name as the title. So does a text that ran out of time for `owner` a
- * moment ago (decision 0145). `note` is the note's id, for the pool (`RunOptions.note`).
- */
-export async function versionPage(
-	content: string,
-	path: string,
-	owner: string,
-	note?: string
-): Promise<{ title: string; html: string }> {
-	const logId = noteLogId(path);
-	const plain = { title: cutAnalysis(path).title, html: plainNoteHtml(content) };
-	if (await ranOutOfTimeRecently(owner, content)) {
-		logPlainNote(TIMED_OUT_BEFORE, logId);
-		return plain;
-	}
-	const parsed = await analyzeParsed(content, path, { logId, owner, note });
-	if ('cut' in parsed) {
-		if (parsed.cut === 'RenderTimeout') await rememberTimeout(owner, content);
-		return plain;
-	}
-	// A budget of its own: the memory was checked above.
-	const budget = new RenderBudget(undefined, { person: owner, note });
-	return { title: parsed.result.title, html: await renderInWorker(content, { logId, budget }) };
 }

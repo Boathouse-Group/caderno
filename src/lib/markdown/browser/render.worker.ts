@@ -4,7 +4,7 @@
  * stops it past its time limit.
  */
 import type { WorkerJob, WorkerReply } from './messages.ts';
-import { renderInput } from './render-job.ts';
+import { renderJob } from './render-job.ts';
 
 const scope = self as unknown as {
 	postMessage(reply: WorkerReply): void;
@@ -17,10 +17,10 @@ scope.addEventListener('message', ({ data: { id, input } }) => {
 	queue = queue.then(async () => {
 		scope.postMessage({ id, type: 'working' });
 		try {
-			const html = await renderInput(input, (waiting) =>
+			const rendered = await renderJob(input, (waiting) =>
 				scope.postMessage({ id, type: waiting ? 'loading' : 'working' })
 			);
-			scope.postMessage({ id, type: 'rendered', html });
+			scope.postMessage({ id, type: 'rendered', ...rendered });
 		} catch (err) {
 			scope.postMessage({ id, type: 'failed', error: err instanceof Error ? err.name : 'Error' });
 		}

@@ -14,5 +14,5 @@ export interface WorkerJob {
 export type WorkerReply =
 	| { id: number; type: 'working' }
 	| { id: number; type: 'loading' }
-	| { id: number; type: 'rendered'; html: string }
+	| { id: number; type: 'rendered'; html: string; title?: string }
 	| { id: number; type: 'failed'; error: string };

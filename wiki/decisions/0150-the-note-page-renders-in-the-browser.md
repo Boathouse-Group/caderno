@@ -8,6 +8,8 @@ status: accepted
 
 Partly supersedes [decision 0135](0135-notes-render-in-a-worker-with-a-time-limit.md) and [decision 0139](0139-a-note-page-parses-its-note-once.md).
 
+The version histories and the skill pages follow in [decision 0151](0151-history-and-skill-pages-render-in-the-browser.md).
+
 ## Context
 
 Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110) moves the render of a note into the reader's browser, so that a slow note costs only the tab of the person who opens it and a page view takes no job from the server's render pool. The earlier steps built what this one needs:

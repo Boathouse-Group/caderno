@@ -28,6 +28,7 @@ import {
 	parseRestored,
 	restoreFromTrash,
 	restoreVersion,
+	type ShownVersion,
 	type VersionSummary
 } from '#lib/server/notes/history.ts';
 import { normalizeNotePath } from '#lib/server/notes/scope.ts';
@@ -1320,7 +1321,7 @@ export async function getTeamNoteVersion(
 	adminId: string,
 	path: string,
 	version: number
-): Promise<{ noteId: string; content: string; version: number; createdAt: Date }> {
+): Promise<ShownVersion> {
 	const m = await adminOf(adminId);
 	return getVersion(m.t.ownerUserId, ownerPathOf(m, path), version);
 }

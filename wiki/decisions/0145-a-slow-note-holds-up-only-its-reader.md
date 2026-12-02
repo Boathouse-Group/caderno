@@ -8,6 +8,8 @@ status: accepted
 
 Partly supersedes [decision 0135](0135-notes-render-in-a-worker-with-a-time-limit.md) and [decision 0142](0142-turns-between-people-and-bounded-parse-work.md).
 
+Partly superseded on 2026-12-02 by [decision 0151](0151-history-and-skill-pages-render-in-the-browser.md): the team settings page renders no skill, and the version histories and a built-in skill's page render in the browser and read no remembered time-out. Only the note page reads it.
+
 ## Context
 
 Notes render and parse in a pool of 2 worker threads with a time limit per page ([decision 0135](0135-notes-render-in-a-worker-with-a-time-limit.md)), and one person holds at most one worker ([decision 0142](0142-turns-between-people-and-bounded-parse-work.md)). Issue [#73](https://github.com/Boathouse-Group/caderno/issues/73) asks that a slow note hold up nobody but the person who opens it, and that no scanner of the renderer grow faster than the size of the note. A review of the 1.2.0 work found these gaps:

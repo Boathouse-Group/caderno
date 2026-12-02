@@ -12,6 +12,8 @@ Partly superseded on 2026-12-02 by [decision 0146](0146-the-note-page-reads-what
 
 Partly superseded on 2026-12-02 by [decision 0150](0150-the-note-page-renders-in-the-browser.md): the note page runs no render job on the server, so no render takes the trees its `targets` jobs keep.
 
+Partly superseded on 2026-12-02 by [decision 0151](0151-history-and-skill-pages-render-in-the-browser.md): no page renders on the server, and the `targets` job carries no words and keeps no tree.
+
 ## Context
 
 The 1.2.0 note page cost about 2.2 times the 1.1.1 render of the same note ([#78](https://github.com/Boathouse-Group/caderno/issues/78)). A profile of an ordinary 250 KB note (headings, paragraphs, lists, links, wikilinks, code, tables, callouts, math), each step of the pipeline timed in one process on the development machine, gave 581 ms against 233 ms for 1.1.1:

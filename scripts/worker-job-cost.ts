@@ -1,9 +1,10 @@
 /**
  * What a job of the render worker costs in a worker against the main thread (decision 0144).
- * It runs the note page's two jobs (targets, then render) on one generated note, in the main
- * thread, through the real pool, and in a probe worker that times each job from inside and
- * counts its garbage collection. With `--profile` it also takes a CPU profile of each targets
- * job, in the main thread and in the worker, and compares where the time goes.
+ * It runs the worker's two kinds of job (a page's targets, then a write's parse) on one
+ * generated note, in the main thread, through the real pool, and in a probe worker that times
+ * each job from inside and counts its garbage collection. With `--profile` it also takes a CPU
+ * profile of each targets job, in the main thread and in the worker, and compares where the
+ * time goes.
  *
  * It is not part of the test suite. Run it alone on the machine, with nothing else heavy:
  *
@@ -24,8 +25,6 @@ import { parseArgs } from 'node:util';
 import { getHeapStatistics, serialize } from 'node:v8';
 import { Worker, type ResourceLimits } from 'node:worker_threads';
 import { mixedNote } from '../src/lib/markdown/mixed-note.ts';
-import type { RendererWords } from '../src/lib/markdown/render.ts';
-import type { LinkTarget, NoteContext } from '../src/lib/markdown/render-data.ts';
 import type { RenderJob } from '../src/lib/server/render/jobs.ts';
 import { clearHeapFlags, RenderPool } from '../src/lib/server/render/pool.ts';
 import { runJob } from '../src/lib/server/render/run-job.ts';
@@ -51,34 +50,19 @@ const limits: ResourceLimits = {
 	maxYoungGenerationSizeMb: Number(args.young)
 };
 
-/** The renderer's English words; the script cannot load the translations. */
-const words: RendererWords = {
-	imageHidden: 'Image hidden',
-	imageOpen: 'Open image from {host}',
-	newTab: 'opens in a new tab',
-	queryHidden: 'Query not shown',
-	footnotes: 'Footnotes',
-	footnoteBack: 'Back to reference {n}'
-};
 const path = 'Notes/Here.md';
 const title = 'Mixed note';
 const note = mixedNote(size);
 
-const targetsJob: RenderJob = { kind: 'targets', notes: [{ path, content: note, title }], words };
-/** The render job a page sends after its targets: every target but `Missing` opens a note. */
-function renderJobFor(): RenderJob {
-	const [refs] = runJob(targetsJob as Extract<RenderJob, { kind: 'targets' }>);
-	runJob({ kind: 'render', content: '', context: { notes: new Map() }, words: { words } });
-	const links = new Map<string, LinkTarget | null>();
-	for (const target of [...refs.links, ...refs.embeds]) {
-		links.set(
-			target,
-			target.startsWith('Missing') ? null : { path: `${target}.md`, href: `/notes/${target}` }
-		);
-	}
-	const context: NoteContext = { path, notes: new Map([[path, { content: note, links }]]) };
-	return { kind: 'render', content: note, context, words: { title, words } };
-}
+const targetsJob: RenderJob = { kind: 'targets', notes: [{ path, content: note, title }] };
+/** The parse a write runs: the analysis, the plain text and the targets it stores. */
+const parseJob: RenderJob = {
+	kind: 'analyze',
+	path,
+	content: note,
+	plainText: true,
+	targets: { timeLimitMs: 60_000 }
+};
 
 const now = () => performance.timeOrigin + performance.now();
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -109,7 +93,7 @@ interface Sample {
 interface Series {
 	name: string;
 	targets: Sample[];
-	render: Sample[];
+	parse: Sample[];
 	heapLimitMb?: number;
 }
 
@@ -121,7 +105,7 @@ const heapMb = () => getHeapStatistics().total_heap_size / 2 ** 20;
 
 /** Adds each garbage collection to the job whose run it fell in. */
 function attributeGc(series: Series, gc: GcEntry[]): void {
-	const all = [...series.targets, ...series.render];
+	const all = [...series.targets, ...series.parse];
 	for (const entry of gc) {
 		const job = all.find((s) => entry.start >= s.window[0] && entry.start <= s.window[1]);
 		if (!job) continue;
@@ -144,11 +128,9 @@ new PerformanceObserver((list) => {
 	}
 }).observe({ entryTypes: ['gc'] });
 
-const renderJob = renderJobFor();
-
-/** The two jobs of a page, on this thread. */
+/** The two jobs, on this thread. */
 async function onMainThread(name: string): Promise<Series> {
-	const series: Series = { name, targets: [], render: [] };
+	const series: Series = { name, targets: [], parse: [] };
 	mainGc.length = 0;
 	for (let i = 0; i < warmup + runs; i++) {
 		const t0 = now();
@@ -156,10 +138,10 @@ async function onMainThread(name: string): Promise<Series> {
 		const t1 = now();
 		const h1 = heapMb();
 		const t2 = now();
-		runJob(renderJob);
+		runJob(parseJob);
 		const t3 = now();
 		series.targets.push(sample(t1 - t0, t1 - t0, [t0, t1], h1));
-		series.render.push(sample(t3 - t2, t3 - t2, [t2, t3], heapMb()));
+		series.parse.push(sample(t3 - t2, t3 - t2, [t2, t3], heapMb()));
 		await tick(1);
 	}
 	await tick(50);
@@ -168,10 +150,10 @@ async function onMainThread(name: string): Promise<Series> {
 	return series;
 }
 
-/** The two jobs of a page through the app's pool, with one worker and the given limits. */
+/** The two jobs through the app's pool, with one worker and the given limits. */
 async function throughPool(name: string): Promise<Series> {
 	const pool = new RenderPool({ size: 1, resourceLimits: limits, maxWaitMs: 60_000 });
-	const series: Series = { name, targets: [], render: [] };
+	const series: Series = { name, targets: [], parse: [] };
 	try {
 		// Loads the worker before the first timed job, as a server that already served a page.
 		await pool.run({ kind: 'analyze', path: 'a.md', content: '' }, 60_000);
@@ -179,10 +161,10 @@ async function throughPool(name: string): Promise<Series> {
 			const t0 = now();
 			const a = await pool.run(targetsJob, 60_000);
 			const t1 = now();
-			const b = await pool.run(renderJob, 60_000);
+			const b = await pool.run(parseJob, 60_000);
 			const t2 = now();
 			series.targets.push(sample(t1 - t0, a.ms, [t0, t1]));
-			series.render.push(sample(t2 - t1, b.ms, [t1, t2]));
+			series.parse.push(sample(t2 - t1, b.ms, [t1, t2]));
 			await tick(1);
 		}
 	} finally {
@@ -238,15 +220,15 @@ class Probe {
 	}
 }
 
-/** The two jobs of a page in a probe worker that times them from inside. */
+/** The two jobs in a probe worker that times them from inside. */
 async function inProbe(name: string, resourceLimits?: ResourceLimits): Promise<Series> {
 	const probe = new Probe(resourceLimits);
 	await probe.next();
-	const series: Series = { name, targets: [], render: [] };
+	const series: Series = { name, targets: [], parse: [] };
 	try {
 		for (let i = 0; i < warmup + runs; i++) {
 			series.targets.push(await probe.job(targetsJob));
-			series.render.push(await probe.job(renderJob));
+			series.parse.push(await probe.job(parseJob));
 			await tick(1);
 		}
 		const { gc, heap } = await probe.ask<{
@@ -267,7 +249,7 @@ function report(series: Series[]): void {
 			` timed in its thread; "in" and "out" the trip to and from the worker; gc the` +
 			` collections inside the job.`
 	);
-	for (const kind of ['targets', 'render'] as const) {
+	for (const kind of ['targets', 'parse'] as const) {
 		console.log(`\n${kind} job`);
 		console.log(
 			'variant                         total     run      in     out  gc-min  gc-maj  maj/job' +
@@ -276,7 +258,7 @@ function report(series: Series[]): void {
 		for (const s of series) {
 			const timed = s[kind].slice(warmup);
 			const m = (pick: (x: Sample) => number) => fmt(median(timed.map(pick)));
-			const peak = Math.max(...s.targets.concat(s.render).map((x) => x.heapMb ?? 0));
+			const peak = Math.max(...s.targets.concat(s.parse).map((x) => x.heapMb ?? 0));
 			const majors = timed.reduce((sum, x) => sum + x.gcMajorCount, 0) / timed.length;
 			console.log(
 				`${s.name.padEnd(28)} ${m((x) => x.total)} ${m((x) => x.run)} ${m((x) => x.inMs)} ` +
@@ -307,13 +289,13 @@ function cloneCost(): void {
 		return median(all.slice(5));
 	};
 	const targetsResult = runJob(targetsJob);
-	const html = runJob(renderJob);
+	const parsed = runJob(parseJob);
 	console.log('\nStructured clone in the main thread (serialise and deserialise), median of 25');
 	for (const [name, value] of [
 		['targets job', targetsJob],
 		['targets result', targetsResult],
-		['render job', renderJob],
-		['render result', html]
+		['parse job', parseJob],
+		['parse result', parsed]
 	] as const) {
 		console.log(
 			`${name.padEnd(16)} ${String(serialize(value).length).padStart(9)} bytes ${fmt(time(() => structuredClone(value)))} ms`
@@ -373,7 +355,7 @@ async function profiles(): Promise<void> {
 	};
 	for (let i = 0; i < warmup; i++) {
 		runJob(targetsJob);
-		runJob(renderJob);
+		runJob(parseJob);
 	}
 	for (let i = 0; i < runs; i++) {
 		await session.post('Profiler.start');
@@ -381,7 +363,7 @@ async function profiles(): Promise<void> {
 		const { profile } = await session.post('Profiler.stop');
 		addTo(sums.main.bucket, selfTime(profile as CpuProfile, 'bucket'));
 		addTo(sums.main.function, selfTime(profile as CpuProfile, 'function'));
-		runJob(renderJob);
+		runJob(parseJob);
 	}
 	session.disconnect();
 
@@ -390,7 +372,7 @@ async function profiles(): Promise<void> {
 	try {
 		for (let i = 0; i < warmup; i++) {
 			await probe.job(targetsJob);
-			await probe.job(renderJob);
+			await probe.job(parseJob);
 		}
 		for (let i = 0; i < runs; i++) {
 			await probe.ask({ cmd: 'profile-start' });
@@ -398,7 +380,7 @@ async function profiles(): Promise<void> {
 			const { profile } = await probe.ask<{ profile: CpuProfile }>({ cmd: 'profile-stop' });
 			addTo(sums.worker.bucket, selfTime(profile, 'bucket'));
 			addTo(sums.worker.function, selfTime(profile, 'function'));
-			await probe.job(renderJob);
+			await probe.job(parseJob);
 		}
 	} finally {
 		await probe.worker.terminate();

@@ -2,7 +2,6 @@ import { error, fail, isActionFailure, redirect } from '@sveltejs/kit';
 import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
-import { noteLogId, renderAllInWorker } from '#lib/server/render/note-render.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { addMonths } from '#lib/server/billing/subscription.ts';
 import { devToolsEnabled } from '#lib/server/dev-tools.ts';
@@ -103,11 +102,6 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		sharedSkills(siteScope(userId))
 	]);
 	const teamSkills = skills.find((s) => s.mount.kind === 'team')?.skills ?? [];
-	// One time limit for all of them, however many there are (decision 0145).
-	const skillHtml = await renderAllInWorker(
-		teamSkills.map((k) => ({ content: k.body, logId: noteLogId(k.path ?? `skill:${k.name}`) })),
-		{ owner: userId }
-	);
 	return {
 		/** The team plan is configured: a trial, a checkout and seats. Without it a team has none of them. */
 		plans: teamPlans(),
@@ -122,12 +116,8 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 		team: mine,
 		seatChange,
 		members: members.map((mm) => ({ ...mm, you: mm.userId === userId })),
-		skills: teamSkills.map((k, index) => ({
-			name: k.name,
-			description: k.description,
-			path: k.path,
-			html: skillHtml[index]
-		})),
+		// The list links each skill to its note, which renders there: the page sends no text.
+		skills: teamSkills.map((k) => ({ name: k.name, description: k.description, path: k.path })),
 		admin: {
 			invitations: await listTeamInvitations(userId),
 			trash: await listTeamTrash(userId),

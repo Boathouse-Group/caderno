@@ -2273,3 +2273,28 @@ Pages: [decision 0150](decisions/0150-the-note-page-renders-in-the-browser.md), 
 - The `NoteBody` story gives the render input to the body in a template, since Storybook makes each arg reactive state and a worker's message cannot carry its proxies. The story of the time limit renders a note of plain paragraphs, and the waits stay under the test time of 15 seconds.
 
 Pages: [decision 0150](decisions/0150-the-note-page-renders-in-the-browser.md).
+
+## [2026-12-02] feature | History and skill pages render in the browser
+
+Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110), fifth step. [Decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md) states the rules, and partly supersedes decisions 0135, 0139 and 0145.
+
+- Both version histories and a built-in skill's page send the markdown and a render input with no other note, and render through `NoteBody`. A version that ran out of time for the reader a moment ago comes as plain text from the server. A version page's title is the note's stored title, with no parse.
+- The team settings page sends each team skill's name, description and path, and no rendered text, which it never showed.
+- No page view renders on the server. The `render` job kind, `renderInWorker`, `renderAllInWorker` and `versionPage` are gone, and the `targets` job keeps no tree. The pool keeps the parses and the note page's `targets` jobs, with its turns between people.
+- `scripts/worker-job-cost.ts` measures a parse job in place of the render job.
+- New tests: `history-page.spec.ts`, `team-pages-render.spec.ts`, `history-page.svelte.spec.ts`, `skill-page.svelte.spec.ts`, `tests/e2e/history-skill-render.e2e.ts`, and cases in `skills-folder.spec.ts`, `note-render.spec.ts` and `timeouts.spec.ts`.
+
+Pages: [decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md), [decision 0135](decisions/0135-notes-render-in-a-worker-with-a-time-limit.md), [decision 0139](decisions/0139-a-note-page-parses-its-note-once.md), [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [decision 0150](decisions/0150-the-note-page-renders-in-the-browser.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [versions and activity](features/versions-and-activity.md), [skills](features/skills.md), [development](operations/development.md).
+
+## [2026-12-02] fix | Review of the history and skill pages' render in the browser
+
+Issue [#110](https://github.com/Boathouse-Group/caderno/issues/110), fifth step, after its review and two owner decisions. [Decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md) states the new rules.
+
+- Owner decision: a history page shows the version's own title. The browser's render job gives it with the HTML, by `analyzeNote`, from a part that loads on demand with the YAML reader. The heading and the tab show the note's file name until then. The back link names the note by its title now. The server sends nothing for the version's title.
+- Owner decision: page views render in the browser, and the note page keeps its fallback in the pool for a note whose stored page metadata is missing or comes from another text, and for a note without stored targets, with the turns between people.
+- The history pages read no memory of time-outs: the browser never reports a time-out back.
+- `getVersion` reads three fields of the stored page metadata, not its targets, and takes the stored front matter `title` when that metadata comes from another text.
+- The pool's workers import `render-core.ts`, so they never load KaTeX or Prism. `WIKILINK` and `INLINE_TAG` moved to `link-syntax.ts`, so the browser's renderer core does not load `extract.ts`. `noteLogId` is gone.
+- New tests: `run-job-engines.spec.ts`, and cases in `render-job.spec.ts`, `rendered-html.spec.ts`, `history-page.spec.ts`, `history-page.svelte.spec.ts` and `history-skill-render.e2e.ts`.
+
+Pages: [decision 0151](decisions/0151-history-and-skill-pages-render-in-the-browser.md), [decision 0145](decisions/0145-a-slow-note-holds-up-only-its-reader.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [versions and activity](features/versions-and-activity.md).

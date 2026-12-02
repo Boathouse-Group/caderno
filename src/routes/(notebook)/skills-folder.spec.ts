@@ -1,6 +1,11 @@
 import { isHttpError, isRedirect } from '@sveltejs/kit';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { stringify } from 'devalue';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../tests/helpers/users';
+import { renderNote } from '#lib/markdown/render.ts';
+import { contextOptions } from '#lib/markdown/render-data.ts';
+import type { NoteRender } from '#lib/server/notes/note-html.ts';
+import { workerPool } from '#lib/server/render/note-render.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import {
@@ -31,6 +36,10 @@ let site: Scope;
 beforeEach(async () => {
 	me = await createUser('Ana');
 	site = siteScope(me);
+});
+
+afterEach(() => {
+	vi.restoreAllMocks();
 });
 
 /** Where the call redirected to, the HTTP error it threw, or what it returned. */
@@ -162,12 +171,26 @@ describe('creating a skill from a skills folder', () => {
 
 describe('a built-in skill and its copy', () => {
 	it('opens a built-in skill read only, from the shipped text', async () => {
+		const run = vi.spyOn(workerPool(), 'run');
 		const page = (await skillLoad(pageEvent({ name: 'note-conventions' }))) as {
-			html: string;
+			content: string;
+			render: NoteRender | null;
 			copyPath: string | null;
 		};
 		expect(page.copyPath).toBeNull();
-		expect(page.html).toContain('primary note');
+		// The browser renders the shipped text (decision 0151): the page sends no HTML and runs
+		// no job in the server's pool.
+		expect(page).not.toHaveProperty('html');
+		expect(run).not.toHaveBeenCalled();
+		const skill = baseSkills.find((s) => s.name === 'note-conventions');
+		expect(page.content).toBe(skill?.body);
+		expect(page.render?.context.notes.size).toBe(0);
+		expect(stringify(page)).not.toMatch(/<(p|a|h2|div|span)[\s>]/);
+		const html = renderNote(page.content, {
+			...contextOptions(page.render!.context),
+			...page.render!.words
+		});
+		expect(html).toContain('primary note');
 		expect(await service.listNotes(site)).toEqual([]);
 		expect(await outcome(() => skillLoad(pageEvent({ name: 'nada' })))).toEqual({ error: 404 });
 	});

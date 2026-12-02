@@ -1,7 +1,8 @@
 import { analyzeNote } from '#lib/markdown/extract.ts';
+import { targetsAt } from '#lib/markdown/obsidian.ts';
 import { analyzeWithPlainText } from '#lib/markdown/plain.ts';
-import { noteLinkTargets, noteTargetParts, renderNote } from '#lib/markdown/render.ts';
-import { contextOptions } from '#lib/markdown/render-data.ts';
+// The core, without the math and code engines: no job of the worker renders.
+import { noteTargetParts } from '#lib/markdown/render-core.ts';
 import type { RenderJob, RenderResult } from './jobs.ts';
 
 /** Does one job of the render worker, on the thread that calls it. */
@@ -9,8 +10,9 @@ export function runJob<J extends RenderJob>(job: J): RenderResult<J>;
 export function runJob(job: RenderJob): unknown {
 	switch (job.kind) {
 		case 'targets':
+			// The same targets as a write stores, read for the note's place: no tree is kept.
 			return job.notes.map((note) =>
-				noteLinkTargets(note.content, note.path, { title: note.title, words: job.words })
+				targetsAt(noteTargetParts(note.content, note.title), note.path, note.title)
 			);
 		case 'analyze': {
 			const started = performance.now();
@@ -23,7 +25,5 @@ export function runJob(job: RenderJob): unknown {
 			}
 			return { ...analysis, targets: noteTargetParts(job.content, analysis.title) };
 		}
-		case 'render':
-			return renderNote(job.content, { ...contextOptions(job.context), ...job.words });
 	}
 }

@@ -1,8 +1,14 @@
 import { noteHref } from '#lib/notes/href.ts';
-import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH, type RendererWords } from '#lib/markdown/render.ts';
+import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH } from '#lib/markdown/render.ts';
 import { rendererWords } from '#lib/markdown/words.ts';
 import { targetsAt, type TargetParts } from '#lib/markdown/obsidian.ts';
-import type { LinkTarget, NoteContext, ReadNote, RenderWords } from '#lib/markdown/render-data.ts';
+import {
+	NO_CONTEXT,
+	type LinkTarget,
+	type NoteContext,
+	type ReadNote,
+	type RenderWords
+} from '#lib/markdown/render-data.ts';
 import { logPlainNote, RenderBudget } from '#lib/server/render/note-render.ts';
 import { isRenderError } from '#lib/server/render/pool.ts';
 import { getLocale } from '#lib/paraglide/runtime.js';
@@ -58,15 +64,12 @@ type Level = { path: string; content: string; title?: string; targets: TargetPar
 async function levelTargets(
 	level: Level,
 	budget: RenderBudget,
-	words: RendererWords | undefined,
 	text?: string
 ): Promise<{ links: string[]; embeds: string[] }[]> {
 	const unknown = level
 		.filter((note) => !note.targets)
 		.map(({ path, content, title }) => ({ path, content, title }));
-	const found = unknown.length
-		? await budget.run({ kind: 'targets', notes: unknown, words }, text)
-		: [];
+	const found = unknown.length ? await budget.run({ kind: 'targets', notes: unknown }, text) : [];
 	let next = 0;
 	return level.map((note) =>
 		note.targets ? targetsAt(note.targets, note.path, note.title) : found[next++]
@@ -90,8 +93,8 @@ async function levelTargets(
  * The page reads each notebook's folder flags and the reader's mounts once (`PageReads`).
  *
  * `targets` are resolved too, so the caller gets them in the same map (`resolved`). `page` has
- * the words and title the note renders with: the worker then keeps each note's parsed tree for
- * the render.
+ * the title the note renders with, which leaves out the targets of a leading heading that
+ * holds it.
  */
 export async function noteRenderContext(
 	scope: Scope,
@@ -101,7 +104,6 @@ export async function noteRenderContext(
 	budget: RenderBudget,
 	page: {
 		title?: string;
-		words?: RendererWords;
 		reads?: PageReads;
 		/** The targets the note's last parse stored (decision 0146); else a job lists them. */
 		targets?: TargetParts | null;
@@ -127,7 +129,7 @@ export async function noteRenderContext(
 	let level: Level = [{ path, content, title: page.title, targets: page.targets ?? null }];
 	for (let depth = 0; level.length > 0; depth++) {
 		// The first level is the note alone: a time-out there is the note's own.
-		const refs = await levelTargets(level, budget, page.words, depth === 0 ? content : undefined);
+		const refs = await levelTargets(level, budget, depth === 0 ? content : undefined);
 		const links = await mapLimited(level, (note, i) =>
 			resolveLinks(
 				scope,
@@ -187,6 +189,15 @@ export interface NoteRender {
 }
 
 /**
+ * What the reader's browser renders a text from when no note is around it, a version or a
+ * built-in skill (decision 0151): its links and embeds lead nowhere, so no other note is read
+ * and none reaches the browser.
+ */
+export function textRender(): NoteRender {
+	return { context: NO_CONTEXT, words: { words: rendererWords(getLocale()) } };
+}
+
+/**
  * What the reader's browser needs to render a note page (decision 0150), and where the note's
  * `targets` go. Only notes this reader can open are in it (decision 0115). A note whose
  * metadata is `stored` (decision 0146) takes its link and embed targets from it, so the page
@@ -214,12 +225,7 @@ export async function noteRenderInput(
 			note.content,
 			targets,
 			budget,
-			{
-				title: words.title,
-				words: pageWords.words,
-				reads,
-				targets: note.stored?.pageMeta.targets
-			}
+			{ title: words.title, reads, targets: note.stored?.pageMeta.targets }
 		);
 		return { render: { context, words: pageWords }, resolved };
 	} catch (err) {

@@ -15,7 +15,7 @@ import { slug } from 'github-slugger';
 import type {} from 'remark-highlight-mark';
 import { inlineFootnoteFromMarkdown } from 'mdast-util-inline-footnote';
 import { mathFromMarkdown } from 'mdast-util-math';
-import { INLINE_TAG } from './extract.ts';
+import { INLINE_TAG } from './link-syntax.ts';
 import { allowHtml } from './html-allowlist.ts';
 import { inlineFootnote } from './inline-footnote.ts';
 import { obsidianMath } from './math-text.ts';
