@@ -38,7 +38,12 @@ function gates(count: number) {
 function gatePool(size: number) {
 	const pool = new RenderPool({ size, resourceLimits: {}, maxWaitMs: 120_000, file: GATE_WORKER });
 	const g = gates(64);
-	const run = (index: number, options: RunOptions = {}) => pool.run(g.job(index), 120_000, options);
+	const run = (index: number, options: RunOptions = {}) => {
+		const job = pool.run(g.job(index), 120_000, options);
+		// A test that fails before it awaits its jobs closes the pool over them: that is no error.
+		job.catch(() => {});
+		return job;
+	};
 	/** Waits until `count` jobs have started, and gives them in order. */
 	const startedUpTo = async (count: number) => {
 		await vi.waitFor(() => expect(g.started().length).toBeGreaterThanOrEqual(count), {
@@ -307,6 +312,7 @@ describe('the render pool', () => {
 		try {
 			// A's job of the shared note and X's job hold both workers.
 			const a = run(0, { owner: 'A', note: 'shared' });
+			expect(await startedUpTo(1)).toEqual([0]);
 			const x = run(1, { owner: 'X', note: 'x' });
 			expect(await startedUpTo(2)).toEqual([0, 1]);
 			// O opens the shared note, then other people's short jobs queue behind it, one of them
