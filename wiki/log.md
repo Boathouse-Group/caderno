@@ -2408,3 +2408,15 @@ A design review replaced the process lock, whose edge cases two review rounds ke
 - Multi-process Kubernetes manifests need a `startupProbe` longer than the 120 s migration wait, since adapter-node opens its port only after `init`. The rollback table has the next release: 1.5.0 runs on its schema.
 
 Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md), [i18n](features/i18n.md), [Kubernetes](operations/kubernetes.md), [rollback](operations/rollback.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-12-02] fix | The process row's waits are bounded and the migration lock stays on one connection
+
+- The delete of the process row waits at most 1.5 s before the restart after a save of the settings and 1 s at shutdown, before the pools close, so a half-open connection cannot hold either up. The shutdown budget comment says what happens when all steps run to their bounds.
+- The migration client ends itself when its connection closes, so a connection that breaks between the lock and the migrator fails the start instead of migrating on a new connection without the lock. Drizzle's migrator cannot run on a reserved connection of postgres.js.
+- The background parse's try-lock has a connection of its own, created by its first call, and the lock pool for Stripe's waits is back at 4 connections, so the pass never queues behind the waits. A failed release of an advisory lock is logged and never hides the result.
+- The registration of a process runs under a 10 s lock timeout. A heartbeat that puts its row back beside a fresh row with another fingerprint logs an error. `/locale` always redirects, even when the write of the email language fails.
+- Decision 0152 said the registration was one short statement: it is a transaction of up to six statements under an advisory lock. The connection counts and the pool sizes are corrected there and in the architecture overview.
+- `app_process` has a `host_name` column (migration `0029`, changed in place since it is not released). A process takes over the row of the same host name and fingerprint, its own previous run, so a single-process install saves right after a crash. The cases this does not cover are written in decision 0152 and [self-hosting](features/self-hosting.md).
+- The message of a refused save ends with a sentence that says to try again in a minute after a restart (en and pt-pt).
+
+Pages: [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md), [architecture overview](architecture/overview.md), [self-hosting](features/self-hosting.md).

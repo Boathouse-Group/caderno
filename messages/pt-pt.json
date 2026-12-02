@@ -1499,7 +1499,7 @@
 	"instance_restart_slow": "Está a demorar mais do que o costume. Se a página não continuar, vê o registo da aplicação e recarrega.",
 	"instance_restart_by_hand": "Definições guardadas. Reinicia a aplicação para as aplicar.",
 	"instance_not_savable": "Este servidor não consegue guardar definições (falta o SETTINGS_FILE). Define-as no ambiente dele.",
-	"instance_other_processes": "Há outro processo da aplicação a servir esta instalação, e guardar aqui só mudava este. Com mais de um processo, põe estas definições no ambiente de cada um.",
+	"instance_other_processes": "Há outro processo da aplicação a servir esta instalação, e guardar aqui só mudava este. Com mais de um processo, põe estas definições no ambiente de cada um. Se a aplicação reiniciou há menos de um minuto, tenta outra vez daqui a um minuto.",
 	"instance_admin_title": "Este caderno",
 	"instance_admin_intro": "Só tu, como administrador, vês estas definições. Guardar uma mudança reinicia a aplicação durante uns segundos.",
 	"instance_admin_submit": "Guardar as definições",

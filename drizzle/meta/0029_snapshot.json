@@ -1,5 +1,5 @@
 {
-  "id": "593f0279-7067-4858-a8f4-6f29a6303139",
+  "id": "8f6c573a-1537-4b2a-8b5a-db0d5c68faea",
   "prevId": "6a9aca1f-12a0-4c11-b004-27eb76be4a1d",
   "version": "7",
   "dialect": "postgresql",
@@ -163,6 +163,12 @@
         },
         "secret_fingerprint": {
           "name": "secret_fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "host_name": {
+          "name": "host_name",
           "type": "text",
           "primaryKey": false,
           "notNull": true

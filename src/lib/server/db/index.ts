@@ -15,14 +15,38 @@ export const db = drizzle(client, { schema });
  * A small pool of its own for advisory locks held across slow work, such as calls to Stripe.
  * The work inside queries through `db`, so a held lock never takes a connection that the work
  * needs, and many locks at once cannot exhaust the app's pool. Nothing connects until the
- * first lock. Four connections serve Stripe's waits (`withAdvisoryLock`), and one more lets the
- * background pass (`withAdvisoryLockIfFree`) run beside them.
+ * first lock. Four connections serve Stripe's waits (`withAdvisoryLock`); the background pass
+ * (`withAdvisoryLockIfFree`) has a connection of its own, so it never waits for them.
  */
 const lockClient = postgres(DATABASE_URL, {
-	max: 5,
+	max: 4,
 	onnotice: () => {},
 	connection: KEEPALIVE_PARAMETERS
 });
+
+/** The one connection of `withAdvisoryLockIfFree`, created by its first call. */
+let tryLockClient: postgres.Sql | undefined;
+let tryLockBusy = false;
+
+function tryLockConnection(): postgres.Sql {
+	return (tryLockClient ??= postgres(DATABASE_URL, {
+		max: 1,
+		onnotice: () => {},
+		connection: KEEPALIVE_PARAMETERS
+	}));
+}
+
+/** Releases a session advisory lock without letting a failure hide what the caller got. */
+async function unlock(conn: postgres.ReservedSql, first: number, second: number): Promise<void> {
+	try {
+		await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
+	} catch (err) {
+		logger.warn(
+			{ err },
+			'an advisory lock was not released by its holder; the server releases it when the connection ends'
+		);
+	}
+}
 
 /**
  * Runs `fn` while this process holds the session advisory lock (`first`, `second`), on a
@@ -41,7 +65,7 @@ export async function withAdvisoryLock<T>(
 		try {
 			return await fn();
 		} finally {
-			await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
+			await unlock(conn, first, second);
 		}
 	} finally {
 		conn.release();
@@ -51,31 +75,43 @@ export async function withAdvisoryLock<T>(
 /**
  * Runs `fn` while this process holds the session advisory lock (`first`, `second`), as
  * `withAdvisoryLock` does, and answers null at once, without running it, when another session
- * holds the lock. The connection stays reserved while `fn` runs.
+ * holds the lock or another call of this function is running in this process. It uses a
+ * connection of its own that no wait for a lock of `withAdvisoryLock` can take, and keeps it
+ * while `fn` runs.
  */
 export async function withAdvisoryLockIfFree<T>(
 	first: number,
 	second: number,
 	fn: () => Promise<T>
 ): Promise<T | null> {
-	const conn = await lockClient.reserve();
+	if (tryLockBusy) return null;
+	tryLockBusy = true;
 	try {
-		const [row] = await conn<{ ok: boolean }[]>`
-			select pg_try_advisory_lock(${first}::int, ${second}::int) as ok`;
-		if (!row.ok) return null;
+		const conn = await tryLockConnection().reserve();
 		try {
-			return await fn();
+			const [row] = await conn<{ ok: boolean }[]>`
+				select pg_try_advisory_lock(${first}::int, ${second}::int) as ok`;
+			if (!row.ok) return null;
+			try {
+				return await fn();
+			} finally {
+				await unlock(conn, first, second);
+			}
 		} finally {
-			await conn`select pg_advisory_unlock(${first}::int, ${second}::int)`;
+			conn.release();
 		}
 	} finally {
-		conn.release();
+		tryLockBusy = false;
 	}
 }
 
 /** Closes the pools, letting running queries finish for up to two seconds. */
 export async function closeDatabase(): Promise<void> {
-	await Promise.all([client.end({ timeout: 2 }), lockClient.end({ timeout: 2 })]);
+	await Promise.all([
+		client.end({ timeout: 2 }),
+		lockClient.end({ timeout: 2 }),
+		tryLockClient?.end({ timeout: 2 })
+	]);
 }
 
 /** The migrations' `lock_timeout` in milliseconds: how long one waits for a lock. */
@@ -131,17 +167,25 @@ function hasCode(error: unknown, code: string): boolean {
  * it waits, waits up to `lockWaitMs` (not under the migrations' lock timeout) until the one
  * before has ended, then reads what is still pending. After that wait it fails the start, so
  * the platform restarts it and the wait shows. The lock ends with the connection, which is
- * never retired between taking the lock and the end of the migrations.
+ * never retired between taking the lock and the end of the migrations. If the connection
+ * breaks, the client ends and the start fails: nothing migrates without the lock.
  */
 export async function runMigrations(
 	config: MigrationConfig = { migrationsFolder: 'drizzle' },
 	lockWaitMs: number = MIGRATION_LOCK_WAIT_MS
 ): Promise<void> {
+	let finished = false;
 	const migrations = postgres(DATABASE_URL, {
 		max: 1,
 		max_lifetime: null,
 		onnotice: logMigrationNotice,
-		connection: { ...KEEPALIVE_PARAMETERS, lock_timeout: MIGRATION_LOCK_TIMEOUT_MS }
+		connection: { ...KEEPALIVE_PARAMETERS, lock_timeout: MIGRATION_LOCK_TIMEOUT_MS },
+		// postgres.js opens a new connection when one breaks, and the lock ended with the old one.
+		// Ending the client at the first close leaves no connection to run the rest on, so a
+		// broken connection fails the start.
+		onclose: () => {
+			if (!finished) void migrations.end().catch(() => {});
+		}
 	});
 	try {
 		const [first] = await migrations<{ ok: boolean }[]>`
@@ -165,6 +209,7 @@ export async function runMigrations(
 			{ cause: error }
 		);
 	} finally {
+		finished = true;
 		await migrations.end();
 	}
 }

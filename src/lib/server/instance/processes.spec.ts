@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, rmSync } from 'node:fs';
 import { eq, sql } from 'drizzle-orm';
+import postgres from 'postgres';
+import { loadEnv } from 'vite';
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { db } from '#lib/server/db/index.ts';
 import { appProcess } from '#lib/server/db/schema.ts';
@@ -9,6 +11,7 @@ import {
 	AnotherAuthSecret,
 	forgetProcess,
 	otherProcessRuns,
+	PROCESS_LOCK_ID,
 	registerProcess,
 	secretFingerprint
 } from './processes.ts';
@@ -25,15 +28,22 @@ vi.mock('$app/env/private', async (importOriginal) => ({
 	SETTINGS_FILE: files.settings
 }));
 
+const url = loadEnv('test', process.cwd(), '').DATABASE_URL;
+
 const secretA = 'a'.repeat(64);
 const secretB = 'b'.repeat(64);
 
 /** Another app process's row, running with `secret` and last seen `secondsAgo` before now. */
-async function otherProcess(secret: string, secondsAgo = 0): Promise<string> {
+async function otherProcess(
+	secret: string,
+	secondsAgo = 0,
+	hostName = 'another-host'
+): Promise<string> {
 	const id = randomUUID();
 	await db.insert(appProcess).values({
 		id,
 		secretFingerprint: secretFingerprint(secret),
+		hostName,
 		seenAt: sql`now() - make_interval(secs => ${secondsAgo})`
 	});
 	return id;
@@ -159,6 +169,105 @@ describe('the app process row', () => {
 			settingsCapabilities.canRestart = canRestart;
 		}
 		expect(await rows()).toHaveLength(0);
+	});
+
+	it('exits to restart even when deleting its row waits on a lock', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: false });
+		vi.spyOn(logger, 'info').mockImplementation(() => undefined);
+		const warned = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		const exited = vi.fn();
+		vi.spyOn(process, 'exit').mockImplementation(((code: number) => {
+			exited(code);
+		}) as typeof process.exit);
+		const canRestart = settingsCapabilities.canRestart;
+		settingsCapabilities.canRestart = true;
+		// A transaction of another session holds the row, so the delete waits.
+		const holder = postgres(url, { max: 1, onnotice: () => {} });
+		let release!: () => void;
+		let locked!: () => void;
+		const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+		const transaction = holder.begin(async (tx) => {
+			await tx`select 1 from app_process for update`;
+			locked();
+			await new Promise<void>((resolve) => (release = resolve));
+		});
+		await lockTaken;
+		try {
+			expect(restartSoon()).toBe(true);
+			await vi.waitFor(() => expect(exited).toHaveBeenCalled(), { timeout: 4_000 });
+			expect(warned).toHaveBeenCalledWith('the app process row was not deleted in time');
+		} finally {
+			settingsCapabilities.canRestart = canRestart;
+			release();
+			await transaction;
+			await holder.end();
+		}
+	});
+
+	it('logs an error when its row comes back beside a process with another secret', async () => {
+		const logged = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		await registerProcess({ secret: secretA, secretFromFile: false, heartbeatMs: 100 });
+		const [mine] = await rows();
+		await otherProcess(secretB);
+		await db.delete(appProcess).where(eq(appProcess.id, mine.id));
+		await vi.waitFor(async () => expect((await rows()).map((row) => row.id)).toContain(mine.id));
+		await vi.waitFor(() =>
+			expect(logged).toHaveBeenCalledWith(expect.stringContaining('different auth secrets'))
+		);
+	});
+
+	it('logs nothing when its row comes back beside a process with the same secret', async () => {
+		const logged = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		await registerProcess({ secret: secretA, secretFromFile: false, heartbeatMs: 100 });
+		const [mine] = await rows();
+		await otherProcess(secretA);
+		await db.delete(appProcess).where(eq(appProcess.id, mine.id));
+		await vi.waitFor(async () => expect((await rows()).map((row) => row.id)).toContain(mine.id));
+		await new Promise((resolve) => setTimeout(resolve, 300));
+		expect(logged).not.toHaveBeenCalled();
+	});
+
+	it('fails the start when the other starts hold their turn for longer than the lock timeout', async () => {
+		const holder = postgres(url, { max: 1, onnotice: () => {} });
+		await holder`select pg_advisory_lock(${PROCESS_LOCK_ID}::bigint)`;
+		try {
+			const started = Date.now();
+			await expect(
+				registerProcess({ secret: secretA, secretFromFile: false, lockTimeoutMs: 300 })
+			).rejects.toMatchObject({ cause: { code: '55P03' } });
+			expect(Date.now() - started).toBeLessThan(3_000);
+			expect(await rows()).toHaveLength(0);
+		} finally {
+			await holder.end();
+		}
+	});
+});
+
+describe('the row of the previous run', () => {
+	it('is taken over when it has the same host name and secret, and a save then succeeds', async () => {
+		await otherProcess(secretA, 5, 'this-host');
+		await registerProcess({ secret: secretA, secretFromFile: true, hostName: 'this-host' });
+		expect(await rows()).toHaveLength(1);
+		expect(await otherProcessRuns()).toBe(false);
+		expect((await save()).saved).toBe(true);
+	});
+
+	it('is not taken over when the secret is another, and a start with a file secret is refused', async () => {
+		vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		const other = await otherProcess(secretA, 5, 'this-host');
+		await expect(
+			registerProcess({ secret: secretB, secretFromFile: true, hostName: 'this-host' })
+		).rejects.toThrow(AnotherAuthSecret);
+		expect((await rows()).map((row) => row.id)).toEqual([other]);
+	});
+
+	it('is not taken over when the host name is another, and the row still blocks a save', async () => {
+		await registerProcess({ secret: secretA, secretFromFile: false, hostName: 'this-host' });
+		await otherProcess(secretA, 5, 'another-host');
+		expect(await rows()).toHaveLength(2);
+		const outcome = await save();
+		expect(outcome.saved).toBe(false);
+		expect(JSON.stringify(outcome.response)).toContain('other-processes');
 	});
 });
 

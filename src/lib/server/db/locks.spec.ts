@@ -1,6 +1,7 @@
 import postgres from 'postgres';
 import { loadEnv } from 'vite';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { logger } from '#lib/server/logger.ts';
 import { withAdvisoryLock, withAdvisoryLockIfFree } from './index';
 
 const FIRST = 7_100_499;
@@ -33,11 +34,11 @@ it('answers null at once while another session holds the lock, and runs when it 
 	expect(row.ok).toBe(true);
 });
 
-it('answers at once while four Stripe waits fill the lock pool', async () => {
+it('answers at once while five Stripe waits fill the lock pool and queue', async () => {
 	const other = session();
 	await other`select pg_advisory_lock(${FIRST}::int, 1::int)`;
-	// Four waits for a lock another session holds, each on a connection of the lock pool.
-	const busy = [1, 1, 1, 1].map(() => withAdvisoryLock(FIRST, 1, () => Promise.resolve()));
+	// Five waits for a lock another session holds: four on the lock pool's connections, one queued.
+	const busy = [1, 1, 1, 1, 1].map(() => withAdvisoryLock(FIRST, 1, () => Promise.resolve()));
 	try {
 		await new Promise((resolve) => setTimeout(resolve, 200));
 		const answer = await Promise.race([
@@ -49,4 +50,39 @@ it('answers at once while four Stripe waits fill the lock pool', async () => {
 		await other`select pg_advisory_unlock(${FIRST}::int, 1::int)`;
 		await Promise.all(busy);
 	}
+});
+
+it('gives the result of the run when releasing the lock fails, and logs it', async () => {
+	const other = session();
+	const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	try {
+		const result = await withAdvisoryLockIfFree(FIRST, 20, async () => {
+			// The connection that holds the lock ends under the run.
+			await other`
+				select pg_terminate_backend(pid) from pg_locks
+				where locktype = 'advisory' and classid = ${FIRST}::oid and objid = 20 and granted`;
+			await new Promise((resolve) => setTimeout(resolve, 200));
+			return 'result';
+		});
+		expect(result).toBe('result');
+		expect(warn).toHaveBeenCalledOnce();
+		expect(warn.mock.calls[0][1]).toContain('not released');
+		// The next call has a connection again.
+		expect(await withAdvisoryLockIfFree(FIRST, 20, () => Promise.resolve('again'))).toBe('again');
+	} finally {
+		warn.mockRestore();
+	}
+});
+
+it('answers null at once while another call of the same process runs', async () => {
+	let release!: () => void;
+	const running = withAdvisoryLockIfFree(
+		FIRST,
+		21,
+		() => new Promise<string>((resolve) => (release = () => resolve('first')))
+	);
+	await new Promise((resolve) => setTimeout(resolve, 100));
+	expect(await withAdvisoryLockIfFree(FIRST, 22, () => Promise.resolve('second'))).toBeNull();
+	release();
+	expect(await running).toBe('first');
 });

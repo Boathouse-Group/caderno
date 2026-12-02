@@ -3,6 +3,7 @@ import { appPaths } from '#lib/paths.ts';
 import { backTo } from '#lib/notes/sidebar.ts';
 import { cookieMaxAge, cookieName, toLocale } from '#lib/paraglide/runtime.js';
 import { setEmailLocale } from '#lib/server/emails/engine.ts';
+import { logger } from '#lib/server/logger.ts';
 import type { RequestHandler } from './$types';
 
 /**
@@ -29,7 +30,11 @@ export const GET: RequestHandler = async ({ request, cookies, url, locals }) => 
 			httpOnly: false,
 			sameSite: 'lax'
 		});
-		if (locals.user) await setEmailLocale(locals.user.id, locale);
+		if (locals.user) {
+			await setEmailLocale(locals.user.id, locale).catch((err: unknown) =>
+				logger.warn({ err }, 'email language not stored at the language switch')
+			);
+		}
 	}
 	redirect(303, backTo(url.searchParams.get('back'), url, appPaths.notes));
 };

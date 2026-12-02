@@ -1,10 +1,12 @@
 import { isRedirect } from '@sveltejs/kit';
 import { eq } from 'drizzle-orm';
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../tests/helpers/users';
 import { cookieName } from '#lib/paraglide/runtime.js';
 import { db } from '#lib/server/db/index.ts';
 import { emailPreference } from '#lib/server/db/schema.ts';
+import { logger } from '#lib/server/logger.ts';
 import { GET } from './+server';
 
 /** A choice in the switch: the cookies it sets and where it goes back to. */
@@ -105,5 +107,23 @@ describe('choosing a language', () => {
 		// Typed in the address bar or opened from a bookmark.
 		const typed = await choose({ locale: 'pt-pt', back: '/' }, { 'sec-fetch-site': 'none' });
 		expect(typed.set).toHaveLength(1);
+	});
+
+	it('still goes back, with the cookie set, when the language of the emails is not stored', async () => {
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		try {
+			// No such person: the write fails on its foreign key.
+			const { set, status, location } = await choose(
+				{ locale: 'en', back: '/precos' },
+				{},
+				randomUUID()
+			);
+			expect(status).toBe(303);
+			expect(location).toBe('/precos');
+			expect(set).toHaveLength(1);
+			expect(warn).toHaveBeenCalledOnce();
+		} finally {
+			warn.mockRestore();
+		}
 	});
 });

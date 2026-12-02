@@ -25,7 +25,12 @@ import { checkStripeConfig, checkStripeKeys } from '#lib/server/billing/stripe-s
 import { ensureReviewAccount } from '#lib/server/review-account.ts';
 import { isSameOrigin, isSetupPath } from '#lib/server/instance/browser-origin.ts';
 import { announceSetup, setupRequired } from '#lib/server/instance/setup.ts';
-import { forgetProcess, registerProcess } from '#lib/server/instance/processes.ts';
+import {
+	forgetProcess,
+	registerProcess,
+	SHUTDOWN_FORGET_WAIT_MS
+} from '#lib/server/instance/processes.ts';
+import { within } from '#lib/server/within.ts';
 import { ensureConfiguredAdmin } from '#lib/server/admin/admins.ts';
 import {
 	isSuspended,
@@ -86,10 +91,10 @@ export const init: ServerInit = async () => {
 	shutDownOnSignal(
 		{
 			stopScheduler: stopEmailScheduler,
-			// The row goes first: it needs the pool.
+			// The row goes first, since it needs the pool, but never for longer than its bound.
 			closeDatabase: async () => {
 				try {
-					await forgetProcess();
+					await within(forgetProcess(), SHUTDOWN_FORGET_WAIT_MS);
 				} finally {
 					await closeDatabase();
 				}

@@ -765,11 +765,13 @@ export const renderTimeout = pgTable(
  * The app processes that run on this database, one row each, kept fresh by the process's
  * heartbeat (`src/lib/server/instance/processes.ts`). A row not seen for a minute, by the
  * database's clock, belongs to a process that ended. The fingerprint tells two auth secrets
- * apart and says nothing of them.
+ * apart and says nothing of them. The host name (the pod name, the container id) lets a
+ * restarted process find the row of its own previous run.
  */
 export const appProcess = pgTable('app_process', {
 	id: uuid('id').primaryKey(),
 	secretFingerprint: text('secret_fingerprint').notNull(),
+	hostName: text('host_name').notNull(),
 	seenAt: timestamp('seen_at', { withTimezone: true }).notNull()
 });
 

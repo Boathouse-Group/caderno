@@ -16,8 +16,9 @@ export interface ShutdownSteps {
  * requests) before it exits by itself, whether a step is still running or something else keeps
  * it open (a socket nobody closed). The Kubernetes grace period is 45 s with a 10 s `preStop`
  * sleep, and `SHUTDOWN_TIMEOUT` (30 s) is the longest drain: 5 s are left, and the steps
- * (the pool 2 s, then Sentry and PostHog together 2 s) fit in 4.5 s when the scheduler has
- * stopped.
+ * (the process row at most 1 s, the pools 2 s, then Sentry and PostHog together 2 s) usually
+ * take a fraction of that. When all three run to their bounds, the timer ends the process at
+ * 4.5 s, before the flush has its full time.
  */
 export const EXIT_AFTER_MS = 4500;
 
