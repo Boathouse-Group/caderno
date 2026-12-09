@@ -84,6 +84,10 @@ test('mark and unmark favourites from a note and from Recent, on Home', async ({
 		await home.click();
 		await expect(page).toHaveURL(/\/notes$/);
 		await expect(page.getByTestId('notes-home')).toHaveAttribute('aria-current', 'page');
+		// The page shows no title: its heading is for screen readers only.
+		await expect(page.getByRole('heading', { level: 1, name: 'Your notes' })).toHaveClass(
+			/\bsr-only\b/
+		);
 
 		const headings = await page.getByRole('heading', { level: 2 }).allInnerTexts();
 		expect(headings.indexOf('Favourites')).toBeGreaterThanOrEqual(0);

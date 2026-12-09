@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-01
+updated: 2026-12-09
 ---
 
 # Home and favourites
@@ -16,8 +16,8 @@ Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model an
 
 ### Home
 
-- **Where.** "Home" ("Início" in pt-PT, a house icon) sits at the top of the folders card of the sidebar, before the tree, drawn like "Shared with me" and "Recycle bin" at its end. It links to `/notes` and is marked as the page on screen there (`aria-current="page"`). On a phone it is inside the "Notes, search, new note" panel with the rest of the sidebar.
-- **The page.** `/notes` keeps its title and what it already showed (pending shares, the deleted note's notice, the first steps and the templates of an empty notebook), then two sections: **Favourites** ("Favoritos") first, then **Recent** ("Recentes"), the ten notes changed last. There is one page, with no buttons to switch between the two.
+- **Where.** "Home" ("Início" in pt-PT, a house icon) sits at the top of the folders card of the sidebar, before the tree, drawn like "Shared with me" and "Recycle bin" at its end. It links to `/notes` and is marked as the page on screen there (`aria-current="page"`). On a phone it is inside the "Open folders and notes" panel with the rest of the sidebar.
+- **The page.** `/notes` shows no title and starts at Favourites ([#135](https://github.com/Boathouse-Group/caderno/issues/135)): its heading "Your notes" ("As tuas notas") is only for screen readers, and the tab keeps it in its title. Above Favourites there is only what shows when it applies: pending shares, the deleted note's notice, and the first steps and the templates of an empty notebook. Then come two sections: **Favourites** ("Favoritos") first, then **Recent** ("Recentes"), the ten notes changed last. There is one page, with no buttons to switch between the two.
 - **Compact rows** (a PM decision, 2026-11-27, so that eight notes no longer take four screens of a phone). Both sections draw their notes the same way. On a phone they are one list in a single card, with a line between rows; from 640 px each note is a compact card, two per row. Each row opens the note and has a star at its right, vertically centred, that marks or unmarks it. The title is the note's title type (`font-note-title`), 16 px on a phone and 18 px from 640 px, on two lines at most and cut with an ellipsis after them, with a long word broken anywhere; under it one line holds the folder ("In Casa/Obras", or "Not in a folder") and the date, the folder cut short with an ellipsis so the date always shows. **The date is short** (a PM decision, 2026-11-27): day, month and time in the current year ("27/11, 03:18" in pt-PT, "Nov 27, 3:18 AM" in English), day, month and year without the time in any other ("27/11/2025"), with no "Updated" word (`formatShortDateTime` in `src/lib/format.ts`, from `Intl.DateTimeFormat`). It is a `time` element: the full text ("Updated 27/11/2026, 03:18", the wording of the note page) is its `title` on hover and a visually hidden copy, while the short text is `aria-hidden`, so a screen reader reads the full text once. On a 390 px phone a normal folder name is not cut; a very long one is, and the date never. Other pages keep their dates. On a 390 px phone a row is about 68 px (two-line titles about 90), so eight notes take less than one screen. A note that is a favourite and recent appears in both sections. The rows are drawn only here: search results, a folder's page and the recycle bin have their own lists.
 - **No favourites.** The Favourites section is always there; with none it says "No favourites yet. To mark a note, press the star under its title, or the star of a note under Recent."
 
@@ -37,7 +37,6 @@ Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model an
 ## Open questions
 
 - A different order for favourites (by when they were marked, or by hand).
-- Whether the start page's title should become "Home"; it keeps "Your notes" for now.
 
 ## Related
 

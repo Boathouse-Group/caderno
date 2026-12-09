@@ -1,7 +1,7 @@
 ---
 status: in-progress
 phase: v1
-updated: 2026-12-02
+updated: 2026-12-09
 ---
 
 # Design system
@@ -68,7 +68,7 @@ Set by the PM's visual review of the fifth milestone ([decision 0052](../decisio
 
 ### Components
 
-- **Buttons** (the ui-sdk Button, tooltip triggers and the dialogs' triggers and answers, by `data-variant`): primary sky with ink text (a darker sky on hover), secondary white with a `line-strong` outline, ghost without one, danger red with white text; on a coloured surface the primary action is `data-variant="navy"` with white text on a sky patch and `data-variant="sun"` with ink text on a navy card; 14 px text, 8 px corners, no shadow. A Button without `data-variant` looks secondary, so every primary one says so. Sizes: the default, `data-size="sm"`, and `data-size="icon"` for a square with only an icon. A link drawn as a button is the ui-sdk Button rendering an `<a>` through its `render` snippet, so it stays a link, before hydration too. A Button whose `onclick` returns a Promise stays pending until it settles and announces `pendingAnnouncement` (the app passes `m.common_loading()`, since the library's default is English). "New note" and "New folder" in the notes panel never wrap.
+- **Buttons** (the ui-sdk Button, tooltip triggers and the dialogs' triggers and answers, by `data-variant`): primary sky with ink text (a darker sky on hover), secondary white with a `line-strong` outline, ghost without one, danger red with white text; on a coloured surface the primary action is `data-variant="navy"` with white text on a sky patch and `data-variant="sun"` with ink text on a navy card; 14 px text, 8 px corners, no shadow. A Button without `data-variant` looks secondary, so every primary one says so. Sizes: the default, `data-size="sm"`, and `data-size="icon"` for a square with only an icon. A link drawn as a button is the ui-sdk Button rendering an `<a>` through its `render` snippet, so it stays a link, before hydration too. A Button whose `onclick` returns a Promise stays pending until it settles and announces `pendingAnnouncement` (the app passes `m.common_loading()`, since the library's default is English). "New note" and "New folder" in the notes panel never wrap. The phone's "Open folders and notes" ("Hide the list" when open) is larger than the default button: primary, the full width of the column, 52 px tall, 16 px text and a down or up arrow after the text ([notes and folders](notes-and-folders.md)).
 - **Cards** have a 1 px `line` outline, 10 px corners and the soft shadow. Tones: `surface`, `navy` (the highlighted card, such as Team on the pricing page and on the homepage's plans: white text, `on-navy-soft` secondary text, sun check marks and button, and a white focus ring) and `selection` (the active or current one).
 - **List items** (folder contents, search results, versions in the history, the note tree) are rows with 8 px corners; the current one is `selection`, hover is `wash`.
 - **The notes of Home** (Favourites and Recent) are compact: on a phone one list inside a single card, rows split by a 1 px `line`, 12 / 16 px padding; from 640 px compact cards (16 px padding, the soft shadow) two per row. The title is `font-note-title`, semibold, 16 px (18 px from 640 px), two lines at most; folder and date share one 14 px `ink-muted` line, the folder cut with an ellipsis. The star sits at the right, centred ([home and favourites](home-and-favourites.md)).

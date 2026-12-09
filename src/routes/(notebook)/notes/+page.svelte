@@ -63,7 +63,8 @@
 </svelte:head>
 
 <div class="flex flex-col gap-10">
-	<h1 class="text-4xl sm:text-5xl">{m.notes_title()}</h1>
+	<!-- The page shows no title and starts at Favourites; screen readers still get its heading. -->
+	<h1 class="sr-only">{m.notes_title()}</h1>
 
 	{#if data.pendingShares > 0}
 		<Alert kind="info" data-testid="pending-shares-notice">

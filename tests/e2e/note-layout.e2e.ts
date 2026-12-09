@@ -230,8 +230,9 @@ test('a blocked image, its link, and the note layout at 390 and 1440 px', async 
 
 	await test.step('at 390 px: search on top of the notes panel, then New note', async () => {
 		const toggle = page.getByTestId('notes-list-toggle');
-		await expect(toggle).toHaveAccessibleName('Notes, search, new note');
+		await expect(toggle).toHaveAccessibleName('Open folders and notes');
 		await toggle.click();
+		await expect(toggle).toHaveAccessibleName('Hide the list');
 		const search = page.getByTestId('notes-search-phone');
 		await expect(search).toBeVisible();
 		await expect(page.getByTestId('notes-search-wide')).toBeHidden();

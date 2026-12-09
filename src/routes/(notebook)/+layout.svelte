@@ -3,8 +3,9 @@
 	import { MediaQuery } from 'svelte/reactivity';
 	import { afterNavigate, beforeNavigate, invalidate } from '$app/navigation';
 	import { page } from '$app/state';
+	import ChevronDown from '@lucide/svelte/icons/chevron-down';
+	import ChevronUp from '@lucide/svelte/icons/chevron-up';
 	import House from '@lucide/svelte/icons/house';
-	import PanelLeft from '@lucide/svelte/icons/panel-left';
 	import PanelLeftClose from '@lucide/svelte/icons/panel-left-close';
 	import PanelLeftOpen from '@lucide/svelte/icons/panel-left-open';
 	import Search from '@lucide/svelte/icons/search';
@@ -257,17 +258,22 @@
 		class="flex flex-col gap-4 lg:sticky lg:top-8 lg:max-h-[calc(100dvh-4rem)] lg:self-start print:hidden"
 		data-testid="notes-aside"
 	>
-		<!-- On a phone only this button sits above the note; search, New note, New folder and the list open from it. -->
+		<!-- On a phone only this button sits above the note; search, New note, New folder and the list open from it.
+		     It is larger than other buttons and sky, so a new user sees it as the way in. -->
 		<Button
-			data-variant="secondary"
-			class="lg:hidden"
+			data-variant="primary"
+			class="min-h-13 w-full text-base lg:hidden"
 			aria-expanded={listOpen}
 			aria-controls="notes-panel"
 			data-testid="notes-list-toggle"
 			onclick={() => (listOpen = !listOpen)}
 		>
-			<PanelLeft aria-hidden="true" class="size-5" />
 			{listOpen ? m.notes_hide_list() : m.notes_show_list()}
+			{#if listOpen}
+				<ChevronUp aria-hidden="true" class="size-5" />
+			{:else}
+				<ChevronDown aria-hidden="true" class="size-5" />
+			{/if}
 		</Button>
 		<!-- From 1024 px: collapses and reopens the sidebar, in the same place either way. With
 		     scripts it changes only this page, so it never holds the checks (refresh.ts). -->
