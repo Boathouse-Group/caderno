@@ -66,6 +66,7 @@ Whether the previous release runs on each release's schema, as each release's no
 
 | Release | Previous release | Runs on the new schema | Migrations of the release                                                 |
 | ------- | ---------------- | ---------------------- | ------------------------------------------------------------------------- |
+| 1.6.2   | 1.6.1            | Yes                    | None                                                                      |
 | 1.6.1   | 1.6.0            | Yes                    | None                                                                      |
 | 1.6.0   | 1.5.0            | Yes                    | `0029`, a table (`app_process`) that 1.5.0 does not read                  |
 | 1.5.0   | 1.4.0            | Yes                    | `0028`, a nullable column                                                 |
