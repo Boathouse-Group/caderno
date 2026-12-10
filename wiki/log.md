@@ -2471,3 +2471,14 @@ Issue [#135](https://github.com/Boathouse-Group/caderno/issues/135): on a phone,
 In the same issue the owner removed the "Your notes" title from the home page (`/notes`), which now starts at Favourites. The `h1` stays for screen readers only, so the page keeps one heading for them, and the tab title does not change. This closes the open question on whether that title should become "Home".
 
 Pages: [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [home and favourites](features/home-and-favourites.md).
+
+## [2026-12-10] setup | Release 1.6.1
+
+The patch release 1.6.1 holds issue [#135](https://github.com/Boathouse-Group/caderno/issues/135):
+
+- On a phone, the button that opens search, New note, New folder and the folder tree says "Open folders and notes" ("Abrir pastas e notas") with a down arrow, and "Hide the list" ("Esconder a lista") with an up arrow when open. It is the primary sky button, the full width of the column, 52 px tall, with 16 px text.
+- The home page (`/notes`) shows no "Your notes" title and starts at Favourites.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.6.1` on this commit makes CI publish the image `1.6.1`. It has no new migrations, so 1.6.0 runs on its schema ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
+
+Pages: [rollback](operations/rollback.md).
