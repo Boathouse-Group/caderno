@@ -1731,7 +1731,7 @@
 	"email_issue_action": "Abrir o caderno",
 	"email_b1_subject": "A tua semana no caderno",
 	"email_b1_title": "A tua semana no caderno",
-	"email_b1_body": "Notas que o teu assistente criou esta semana: {created}. Notas que editou: {edited}.\nTarefas por fechar no caderno: {tasks}.\nUma frase para colares na próxima conversa: \"Lê o que fizemos no caderno esta semana e diz-me o que ficou por fechar.\"\nRetoma onde ficaste:",
+	"email_b1_body": "Notas que o teu assistente criou esta semana: {created}. Notas que editou: {edited}.\nUma frase para colares na próxima conversa: \"Lê o que fizemos no caderno esta semana e diz-me o que ficou por fechar.\"\nRetoma onde ficaste:",
 	"email_b1_action": "Abrir o caderno",
 	"email_d1_subject": "O teu plano anual renova-se a {date}",
 	"email_d1_title": "O teu plano anual renova-se a {date}",

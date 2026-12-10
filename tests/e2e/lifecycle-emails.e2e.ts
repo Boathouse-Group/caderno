@@ -277,6 +277,6 @@ test('the weekly summary on Monday at 08:30 in Lisbon (flow B)', async ({ page, 
 		s.includes('Your week in the notebook')
 	);
 	expect(mail.text).toContain('Notes your assistant created this week: 1.');
-	expect(mail.text).toContain('Open tasks in your notebook: 1.');
+	expect(mail.text).not.toContain('Open tasks');
 	expect(mail.text).toContain('/notes/Plans/Kitchen.md');
 });

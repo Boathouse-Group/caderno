@@ -61,25 +61,18 @@ export async function runWeeklySummary(now: Date, userId?: string): Promise<numb
 
 	let sent = 0;
 	for (const row of rows) {
-		const [recent, [tasks]] = await Promise.all([
-			db.execute<{ path: string }>(sql`
-				select n.path from note_version v
-				join connection c on c.id = v.connection_id
-				join note n on n.id = v.note_id and n.owner_id = c.user_id
-				where c.user_id = ${row.user_id} and v.created_at >= ${since} and v.created_at < ${until}
-					and n.deleted_at is null and ${notInPrivateFolder}
-				group by n.id, n.path
-				order by max(v.created_at) desc
-				limit 3`),
-			db.execute<{ open: number }>(sql`
-				select coalesce(sum((select count(*) from regexp_matches(n.content, '^\\s*[-*+] \\[ \\]', 'gn'))), 0)::int as open
-				from note n
-				where n.owner_id = ${row.user_id} and n.deleted_at is null and n.is_template = false
-					and ${notInPrivateFolder}`)
-		]);
+		const recent = await db.execute<{ path: string }>(sql`
+			select n.path from note_version v
+			join connection c on c.id = v.connection_id
+			join note n on n.id = v.note_id and n.owner_id = c.user_id
+			where c.user_id = ${row.user_id} and v.created_at >= ${since} and v.created_at < ${until}
+				and n.deleted_at is null and ${notInPrivateFolder}
+			group by n.id, n.path
+			order by max(v.created_at) desc
+			limit 3`);
 		const ok = await sendFlowEmail(row.user_id, 'B1', {
 			key,
-			params: { created: row.created, edited: row.edited, tasks: tasks?.open ?? 0 },
+			params: { created: row.created, edited: row.edited },
 			links: noteLinks(recent.map((r) => r.path))
 		});
 		if (ok) sent++;

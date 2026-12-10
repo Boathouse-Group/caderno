@@ -19,7 +19,7 @@ describe('weekly summary (flow B)', () => {
 		sentMails.length = 0;
 	});
 
-	it('sums up the assistant’s week, with open tasks and three notes to pick up', async () => {
+	it('sums up the assistant’s week, with three notes to pick up and no task count', async () => {
 		const userId = await createUser();
 		await setMarketingConsent(userId, true);
 		const assistant = await createConnection(userId);
@@ -44,7 +44,8 @@ describe('weekly summary (flow B)', () => {
 		expect(mail.text).toContain(
 			'Notas que o teu assistente criou esta semana: 1. Notas que editou: 1.'
 		);
-		expect(mail.text).toContain('Tarefas por fechar no caderno: 2.');
+		expect(mail.text).not.toContain('Tarefas');
+		expect(mail.text).toContain('Notas que editou: 1.\nUma frase para colares');
 		expect(mail.text).toContain('/notes/Projetos/Plano.md');
 		expect(mail.text).toContain('/notes/Ide');
 		expect(mail.text).not.toContain('Pessoal');

@@ -1731,7 +1731,7 @@
 	"email_issue_action": "Open the notebook",
 	"email_b1_subject": "Your week in the notebook",
 	"email_b1_title": "Your week in the notebook",
-	"email_b1_body": "Notes your assistant created this week: {created}. Notes it edited: {edited}.\nOpen tasks in your notebook: {tasks}.\nOne sentence to paste in your next conversation: \"Read what we did in the notebook this week and tell me what is still open.\"\nPick up where you left off:",
+	"email_b1_body": "Notes your assistant created this week: {created}. Notes it edited: {edited}.\nOne sentence to paste in your next conversation: \"Read what we did in the notebook this week and tell me what is still open.\"\nPick up where you left off:",
 	"email_b1_action": "Open the notebook",
 	"email_d1_subject": "Your yearly plan renews on {date}",
 	"email_d1_title": "Your yearly plan renews on {date}",

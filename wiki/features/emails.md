@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-30
+updated: 2026-12-10
 ---
 
 # Emails
@@ -83,7 +83,7 @@ After E3, every marketing email stops for that person until their assistant is a
 
 ### Flow B: weekly summary
 
-B1, Monday at 08:30 Lisbon time (summer time included; the email still goes until 20:30 that Monday), only after a week in which the person's assistant created or edited notes of their own notebook (versions written through one of their connections, in the seven days before the slot). It says how many notes the assistant created and edited, how many open tasks (`- [ ]` items) the notebook has, gives links to the three notes the assistant touched last, and one sentence to paste. Once per week (key `B1:<Monday>`).
+B1, Monday at 08:30 Lisbon time (summer time included; the email still goes until 20:30 that Monday), only after a week in which the person's assistant created or edited notes of their own notebook (versions written through one of their connections, in the seven days before the slot). It says how many notes the assistant created and edited, gives links to the three notes the assistant touched last, and one sentence to paste. Once per week (key `B1:<Monday>`).
 
 ### Flow C: free plan limits
 

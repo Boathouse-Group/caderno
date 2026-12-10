@@ -2482,3 +2482,9 @@ The patch release 1.6.1 holds issue [#135](https://github.com/Boathouse-Group/ca
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.6.1` on this commit makes CI publish the image `1.6.1`. It has no new migrations, so 1.6.0 runs on its schema ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-10] feature | The weekly summary no longer counts open tasks
+
+Issue [#139](https://github.com/Boathouse-Group/caderno/issues/139): the weekly summary email (B1) had a line with the number of open tasks, every `- [ ]` item in all the notes of the person. The owner removed it, because it made the email feel as if we read the person's notes. The line is gone from both locales, and `runWeeklySummary` no longer runs the query that counted the tasks. The other lines of the email do not change. `weekly.spec.ts` and `tests/e2e/lifecycle-emails.e2e.ts` check that the line is absent.
+
+Pages: [emails](features/emails.md).
