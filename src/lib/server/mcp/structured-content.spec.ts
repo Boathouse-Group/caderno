@@ -124,7 +124,8 @@ describe('structured content holds everything the text result holds', () => {
 			['write_note', { path: 'Obra/New.md', content: '# New\n\nFresh text.' }],
 			['edit_note', { path: 'Obra/New.md', content: 'More text.' }],
 			['move_note', { from: 'Obra/New.md', to: 'Obra/Moved.md' }],
-			['delete_note', { path: 'Obra/Moved.md' }]
+			['delete_note', { path: 'Obra/Moved.md' }],
+			['delete_folder', { path: 'Obra', recursive: true }]
 		];
 		// A new tool must join this list, so its result is checked too.
 		expect([...new Set(calls.map(([name]) => name))].sort()).toEqual(

@@ -24,7 +24,7 @@ Until there is a listing in ChatGPT's directory ([#15](https://github.com/Boatho
 
 ## Tools
 
-- Every tool has a `title`, `readOnlyHint`, `destructiveHint` (false on every read tool, since Google reads a missing one as true), `idempotentHint` and `openWorldHint: false`, all set explicitly as ChatGPT requires ([MCP connector](../features/mcp-connector.md)). Writes, edits, moves and deletes are `destructiveHint: true`: they replace, move or remove content, even though every change is a restorable version. The legacy e2e test checks the annotations.
+- Every tool has a `title`, `readOnlyHint`, `destructiveHint` (false on every read tool, since Google reads a missing one as true), `idempotentHint` and `openWorldHint: false`, all set explicitly as ChatGPT requires ([MCP connector](../features/mcp-connector.md)). Writes, edits, moves and deletes are `destructiveHint: true`: they replace, move or remove content, even though every change to a note is a restorable version. The legacy e2e test checks the annotations.
 - Reads and writes are separate tools; there is no generic executor.
 - Descriptions describe the tool only. The connector instructions and skills tell the assistant how to work with the notebook; review them before submitting against "no instructions to call other tools" (Claude) and keep them factual.
 - Server info carries the name, the website and the icons (`/icon.svg`, `/icon-512.png`). Claude does not seem to read them: it very probably shows the domain's favicon, so `/favicon.ico` and the head's icon links must stay real URLs ([decision 0086](../decisions/0086-real-icon-urls-and-brand-icons-from-configuration.md)).

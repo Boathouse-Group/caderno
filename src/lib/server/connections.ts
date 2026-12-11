@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
-import { and, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, ne, or } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import {
 	connection,
@@ -376,7 +376,9 @@ export async function editConnection(input: ConnectionEdit): Promise<ScopeChange
 					eq(connection.status, 'active')
 				)
 			)
-			.for('update');
+			// Not `update`: a folder delete by this connection refers to the row in its versions while
+			// it holds a folder this edit needs.
+			.for('no key update');
 		if (!row) throw new ConnectionGone('Connection not found or revoked');
 
 		const before = row.allFolders
@@ -420,6 +422,14 @@ export async function editConnection(input: ConnectionEdit): Promise<ScopeChange
 		if (after.some((id) => hidden.has(id))) {
 			throw new InvalidScopeError('Folder hidden from this connection');
 		}
+		// The folders before the rows that link them, as a folder delete takes them. One that a
+		// delete took meanwhile is then unknown to `attachFolders`.
+		await tx
+			.select({ id: folder.id })
+			.from(folder)
+			.where(inArray(folder.id, [...before, ...after]))
+			.orderBy(asc(folder.path))
+			.for('key share');
 		await tx.delete(connectionFolder).where(eq(connectionFolder.connectionId, row.id));
 		await attachFolders(tx, input.userId, row.id, input.folderIds);
 		await tx

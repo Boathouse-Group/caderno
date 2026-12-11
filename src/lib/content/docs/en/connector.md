@@ -32,8 +32,9 @@ Assistants that ask for a client ID and a client secret (such as Gemini Enterpri
 | `edit_note`                | Appends, prepends or replaces text, in a section if needed                              | Yes            |
 | `move_note`                | Moves or renames a note and updates links to it                                         | Yes            |
 | `delete_note`              | Moves a note to the recycle bin                                                         | Yes            |
+| `delete_folder`            | Deletes an empty folder or, if you ask, one with notes, which go to the recycle bin     | Yes            |
 
-Every change is kept as a version you can restore in one click, and deleted notes wait in the recycle bin.
+Every change to a note is kept as a version you can restore in one click, and deleted notes wait in the recycle bin.
 
 ## Examples to try
 

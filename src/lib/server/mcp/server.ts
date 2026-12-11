@@ -90,7 +90,40 @@ export const READ_TOOLS = [
 	'list_skills',
 	'get_skill'
 ] as const;
-export const WRITE_TOOLS = ['write_note', 'edit_note', 'move_note', 'delete_note'] as const;
+export const WRITE_TOOLS = [
+	'write_note',
+	'edit_note',
+	'move_note',
+	'delete_note',
+	'delete_folder'
+] as const;
+
+/** The most notes a `delete_folder` reply lists, as many as `list_notes` gives. */
+export const MAX_LISTED_NOTES = 500;
+
+/**
+ * Why `delete_folder` refuses a folder, the same for every cause: it must not tell a private or
+ * shared folder the connection cannot see from a mark it can see.
+ */
+export const FOLDER_KEPT =
+	'This connection cannot delete this folder. Nothing was changed. The answer is the same for every folder that is protected or shared, or that holds something protected, private or shared. In a folder others shared with the user or in the team space, it is also the answer for a folder with skills or a playbook the user may not change.';
+
+/**
+ * A refusal of `delete_folder` in the caller's own terms: the service's text can hold the path
+ * the folder has in its owner's notebook, or name one note inside the folder.
+ */
+function folderRefusal(err: unknown, path: string): unknown {
+	if (!(err instanceof NoteError)) return err;
+	const named = JSON.stringify(path);
+	if (err.code === 'not_found') return new NoteError(err.code, `Folder not found: ${named}`);
+	if (err.code === 'invalid_path') {
+		return new NoteError(err.code, `Invalid folder path: ${named}`);
+	}
+	if (err.code === 'read_only' && err.reason !== 'access') {
+		return new NoteError(err.code, FOLDER_KEPT);
+	}
+	return err;
+}
 
 /**
  * Ends every `move_note` reply, the same every time: it must not depend on which notes exist
@@ -525,6 +558,52 @@ export function buildMcpServer(
 			exec('delete_note', async () => {
 				const r = await notes.deleteNote(scope, path);
 				return text(`Moved ${r.path} to the recycle bin.`, { ...r });
+			})
+	);
+
+	server.registerTool(
+		'delete_folder',
+		{
+			title: 'Delete a folder',
+			description:
+				'Delete a folder. By default it deletes only an empty folder: when the folder holds notes or sub-folders, nothing changes and the error says how many. With recursive=true, every note in the folder and its sub-folders goes to the recycle bin, then the folders are deleted, and the reply lists the notes. Use recursive only when the user asked to delete the content. The notes can be restored from the site. A folder stays when its last note is moved or deleted, until it is deleted with this tool or on the site.',
+			inputSchema: z.object({
+				path: z
+					.string()
+					.min(1)
+					.describe("Folder path relative to the notebook, e.g. 'projects/old'"),
+				recursive: z
+					.boolean()
+					.optional()
+					.describe(
+						'Delete the folder with everything in it. Its notes go to the recycle bin. Default: false'
+					)
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: true,
+				openWorldHint: false
+			}
+		},
+		async ({ path, recursive }) =>
+			exec('delete_folder', async () => {
+				const r = await notes
+					.deleteFolder(scope, path, { emptyOnly: !recursive })
+					.catch((err: unknown) => {
+						throw folderRefusal(err, path);
+					});
+				const total = r.deleted.length;
+				const listed = r.deleted.slice(0, MAX_LISTED_NOTES);
+				const structured = { path: r.path, deleted: total, notes: listed };
+				if (total === 0) return text(`Deleted the folder ${r.path}.`, structured);
+				const moved = `Moved ${total} ${total === 1 ? 'note' : 'notes'} to the recycle bin`;
+				const heading =
+					total > listed.length ? `${moved}. The first ${listed.length}:` : `${moved}:`;
+				return text(
+					`Deleted the folder ${r.path}. ${heading}\n${fence('note list', listed.map((p) => `- ${p}`).join('\n'))}`,
+					structured
+				);
 			})
 	);
 

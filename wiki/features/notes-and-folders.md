@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-09
+updated: 2026-12-11
 ---
 
 # Notes and folders
@@ -55,7 +55,7 @@ The rules are [decision 0035](../decisions/0035-notes-and-folders-on-the-site.md
   - **Refused:** a shared folder, or one that holds a shared folder, inside a private folder ("A shared folder cannot go inside a private folder. Stop sharing it first."); a move that nests two shares with the same person ("This folder and the folder you chose are shared with the same person. Stop one of the shares first."); a move that takes any path inside past 512 characters ("In that place the path gets too long. Choose a folder higher up."). There is no depth limit beyond that cap.
   - **Warned before saving**, for one's own folders: "This folder leaves a private folder: your assistants will see it." and "The people you share "{folder}" with will see this folder.". The dialog shows them as soon as the place is chosen; without JavaScript the first save shows them and the second one moves the folder.
   - The connector has no tool to move a folder.
-- **Delete a note:** it goes to the recycle bin. **Delete a folder:** every note in it, sub-folders included, goes to the recycle bin and the folders go; a restored note re-creates its folders. A folder that is or holds a private, protected or shared folder cannot be deleted until those marks or shares are removed.
+- **Delete a note:** it goes to the recycle bin. **Delete a folder:** every note in it, sub-folders included, goes to the recycle bin and the folders go; a restored note re-creates its folders. A folder that is or holds a private, protected or shared folder cannot be deleted until those marks or shares are removed. A folder stays when its last note leaves, until someone deletes it. The connector deletes folders too, with `delete_folder` ([decision 0153](../decisions/0153-the-connector-deletes-folders.md), [MCP connector](mcp-connector.md)). A note written into a folder at the moment it is deleted can stay live while the folder's row goes; it is not lost.
 - **In a share or team space:** only with write access, never on protected notes or folders, never in skills folders the person may not change, and never on the root of the mount. Deleted notes go to the owner's recycle bin (the team's, for a team space). Read-only places show no buttons to change anything.
 - Buttons appear only where the person may act ("Edit" included); the service refuses anyway.
 

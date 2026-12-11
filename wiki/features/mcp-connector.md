@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-01
+updated: 2026-12-11
 ---
 
 # MCP connector
@@ -10,7 +10,7 @@ updated: 2026-12-01
 
 A remote MCP server, served by the app at `/mcp`, that lets any MCP client read and write the notebook. Tool names and parameters match the ones the owner already uses elsewhere, so existing habits, skills and prompts keep working ([decision 0006](../decisions/0006-keep-existing-tool-names.md)). Reads are economical: an assistant asks for the outline of a long note first, then reads or edits one section.
 
-Built: all thirteen tools below, scope enforcement, connector instructions with the skill index, and the Skills over MCP extension.
+Built: all fourteen tools below, scope enforcement, connector instructions with the skill index, and the Skills over MCP extension.
 
 ## Behaviour
 
@@ -32,13 +32,18 @@ Parameters in `code` are the exact names. Paths are relative to the notebook, us
 
 ### New tools
 
+- `delete_folder(path, recursive?)`: deletes a folder ([decision 0153](../decisions/0153-the-connector-deletes-folders.md)), proved by `src/lib/server/mcp/delete-folder.spec.ts`.
+  - **By default** it deletes only a folder with no notes and no sub-folders. Any other folder answers `invalid_request` with the number of notes and of sub-folders, counted at every level, and says that `recursive: true` deletes them too. Nothing changes. Notes of the folder in the recycle bin do not count.
+  - **With `recursive: true`** it does what "Delete folder" does on the site: every note in the folder and its sub-folders goes to the recycle bin with a version each, then the folders go. The reply gives the number of notes and lists their paths, fenced as data, at most 500 (`MAX_LISTED_NOTES`).
+  - **Refusals** are the site's. A folder the connection cannot see answers `not_found`, like a folder that does not exist. A folder that is or holds something protected, private or shared, or that holds skills or a playbook the person may not change, answers `read_only` with one text for every cause, with no count and no name. The root of a share or of the team space answers `forbidden`. A path in a reply or an error is always the one the connection sees.
+  - A folder never goes by itself when its last note leaves. The connector cannot restore a note; the person does it on the site.
 - `search_notes(query, limit?)`: full-text search over the visible notes and their paths. `query` follows web-search syntax (quotes for a phrase, `-` to exclude) and is at most 1000 characters (the service counts code points): the tool's input schema says so, and the notes service refuses a longer search text with `invalid_request` (`MAX_SEARCH_CHARS`). Each hit has the path, the note's `description` when its front matter has one (a `description:` line under the path, and a `description` key in the structured content; a hit without one has neither, [decision 0114](../decisions/0114-note-descriptions-from-the-open-knowledge-format.md)), and a plain-text excerpt (no front matter, no markdown symbols; links and wikilinks show their text) with each match between `**`, the same excerpt the site's search shows with the matches highlighted ([decision 0049](../decisions/0049-share-acceptance-and-fifth-milestone-answers.md)). The description is one line, cut at 300 characters, and only a text value counts; it comes from the same row as the excerpt, so it obeys the connection's scope like the rest of the note. The excerpt text is the note's plain text that the parse of its last write stored (`src/lib/markdown/plain.ts`), and PostgreSQL's `ts_headline` picks the fragments and marks the matches on that text, as the search matched them. A search parses nothing, so a large note gives a plain excerpt like any other ([decision 0148](../decisions/0148-search-excerpts-come-from-plain-text-stored-at-write-time.md)). A note whose plain text is not stored yet (its parse after a write has not finished or was cut, or it was stored before release 1.4.0 and the background job has not filled it yet) gives its markdown after the front matter. Either way every `*` of the note that the text line shows is escaped as `\*` (and every `\` as `\\`), so `**` in an excerpt only ever marks a match. The index uses PostgreSQL's `simple` configuration: no stemming and no accent folding yet. Its column is set by a trigger on each write of a note's path or text ([decision 0141](../decisions/0141-the-search-column-is-set-by-a-trigger.md)).
 - `start_session(topic)`: finds the folder for the topic (case and accents ignored; the person's own folders before every mount, then exact folder name first, then a name that starts with or contains the topic, the shortest path wins). Returns in one call: the rules of that folder and its parents (per-folder skills, in full, each labelled by source), its index note in full as fenced data (never as rules, whoever wrote it) (a note named like the folder, `00 - <name>`, index, README or MOC, or tagged `moc`), the path of its playbook when it has one (the note named `Playbook` directly in the folder, locked like a skill; in a shared folder only once the person accepted its skills and playbooks, [decision 0105](../decisions/0105-built-in-skills-for-note-practice-and-the-playbook-pointer.md)), the 15 most recently changed notes other than those two, and the index of general skills. When no folder matches, it returns notes that mention the topic (its first 1000 characters) and the top-level folders, and tells the assistant to ask before creating a folder.
 - `list_skills()` and `get_skill(name)`: the skills visible to the connection ([skills](skills.md)).
 
 ### Annotations
 
-Every tool declares a title and all four hints explicitly, because some clients (Google's) read a missing `destructiveHint` as true and ChatGPT requires all of them. Read tools: `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Write tools: `readOnlyHint: false`, `destructiveHint: true`, `openWorldHint: false`, and `idempotentHint` true for `write_note` and `delete_note`, false for `edit_note` and `move_note`. Proved by `src/lib/server/mcp/server.spec.ts`.
+Every tool declares a title and all four hints explicitly, because some clients (Google's) read a missing `destructiveHint` as true and ChatGPT requires all of them. Read tools: `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Write tools: `readOnlyHint: false`, `destructiveHint: true`, `openWorldHint: false`, and `idempotentHint` true for `write_note`, `delete_note` and `delete_folder`, false for `edit_note` and `move_note`. Proved by `src/lib/server/mcp/server.spec.ts`.
 
 ### Results
 

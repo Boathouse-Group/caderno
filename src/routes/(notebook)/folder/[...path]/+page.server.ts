@@ -309,7 +309,7 @@ export const actions: Actions = {
 		}
 		const query = new URLSearchParams({
 			deletedFolder: deleted.path.split('/').at(-1) ?? deleted.path,
-			count: String(deleted.deleted),
+			count: String(deleted.deleted.length),
 			bin
 		});
 		redirect(303, `${appPaths.notes}?${query}`);

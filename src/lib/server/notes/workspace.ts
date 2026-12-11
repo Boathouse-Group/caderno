@@ -252,16 +252,20 @@ export async function folderMoveWarnings(
 
 export async function deleteFolder(
 	scope: Scope,
-	path: string
-): Promise<{ path: string; deleted: number }> {
+	path: string,
+	opts: { emptyOnly?: boolean } = {}
+): Promise<{ path: string; deleted: string[] }> {
 	return inMount(
 		scope,
 		path,
-		() => service.deleteFolder(scope, path),
+		() => service.deleteFolder(scope, path, opts),
 		async (t) => {
 			assertNotMountRoot(t);
-			const r = await service.deleteFolder(t.scope, t.ownerPath);
-			return { ...r, path: mountPath(t.mount, r.path) };
+			const r = await service.deleteFolder(t.scope, t.ownerPath, opts);
+			return {
+				path: mountPath(t.mount, r.path),
+				deleted: r.deleted.map((p) => mountPath(t.mount, p))
+			};
 		}
 	);
 }

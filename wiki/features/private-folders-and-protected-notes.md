@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-11-30
+updated: 2026-12-11
 ---
 
 # Private folders and protected notes
@@ -37,6 +37,8 @@ Progress (2026-11-26): the notes service enforces both flags for agents (covered
 ### Renaming, moving and deleting folders
 
 Renaming or moving a folder on the site keeps its marks, and those of its sub-folders. A folder moved into a private folder becomes private through it; a folder moved out of one, unless it is private itself, is seen by assistants again, and the move dialog says so first ("This folder leaves a private folder: your assistants will see it."). A shared folder, or one that holds a shared folder, never goes inside a private folder ([decision 0117](../decisions/0117-folders-move-on-the-site.md)). A folder that is or holds a private or protected folder cannot be deleted until the mark is removed, because a note restored from the recycle bin could not bring the mark back ([decision 0035](../decisions/0035-notes-and-folders-on-the-site.md)).
+
+The connector's `delete_folder` refuses the same folders, and a folder that holds a protected note ([decision 0153](../decisions/0153-the-connector-deletes-folders.md)). A private folder itself answers `not_found`. A folder that holds a private, protected or shared folder, or a protected note, gets one `read_only` text whatever the cause, with no count and no name, so the text never says that a private folder is there. The refusal itself still tells an assistant that something in the folder cannot be deleted.
 
 ### Interaction with sharing
 

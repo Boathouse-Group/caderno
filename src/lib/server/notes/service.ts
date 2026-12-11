@@ -2084,12 +2084,15 @@ export async function renameFolder(
  * Deletes a folder: every note in it and its sub-folders goes to the recycle bin (a
  * version each, as `delete_note` does), then the folders go. Refused for a folder that
  * is or holds a private, protected or shared folder, whose marks and shares a restored
- * note could not bring back.
+ * note could not bring back. With `emptyOnly`, refused too for a folder that holds notes or
+ * sub-folders, with their count: by then nothing in the folder is hidden from the caller.
+ * Returns the paths of the notes it moved to the recycle bin.
  */
 export async function deleteFolder(
 	scope: Scope,
-	rawPath: string
-): Promise<{ path: string; deleted: number }> {
+	rawPath: string,
+	opts: { emptyOnly?: boolean } = {}
+): Promise<{ path: string; deleted: string[] }> {
 	const path = requiredFolderPath(rawPath);
 	const keys = async () => {
 		const rows = await db
@@ -2119,10 +2122,18 @@ export async function deleteFolder(
 			.where(inArray(share.folderId, ids))
 			.limit(1);
 		if (shared) throw hidden('This folder is or holds a shared folder', 'shared');
+		const subfolders = folders.length - 1;
+		if (opts.emptyOnly && (notes.length > 0 || subfolders > 0)) {
+			const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
+			throw new NoteError(
+				'invalid_request',
+				`The folder is not empty: it holds ${count(notes.length, 'note')} and ${count(subfolders, 'sub-folder')}, counted at every level. Nothing was changed. recursive: true deletes them too, and the notes go to the recycle bin.`
+			);
+		}
 
 		for (const n of notes) await moveToTrash(tx, scope, n);
 		await tx.delete(folder).where(inArray(folder.id, ids));
-		return { path, deleted: notes.length };
+		return { path, deleted: notes.map((n) => n.path) };
 	});
 }
 

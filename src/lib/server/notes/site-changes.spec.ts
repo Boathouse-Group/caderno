@@ -182,7 +182,10 @@ describe('own notebook on the site', () => {
 		await ws.writeNote(site, 'Viagem/Roteiro.md', 'Porto');
 		await ws.writeNote(site, 'Viagem/Dias/Um.md', 'chegada');
 		await ws.createFolder(site, 'Viagem/Fotos');
-		expect(await ws.deleteFolder(site, 'Viagem')).toEqual({ path: 'Viagem', deleted: 2 });
+		expect(await ws.deleteFolder(site, 'Viagem')).toEqual({
+			path: 'Viagem',
+			deleted: ['Viagem/Dias/Um.md', 'Viagem/Roteiro.md']
+		});
 		expect(await paths(me)).toEqual([]);
 		expect((await ws.listFolders(site)).map((f) => f.path)).toEqual([]);
 		const trash = await listTrash(me);

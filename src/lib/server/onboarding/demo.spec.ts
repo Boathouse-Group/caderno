@@ -140,7 +140,7 @@ describe('the Demo folder', () => {
 
 	it('goes to the recycle bin when the person deletes it, and nothing makes it again', async () => {
 		const created = await createDemoFolder(userId, 'en');
-		expect(await deleteFolder(site, 'Demo')).toEqual({ path: 'Demo', deleted: created.length });
+		expect((await deleteFolder(site, 'Demo')).deleted.sort()).toEqual([...created].sort());
 		expect(await listNotes(site)).toEqual([]);
 		expect((await listTrash(userId)).map((n) => n.path).sort()).toEqual([...created].sort());
 		expect(await createDemoFolder(userId, 'en')).toEqual([]);

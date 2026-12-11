@@ -1,11 +1,18 @@
 import { randomUUID } from 'node:crypto';
-import { eq } from 'drizzle-orm';
+import { and, eq, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { createUser } from '../../../tests/helpers/users';
 import { shareAccepted } from '../../../tests/helpers/sharing';
 import { db } from './db/index';
-import { connection, connectionChange, connectionFolder, oauthClient, user } from './db/schema';
+import {
+	connection,
+	connectionChange,
+	connectionFolder,
+	note,
+	oauthClient,
+	user
+} from './db/schema';
 import {
 	API_TOKEN_PREFIX,
 	ConnectionGone,
@@ -441,6 +448,60 @@ describe('editing a connection', () => {
 				recentSignIn: true
 			})
 		).rejects.toBeInstanceOf(ConnectionGone);
+	});
+
+	/*
+	 * The delete stops on a note the test holds, with its folder locked; the edit then stops on
+	 * that folder, and the delete goes on.
+	 */
+	it.each([
+		['all folders', 'all'],
+		['that folder', 'Work']
+	])('ends beside a folder delete by the same connection, limited to %s', async (_, limit) => {
+		const work = await folderId('Work');
+		const home = await folderId('Home');
+		const { token, connection: made } = await createApiToken({
+			userId,
+			name: 'Script',
+			access: 'write',
+			folderIds: limit === 'all' ? 'all' : [work]
+		});
+		const waiting = async () => {
+			const [row] = await db.execute<{ n: number }>(
+				sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
+			);
+			return row.n;
+		};
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		let locked!: () => void;
+		const isLocked = new Promise<void>((resolve) => (locked = resolve));
+		const holder = db.transaction(async (tx) => {
+			await tx
+				.select({ id: note.id })
+				.from(note)
+				.where(and(eq(note.ownerId, userId), eq(note.path, 'Work/plan.md')))
+				.for('update');
+			locked();
+			await released;
+		});
+		await isLocked;
+		const deleted = callWithToken(token, 'delete_folder', { path: 'Work', recursive: true });
+		await expect.poll(waiting, { timeout: 5000, interval: 20 }).toBe(1);
+		const edited = editConnection({
+			userId,
+			connectionId: made.id,
+			access: 'write',
+			folderIds: [work, home],
+			recentSignIn: true
+		}).catch((err: unknown) => err);
+		await expect.poll(waiting, { timeout: 5000, interval: 20 }).toBe(2);
+		release();
+		await holder;
+
+		expect((await deleted).isError).toBe(false);
+		expect(await edited).toBeInstanceOf(InvalidScopeError);
+		expect(await changesOf(made.id)).toEqual([]);
 	});
 
 	it('is not a new connection: the plan limit does not apply', async () => {

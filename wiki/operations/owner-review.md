@@ -11,7 +11,7 @@ Prepared on 2026-11-26 for the owner's first review of v1. It says what is built
 
 ## What is built
 
-Every v1 feature page in the [index](../index.md) is marked done: the notebook on the web (reader, editor, notes and folders, search, history, recycle bin, export and import), the MCP connector with its 13 tools, OAuth connections with a scope and API tokens, private folders and protected notes, skills, folder sharing with acceptance, teams with administration, audit log and trial, plans and simulated payments, the email flows, onboarding, the public site, sign-in by email link, Google or another OpenID Connect provider and passkeys, the self-hosted install with its setup wizard, Caddy and a Helm chart, and the preparation for the Claude and ChatGPT directories. An end-to-end security review and an accessibility pass are done ([architecture overview](../architecture/overview.md)).
+Every v1 feature page in the [index](../index.md) is marked done: the notebook on the web (reader, editor, notes and folders, search, history, recycle bin, export and import), the MCP connector with its 14 tools, OAuth connections with a scope and API tokens, private folders and protected notes, skills, folder sharing with acceptance, teams with administration, audit log and trial, plans and simulated payments, the email flows, onboarding, the public site, sign-in by email link, Google or another OpenID Connect provider and passkeys, the self-hosted install with its setup wizard, Caddy and a Helm chart, and the preparation for the Claude and ChatGPT directories. An end-to-end security review and an accessibility pass are done ([architecture overview](../architecture/overview.md)).
 
 ## The ui-sdk migration and the redesign, on `main`
 

@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-01
+updated: 2026-12-11
 ---
 
 # Connections and OAuth
@@ -63,7 +63,8 @@ Built 2026-11-28 ([decision 0095](../decisions/0095-editing-a-connection-in-plac
 - Each active connection's card has "Edit" beside "Revoke" (the button's accessible name includes the connection's name). It opens the edit in the card at `?edit=<id>`, with or without JavaScript: "Change its access", the line "To give it more access, you need a sign-in from the last 10 minutes.", the consent screen's choices through the same `ScopeFields` (read only or read and write; all folders or only some, with the same folder picker and search), "Save" and "Cancel". It opens on what the connection has now; a folder that is no longer on offer (deleted, private, no longer shared) is not shown and drops out when saved.
 - **The change applies at the assistant's next request**, with the same access token or refresh token: no reconnect and no new sign-in in the assistant. The scope is read from the database on every request and no token carries it (see "The connection record").
 - **More access needs a recent sign-in** (10 minutes): read only to read and write, "only some" to "all folders", or a folder that was not chosen. With an older sign-in, "Save" opens the Admin tab's window ("Confirm it is you"): a passkey first when the account has one, else "Send me a code by email"; after the code the edit saves with what was chosen, and nothing opens a new tab. The code's email says to type it in the Assistants and tokens tab and has no link. Without JavaScript, the card shows the code's steps; after "Confirmed. Make the change again." the person saves again. **Less access needs nothing**, "all folders" to some folders included. The server checks it in the edit's transaction.
-- A saved edit lands on `?saved=<id>` with "Saved. The change applies from the assistant's next request." in the card. A folder that went away while chosen answers "A folder you chose is no longer available. Check the list and save again."; a connection revoked meanwhile answers "This connection was revoked or no longer exists." Nothing changes in either case.
+- A saved edit lands on `?saved=<id>` with "Saved. The change applies from the assistant's next request." in the card. A folder that went away while chosen answers "A folder you chose is no longer available. Check the list and save again."; a connection revoked meanwhile answers "This connection was revoked or no longer exists." Nothing changes in either case. A folder that is deleted while the edit saves gets the first answer too, also when the connection itself deletes it ([decision 0153](../decisions/0153-the-connector-deletes-folders.md)).
+- A deleted folder leaves the scope of every connection limited to it, whoever deletes it. A folder made again with the same name is a new one: the person adds it here.
 - An edit is not a new connection: it never meets the assistant limit, and keeps the connection's id, client, history and creation date. A team space hidden from the connection by a team admin's "Revoke all connections" stays hidden: the edit does not offer it ([teams](teams.md)).
 - Each change is recorded for the activity view: access, folder choice, folders added and removed, by folder id ([versions and activity](versions-and-activity.md)).
 
