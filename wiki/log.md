@@ -2526,3 +2526,12 @@ Pages: [rollback](operations/rollback.md).
 - In the settings, the card of a connection names a shared folder and the team space as the person sees them. A chosen folder the person no longer sees reads "a folder no longer available".
 
 Pages: [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [connections and OAuth](features/connections-and-oauth.md), [architecture overview](architecture/overview.md).
+
+## [2026-12-12] fix | A search in a mount matches the path the person sees
+
+- In a share and the team space, a search matches the path below the mount and the text of the notes. The hits, their order and the cut at the limit are the same wherever the folder is in its owner's notebook. A search in one's own notebook is unchanged.
+- Migration `0030` adds `note.text_words`, the words of the text without the path, set by the trigger `note_text_words_set`. A search in a mount joins them to the words of the path below it (`mountWords`). The background job fills the older notes (`fillTextWords`), at least 2 s in each pass; until then the search parses their text.
+- The architecture overview says how a search reads the notes: no index serves it.
+- Name filters and searches in a mount count an emoji in the path of the folder as one character, so they match the whole path below it. The notes directly in a folder are counted the same way.
+
+Pages: [decision 0154](decisions/0154-a-search-in-a-mount-matches-the-path-the-person-sees.md), [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [index](index.md).

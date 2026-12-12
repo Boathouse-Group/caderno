@@ -6,7 +6,11 @@ import { db } from '#lib/server/db/index.ts';
 import { emailIssue, emailLog, userMilestone, userPlan } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { setPlansConfigForTests } from '#lib/server/plans/config.ts';
-import { REPARSE_LOCK_ID } from '#lib/server/notes/reparse.ts';
+import {
+	REPARSE_BUDGET_MS,
+	REPARSE_LOCK_ID,
+	TEXT_WORDS_MIN_MS
+} from '#lib/server/notes/reparse.ts';
 import {
 	EMAIL_TICK_LOCK_ID,
 	emailPreferences,
@@ -37,6 +41,8 @@ vi.mock('./weekly', async (importOriginal) => {
 const reparse = vi.hoisted(() => ({
 	calls: 0,
 	fills: 0,
+	/** The fills in the order they ran, with the time each got. */
+	budgets: [] as [fill: string, budgetMs: number | undefined][],
 	hold: null as Promise<void> | null,
 	started: () => {}
 }));
@@ -51,8 +57,13 @@ vi.mock('#lib/server/notes/reparse.ts', async (importOriginal) => {
 			if (reparse.hold) await reparse.hold;
 			return { parsed: 0, cut: 0 };
 		},
-		fillStoredValues: () => {
+		fillTextWords: (opts: { budgetMs?: number }) => {
+			reparse.budgets.push(['words', opts.budgetMs]);
+			return Promise.resolve({ filled: 0, done: true });
+		},
+		fillStoredValues: (opts: { budgetMs?: number }) => {
 			reparse.fills++;
+			reparse.budgets.push(['values', opts.budgetMs]);
 			return Promise.resolve({ filled: 0, cut: 0, done: true });
 		}
 	};
@@ -311,9 +322,33 @@ describe('waiting for the tick lock', () => {
 });
 
 describe('the note metadata step', () => {
+	beforeEach(() => {
+		reparse.budgets = [];
+	});
 	afterEach(() => {
 		reparse.hold = null;
 		reparse.started = () => {};
+	});
+
+	it('fills the words of the text, then the other values, with the time left', async () => {
+		await runEmailTickLocked(new Date(), { waitMs: 5000 });
+		const [words, values] = reparse.budgets;
+		expect(reparse.budgets.map(([fill]) => fill)).toEqual(['words', 'values']);
+		expect(words[1]).toBeGreaterThan(REPARSE_BUDGET_MS - 1000);
+		expect(words[1]).toBeLessThanOrEqual(REPARSE_BUDGET_MS);
+		expect(values[1]).toBeLessThanOrEqual(words[1]!);
+	});
+
+	it('keeps a little time for the words of the text when the pending notes take it all', async () => {
+		const clock = performance.now.bind(performance);
+		let late = 0;
+		vi.spyOn(performance, 'now').mockImplementation(() => clock() + late);
+		reparse.started = () => (late = REPARSE_BUDGET_MS + 1000);
+		await runEmailTickLocked(new Date(), { waitMs: 5000 });
+		const [words, values] = reparse.budgets;
+		expect(words).toEqual(['words', TEXT_WORDS_MIN_MS]);
+		expect(values[0]).toBe('values');
+		expect(values[1]).toBeLessThan(0);
 	});
 
 	it('runs after the tick has let go of its lock and its transaction, in a tick for everyone', async () => {
@@ -327,6 +362,7 @@ describe('the note metadata step', () => {
 		// The fill of the plain texts and page metadata comes after the pending notes, in the same
 		// pass.
 		expect(reparse.fills).toBe(fills);
+		expect(reparse.budgets).toEqual([]);
 		try {
 			// While the parses run, another instance can take the tick's lock.
 			const [lock] = await db.transaction((tx) =>

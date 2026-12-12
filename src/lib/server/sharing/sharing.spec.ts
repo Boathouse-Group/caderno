@@ -363,6 +363,39 @@ describe('review fixes', () => {
 		expect((await ws.listNotes(site, { name: 'x.md' })).map((n) => n.path)).toEqual(['@Proj/x.md']);
 	});
 
+	it('matches the whole path below a shared folder that has emoji in its path', async () => {
+		await service.writeNote(siteScope(owner), '🍳🍳/Proj/Plano.md', 'texto');
+		await shareAccepted({
+			ownerId: owner,
+			folderId: await folderId(owner, '🍳🍳/Proj'),
+			email: friendEmail,
+			access: 'read'
+		});
+		const site = siteScope(friend);
+		for (const name of ['Plano.md', 'Pla']) {
+			expect((await ws.listNotes(site, { name })).map((n) => n.path)).toEqual(['@Proj/Plano.md']);
+			expect((await ws.searchNotes(site, name)).map((h) => h.path)).toEqual(['@Proj/Plano.md']);
+		}
+	});
+
+	it('lists only the notes directly in a shared folder that has emoji in its path', async () => {
+		for (const path of ['Plano.md', 'a/b.md']) {
+			await service.writeNote(siteScope(owner), `🍳🍳/Proj/${path}`, 'texto');
+		}
+		await shareAccepted({
+			ownerId: owner,
+			folderId: await folderId(owner, '🍳🍳/Proj'),
+			email: friendEmail,
+			access: 'read'
+		});
+		expect((await ws.notesDirectlyIn(siteScope(friend), '@Proj')).map((n) => n.path)).toEqual([
+			'@Proj/Plano.md'
+		]);
+		expect(
+			(await service.notesDirectlyIn(siteScope(owner), '🍳🍳/Proj')).map((n) => n.path)
+		).toEqual(['🍳🍳/Proj/Plano.md']);
+	});
+
 	it('forgets a share in the recipient’s connections when it ends', async () => {
 		const { connection } = await createApiToken({
 			userId: friend,

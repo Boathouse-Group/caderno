@@ -17,7 +17,8 @@ import {
  * metadata (decision 0146) and plain text (decision 0148) if the note still has that version. A
  * read whose parse succeeds stores the front matter, tags and links the same way, and leaves the
  * note pending for the rest. The background job parses the notes that are still pending, then
- * fills the plain text and page metadata of notes stored before those existed.
+ * fills the search words (`fillTextWords`), the plain text and the page metadata of notes stored
+ * before those existed.
  */
 
 /** Past this much time in a tick, the job starts no more parses until the next one. */
@@ -432,6 +433,86 @@ export async function fillStoredValues(
 		logger.info({ kind: FILL_VALUES[value] }, 'every note filled');
 	}
 	return { ...result, done: fillDone.size === Object.keys(FILL_VALUES).length };
+}
+
+/** The `operation_run` kind that records that every note has the words of its text. */
+export const TEXT_WORDS_RUN = 'note_text_words_filled';
+
+/**
+ * The most notes one statement of `fillTextWords` takes, and the most bytes of text unless one
+ * note alone has more. A write of one of those notes waits for the statement to end.
+ */
+const TEXT_WORDS_BATCH = 20;
+const TEXT_WORDS_BATCH_BYTES = 1024 * 1024;
+
+/** The time `fillTextWords` has in a tick however long the pending notes took before it. */
+export const TEXT_WORDS_MIN_MS = 2_000;
+
+/** This process found or recorded the end of `fillTextWords`. */
+let textWordsDone = false;
+
+/** The last id `fillTextWords` took: the next batch starts after it, on the primary key. */
+let textWordsCursor: string | null = null;
+
+/** Forgets what `fillTextWords` knows in this process, as a new process would. */
+export function resetTextWordsFill(): void {
+	textWordsDone = false;
+	textWordsCursor = null;
+}
+
+/**
+ * One pass of the fill of `note.text_words` (decision 0154) for the notes stored before the
+ * column, the recycle bin included, in order of id. PostgreSQL makes the words, so no worker takes
+ * part: an update that names the column runs the trigger `note_text_words_set`, and no other
+ * column changes. Each statement takes at most `batch` notes and `batchBytes` of text, at least one
+ * note, and leaves out those another transaction has locked, so it waits for no one. It starts no
+ * batch after `budgetMs`. A pass that reaches the end of the table with no note left without words
+ * records it, and no pass looks again: the trigger sets the column on every later write, of an
+ * older release too.
+ */
+export async function fillTextWords(
+	opts: { budgetMs?: number; batch?: number; batchBytes?: number } = {}
+): Promise<{ filled: number; done: boolean }> {
+	const { budgetMs = REPARSE_BUDGET_MS, batch = TEXT_WORDS_BATCH } = opts;
+	const { batchBytes = TEXT_WORDS_BATCH_BYTES } = opts;
+	const started = performance.now();
+	if (!textWordsDone) {
+		const runs = await db
+			.select({ id: operationRun.id })
+			.from(operationRun)
+			.where(eq(operationRun.kind, TEXT_WORDS_RUN))
+			.limit(1);
+		textWordsDone = runs.length > 0;
+	}
+	let filled = 0;
+	while (!textWordsDone && performance.now() - started <= budgetMs) {
+		const after = textWordsCursor ? sql`and id > ${textWordsCursor}::uuid` : sql``;
+		const [{ count, last }] = await db.execute<{ count: number; last: string | null }>(sql`
+			with next as materialized (
+				select id, size_bytes from note where text_words is null ${after}
+				order by id limit ${batch}),
+			taken as materialized (
+				select id from (
+					select id, sum(size_bytes) over (order by id) as bytes, row_number() over (order by id) as n
+					from next) as running
+				where n = 1 or bytes <= ${batchBytes}),
+			filled as (
+				update note set text_words = null where id in (
+					select id from note where id in (select id from taken) and text_words is null
+					for no key update skip locked)
+				returning id)
+			select (select max(id::text) from taken) as last, (select count(*)::int from filled) as count`);
+		textWordsCursor = last;
+		filled += count;
+		if (last) continue;
+		// The end of the table. A note that was locked waits for the next pass.
+		const [left] = await db.execute(sql`select 1 from note where text_words is null limit 1`);
+		if (left) break;
+		await db.insert(operationRun).values({ kind: TEXT_WORDS_RUN });
+		textWordsDone = true;
+		logger.info({ kind: TEXT_WORDS_RUN }, 'every note filled');
+	}
+	return { filled, done: textWordsDone };
 }
 
 /** A note for the job, with its last writer, if it is live and still matches `where`. */

@@ -7,8 +7,10 @@ import { plansConfig } from '#lib/server/plans/config.ts';
 import { countNotes, getPlan } from '#lib/server/plans/plans.ts';
 import {
 	fillStoredValues,
+	fillTextWords,
 	REPARSE_BUDGET_MS,
 	reparsePendingNotes,
+	TEXT_WORDS_MIN_MS,
 	withReparseLock
 } from '#lib/server/notes/reparse.ts';
 import { pruneExpired } from '#lib/server/retention.ts';
@@ -91,23 +93,24 @@ export async function runEmailTick(now = new Date(), userId?: string): Promise<n
 let reparsing: Promise<void> | null = null;
 
 /**
- * The notes whose metadata is pending (decision 0138), then the plain text and page metadata of
- * older notes (decisions 0146 and 0148) with the time left, after a tick of the whole instance
- * and outside its transaction: the parses take up to `REPARSE_BUDGET_MS` and more, and no
- * connection stays open in a transaction meanwhile. One pass at a time in a process, and under
- * `withReparseLock` one in all processes: a process whose tick comes while another process's
- * pass runs skips its own.
+ * The notes whose metadata is pending (decision 0138), then, with the time left, the search words
+ * (decision 0154), the plain text and the page metadata of older notes (decisions 0146 and 0148),
+ * after a tick of the whole instance and outside its transaction: the parses take up to
+ * `REPARSE_BUDGET_MS` and more, and no connection stays open in a transaction meanwhile. One pass
+ * at a time in a process, and under `withReparseLock` one in all processes: a process whose tick
+ * comes while another process's pass runs skips its own.
  */
 function reparseAfterTick(now: Date): Promise<void> {
 	reparsing ??= step('note metadata', async () => {
 		await withReparseLock(async () => {
 			const started = performance.now();
+			const left = () => REPARSE_BUDGET_MS - (performance.now() - started);
 			const r = await reparsePendingNotes(now);
 			if (r.parsed > 0 || r.cut > 0) logger.debug(r, 'pending note metadata parsed');
-			const f = await fillStoredValues({
-				now,
-				budgetMs: REPARSE_BUDGET_MS - (performance.now() - started)
-			});
+			// Slow pending notes can take all the time, tick after tick; the words need a little.
+			const w = await fillTextWords({ budgetMs: Math.max(left(), TEXT_WORDS_MIN_MS) });
+			if (w.filled > 0) logger.debug(w, 'note text words filled');
+			const f = await fillStoredValues({ now, budgetMs: left() });
 			if (f.filled > 0 || f.cut > 0) logger.debug(f, 'note plain texts and page metadata filled');
 		});
 		return 0;

@@ -26,7 +26,7 @@ import {
 import { afterNoteCreated } from '#lib/server/emails/engine.ts';
 import { logger } from '#lib/server/logger.ts';
 import { folder, note, noteVersion, share } from '#lib/server/db/schema.ts';
-import { searchText, withoutSearchMarks } from '#lib/server/db/search-text.ts';
+import { mountWords, searchText, withoutSearchMarks } from '#lib/server/db/search-text.ts';
 import { isLockedPath, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import {
@@ -83,15 +83,20 @@ import {
 } from './scope';
 
 export type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+/** The columns of `note` that `noteColumns` leaves out. */
+type LeftOut = 'plainText' | 'pageMeta' | 'textWords';
+const LEFT_OUT: Record<LeftOut, true> = { plainText: true, pageMeta: true, textWords: true };
+
 /**
  * The columns of `note` that changes read back: all but `plain_text`, which only a search
- * excerpt and the parse's store use, and `page_meta`, which only the note page reads
- * (`readNote` with `pageMeta`). Each can grow with the note.
+ * excerpt and the parse's store use, `page_meta`, which only the note page reads (`readNote`
+ * with `pageMeta`), and `text_words`, which only a search in a mount uses. Each can grow with
+ * the note.
  */
 export const noteColumns = Object.fromEntries(
-	Object.entries(getTableColumns(note)).filter(([key]) => key !== 'plainText' && key !== 'pageMeta')
-) as Omit<(typeof note)['_']['columns'], 'plainText' | 'pageMeta'>;
-export type NoteRow = Omit<typeof note.$inferSelect, 'plainText' | 'pageMeta'>;
+	Object.entries(getTableColumns(note)).filter(([key]) => !(key in LEFT_OUT))
+) as Omit<(typeof note)['_']['columns'], LeftOut>;
+export type NoteRow = Omit<typeof note.$inferSelect, LeftOut>;
 
 export interface FolderFlags {
 	privatePaths: string[];
@@ -147,7 +152,7 @@ function linksAny(targets: string[]): SQL {
  */
 function shownPath(scope: Scope): SQL {
 	return scope.pathBase
-		? sql`substr(${note.path}, ${scope.pathBase.length + 2})`
+		? sql`substr(${note.path}, ${charLength(scope.pathBase) + 2})`
 		: sql`${note.path}`;
 }
 
@@ -865,7 +870,7 @@ export async function notesDirectlyIn(
 			and(
 				visibleWhere(scope, flags),
 				startsWith(`${f}/`),
-				sql`strpos(substr(${note.path}, ${f.length + 2}), '/') = 0`
+				sql`strpos(substr(${note.path}, ${charLength(f) + 2}), '/') = 0`
 			)
 		)
 		.orderBy(asc(note.path));
@@ -1197,7 +1202,8 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	}
 	const flags = await folderFlags(scope.userId);
 	const tsq = sql`websearch_to_tsquery('simple', ${q})`;
-	const rows = await db
+	const path = shownPath(scope);
+	const from = db
 		.select({
 			path: note.path,
 			plainText: note.plainText,
@@ -1206,13 +1212,23 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 			frontmatter: note.frontmatter
 		})
 		.from(note)
+		.$dynamic();
+	// In a mount, the words of the path the person sees and of the text, instead of the column.
+	// `offset 0` keeps PostgreSQL from computing them twice for a note, in the filter and the order.
+	let words = sql`${note.search}`;
+	if (scope.pathBase) {
+		const stored = { content: sql`${note.content}`, textWords: sql`${note.textWords}` };
+		from.crossJoinLateral(sql`(select ${mountWords(path, stored)} as words offset 0) as mounted`);
+		words = sql`mounted.words`;
+	}
+	const rows = await from
 		.where(
 			and(
 				visibleWhere(scope, flags),
-				or(sql`${note.search} @@ ${tsq}`, sql`${shownPath(scope)} ilike ${`%${escapeLike(q)}%`}`)
+				or(sql`${words} @@ ${tsq}`, sql`${path} ilike ${`%${escapeLike(q)}%`}`)
 			)
 		)
-		.orderBy(desc(sql`ts_rank(${note.search}, ${tsq})`), asc(note.path))
+		.orderBy(desc(sql`ts_rank(${words}, ${tsq})`), asc(path))
 		.limit(Math.min(Math.max(limit, 1), 100));
 	if (rows.length === 0) return [];
 	// The excerpt comes from the note as a person reads it (no front matter, no markdown

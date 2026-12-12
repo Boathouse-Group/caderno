@@ -107,6 +107,16 @@ export const note = pgTable(
 		 * `content` or `search`, whatever value the write gives it.
 		 */
 		search: tsvector('search'),
+		/**
+		 * `to_tsvector('simple', searchText(' ' || content))`, the words of the text without the
+		 * path, for a search in a mount (decision 0154, `mountWords`). Set by the trigger
+		 * `note_text_words_set` (migration 0030) on every insert and on every update that sets
+		 * `content` or this column, whatever value the write gives it. Null for a note stored before
+		 * the column, until the background job fills it (`fillTextWords`); a search parses the text
+		 * of such a note. No index: the search in a mount also matches the path, so it reads every
+		 * note of the mount.
+		 */
+		textWords: tsvector('text_words'),
 		/** Bytes of `content`, summed per owner for the storage cap. */
 		sizeBytes: integer('size_bytes').generatedAlwaysAs(sql`octet_length(content)`),
 		deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -612,7 +622,7 @@ export const operationRun = pgTable(
 		/**
 		 * `db_dump`, `skill_copies_returned` (`returnUnchangedCopiesOnce`), or
 		 * `note_plain_text_filled` or `note_page_meta_v<N>_filled` for the page metadata of version N
-		 * (`fillStoredValues`).
+		 * (`fillStoredValues`), or `note_text_words_filled` (`fillTextWords`).
 		 */
 		kind: text('kind').notNull(),
 		finishedAt: timestamp('finished_at', { withTimezone: true }).notNull().defaultNow(),
