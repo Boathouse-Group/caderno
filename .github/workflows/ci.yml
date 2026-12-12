@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_dev
+  DATABASE_URL: postgres://caderno:caderno_dev@localhost:5432/caderno_dev
   ORIGIN: http://localhost:5190
   SMTP_HOST: localhost
   SMTP_PORT: '1025'
@@ -25,9 +25,9 @@ env:
   PUBLIC_APP_NAME: Caderno
   MAILPIT_URL: http://localhost:8025
   PLANS_CONFIG: config/plans.e2e.json
-  CONTACT_EMAIL: team@cais.test
-  SUPPORT_EMAIL: support@cais.test
-  REVIEW_ACCOUNT_EMAIL: review@cais.test
+  CONTACT_EMAIL: team@caderno.test
+  SUPPORT_EMAIL: support@caderno.test
+  REVIEW_ACCOUNT_EMAIL: review@caderno.test
   REVIEW_ACCOUNT_PASSWORD: review-account-e2e-password
   # The e2e tests run the production build and simulate a failed payment and the email clock.
   DEV_TOOLS: 'on'
@@ -155,12 +155,12 @@ jobs:
       postgres:
         image: postgres:16
         env:
-          POSTGRES_USER: cais
-          POSTGRES_PASSWORD: cais_dev
-          POSTGRES_DB: cais_dev
+          POSTGRES_USER: caderno
+          POSTGRES_PASSWORD: caderno_dev
+          POSTGRES_DB: caderno_dev
         ports: ['5432:5432']
         options: >-
-          --health-cmd "pg_isready -U cais" --health-interval 5s --health-timeout 5s --health-retries 10
+          --health-cmd "pg_isready -U caderno" --health-interval 5s --health-timeout 5s --health-retries 10
       mailpit:
         image: axllent/mailpit:v1.31
         ports: ['1025:1025', '8025:8025']
@@ -172,14 +172,14 @@ jobs:
         with:
           browsers: 'true'
       - name: Test database
-        run: PGPASSWORD=cais_dev psql -h localhost -U cais -d cais_dev -c 'create database cais_test'
+        run: PGPASSWORD=caderno_dev psql -h localhost -U caderno -d caderno_dev -c 'create database caderno_test'
       - name: Auth secret for this run
         run: echo "BETTER_AUTH_SECRET=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
       - run: >-
           pnpm test:unit --run --shard=${{ matrix.shard }}/2
           --reporter=default --reporter=json --outputFile.json=test-results/unit-${{ matrix.shard }}.json
         env:
-          DATABASE_URL: postgres://cais:cais_dev@localhost:5432/cais_test
+          DATABASE_URL: postgres://caderno:caderno_dev@localhost:5432/caderno_test
       - uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:

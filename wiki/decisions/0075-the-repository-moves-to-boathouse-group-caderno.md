@@ -6,6 +6,8 @@ status: accepted
 
 # 0075 The repository moves to Boathouse-Group/caderno
 
+Partly superseded on 2026-12-12 by [decision 0155](0155-the-development-names-are-caderno.md): the development role and databases no longer keep their old names.
+
 ## Context
 
 [Decision 0054](0054-product-name-caderno.md) named the product Caderno and kept the repository's name, `second-brain-mcp`, under the owner's personal account. The repository is about to be published as open source by the company behind the product, and the [owner review](../operations/owner-review.md) left the move to a Boathouse Group organisation to the owner.

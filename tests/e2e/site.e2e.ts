@@ -6,9 +6,9 @@ import { usableWidth } from './helpers/layout';
 import { existingEmailIds, firstLink, waitForEmail } from './helpers/mailpit';
 
 /** The development CONTACT_EMAIL. */
-const CONTACT_EMAIL = 'team@cais.test';
+const CONTACT_EMAIL = 'team@caderno.test';
 /** The development SUPPORT_EMAIL, set in the CI environment and in the local `.env.local`. */
-const SUPPORT_EMAIL = 'support@cais.test';
+const SUPPORT_EMAIL = 'support@caderno.test';
 
 const landings: [path: string, h1: RegExp][] = [
 	['/usos/projetos', /without starting from zero/],

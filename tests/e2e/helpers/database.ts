@@ -3,7 +3,7 @@ import { loadEnv } from 'vite';
 import { refuseProductionHost } from '../../setup/database';
 
 /** The database of the end-to-end apps. Each run empties it before the apps start. */
-const E2E_DATABASE = 'cais_e2e';
+const E2E_DATABASE = 'caderno_e2e';
 
 /**
  * The URL of the end-to-end database: the development `DATABASE_URL` (from the environment or

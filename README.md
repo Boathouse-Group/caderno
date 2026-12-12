@@ -48,7 +48,8 @@ Prerequisites: Node 22.18+, pnpm 12, PostgreSQL 16+, and an SMTP server for sign
 ```sh
 pnpm install
 cp .env.example .env          # then fill DATABASE_URL, BETTER_AUTH_SECRET and SMTP_*
-createdb cais_dev && createdb cais_test
+createuser --createdb --pwprompt caderno    # .env.example and .env.test use the password caderno_dev
+createdb -O caderno caderno_dev && createdb -O caderno caderno_test
 pnpm dev                      # http://localhost:5190, migrations run on start
 ```
 
@@ -57,7 +58,7 @@ Quality gates. Before a push, run `pnpm lint`, `pnpm check` and the tests of the
 ```sh
 pnpm lint                     # prettier + eslint
 pnpm check                    # svelte-check / TypeScript
-pnpm test:unit --run          # Vitest against the cais_test database, plus the wiki lint
+pnpm test:unit --run          # Vitest against the caderno_test database, plus the wiki lint
 pnpm test:storybook           # every Storybook story as a browser test, with axe
 pnpm test:e2e                 # Playwright end-to-end tests: start their own apps on their own database, with MailPit
 ```

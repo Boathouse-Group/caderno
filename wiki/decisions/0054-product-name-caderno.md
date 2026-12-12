@@ -8,6 +8,8 @@ status: accepted
 
 Partly superseded on 2026-11-28 by [decision 0075](0075-the-repository-moves-to-boathouse-group-caderno.md): the repository no longer keeps its name, it moved to `Boathouse-Group/caderno`. The name, the domain and the brand from configuration stand as decided here.
 
+Partly superseded on 2026-12-12 by [decision 0155](0155-the-development-names-are-caderno.md): the development role, the databases and the test emails take the name Caderno too.
+
 ## Context
 
 The product went by the working name Cais, and [decision 0011](0011-brand-from-configuration.md) kept the name out of the code because it was provisional. The owner has now chosen the final name and registered the domain caderno.io. "Caderno" is the Portuguese word for a notebook, which is what the app is.

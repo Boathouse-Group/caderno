@@ -1,7 +1,7 @@
 import { expect, test } from './helpers/test';
 
 /** Development and CI values of the review account (not secrets). */
-const REVIEW_EMAIL = 'review@cais.test';
+const REVIEW_EMAIL = 'review@caderno.test';
 const REVIEW_PASSWORD = 'review-account-e2e-password';
 
 test('the review account signs in with a password; nobody else can', async ({ page }) => {

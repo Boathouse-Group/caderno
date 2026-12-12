@@ -11,7 +11,8 @@ Prerequisites: Node 22.18 or later, pnpm 12, PostgreSQL 16 or later, and a local
 ```sh
 pnpm install
 cp .env.example .env          # then fill DATABASE_URL, BETTER_AUTH_SECRET and SMTP_*
-createdb cais_dev && createdb cais_test
+createuser --createdb --pwprompt caderno    # .env.example and .env.test use the password caderno_dev
+createdb -O caderno caderno_dev && createdb -O caderno caderno_test
 pnpm dev                      # http://localhost:5190, migrations run on start
 ```
 
@@ -36,9 +37,9 @@ Every pull request must pass these, all at zero:
 pnpm wiki:lint                # links, index, front matter and the log
 pnpm lint                     # prettier and eslint
 pnpm check                    # svelte-check and TypeScript
-pnpm test:unit --run          # Vitest against the cais_test database, the wiki lint included
+pnpm test:unit --run          # Vitest against the caderno_test database, the wiki lint included
 pnpm test:storybook           # every Storybook story as a browser test, with axe
-pnpm test:e2e                 # Playwright against the dev server and MailPit
+pnpm test:e2e                 # Playwright on its own apps and database, with MailPit
 ```
 
 A new component in `src/lib/components/` comes with its Storybook stories ([wiki/operations/development.md](wiki/operations/development.md#storybook)).

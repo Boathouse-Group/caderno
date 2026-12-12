@@ -5,7 +5,7 @@ Local development of the app.
 ## Prerequisites
 
 - Node 22.18 or later (TypeScript files in `scripts/` run with Node's type stripping) and pnpm 12.
-- PostgreSQL 16 or later, with a role that can create databases.
+- PostgreSQL 16 or later, with a superuser to create the development role.
 - An SMTP server that never delivers outside, for sign-in emails: a local or dedicated [MailPit](https://mailpit.axllent.org/).
 - Playwright's Chromium for the end-to-end test: `pnpm exec playwright install chromium`.
 
@@ -22,18 +22,39 @@ Sign-in with a provider is off unless `OIDC_CLIENT_ID` and `OIDC_CLIENT_SECRET` 
 
 Request limits are on in development too ([decision 0040](../decisions/0040-rate-limits-in-postgresql.md)). `RATE_LIMITS='{"signin_email":{"max":50,"window":60}}'` changes one, `RATE_LIMITS=off` turns them all off except the tries at a sign-in code per address (`signin_code_email`, 10 per 15 minutes), which stay on; `delete from rate_limit` in the dev database clears what was counted. `TRUSTED_PROXIES` stays unset locally (the dev server is reached directly). `BODY_SIZE_LIMIT` matters only for the built server (`vite dev` has no limit); the image and CI set `52M`.
 
-`.env.test` is committed on purpose: it points the Vitest suite at the disposable `cais_test` database and holds no secret. A git-ignored `.env.test.local` overrides it, for example to point the suite at a database with a password.
+`.env.test` is committed on purpose: it points the Vitest suite at the disposable `caderno_test` database and holds no secret. A git-ignored `.env.test.local` overrides it, for example to point the suite at a database with a password.
 
 ## Database
 
-Create two databases, one for the dev server and one that the test suite wipes on every run. The end-to-end run creates its own, `cais_e2e`, on the same server when it is missing ([testing](testing.md)):
+Create the role and two databases, one for the dev server and one that the test suite wipes on every run. `.env.example` and `.env.test` use the password `caderno_dev`. The end-to-end run creates its own, `caderno_e2e`, on the same server when it is missing ([testing](testing.md)):
 
 ```sh
-createdb cais_dev
-createdb cais_test
+createuser --createdb --pwprompt caderno
+createdb -O caderno caderno_dev
+createdb -O caderno caderno_test
 ```
 
-In the shared development environment, the databases run in a PostgreSQL 16 service in the development namespace, with the data on a persistent volume, so they survive a replaced dev container (its manifests live outside the repository). It holds `cais_dev`, `cais_test` and `cais_e2e`. `DATABASE_URL` in `.env` points at it. The service and the dev MailPit stay stopped when nobody develops: start both before `pnpm dev` or the tests.
+In the shared development environment, the databases run in a PostgreSQL 16 service in the development namespace, with the data on a persistent volume, so they survive a replaced dev container (its manifests live outside the repository). It holds `caderno_dev`, `caderno_test` and `caderno_e2e`. `DATABASE_URL` in `.env` points at it. The service and the dev MailPit stay stopped when nobody develops: start both before `pnpm dev` or the tests.
+
+### Move an existing install to the current names
+
+An install made before 12 December 2026 has another role and other database names ([decision 0155](../decisions/0155-the-development-names-are-caderno.md)). These steps copy the development data to the current ones. They do not change the old role or its databases, since other projects can use the same role.
+
+1. Stop the dev server and the tests.
+2. Create the role `caderno` and the two databases, as above. Run the commands as a superuser: when your login name is not one, add `-U <superuser>`, and `-h localhost` when the server refuses the socket. In the PostgreSQL container image, the superuser is the old role.
+3. Copy the data through a file outside the repository. Set `OLD_DATABASE_URL` to the `DATABASE_URL` in your `.env`. A copy that fails changes nothing in `caderno_dev`, and you can run it again:
+
+   ```sh
+   umask 077
+   pg_dump --no-owner --no-privileges -f /tmp/old-dev.sql "${OLD_DATABASE_URL:?}" &&
+     psql --single-transaction -v ON_ERROR_STOP=1 -q -f /tmp/old-dev.sql "postgres://caderno:caderno_dev@localhost:5432/caderno_dev"
+   ```
+
+   `caderno_dev` must be empty: when the app has already started on it, delete it and create it again. Delete the file at the end, since it holds your notes.
+
+4. Put the new role, password and database in `DATABASE_URL`, in `.env` and in `.env.test.local` if you have one.
+5. Where `.env` or `.env.local` sets them to the old test domain, change `CONTACT_EMAIL` to `team@caderno.test`, `SUPPORT_EMAIL` to `support@caderno.test` and `REVIEW_ACCOUNT_EMAIL` to `review@caderno.test`. The app makes a review account for the new address when it starts. To keep the notes of the old one, change its address first: `update "user" set email = 'review@caderno.test' where email = '<old address>'`, in `caderno_dev`.
+6. Start the dev server and check that your notes are there. Then, as the old role or a superuser, delete the old databases of the project with `dropdb`. Delete the old role with `dropuser` only if nothing else uses it. In the container image it is the server's own superuser, and it stays.
 
 The app applies the SQL migrations in `drizzle/` when it starts. After changing `src/lib/server/db/schema.ts`, generate a migration with `pnpm db:generate` and commit it. After changing the Better Auth plugins, regenerate their tables with `pnpm auth:schema`, then `pnpm db:generate`.
 
@@ -68,7 +89,7 @@ What does not work through such an address, by choice: passkeys (browsers refuse
 
 A review can show the hosted service's limits: point `PLANS_CONFIG` in `.env` at a plans file kept outside the repository, so the numbers stay out of the public code. CI and the end-to-end tests use the test numbers in `config/plans.e2e.json`, which the tests' apps set themselves.
 
-The end-to-end tests never reach the dev server: they start their own apps on `http://localhost:5192` and `http://localhost:5191`, on the `cais_e2e` database, whatever the dev server's `ORIGIN` ([testing](testing.md)). A run with one file is `pnpm exec playwright test tests/e2e/history.e2e.ts --workers=1`.
+The end-to-end tests never reach the dev server: they start their own apps on `http://localhost:5192` and `http://localhost:5191`, on the `caderno_e2e` database, whatever the dev server's `ORIGIN` ([testing](testing.md)). A run with one file is `pnpm exec playwright test tests/e2e/history.e2e.ts --workers=1`.
 
 With `PLANS_CONFIG` set, as in the development `.env` and CI, the app behaves as the hosted service and never runs the self-hosted setup wizard. Without it, a fresh database starts in setup mode and only `/setup` answers ([self-hosting](../features/self-hosting.md)). To run the production build the way the image does, `pnpm build && node scripts/start.ts`; it keeps its settings file in `data/` (ignored by git).
 

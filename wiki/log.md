@@ -2566,3 +2566,9 @@ Only tests change, and the app is the same.
 - Two unit tests that ran close to the limit of 5 s do less in it: the unclosed footnotes use half the text, where the code before its fix still fails, and the titles of the corpus load KaTeX and Prism with the test file ([#154](https://github.com/Boathouse-Group/caderno/issues/154)).
 
 Pages: none.
+
+## [2026-12-12] decision | The development names are Caderno
+
+The owner decided to drop the old working name from everything but history ([#152](https://github.com/Boathouse-Group/caderno/issues/152)). The development role, the databases, the CI service and the test emails take the name Caderno. The development page has the steps that move an existing install and keep its data. The app is unchanged.
+
+Pages: [decision 0155](decisions/0155-the-development-names-are-caderno.md), [decision 0054](decisions/0054-product-name-caderno.md), [decision 0075](decisions/0075-the-repository-moves-to-boathouse-group-caderno.md), [decision 0110](decisions/0110-end-to-end-tests-on-their-own-database.md), [development](operations/development.md), [testing](operations/testing.md), [index](index.md).
