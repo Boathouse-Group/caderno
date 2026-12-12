@@ -2099,7 +2099,7 @@ export async function renameFolder(
 			}
 			await tx
 				.update(note)
-				.set({ path: sql`${to} || substr(${note.path}, ${from.length + 1})` })
+				.set({ path: sql`${to} || substr(${note.path}, ${charLength(from) + 1})` })
 				.where(
 					and(eq(note.ownerId, scope.userId), isNotNull(note.deletedAt), startsWith(`${from}/`))
 				);

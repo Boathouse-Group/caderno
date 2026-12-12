@@ -177,6 +177,31 @@ describe('own notebook on the site', () => {
 		});
 	});
 
+	it('renames a folder with emoji in its path, and its deleted notes get the correct paths', async () => {
+		const site = siteScope(me);
+		for (const path of ['viva', 'x', 'Sub 🥕/viva', 'Sub 🥕/y']) {
+			await ws.writeNote(site, `Casa 🏡/🍳🍳 A/${path}.md`, path);
+		}
+		await ws.deleteNote(site, 'Casa 🏡/🍳🍳 A/x.md');
+		await ws.deleteNote(site, 'Casa 🏡/🍳🍳 A/Sub 🥕/y.md');
+
+		await ws.renameFolder(site, 'Casa 🏡/🍳🍳 A', 'Casa 🏡/B 🫕');
+		const live = ['Casa 🏡/B 🫕/Sub 🥕/viva.md', 'Casa 🏡/B 🫕/viva.md'];
+		expect((await paths(me)).sort()).toEqual(live);
+		const trash = await listTrash(me);
+		expect(trash.map((t) => t.path).sort()).toEqual([
+			'Casa 🏡/B 🫕/Sub 🥕/y.md',
+			'Casa 🏡/B 🫕/x.md'
+		]);
+		for (const t of trash) expect(await restoreFromTrash(me, t.id)).toEqual({ path: t.path });
+		expect((await paths(me)).sort()).toEqual([
+			'Casa 🏡/B 🫕/Sub 🥕/viva.md',
+			'Casa 🏡/B 🫕/Sub 🥕/y.md',
+			'Casa 🏡/B 🫕/viva.md',
+			'Casa 🏡/B 🫕/x.md'
+		]);
+	});
+
 	it('deletes a folder: its notes go to the recycle bin one by one, and come back', async () => {
 		const site = siteScope(me);
 		await ws.writeNote(site, 'Viagem/Roteiro.md', 'Porto');

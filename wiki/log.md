@@ -2572,3 +2572,11 @@ Pages: none.
 The owner decided to drop the old working name from everything but history ([#152](https://github.com/Boathouse-Group/caderno/issues/152)). The development role, the databases, the CI service and the test emails take the name Caderno. The development page has the steps that move an existing install and keep its data. The app is unchanged.
 
 Pages: [decision 0155](decisions/0155-the-development-names-are-caderno.md), [decision 0054](decisions/0054-product-name-caderno.md), [decision 0075](decisions/0075-the-repository-moves-to-boathouse-group-caderno.md), [decision 0110](decisions/0110-end-to-end-tests-on-their-own-database.md), [development](operations/development.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-12-12] fix | Deleted notes keep their path when a folder with emoji gets a new name
+
+When a folder got a new name or a new place, its notes in the recycle bin lost characters at the start of their path below the folder when the old path of the folder held emoji ([#147](https://github.com/Boathouse-Group/caderno/issues/147)). The rename counted the old path as JavaScript does, where most emoji count as two, and PostgreSQL counts each as one. It now counts as PostgreSQL does. The live notes were always correct.
+
+Paths that are already wrong stay as they are. The last `delete` version of such a note holds its full path at the time of the delete, so the name of the note and its place below the folder are not lost. No version records the rename of the folder, so the correct new folder must be worked out from the two paths.
+
+Pages: [notes and folders](features/notes-and-folders.md).
