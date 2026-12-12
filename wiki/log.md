@@ -2504,3 +2504,16 @@ Pages: [rollback](operations/rollback.md).
 Issue [#142](https://github.com/Boathouse-Group/caderno/issues/142): the new tool `delete_folder(path, recursive?)` deletes an empty folder. A folder with content is refused with the number of notes and sub-folders, and with `recursive: true` its notes go to the recycle bin, the folders go and the reply lists the notes. It calls the site's `deleteFolder`, which now also returns the paths of the notes. The refusals for a private, protected or shared folder and for skills share one text, and no reply or error shows a path of the owner's notebook to the recipient of a share. Without `recursive` a note created at the same moment never goes to the recycle bin; as with the site's delete, it can stay live while its folder row goes. An edit of a connection takes its locks in the order a folder delete does, so the two no longer deadlock when the connection itself deletes a folder. The site behaves as before. `src/lib/server/mcp/delete-folder.spec.ts` and `src/lib/server/connections.spec.ts` prove it. The connector docs describe the tool in both languages, and they and the directory listing now say that every change to a note is kept as a version, since a deleted empty folder leaves none.
 
 Pages: [decision 0153](decisions/0153-the-connector-deletes-folders.md), [MCP connector](features/mcp-connector.md), [notes and folders](features/notes-and-folders.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [connections and OAuth](features/connections-and-oauth.md), [architecture overview](architecture/overview.md), [directory listing](operations/directory-listing.md), [owner review](operations/owner-review.md), [index](index.md).
+
+## [2026-12-12] setup | Release 1.7.0
+
+The minor release 1.7.0 holds issue [#142](https://github.com/Boathouse-Group/caderno/issues/142):
+
+- The connector has a new tool, `delete_folder(path, recursive?)`. It deletes an empty folder, refuses a folder with content with the number of notes and sub-folders, and with `recursive: true` sends every note to the recycle bin and lists them ([decision 0153](decisions/0153-the-connector-deletes-folders.md)).
+- An edit of a connection and a delete of one of its folders at the same moment no longer deadlock.
+
+An assistant that was connected before the upgrade sees the new tool after its client reads the list of tools again.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.7.0` on this commit makes CI publish the image `1.7.0`. It has no new migrations, so 1.6.2 runs on its schema ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
+
+Pages: [rollback](operations/rollback.md).
