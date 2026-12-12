@@ -2535,3 +2535,16 @@ Pages: [folder sharing](features/folder-sharing.md), [MCP connector](features/mc
 - Name filters and searches in a mount count an emoji in the path of the folder as one character, so they match the whole path below it. The notes directly in a folder are counted the same way.
 
 Pages: [decision 0154](decisions/0154-a-search-in-a-mount-matches-the-path-the-person-sees.md), [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [index](index.md).
+
+## [2026-12-12] setup | Release 1.7.1
+
+The patch release 1.7.1 holds two fixes for shares and the team space:
+
+- Every error, and the card of a connection in the settings, name a folder or note as the person sees it, `@<name>/…`.
+- A search matches the path the person sees and the text of the notes ([decision 0154](decisions/0154-a-search-in-a-mount-matches-the-path-the-person-sees.md)). A search in one's own notebook is unchanged.
+
+Migration `0030` adds the nullable column `note.text_words` and a trigger that sets it. It reads and rewrites no row, and holds its lock on `note` for milliseconds, with a lock wait of at most 1 s. The background job then fills the older notes, some thousands a minute. Until it ends, a search in a share or team space parses the text of the notes still without it, which takes about 9 s for 5,000 notes. The results are right from the first start. The column takes about as much room as the text of the notes.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.7.1` on this commit makes CI publish the image `1.7.1`. 1.7.0 runs on its schema: the trigger sets the column for its writes too, so nothing is left to do after a rollback and a new upgrade ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
+
+Pages: [rollback](operations/rollback.md).
