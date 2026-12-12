@@ -735,6 +735,7 @@
 	"settings_tab_folders": "Private and protected",
 	"settings_assistants_title": "Connected assistants",
 	"settings_assistants_intro": "Each connection is one assistant you allowed in. Revoke one and it stops working straight away.",
+	"settings_no_folders": "No folders",
 	"settings_revoke": "Revoke",
 	"settings_revoke_confirm_title": "Revoke this connection?",
 	"settings_revoke_confirm_body": "\"{name}\" stops working right away.",

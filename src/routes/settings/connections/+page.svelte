@@ -175,6 +175,13 @@
 			? m.settings_client_auth_post()
 			: m.settings_client_auth_basic();
 
+	/** The folders badge of a connection: null means all folders, an empty list none. */
+	function folderNames(folders: (string | null)[] | null): string {
+		if (!folders) return m.connect_folders_all();
+		if (folders.length === 0) return m.settings_no_folders();
+		return folders.map((path) => path ?? m.activity_folder_gone()).join(', ');
+	}
+
 	const active = $derived(data.connections.filter((c) => c.status === 'active'));
 	const assistants = $derived(active.filter((c) => c.kind === 'oauth'));
 	const tokens = $derived(active.filter((c) => c.kind === 'api_token'));
@@ -221,9 +228,7 @@
 						{c.access === 'write' ? m.connect_access_write() : m.connect_access_read()}
 					</Badge>
 					<Badge tone="outline">
-						{c.folders
-							? c.folders.map((path) => path ?? m.activity_folder_gone()).join(', ')
-							: m.connect_folders_all()}
+						{folderNames(c.folders)}
 					</Badge>
 				</div>
 			</div>

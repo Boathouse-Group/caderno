@@ -2580,3 +2580,9 @@ When a folder got a new name or a new place, its notes in the recycle bin lost c
 Paths that are already wrong stay as they are. The last `delete` version of such a note holds its full path at the time of the delete, so the name of the note and its place below the folder are not lost. No version records the rename of the folder, so the correct new folder must be worked out from the two paths.
 
 Pages: [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-12] fix | The card of a connection says when it has no folder left
+
+When the last chosen folder of a connection or an API token was deleted, its card on the connections page showed an empty badge ([#149](https://github.com/Boathouse-Group/caderno/issues/149)). It now reads "No folders" (pt-PT "Sem pastas"). The edit of the connection and the activity view never show an empty list, so they stay the same. The instructions to the assistant already said that it sees no folder.
+
+Pages: [connections and OAuth](features/connections-and-oauth.md).

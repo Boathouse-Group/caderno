@@ -735,6 +735,7 @@
 	"settings_tab_folders": "Privadas e protegidas",
 	"settings_assistants_title": "Assistentes ligados",
 	"settings_assistants_intro": "Cada ligação é um assistente a quem deste acesso. Se a revogares, deixa logo de funcionar.",
+	"settings_no_folders": "Sem pastas",
 	"settings_revoke": "Revogar",
 	"settings_revoke_confirm_title": "Revogar a ligação?",
 	"settings_revoke_confirm_body": "\"{name}\" deixa de funcionar já.",
