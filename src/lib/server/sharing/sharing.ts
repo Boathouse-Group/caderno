@@ -604,6 +604,28 @@ export function scopeInMount(caller: Scope, m: Mount): Scope {
 }
 
 /**
+ * Runs `fn` with the scope that acts inside a mount (`scopeInMount`). The workspace module and
+ * the skills call the notes service in a mount only through here: a refusal then names each path
+ * as the caller sees it. The notebook stamp (`notes/stamp.ts`) uses the scope directly, for its
+ * own query: it refuses nothing and returns a hash.
+ * A path that is not in the mount (a note named like its root, `<folder>.md`) is the mount.
+ */
+export async function actInMount<T>(
+	caller: Scope,
+	m: Mount,
+	fn: (inside: Scope) => T | Promise<T>
+): Promise<T> {
+	try {
+		return await fn(scopeInMount(caller, m));
+	} catch (err) {
+		if (err instanceof NoteError) {
+			err.namePaths((path) => mountPath(m, isWithin(path, m.folderPath) ? path : m.folderPath));
+		}
+		throw err;
+	}
+}
+
+/**
  * Resolves `@mount/rest` for a scope, or throws not_found as if the note did not exist.
  * The owner's path is normalised here, the way the notes service stores it, so that every
  * check on it sees the path that will be written. `mounts` lists the scope's mounts: a page
@@ -613,15 +635,15 @@ export async function resolveMount(
 	scope: Scope,
 	path: string,
 	mounts: (scope: Scope) => Promise<Mount[]> = mountsForScope
-): Promise<{ mount: Mount; ownerPath: string; scope: Scope } | null> {
+): Promise<{ mount: Mount; ownerPath: string } | null> {
 	const parts = splitMountPath(path);
 	if (!parts) return null;
 	const mount = (await mounts(scope)).find((m) => mountKey(m.mount) === mountKey(parts.mount));
-	if (!mount) throw new NoteError('not_found', `No shared folder "@${parts.mount}"`);
-	const ownerPath = normalizeFolderPath(
-		parts.rest ? `${mount.folderPath}/${parts.rest}` : mount.folderPath
+	if (!mount) throw new NoteError('not_found', () => `No shared folder "@${parts.mount}"`);
+	const ownerPath = await actInMount(scope, mount, () =>
+		normalizeFolderPath(parts.rest ? `${mount.folderPath}/${parts.rest}` : mount.folderPath)
 	);
-	return { mount, ownerPath, scope: scopeInMount(scope, mount) };
+	return { mount, ownerPath };
 }
 
 /**

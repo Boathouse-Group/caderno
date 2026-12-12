@@ -24,7 +24,7 @@ export function absolute(href: string, base: URL): string {
 /** `folder/name`, or `name` at the top. A name is one segment: no slashes. */
 export function childPath(folder: string, name: string): string {
 	const clean = name.trim();
-	if (/[/\\]/.test(clean)) throw new NoteError('invalid_path', `Invalid name: "${name}"`);
+	if (/[/\\]/.test(clean)) throw new NoteError('invalid_path', () => `Invalid name: "${name}"`);
 	return folder ? `${folder}/${clean}` : clean;
 }
 

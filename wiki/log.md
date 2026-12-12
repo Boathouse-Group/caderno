@@ -2517,3 +2517,12 @@ An assistant that was connected before the upgrade sees the new tool after its c
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.7.0` on this commit makes CI publish the image `1.7.0`. It has no new migrations, so 1.6.2 runs on its schema ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-12] fix | Errors name the path the caller sees
+
+- In a share or the team space, the errors of the notes service name the `@<name>/…` path, as the replies do. Codes and wording are the same, and errors in one's own notebook are unchanged.
+- `actInMount` runs every call of the notes service that the workspace module and the skills make in a mount, and gives the paths of a `NoteError` the mount's form. The type of the `NoteError` constructor keeps new texts in the form this needs, and `src/lib/server/mcp/mount-paths.spec.ts` calls every tool in a share and in a team space.
+- The Skills over MCP extension answers an unexpected error with the fixed text of the tools. The log has the details.
+- In the settings, the card of a connection names a shared folder and the team space as the person sees them. A chosen folder the person no longer sees reads "a folder no longer available".
+
+Pages: [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md), [connections and OAuth](features/connections-and-oauth.md), [architecture overview](architecture/overview.md).

@@ -1,5 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
+	SkillCatalogError,
 	SkillsExtension,
 	skillEntry,
 	type Skill as McpSkill,
@@ -10,6 +11,9 @@ import type { Scope } from '#lib/server/notes/scope.ts';
 import { listSkills, skillMarkdown, skillSlug, type Skill } from '#lib/server/skills/skills.ts';
 
 const BASE_URI = 'skill://';
+
+/** One fixed text, as in the tools. The log has the details. */
+export const INTERNAL_ERROR = 'internal_error: the server could not complete this call';
 
 /**
  * Folder of a skill in the extension's namespace; its last segment is the skill name. Each
@@ -56,7 +60,14 @@ async function publish(scope: Scope): Promise<Published[]> {
  */
 export function attachSkillsExtension(server: McpServer, scope: Scope): void {
 	let catalogue: Promise<Published[]> | null = null;
-	const load = () => (catalogue ??= publish(scope));
+	// The SDK answers a request that throws with the error's message. Its own error names the
+	// skill whose entry is not valid, by the skill's place in the extension.
+	const load = () =>
+		(catalogue ??= publish(scope).catch((err: unknown) => {
+			if (err instanceof SkillCatalogError) throw err;
+			logger.error({ err }, 'skills extension failed');
+			throw new Error(INTERNAL_ERROR);
+		}));
 	const source: SkillSource = {
 		async list() {
 			return { skills: (await load()).map((p) => p.entry) };

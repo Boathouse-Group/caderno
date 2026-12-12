@@ -8,10 +8,10 @@ import {
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
 import {
+	actInMount,
 	mountKey,
 	mountPath,
 	mountsForScope,
-	scopeInMount,
 	skillsFingerprint,
 	splitMountPath,
 	type Mount
@@ -293,8 +293,11 @@ export interface SharedSkills {
 export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 	const result: SharedSkills[] = [];
 	for (const m of await mountsForScope(scope)) {
-		const inMount = scopeInMount(scope, m);
-		const skills = (await notebookSkills(inMount)).map((k) => ({
+		const found = await actInMount(scope, m, async (inside) => ({
+			skills: await notebookSkills(inside),
+			playbooks: m.kind === 'share' ? await notebookPlaybooks(inside) : []
+		}));
+		const skills = found.skills.map((k) => ({
 			...k,
 			kind: 'folder' as const,
 			folder: mountPath(m, k.folder ?? m.folderPath),
@@ -302,10 +305,7 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 			source: m.kind,
 			sourceName: m.ownerName
 		}));
-		const playbooks =
-			m.kind === 'share'
-				? (await notebookPlaybooks(inMount)).map((p) => ({ ...p, path: mountPath(m, p.path) }))
-				: [];
+		const playbooks = found.playbooks.map((p) => ({ ...p, path: mountPath(m, p.path) }));
 		if (skills.length === 0 && playbooks.length === 0) continue;
 		const fingerprint = skillsFingerprint(skills, playbooks);
 		const accepted = m.kind === 'team' || m.skillsAcceptedHash === fingerprint;
@@ -403,13 +403,15 @@ export async function getSkill(scope: Scope, nameOrPath: string): Promise<Skill>
 	if (byPath) return byPath;
 	const slug = skillSlug(wanted);
 	const matches = skills.filter((s) => s.name === slug);
-	if (matches.length === 0) throw new NoteError('not_found', `No skill named "${wanted}"`);
+	if (matches.length === 0) throw new NoteError('not_found', () => `No skill named "${wanted}"`);
 	// The person's general skills (Skills/) override a built-in one with the same name;
 	// folder skills, shared ones included, never shadow a built-in skill.
 	const ambiguous = (list: Skill[]) =>
 		new NoteError(
 			'invalid_request',
-			`Several skills are named "${slug}": ${list.map((s) => s.path).join(', ')}. Pass the path.`
+			// The paths of skills are the caller's already.
+			() =>
+				`Several skills are named "${slug}": ${list.map((s) => s.path).join(', ')}. Pass the path.`
 		);
 	const general = matches.filter((s) => s.kind === 'user');
 	if (general.length > 1) throw ambiguous(general);

@@ -78,6 +78,7 @@ import {
 	parentFolder,
 	personOf,
 	siteScope,
+	type ErrorText,
 	type Scope
 } from './scope';
 
@@ -251,13 +252,13 @@ function assertWritable(
 	if (row?.isProtected)
 		throw new NoteError(
 			'read_only',
-			`"${path}" is protected: agents can read it but not change it`,
+			(name) => `"${name(path)}" is protected: agents can read it but not change it`,
 			'protected'
 		);
 	if (flags.protectedPaths.some((p) => isWithin(path, p))) {
 		throw new NoteError(
 			'read_only',
-			`"${path}" is in a protected folder: agents can read it but not change it`,
+			(name) => `"${name(path)}" is in a protected folder: agents can read it but not change it`,
 			'protected'
 		);
 	}
@@ -281,8 +282,8 @@ function isWritable(
 	}
 }
 
-function notFound(path: string): NoteError {
-	return new NoteError('not_found', `Note not found: "${path}"`);
+export function notFound(path: string): NoteError {
+	return new NoteError('not_found', (name) => `Note not found: "${name(path)}"`);
 }
 
 async function loadVisible(
@@ -498,7 +499,8 @@ async function noteHeadings(
 	if (!a) {
 		throw new NoteError(
 			'invalid_request',
-			`The headings of "${row.path}" could not be read now: the server is busy, or the note is too slow or too deeply nested to parse. ${TRY_LATER} If it fails again, ${instead}`
+			(name) =>
+				`The headings of "${name(row.path)}" could not be read now: the server is busy, or the note is too slow or too deeply nested to parse. ${TRY_LATER} If it fails again, ${instead}`
 		);
 	}
 	return a.headings;
@@ -574,13 +576,14 @@ function checkVersion(row: NoteRow, expected: number | undefined, expectedId?: s
 	if (expectedId !== undefined && expectedId !== row.id) {
 		throw new NoteError(
 			'conflict',
-			`"${row.path}" is another note now. Read it again before editing.`
+			(name) => `"${name(row.path)}" is another note now. Read it again before editing.`
 		);
 	}
 	if (expected !== undefined && expected !== row.version) {
 		throw new NoteError(
 			'conflict',
-			`"${row.path}" changed since version ${expected} (now version ${row.version}). Read it again before editing.`
+			(name) =>
+				`"${name(row.path)}" changed since version ${expected} (now version ${row.version}). Read it again before editing.`
 		);
 	}
 }
@@ -591,7 +594,8 @@ export function assertNoteSize(content: string): void {
 	if (bytes > MAX_NOTE_BYTES) {
 		throw new NoteError(
 			'too_large',
-			`A note can hold at most ${MAX_NOTE_KB} KB of text; this one would have ${Math.ceil(bytes / 1024)} KB. Split it into several notes.`
+			() =>
+				`A note can hold at most ${MAX_NOTE_KB} KB of text; this one would have ${Math.ceil(bytes / 1024)} KB. Split it into several notes.`
 		);
 	}
 }
@@ -733,7 +737,7 @@ function sectionOrThrow(headings: Heading[], heading: string): Heading {
 	try {
 		return sectionIn(headings, heading);
 	} catch (err) {
-		if (err instanceof SectionError) throw new NoteError('invalid_request', err.message);
+		if (err instanceof SectionError) throw new NoteError('invalid_request', () => err.message);
 		throw err;
 	}
 }
@@ -1186,7 +1190,10 @@ export async function searchNotes(scope: Scope, query: string, limit = 20): Prom
 	const q = query.trim();
 	if (!q) throw new NoteError('invalid_request', 'Search text is required');
 	if ([...q].length > MAX_SEARCH_CHARS) {
-		throw new NoteError('invalid_request', `Search text is at most ${MAX_SEARCH_CHARS} characters`);
+		throw new NoteError(
+			'invalid_request',
+			() => `Search text is at most ${MAX_SEARCH_CHARS} characters`
+		);
 	}
 	const flags = await folderFlags(scope.userId);
 	const tsq = sql`websearch_to_tsquery('simple', ${q})`;
@@ -1321,7 +1328,10 @@ export async function writeNote(
 	} catch (err) {
 		if (err instanceof LimitError) await recordRefusedCreate(scope.userId);
 		if (isUniqueViolation(err))
-			throw new NoteError('conflict', `"${path}" was created at the same time. Try again.`);
+			throw new NoteError(
+				'conflict',
+				(name) => `"${name(path)}" was created at the same time. Try again.`
+			);
 		throw err;
 	}
 }
@@ -1440,7 +1450,7 @@ export function applyEdit(current: string, input: EditInput, headings?: Heading[
 		if (count > 1)
 			throw new NoteError(
 				'invalid_request',
-				`old_text matches ${count} times; it must match exactly once`
+				() => `old_text matches ${count} times; it must match exactly once`
 			);
 		const replaced = text.replace(input.oldText, () => content);
 		return region ? spliceLines(current, region.line, region.endLine, replaced) : replaced;
@@ -1539,7 +1549,10 @@ async function editSection(scope: Scope, path: string, input: EditInput, turn: N
 }
 
 function keptChanging(path: string): NoteError {
-	return new NoteError('conflict', `"${path}" kept changing during the edit. Try again.`);
+	return new NoteError(
+		'conflict',
+		(name) => `"${name(path)}" kept changing during the edit. Try again.`
+	);
 }
 
 /**
@@ -1708,9 +1721,13 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn });
 		});
 	} catch (err) {
-		if (isUniqueViolation(err)) throw new NoteError('exists', `A note already exists at "${to}"`);
+		if (isUniqueViolation(err)) throw noteExists(to);
 		throw err;
 	}
+}
+
+function noteExists(path: string): NoteError {
+	return new NoteError('exists', (name) => `A note already exists at "${name(path)}"`);
 }
 
 /**
@@ -1735,7 +1752,7 @@ async function moveInTx(
 		.select({ id: note.id })
 		.from(note)
 		.where(and(eq(note.ownerId, scope.userId), eq(note.path, to), isNull(note.deletedAt)));
-	if (clash) throw new NoteError('exists', `A note already exists at "${to}"`);
+	if (clash) throw noteExists(to);
 
 	await ensureFolders(tx, scope.userId, to);
 	const [moved] = await tx
@@ -1809,7 +1826,11 @@ export async function canChangeNote(scope: Scope, rawPath: string): Promise<bool
 }
 
 function folderNotFound(path: string): NoteError {
-	return new NoteError('not_found', `Folder not found: "${path}"`);
+	return new NoteError('not_found', (name) => `Folder not found: "${name(path)}"`);
+}
+
+function folderExists(path: string): NoteError {
+	return new NoteError('exists', (name) => `A folder already exists at "${name(path)}"`);
 }
 
 function requiredFolderPath(raw: string): string {
@@ -1830,7 +1851,7 @@ export async function createFolder(scope: Scope, rawPath: string): Promise<{ pat
 			.select({ id: folder.id })
 			.from(folder)
 			.where(and(eq(folder.ownerId, scope.userId), eq(folder.path, path)));
-		if (existing) throw new NoteError('exists', `A folder already exists at "${path}"`);
+		if (existing) throw folderExists(path);
 		await ensureFolders(tx, scope.userId, folderProbe(path));
 		return { path };
 	});
@@ -1931,19 +1952,19 @@ async function assertMoveKeepsShares(
 	const moving = new Set(folders.map((f) => f.id));
 	const inside = shares.filter((s) => moving.has(s.folderId));
 	if (inside.length === 0) return;
-	const refuse = (message: string, reason: 'private_share' | 'share_overlap') =>
+	const refuse = (text: ErrorText, reason: 'private_share' | 'share_overlap') =>
 		scope.agent
 			? new NoteError('read_only', 'Part of this folder cannot be changed', 'hidden')
-			: new NoteError('forbidden', message, reason);
+			: new NoteError('forbidden', text, reason);
 	if (flags.privatePaths.some((p) => isWithin(to, p))) {
-		throw refuse('A shared folder cannot go inside a private folder', 'private_share');
+		throw refuse(() => 'A shared folder cannot go inside a private folder', 'private_share');
 	}
 	const above = new Set(
 		shares.filter((s) => !moving.has(s.folderId) && isWithin(to, s.path)).map((s) => s.email)
 	);
 	if (inside.some((s) => above.has(s.email))) {
 		throw refuse(
-			'This folder and the folder it goes into are shared with the same person',
+			() => 'This folder and the folder it goes into are shared with the same person',
 			'share_overlap'
 		);
 	}
@@ -2034,7 +2055,7 @@ export async function renameFolder(
 				.select({ id: folder.id })
 				.from(folder)
 				.where(and(eq(folder.ownerId, scope.userId), eq(folder.path, to)));
-			if (clash) throw new NoteError('exists', `A folder already exists at "${to}"`);
+			if (clash) throw folderExists(to);
 			const notes = await lockNotesWithin(tx, scope.userId, from);
 			assertTreeWritable(scope, flags, folders, notes);
 			await assertFitsPathCap(tx, scope.userId, from, to, folders, notes);
@@ -2075,7 +2096,7 @@ export async function renameFolder(
 		});
 	} catch (err) {
 		if (isUniqueViolation(err))
-			throw new NoteError('exists', `A folder or note already exists at "${to}"`);
+			throw new NoteError('exists', (name) => `A folder or note already exists at "${name(to)}"`);
 		throw err;
 	}
 }
@@ -2108,12 +2129,12 @@ export async function deleteFolder(
 		const notes = await lockNotesWithin(tx, scope.userId, path);
 		for (const n of notes) turn.hold(noteKey(n.id));
 		assertTreeWritable(scope, flags, folders, notes);
-		const hidden = (message: string, reason: 'marked' | 'shared') =>
+		const hidden = (text: ErrorText, reason: 'marked' | 'shared') =>
 			scope.agent
 				? new NoteError('read_only', 'Part of this folder cannot be changed', 'hidden')
-				: new NoteError('forbidden', message, reason);
+				: new NoteError('forbidden', text, reason);
 		if (folders.some((f) => f.isPrivate || f.isProtected)) {
-			throw hidden('This folder is or holds a private or protected folder', 'marked');
+			throw hidden(() => 'This folder is or holds a private or protected folder', 'marked');
 		}
 		const ids = folders.map((f) => f.id);
 		const [shared] = await tx
@@ -2121,13 +2142,14 @@ export async function deleteFolder(
 			.from(share)
 			.where(inArray(share.folderId, ids))
 			.limit(1);
-		if (shared) throw hidden('This folder is or holds a shared folder', 'shared');
+		if (shared) throw hidden(() => 'This folder is or holds a shared folder', 'shared');
 		const subfolders = folders.length - 1;
 		if (opts.emptyOnly && (notes.length > 0 || subfolders > 0)) {
 			const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 			throw new NoteError(
 				'invalid_request',
-				`The folder is not empty: it holds ${count(notes.length, 'note')} and ${count(subfolders, 'sub-folder')}, counted at every level. Nothing was changed. recursive: true deletes them too, and the notes go to the recycle bin.`
+				() =>
+					`The folder is not empty: it holds ${count(notes.length, 'note')} and ${count(subfolders, 'sub-folder')}, counted at every level. Nothing was changed. recursive: true deletes them too, and the notes go to the recycle bin.`
 			);
 		}
 

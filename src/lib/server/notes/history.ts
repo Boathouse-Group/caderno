@@ -14,6 +14,7 @@ import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
 import {
 	ensureFolders,
 	noteColumns,
+	notFound,
 	parseWritten,
 	recordVersion,
 	transactionAt,
@@ -75,7 +76,7 @@ async function liveNote(userId: string, path: string, q: Q = db): Promise<NoteRo
 		.from(note)
 		.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
 		.limit(1);
-	if (!row) throw new NoteError('not_found', `Note not found: "${path}"`);
+	if (!row) throw notFound(path);
 	return row;
 }
 
@@ -174,10 +175,15 @@ export async function getVersion(
 	if (v && since && v.createdAt < since && v.version !== row.version) {
 		throw new NoteError(
 			'not_found',
-			`Version ${version} is older than the history this plan keeps`
+			() => `Version ${version} is older than the history this plan keeps`
 		);
 	}
-	if (!v) throw new NoteError('not_found', `Version ${version} of "${row.path}" not found`);
+	if (!v) {
+		throw new NoteError(
+			'not_found',
+			(name) => `Version ${version} of "${name(row.path)}" not found`
+		);
+	}
 	return v;
 }
 
@@ -201,7 +207,7 @@ export async function restoreVersion(
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
 			.for('update');
-		if (!row) throw new NoteError('not_found', `Note not found: "${path}"`);
+		if (!row) throw notFound(path);
 		turn?.hold(noteKey(row.id));
 		const old = await getVersion(userId, path, version, tx);
 		return updateContent(tx, scope, row, old.content, 'restore');

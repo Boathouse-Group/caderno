@@ -11,6 +11,7 @@ import {
 	connectionFolder,
 	note,
 	oauthClient,
+	share,
 	user
 } from './db/schema';
 import {
@@ -34,8 +35,9 @@ import { siteScope } from './notes/scope';
 import * as notes from './notes/service';
 import { setPlansConfigForTests } from './plans/config';
 import { LimitError } from './plans/plans';
-import { mountsForScope } from './sharing/sharing';
+import { mountsForScope, revokeShare } from './sharing/sharing';
 import { listSkills } from './skills/skills';
+import { createTeam } from './teams/teams';
 
 let userId: string;
 
@@ -130,6 +132,64 @@ describe('API tokens', () => {
 		expect(listed.map((c) => [c.name, c.folders])).toEqual([['Mine', ['Work']]]);
 		await revokeConnection(userId, (await listConnections(other))[0].id);
 		expect((await listConnections(other))[0].status).toBe('active');
+	});
+});
+
+describe('the folders of a listed connection', () => {
+	const emailOf = async (id: string) =>
+		(await db.select({ email: user.email }).from(user).where(eq(user.id, id)))[0].email;
+
+	/** A folder of someone else, shared with the person and accepted. */
+	async function shared(path: string) {
+		const ownerId = await createUser();
+		await notes.writeNote(siteScope(ownerId), `${path}/a.md`, 'a');
+		const [id] = await notes.folderIdsByPath(ownerId, [path]);
+		const made = await shareAccepted({
+			ownerId,
+			folderId: id,
+			email: await emailOf(userId),
+			access: 'read'
+		});
+		return { ownerId, id, path, shareId: made.share.id };
+	}
+
+	const chosen = (folderIds: string[]) =>
+		createApiToken({ userId, name: 'x', access: 'read', folderIds });
+	const listed = async () => (await listConnections(userId))[0];
+
+	it('has the paths the person sees, for own folders, a share and the team space', async () => {
+		const { id } = await shared('Quimera/Zarolho/Obra');
+		await createTeam({ creatorId: userId, name: 'Oficina', trial: true });
+		const space = (await mountsForScope(siteScope(userId))).find((m) => m.kind === 'team')!;
+		await notes.writeNote(siteScope(userId), 'Work/Deep/a.md', 'a');
+		await chosen([id, space.folderId, await folderId('Work/Deep'), await folderId('Home')]);
+		expect((await listed()).folders).toEqual(['@Obra', '@Oficina', 'Home', 'Work/Deep']);
+		// The recipient's own name for the share, when it has another one.
+		await db.update(share).set({ mountName: 'Casa' }).where(eq(share.folderId, id));
+		expect((await listed()).folders).toEqual(['@Casa', '@Oficina', 'Home', 'Work/Deep']);
+	});
+
+	it('keeps the path of an own folder that is private now', async () => {
+		await chosen([await folderId('Work'), await folderId('Home')]);
+		await notes.setFolderFlags(userId, 'Home', { isPrivate: true });
+		expect((await listed()).folders).toEqual(['Home', 'Work']);
+	});
+
+	it('has one null for the folders the person no longer sees', async () => {
+		const first = await shared('Quimera/Obra');
+		const second = await shared('Quimera/Casa');
+		await chosen([first.id, second.id, await folderId('Work')]);
+		for (const s of [first, second]) {
+			await notes.setFolderFlags(s.ownerId, s.path, { isPrivate: true });
+		}
+		expect((await listed()).folders).toEqual(['Work', null]);
+	});
+
+	it('has no entry for a folder that is no longer shared', async () => {
+		const { id, ownerId, shareId } = await shared('Quimera/Obra');
+		await chosen([id, await folderId('Work')]);
+		await revokeShare(ownerId, shareId);
+		expect((await listed()).folders).toEqual(['Work']);
 	});
 });
 

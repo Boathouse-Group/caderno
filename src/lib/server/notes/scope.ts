@@ -82,7 +82,24 @@ export function charLength(text: string): number {
 	return [...text].length;
 }
 
-export class NoteError extends Error {
+/** The words of an error, with `name` around each path: what its reader calls that path. */
+export type ErrorText = (name: (path: string) => string) => string;
+
+/** `T` when it is a text written in the code; `never` for `string` and for a template with values. */
+type FixedText<T extends string> = T extends string
+	? Record<never, never> extends Record<T, true>
+		? never
+		: T
+	: never;
+
+/**
+ * A refusal of a note operation. Its text reaches the person or their assistant, so a text with
+ * a value in it is an `ErrorText` that names each path of the notebook with `name`; any other
+ * text with values does not compile. In a mount `actInMount` puts in the paths the caller sees.
+ */
+export class NoteError<const T extends string = string> extends Error {
+	readonly #text: string | ErrorText;
+
 	constructor(
 		readonly code:
 			| 'not_found'
@@ -96,10 +113,16 @@ export class NoteError extends Error {
 			| 'storage_full'
 			| 'too_large'
 			| 'busy',
-		message: string,
+		text: FixedText<T> | ErrorText,
 		readonly reason?: NoteErrorReason
 	) {
-		super(message);
+		super(typeof text === 'string' ? text : text((path) => path));
+		this.#text = text;
+	}
+
+	/** Writes the message again with the names `name` gives the paths. */
+	namePaths(name: (path: string) => string): void {
+		if (typeof this.#text !== 'string') this.message = this.#text(name);
 	}
 }
 
@@ -126,12 +149,13 @@ export function normalizeFolderPath(input: string): string {
 	if (trimmed === '') return '';
 	const segments = trimmed.split('/').map((s) => s.trim());
 	// A leading "@" names a folder shared by someone else (see sharing); own paths never start with it.
-	if (segments[0].startsWith('@')) throw new NoteError('invalid_path', `Invalid path: "${input}"`);
+	const invalid = () => new NoteError('invalid_path', (name) => `Invalid path: "${name(input)}"`);
+	if (segments[0].startsWith('@')) throw invalid();
 	for (const s of segments) {
 		// Control characters, and the characters that wikilinks use as syntax.
 		// eslint-disable-next-line no-control-regex
 		if (s === '' || s === '.' || s === '..' || /[\u0000-\u001f[\]|#^]/.test(s)) {
-			throw new NoteError('invalid_path', `Invalid path: "${input}"`);
+			throw invalid();
 		}
 	}
 	return segments.join('/');
@@ -201,7 +225,7 @@ export function assertNewPath(
 	if (fresh.some((s) => s.startsWith('.'))) {
 		throw new NoteError(
 			'invalid_path',
-			`Invalid path: "${path}". A name cannot start with a dot.`,
+			(name) => `Invalid path: "${name(path)}". A name cannot start with a dot.`,
 			'dot_name'
 		);
 	}
@@ -210,7 +234,8 @@ export function assertNewPath(
 	if (names.some(hidesText)) {
 		throw new NoteError(
 			'invalid_path',
-			`Invalid path: ${JSON.stringify(path)}. A name cannot hold control or invisible characters.`,
+			(name) =>
+				`Invalid path: ${JSON.stringify(name(path))}. A name cannot hold control or invisible characters.`,
 			'invisible'
 		);
 	}

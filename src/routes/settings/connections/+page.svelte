@@ -221,7 +221,9 @@
 						{c.access === 'write' ? m.connect_access_write() : m.connect_access_read()}
 					</Badge>
 					<Badge tone="outline">
-						{c.folders ? c.folders.join(', ') : m.connect_folders_all()}
+						{c.folders
+							? c.folders.map((path) => path ?? m.activity_folder_gone()).join(', ')
+							: m.connect_folders_all()}
 					</Badge>
 				</div>
 			</div>

@@ -14,7 +14,7 @@ import {
 	userPlan
 } from '#lib/server/db/schema.ts';
 import { recordAdminAction } from '#lib/server/admin/log.ts';
-import { NoteError } from '#lib/server/notes/scope.ts';
+import { NoteError, type ErrorText } from '#lib/server/notes/scope.ts';
 import { teamState } from '#lib/server/teams/state.ts';
 import { plansConfig, type PlanLimits } from './config';
 
@@ -168,9 +168,9 @@ export class LimitError extends NoteError {
 	constructor(
 		readonly limit: 'notes' | 'assistants' | 'sharedFolders',
 		readonly max: number,
-		message: string
+		text: ErrorText
 	) {
-		super('limit', message);
+		super('limit', text);
 	}
 }
 
@@ -182,7 +182,8 @@ export async function assertCanCreateNote(ownerId: string, q: Q = db): Promise<v
 		throw new LimitError(
 			'notes',
 			plan.noteLimit,
-			`This notebook has reached its limit of ${plan.noteLimit} notes. Existing notes can still be read and edited; ask the person to free space or change plan before creating new ones.`
+			() =>
+				`This notebook has reached its limit of ${plan.noteLimit} notes. Existing notes can still be read and edited; ask the person to free space or change plan before creating new ones.`
 		);
 	}
 }
@@ -195,7 +196,8 @@ export class StorageFullError extends NoteError {
 	constructor() {
 		super(
 			'storage_full',
-			'This notebook has reached the storage limit of the service. Existing notes can still be read, exported and changed in ways that do not make them longer; ask the person to delete notes and remove them from the recycle bin for good before adding more.'
+			() =>
+				'This notebook has reached the storage limit of the service. Existing notes can still be read, exported and changed in ways that do not make them longer; ask the person to delete notes and remove them from the recycle bin for good before adding more.'
 		);
 	}
 }
@@ -272,7 +274,7 @@ export async function assertCanAddAssistant(userId: string, replacing = 0): Prom
 	const max = plan?.limits.assistants ?? null;
 	if (max === null) return;
 	if ((await countAssistants(userId)) - replacing >= max) {
-		throw new LimitError('assistants', max, `The plan allows ${max} connected assistants`);
+		throw new LimitError('assistants', max, () => `The plan allows ${max} connected assistants`);
 	}
 }
 
@@ -290,7 +292,7 @@ export async function assertCanShareFolder(
 		.where(and(eq(share.ownerId, ownerId), eq(share.folderId, folderId)));
 	if (already.n > 0) return;
 	if ((await countSharedFolders(ownerId, q)) >= max) {
-		throw new LimitError('sharedFolders', max, `The plan allows sharing ${max} folders`);
+		throw new LimitError('sharedFolders', max, () => `The plan allows sharing ${max} folders`);
 	}
 }
 

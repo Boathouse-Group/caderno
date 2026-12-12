@@ -18,7 +18,7 @@ import { sessionText, startSession } from '#lib/server/notes/session.ts';
 import { getSkill, skillOrigin, type Skill } from '#lib/server/skills/skills.ts';
 import { fence } from './fence';
 import { connectorInstructions } from './instructions';
-import { attachSkillsExtension } from './skills-extension';
+import { attachSkillsExtension, INTERNAL_ERROR } from './skills-extension';
 
 type ToolResult = {
 	content: { type: 'text'; text: string }[];
@@ -46,10 +46,7 @@ async function run(tool: string, fn: () => Promise<ToolResult>): Promise<ToolRes
 			return { isError: true, content: [{ type: 'text', text: `${err.code}: ${err.message}` }] };
 		}
 		logger.error({ err, tool }, 'mcp tool failed');
-		return {
-			isError: true,
-			content: [{ type: 'text', text: 'internal_error: the server could not complete this call' }]
-		};
+		return { isError: true, content: [{ type: 'text', text: INTERNAL_ERROR }] };
 	}
 }
 
@@ -109,15 +106,15 @@ export const FOLDER_KEPT =
 	'This connection cannot delete this folder. Nothing was changed. The answer is the same for every folder that is protected or shared, or that holds something protected, private or shared. In a folder others shared with the user or in the team space, it is also the answer for a folder with skills or a playbook the user may not change.';
 
 /**
- * A refusal of `delete_folder` in the caller's own terms: the service's text can hold the path
- * the folder has in its owner's notebook, or name one note inside the folder.
+ * A refusal of `delete_folder` in the caller's own terms: the path as they wrote it, the same
+ * answer for a mount they do not have, and no note inside the folder named.
  */
 function folderRefusal(err: unknown, path: string): unknown {
 	if (!(err instanceof NoteError)) return err;
 	const named = JSON.stringify(path);
-	if (err.code === 'not_found') return new NoteError(err.code, `Folder not found: ${named}`);
+	if (err.code === 'not_found') return new NoteError(err.code, () => `Folder not found: ${named}`);
 	if (err.code === 'invalid_path') {
-		return new NoteError(err.code, `Invalid folder path: ${named}`);
+		return new NoteError(err.code, () => `Invalid folder path: ${named}`);
 	}
 	if (err.code === 'read_only' && err.reason !== 'access') {
 		return new NoteError(err.code, FOLDER_KEPT);

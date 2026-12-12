@@ -1,15 +1,16 @@
 /**
  * A person's whole workspace: their own notebook plus the folders shared with them,
  * which appear as `@<mount>/…`. Same API as the notes service; paths of shared notes
- * are translated to and from the owner's notebook here, and nowhere else.
+ * are translated to and from the owner's notebook here, and nowhere else. This module calls the
+ * notes service in a mount only through `actInMount`, which does the same for the errors.
  */
 import {
+	actInMount,
 	MOUNT_PREFIX,
 	mountPath,
 	mountKey,
 	mountsForScope,
 	resolveMount,
-	scopeInMount,
 	splitMountPath,
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
@@ -45,7 +46,8 @@ async function inMount<T>(
 	reads?: PageReads
 ): Promise<T> {
 	const target = await resolveMount(scope, path, reads?.mounts);
-	return target ? shared(target) : own();
+	if (!target) return own();
+	return actInMount(scope, target.mount, (inside) => shared({ ...target, scope: inside }));
 }
 
 /** The promise kept under `key`, made by `make` on the first call; a rejected one is dropped. */
@@ -151,7 +153,9 @@ export async function moveNote(
 	const pair = await samePlace(scope, from, to);
 	if (!pair) return service.moveNote(scope, from, to);
 	const { source, target } = pair;
-	const r = await service.moveNote(source.scope, source.ownerPath, target.ownerPath);
+	const r = await actInMount(scope, source.mount, (inside) =>
+		service.moveNote(inside, source.ownerPath, target.ownerPath)
+	);
 	return {
 		...r,
 		from: mountPath(source.mount, r.from),
@@ -228,7 +232,9 @@ export async function renameFolder(
 	const { source, target } = pair;
 	assertNotMountRoot(source);
 	assertNotMountRoot(target);
-	const r = await service.renameFolder(source.scope, source.ownerPath, target.ownerPath);
+	const r = await actInMount(scope, source.mount, (inside) =>
+		service.renameFolder(inside, source.ownerPath, target.ownerPath)
+	);
 	return {
 		...r,
 		from: mountPath(source.mount, r.from),
@@ -288,12 +294,8 @@ export async function resolveLinks(
 	const mounted = targets.filter((t) => isSharedPath(t));
 	const plain = targets.filter((t) => !isSharedPath(t));
 	const home = await resolveMount(scope, notePath, reads?.mounts);
-	const inNotebook = await service.resolveLinkTargets(
-		home?.scope ?? scope,
-		plain,
-		undefined,
-		reads
-	);
+	const lookUp = (s: Scope) => service.resolveLinkTargets(s, plain, undefined, reads);
+	const inNotebook = await (home ? actInMount(scope, home.mount, lookUp) : lookUp(scope));
 	for (const [target, path] of inNotebook) {
 		resolved.set(target, path && home ? mountPath(home.mount, path) : path);
 	}
@@ -310,9 +312,10 @@ async function mountedLink(
 	try {
 		const t = await resolveMount(scope, target, reads?.mounts);
 		if (!t || t.ownerPath === t.mount.folderPath) return null;
-		const path = (await service.resolveLinkTargets(t.scope, [t.ownerPath], undefined, reads)).get(
-			t.ownerPath
+		const found = await actInMount(scope, t.mount, (inside) =>
+			service.resolveLinkTargets(inside, [t.ownerPath], undefined, reads)
 		);
+		const path = found.get(t.ownerPath);
 		return path ? mountPath(t.mount, path) : null;
 	} catch (err) {
 		if (err instanceof NoteError) return null;
@@ -343,7 +346,8 @@ export async function movedLinks(
 	if (broken.length === 0) return [];
 	const home = await resolveMount(scope, notePath);
 	if (home && home.mount.kind !== 'team') return [];
-	const moved = await service.movedLinkTargets(home?.scope ?? scope, broken);
+	const lookUp = (s: Scope) => service.movedLinkTargets(s, broken);
+	const moved = await (home ? actInMount(scope, home.mount, lookUp) : lookUp(scope));
 	return moved.map((m) => ({
 		target: m.target,
 		path: home ? mountPath(home.mount, m.to) : m.to
@@ -432,10 +436,11 @@ export async function listNotes(
 		filters.folder && splitMountPath(filters.folder) ? [] : await service.listNotes(scope, filters);
 	const shared = await Promise.all(
 		(await mountsFor(scope, filters.folder)).map(async ({ mount, folder }) =>
-			(await service.listNotes(scopeInMount(scope, mount), { ...filters, folder })).map((n) => ({
-				...n,
-				path: mountPath(mount, n.path)
-			}))
+			(
+				await actInMount(scope, mount, (inside) =>
+					service.listNotes(inside, { ...filters, folder })
+				)
+			).map((n) => ({ ...n, path: mountPath(mount, n.path) }))
 		)
 	);
 	const all = [...own, ...shared.flat()];
@@ -454,7 +459,7 @@ export async function listNotePaths(scope: Scope): Promise<{ path: string }[]> {
 		mountsForScope(scope).then((mounts) =>
 			Promise.all(
 				mounts.map(async (mount) =>
-					(await service.listNotePaths(scopeInMount(scope, mount))).map((n) => ({
+					(await actInMount(scope, mount, service.listNotePaths)).map((n) => ({
 						...n,
 						path: mountPath(mount, n.path)
 					}))
@@ -481,7 +486,10 @@ export async function listFolders(scope: Scope): Promise<WorkspaceFolder[]> {
 	const own = await service.listFolders(scope);
 	const shared = await Promise.all(
 		(await mountsForScope(scope)).map(async (m) => {
-			const folders = await service.listFolders(scopeInMount(scope, m));
+			const { folders, skillsLocked } = await actInMount(scope, m, async (inside) => ({
+				folders: await service.listFolders(inside),
+				skillsLocked: Boolean(inside.skillsLocked)
+			}));
 			return folders
 				.filter((f) => isWithin(f.path, m.folderPath))
 				.map((f) => ({
@@ -493,7 +501,7 @@ export async function listFolders(scope: Scope): Promise<WorkspaceFolder[]> {
 						access: m.access,
 						shareId: m.shareId,
 						kind: m.kind,
-						skillsLocked: Boolean(scopeInMount(scope, m).skillsLocked)
+						skillsLocked
 					}
 				}));
 		})
@@ -506,7 +514,7 @@ export async function listTags(scope: Scope): Promise<{ tag: string; count: numb
 	const add = (rows: { tag: string; count: number }[]) =>
 		rows.forEach((r) => counts.set(r.tag, (counts.get(r.tag) ?? 0) + r.count));
 	add(await service.listTags(scope));
-	for (const m of await mountsForScope(scope)) add(await service.listTags(scopeInMount(scope, m)));
+	for (const m of await mountsForScope(scope)) add(await actInMount(scope, m, service.listTags));
 	return [...counts]
 		.map(([tag, count]) => ({ tag, count }))
 		.sort((a, b) => b.count - a.count || a.tag.localeCompare(b.tag));
@@ -520,10 +528,9 @@ export async function searchNotes(
 	const own = await service.searchNotes(scope, query, limit);
 	const shared = await Promise.all(
 		(await mountsForScope(scope)).map(async (m) =>
-			(await service.searchNotes(scopeInMount(scope, m), query, limit)).map((h) => ({
-				...h,
-				path: mountPath(m, h.path)
-			}))
+			(await actInMount(scope, m, (inside) => service.searchNotes(inside, query, limit))).map(
+				(h) => ({ ...h, path: mountPath(m, h.path) })
+			)
 		)
 	);
 	// Ranks are per query, so take results in turns: own first, then each share.
@@ -545,9 +552,11 @@ export async function notesWithContent(
 			: await service.notesWithContent(scope, filter);
 	const shared = await Promise.all(
 		(await mountsFor(scope, filter.folder)).map(async ({ mount, folder }) =>
-			(await service.notesWithContent(scopeInMount(scope, mount), { ...filter, folder })).map(
-				(n) => ({ ...n, path: mountPath(mount, n.path) })
-			)
+			(
+				await actInMount(scope, mount, (inside) =>
+					service.notesWithContent(inside, { ...filter, folder })
+				)
+			).map((n) => ({ ...n, path: mountPath(mount, n.path) }))
 		)
 	);
 	return [...own, ...shared.flat()]
@@ -560,10 +569,9 @@ export async function notesDirectlyIn(scope: Scope, folder: string): Promise<{ p
 	if (!splitMountPath(folder)) return service.notesDirectlyIn(scope, folder);
 	const shared = await Promise.all(
 		(await mountsFor(scope, folder)).map(async ({ mount, folder: ownerFolder }) =>
-			(await service.notesDirectlyIn(scopeInMount(scope, mount), ownerFolder)).map((n) => ({
-				...n,
-				path: mountPath(mount, n.path)
-			}))
+			(
+				await actInMount(scope, mount, (inside) => service.notesDirectlyIn(inside, ownerFolder))
+			).map((n) => ({ ...n, path: mountPath(mount, n.path) }))
 		)
 	);
 	return shared.flat();
@@ -617,7 +625,7 @@ export async function notesByIds(
 	const own = await service.notesByIds(scope, ids);
 	const shared = await Promise.all(
 		(await mountsForScope(scope)).map(async (m) =>
-			(await service.notesByIds(scopeInMount(scope, m), ids)).map((n) => ({
+			(await actInMount(scope, m, (inside) => service.notesByIds(inside, ids))).map((n) => ({
 				...n,
 				path: mountPath(m, n.path)
 			}))
