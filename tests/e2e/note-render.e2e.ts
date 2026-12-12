@@ -287,7 +287,15 @@ test('Back returns to the scroll of its entry, also after a link to a heading in
 		await link.scrollIntoViewIfNeeded();
 		const before = await scrolled();
 		expect(before).toBeGreaterThan(400);
+		// SvelteKit records the new entry in its own `hashchange` listener, which runs before this
+		// one. A Back that comes earlier does not restore the scroll (#132).
+		const recorded = await page.evaluateHandle(() => ({
+			done: new Promise<void>((resolve) =>
+				addEventListener('hashchange', () => resolve(), { once: true })
+			)
+		}));
 		await link.click();
+		await recorded.evaluate(({ done }) => done);
 		await expect.poll(apart(before)).toBeGreaterThan(400);
 		await page.goBack();
 		await expect.poll(apart(before)).toBeLessThan(4);

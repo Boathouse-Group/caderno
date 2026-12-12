@@ -2548,3 +2548,9 @@ Migration `0030` adds the nullable column `note.text_words` and a trigger that s
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.7.1` on this commit makes CI publish the image `1.7.1`. 1.7.0 runs on its schema: the trigger sets the column for its writes too, so nothing is left to do after a rollback and a new upgrade ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite ran in the CI of the branch's pull request before `main` moved to this commit.
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-12] fix | The Back-scroll test waits for the recorded history entry
+
+The end-to-end test "Back returns to the scroll of its entry" waits for the `hashchange` event after the click on a link to a heading, before it goes back ([#132](https://github.com/Boathouse-Group/caderno/issues/132)). The rule of the feature is unchanged, and so is the app.
+
+Pages: none.
