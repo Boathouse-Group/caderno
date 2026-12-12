@@ -5,6 +5,9 @@ import { analyzeNote } from '../extract.ts';
 import { corpus } from './corpus.ts';
 import { PartNotLoaded, renderJob } from './render-job.ts';
 import * as titlePart from './title.ts';
+// The parts a render loads on demand. Loaded here, they take none of a test's time limit.
+import './math.ts';
+import './prism.ts';
 
 afterEach(() => {
 	vi.restoreAllMocks();

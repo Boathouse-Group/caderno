@@ -48,6 +48,35 @@ async function withoutScripts(browser: Browser, page: Page, baseURL: string) {
 const MATH_CHUNK =
 	/\/(_app\/immutable\/workers\/chunks\/math-[\w-]+\.js|src\/lib\/markdown\/browser\/math\.ts)(\?|$)/;
 
+/**
+ * The render worker takes each job whose input holds `text` and works on it without end: it says
+ * it works and never answers. It says so in a later task, as a real worker does. An answer inside
+ * `postMessage` comes before the page starts the time for loading, which then replaces the time
+ * for working.
+ */
+async function holdRenders(page: Page, text = '') {
+	await page.addInitScript((text) => {
+		const Base = window.Worker;
+		window.Worker = class extends Base {
+			#render: boolean;
+			constructor(url: string | URL, options?: WorkerOptions) {
+				super(url, options);
+				this.#render = options?.name === 'note-render';
+			}
+			postMessage(message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
+				const id = (message as { id?: number } | null)?.id;
+				if (this.#render && typeof id === 'number' && JSON.stringify(message).includes(text)) {
+					const working = new MessageEvent('message', { data: { id, type: 'working' } });
+					setTimeout(() => this.dispatchEvent(working));
+					return;
+				}
+				if (Array.isArray(options)) super.postMessage(message, options);
+				else super.postMessage(message, options);
+			}
+		};
+	}, text);
+}
+
 test('a note renders in the browser, and shows as plain text when it cannot', async ({
 	page,
 	browser,
@@ -148,28 +177,10 @@ test('a render past the time limit shows the plain text under the notice', async
 	test.setTimeout(120_000);
 	await signIn(page, `e2e-note-render-slow-${Date.now()}@example.test`);
 	await writeNotes(page, baseURL!, { 'Render/Slow.md': 'Some **slow** words.' });
-	// The render worker takes the job and works on it without end: it says it works and never
-	// answers, so only the page's time limit ends the render.
-	await page.addInitScript(() => {
-		const Base = window.Worker;
-		window.Worker = class extends Base {
-			#render: boolean;
-			constructor(url: string | URL, options?: WorkerOptions) {
-				super(url, options);
-				this.#render = options?.name === 'note-render';
-			}
-			postMessage(message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
-				const id = (message as { id?: number } | null)?.id;
-				if (!this.#render || typeof id !== 'number') {
-					if (Array.isArray(options)) super.postMessage(message, options);
-					else super.postMessage(message, options);
-					return;
-				}
-				this.dispatchEvent(new MessageEvent('message', { data: { id, type: 'working' } }));
-			}
-		};
-	});
+	// Only the page's time limit ends the render.
+	await holdRenders(page);
 
+	const started = Date.now();
 	await page.goto('/notes/Render/Slow.md');
 	const content = page.getByTestId('note-content');
 	await expect(page.getByTestId('note-loading')).toBeVisible();
@@ -180,7 +191,9 @@ test('a render past the time limit shows the plain text under the notice', async
 	await expect(fallback).toHaveText(
 		'This note could not be formatted, so it shows as plain text.',
 		{
-			timeout: 30_000
+			// Past the 15 s a render may work, and before the 30 s its parts may load, which
+			// count from the render: the limit on loading cannot end this render in time.
+			timeout: 29_000 - (Date.now() - started)
 		}
 	);
 	await expect(content.locator('.note-plain')).toHaveText('Some **slow** words.');
@@ -198,30 +211,9 @@ test('a navigation to a note shows its header at once and covers only the bodies
 		'Cover/Alpha.md': 'Alpha body words. Go to [[Cover/Beta]].',
 		'Cover/Beta.md': 'Beta body words.'
 	});
-	// The render of Beta never ends, so its loading state stays up after its page data arrives.
-	await page.addInitScript(() => {
-		const Base = window.Worker;
-		window.Worker = class extends Base {
-			#render: boolean;
-			constructor(url: string | URL, options?: WorkerOptions) {
-				super(url, options);
-				this.#render = options?.name === 'note-render';
-			}
-			postMessage(message: unknown, options?: Transferable[] | StructuredSerializeOptions) {
-				const id = (message as { id?: number } | null)?.id;
-				if (
-					this.#render &&
-					typeof id === 'number' &&
-					JSON.stringify(message).includes('Beta body')
-				) {
-					this.dispatchEvent(new MessageEvent('message', { data: { id, type: 'working' } }));
-					return;
-				}
-				if (Array.isArray(options)) super.postMessage(message, options);
-				else super.postMessage(message, options);
-			}
-		};
-	});
+	// The render of Beta ends only at the time limit, so its loading state stays up after its page
+	// data arrives.
+	await holdRenders(page, 'Beta body');
 	const content = page.getByTestId('note-content');
 	const loading = page.getByTestId('note-loading');
 	const title = page.getByTestId('note-title');

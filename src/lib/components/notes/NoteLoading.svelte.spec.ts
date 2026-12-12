@@ -65,7 +65,9 @@ async function setMotion(value: 'reduce' | 'no-preference') {
 
 describe('NoteLoading', () => {
 	beforeEach(() => {
-		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+		// The delay counts from `performance.now()`. On the real clock a part of a millisecond can
+		// pass between two reads, and the fake `setTimeout` cuts 299.9 ms down to 299.
+		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
 	});
 
 	afterEach(() => {

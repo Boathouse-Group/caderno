@@ -230,11 +230,12 @@ describe('NoteBody', () => {
 		await expect.poll(() => arrival.since).toBeNull();
 		// More than the delay has passed since the first wait began.
 		await new Promise((done) => setTimeout(done, 400));
+		const began = performance.now();
 		arrival.navigationOn(true);
 		await expect.poll(() => busy()?.getAttribute('aria-busy')).toBe('true');
-		await new Promise((done) => setTimeout(done, 100));
-		expect(loader()).toBeNull();
-		await expect.poll(() => loader(), { timeout: 1_000 }).not.toBeNull();
+		// The time it took, and no look at a set moment: a slow runner can miss the moment.
+		await expect.poll(() => loader(), { timeout: 1_000, interval: 10 }).not.toBeNull();
+		expect(performance.now() - began).toBeGreaterThan(250);
 		arrival.navigationOn(false);
 	});
 

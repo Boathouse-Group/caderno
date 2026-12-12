@@ -2554,3 +2554,15 @@ Pages: [rollback](operations/rollback.md).
 The end-to-end test "Back returns to the scroll of its entry" waits for the `hashchange` event after the click on a link to a heading, before it goes back ([#132](https://github.com/Boathouse-Group/caderno/issues/132)). The rule of the feature is unchanged, and so is the app.
 
 Pages: none.
+
+## [2026-12-12] fix | Tests that failed in CI, or ran close to their limit, depend less on its speed
+
+Only tests change, and the app is the same.
+
+- The `NoteLoading` tests put `performance` on the fake clock with the timers. The delay counts from `performance.now()`, and on the real clock a part of a millisecond between two reads made the fake timer fire 1 ms early ([#134](https://github.com/Boathouse-Group/caderno/issues/134)).
+- The test of every operation on every accepted note name is three tests, on the site and through the connector, and the test of their folders is two. As one, the site's test waited for some 375 commits under the limit of 5 s, and the connector's for some 280 ([#134](https://github.com/Boathouse-Group/caderno/issues/134)).
+- The end-to-end test of a render past the time limit answers as a real worker does, in a later task. Its answer came inside `postMessage` before, so the 30 s for loading ended the render in place of the 15 s for working, at the moment the test stopped waiting ([#138](https://github.com/Boathouse-Group/caderno/issues/138)). The test of a navigation to a note uses the same stand-in for the worker.
+- A `NoteBody` test measures the time its loading state takes to show. It looked at a set moment before, which a slow runner can miss.
+- Two unit tests that ran close to the limit of 5 s do less in it: the unclosed footnotes use half the text, where the code before its fix still fails, and the titles of the corpus load KaTeX and Prism with the test file ([#154](https://github.com/Boathouse-Group/caderno/issues/154)).
+
+Pages: none.

@@ -788,9 +788,9 @@ describe('time: no input makes a render slow', () => {
 		return targets;
 	}
 
-	/** About 250 KB of `unit`, the size of a long note. */
-	function fill(unit: string, before = ''): string {
-		return before + unit.repeat(Math.floor((250 * 1024 - before.length) / unit.length));
+	/** About 250 KB of `unit`, the size of a long note, or another size in KB. */
+	function fill(unit: string, before = '', kilobytes = 250): string {
+		return before + unit.repeat(Math.floor((kilobytes * 1024 - before.length) / unit.length));
 	}
 
 	// Each case below took from 3 s to minutes at this size, or threw, before its fix.
@@ -804,10 +804,12 @@ describe('time: no input makes a render slow', () => {
 		expect(targetsFast(fill('^[[')).links).toEqual([]);
 	});
 
-	it('reads unclosed inline footnotes between text in time that grows with the note (150 times plain text before)', () => {
+	it('reads unclosed inline footnotes between text in time that grows with the note (some 40 times plain text or more before)', () => {
 		// A ratio to plain text of the same size holds on a slow runner too: the cases render
-		// about 5 times slower than plain text, and took 150 times as long before their fix.
-		const plain = fill('abcd');
+		// 5 to 10 times slower than plain text. Before their fix the first three took some 40 to
+		// 75 times as long at this size, half a long note.
+		const half = (unit: string) => fill(unit, '', 125);
+		const plain = half('abcd');
 		const time = (markdown: string) => {
 			const start = performance.now();
 			renderNote(markdown, options);
@@ -815,7 +817,7 @@ describe('time: no input makes a render slow', () => {
 		};
 		const base = Math.min(time(plain), time(plain));
 		for (const unit of ['^[x ', 'x ^[', '^[a [b', '^[']) {
-			expect(time(fill(unit)) / base, unit).toBeLessThan(30);
+			expect(time(half(unit)) / base, unit).toBeLessThan(30);
 		}
 		expect(renderNote('x ^[a ^[b] c', options).match(/data-footnote-ref/g)).toHaveLength(1);
 	});

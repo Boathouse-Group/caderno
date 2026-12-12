@@ -208,6 +208,14 @@ const agent = (userId: string): Scope => ({
 	agent: true
 });
 
+/** Stores a note of each name in the top-level folder `box`, all in one insert. */
+async function storeIn(box: string, ownerId: string, names: string[]) {
+	await db.insert(folder).values({ ownerId, path: box });
+	await db
+		.insert(note)
+		.values(names.map((n) => ({ ownerId, path: `${box}/${n}.md`, content: `text of ${n}\n` })));
+}
+
 describe('the rules of a name', () => {
 	it('keeps every accepted name exactly, with .md added', () => {
 		for (const name of [...KEPT, ...KEPT_UNLINKABLE]) {
@@ -346,10 +354,12 @@ describe('every operation on the site, for every accepted name', () => {
 		throw new Error('expected a redirect');
 	}
 
-	it('creates, opens, links, searches, renames, moves, exports, imports and deletes', async () => {
+	// Each write waits for a commit, and a write of content for two. One test of every operation
+	// waits for some 375 commits, so the operations are checked in three.
+
+	it('creates, opens, lists and searches', async () => {
 		const site = siteScope(me);
-		const names = [...KEPT, ...KEPT_UNLINKABLE];
-		for (const name of names) {
+		for (const name of [...KEPT, ...KEPT_UNLINKABLE]) {
 			const location = await createOnSite(name, 'Box');
 			const path = `Box/${name}.md`;
 			expect(routeParam(location.replace(/\?edit=1$/, ''), '/notes/')).toBe(path);
@@ -361,19 +371,12 @@ describe('every operation on the site, for every accepted name', () => {
 			expect((await ws.listNotes(site, { name })).map((n) => n.path)).toContain(path);
 			expect((await ws.searchNotes(site, name, 100)).map((h) => h.path)).toContain(path);
 		}
+	});
 
-		const linkable = KEPT;
-		// One link per list item: two `~` in one paragraph read as strikethrough, a markdown limit.
-		const links = linkable.map((n) => `- [[${n}]]\n- [[Box/${n}]]`).join('\n');
-		await ws.writeNote(site, 'Index.md', links);
-		const meta = await ws.getNoteMetadata(site, 'Index.md');
-		expect(meta.links.unresolved).toEqual([]);
-		expect(new Set(meta.links.resolved)).toEqual(new Set(linkable.map((n) => `Box/${n}.md`)));
-		for (const name of linkable) {
-			const back = await ws.getNoteMetadata(site, `Box/${name}.md`);
-			expect(back.backlinks).toEqual(['Index.md']);
-		}
-
+	it('exports and imports', async () => {
+		const names = [...KEPT, ...KEPT_UNLINKABLE];
+		await storeIn('Box', me, names);
+		await db.insert(note).values({ ownerId: me, path: 'Index.md', content: 'index' });
 		const zip = await exportNotebook(me, 'notebook');
 		expect(Object.keys(unzipSync(zip)).sort()).toEqual(
 			['Index.md', ...names.map((n) => `Box/${n}.md`)].map((p) => `notebook/${p}`).sort()
@@ -383,6 +386,26 @@ describe('every operation on the site, for every accepted name', () => {
 		expect(imported).toMatchObject({ created: names.length + 1, ignored: [], tooLarge: [] });
 		const theirs = (await ws.listNotes(siteScope(other), { limit: 500 })).map((n) => n.path);
 		expect(theirs.sort()).toEqual(['Index.md', ...names.map((n) => `Box/${n}.md`)].sort());
+	});
+
+	it('links, renames, moves and deletes', async () => {
+		const site = siteScope(me);
+		const linkable = KEPT;
+		await storeIn('Box', me, [...KEPT, ...KEPT_UNLINKABLE]);
+		// One link per list item: two `~` in one paragraph read as strikethrough, a markdown limit.
+		const links = linkable.map((n) => `- [[${n}]]\n- [[Box/${n}]]`).join('\n');
+		await ws.writeNote(site, 'Index.md', links);
+		// Another person has the same notes and links: no operation here reaches them.
+		const other = siteScope(await createUser('Rui'));
+		await storeIn('Box', other.userId, linkable);
+		await ws.writeNote(other, 'Index.md', links);
+		const meta = await ws.getNoteMetadata(site, 'Index.md');
+		expect(meta.links.unresolved).toEqual([]);
+		expect(new Set(meta.links.resolved)).toEqual(new Set(linkable.map((n) => `Box/${n}.md`)));
+		for (const name of linkable) {
+			const back = await ws.getNoteMetadata(site, `Box/${name}.md`);
+			expect(back.backlinks).toEqual(['Index.md']);
+		}
 
 		for (const name of linkable) {
 			const moved = await ws.moveNote(site, `Box/${name}.md`, `Moved/${name} 2.md`);
@@ -399,13 +422,28 @@ describe('every operation on the site, for every accepted name', () => {
 			});
 			await expect(open(`Moved/${name} 2.md`)).rejects.toMatchObject({ status: 404 });
 		}
+		expect((await ws.readNote(other, 'Index.md')).content).toBe(links);
+		expect(await ws.listNotes(other, { limit: 500 })).toHaveLength(linkable.length + 1);
 	});
 
-	it('creates and renames folders with every accepted name, and opens them by address', async () => {
+	it('creates folders with every accepted name, and opens them by address', async () => {
 		const site = siteScope(me);
 		for (const name of KEPT) {
 			expect(await ws.createFolder(site, `F/${name}`)).toEqual({ path: `F/${name}` });
+			expect(routeParam(folderHref(`F/${name}`), '/folder/')).toBe(`F/${name}`);
 			await ws.writeNote(site, `F/${name}/inside.md`, 'x');
+			expect((await ws.readNote(site, `F/${name}/inside.md`)).content).toBe('x');
+		}
+	});
+
+	it('renames folders with every accepted name, and their notes go along', async () => {
+		const site = siteScope(me);
+		const paths = ['F', ...KEPT.map((n) => `F/${n}`)];
+		await db.insert(folder).values(paths.map((path) => ({ ownerId: me, path })));
+		await db
+			.insert(note)
+			.values(KEPT.map((n) => ({ ownerId: me, path: `F/${n}/inside.md`, content: 'x' })));
+		for (const name of KEPT) {
 			const renamed = await ws.renameFolder(site, `F/${name}`, `G/${name}`);
 			expect(renamed.to).toBe(`G/${name}`);
 			expect(routeParam(folderHref(`G/${name}`), '/folder/')).toBe(`G/${name}`);
@@ -585,7 +623,9 @@ describe('the connector tools, for every accepted name', () => {
 		}
 	}
 
-	it('writes, reads, edits, finds, describes, moves and deletes each note by its name', async () => {
+	// In three tests, as on the site: each one waits for some 100 commits.
+
+	it('writes, reads and describes each note by its name', async () => {
 		const me = await createUser('Ana');
 		await withClient(agent(me), async (call) => {
 			for (const name of [...KEPT, ...KEPT_UNLINKABLE]) {
@@ -594,11 +634,22 @@ describe('the connector tools, for every accepted name', () => {
 				expect(written.isError).toBe(false);
 				expect(written.structured).toMatchObject({ path, created: true });
 				expect((await call('read_note', { path })).structured).toMatchObject({ path });
+				const meta = await call('get_note_metadata', { path });
+				expect((meta.structured?.result as { path: string }).path).toBe(path);
+			}
+		});
+	});
+
+	it('edits and finds each note by its name', async () => {
+		const me = await createUser('Ana');
+		const names = [...KEPT, ...KEPT_UNLINKABLE];
+		await storeIn('MCP', me, names);
+		await withClient(agent(me), async (call) => {
+			for (const name of names) {
+				const path = `MCP/${name}.md`;
 				expect((await call('edit_note', { path, content: 'more' })).structured).toMatchObject({
 					path
 				});
-				const meta = await call('get_note_metadata', { path });
-				expect((meta.structured?.result as { path: string }).path).toBe(path);
 				const listed = (await call('list_notes', { name })).structured?.notes as {
 					path: string;
 				}[];
@@ -607,6 +658,17 @@ describe('the connector tools, for every accepted name', () => {
 					path: string;
 				}[];
 				expect(hits.map((h) => h.path)).toContain(path);
+			}
+		});
+	});
+
+	it('moves and deletes each note by its name', async () => {
+		const me = await createUser('Ana');
+		const names = [...KEPT, ...KEPT_UNLINKABLE];
+		await storeIn('MCP', me, names);
+		await withClient(agent(me), async (call) => {
+			for (const name of names) {
+				const path = `MCP/${name}.md`;
 				const moved = await call('move_note', { from: path, to: `Done/${name}` });
 				expect(moved.structured).toMatchObject({ from: path, to: `Done/${name}.md` });
 				const deleted = await call('delete_note', { path: `Done/${name}.md` });
