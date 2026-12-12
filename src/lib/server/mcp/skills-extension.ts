@@ -1,13 +1,13 @@
+import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
-	SkillCatalogError,
 	SkillsExtension,
 	skillEntry,
 	type Skill as McpSkill,
 	type SkillSource
 } from '@modelcontextprotocol/server/ext/skills';
 import { logger } from '#lib/server/logger.ts';
-import type { Scope } from '#lib/server/notes/scope.ts';
+import { charLength, type Scope } from '#lib/server/notes/scope.ts';
 import { listSkills, skillMarkdown, skillSlug, type Skill } from '#lib/server/skills/skills.ts';
 
 const BASE_URI = 'skill://';
@@ -41,16 +41,57 @@ interface Published {
 	markdown: string;
 }
 
+/** The longest description the extension accepts, in characters (code points). */
+const MAX_DESCRIPTION = 1024;
+
+/** The description the extension gets: one over its limit is cut, with an ellipsis at its end. */
+function cutDescription(text: string): string {
+	const characters = [...text];
+	if (characters.length <= MAX_DESCRIPTION) return text;
+	return `${characters.slice(0, MAX_DESCRIPTION - 1).join('')}…`;
+}
+
+/**
+ * Logs that a skill is left out. The SDK's message can hold the skill's name, which a person
+ * wrote, so the line has the hash of the note's path and the lengths the SDK checks.
+ */
+function logLeftOut(skill: Skill, err: unknown): void {
+	logger.warn(
+		{
+			note: createHash('sha256')
+				.update(skill.path ?? skill.name)
+				.digest('hex')
+				.slice(0, 16),
+			source: skill.source,
+			reason: err instanceof Error ? err.name : 'Error',
+			nameLength: skill.name.length,
+			descriptionLength: charLength(skill.description)
+		},
+		'skill left out of the skills extension'
+	);
+}
+
+/**
+ * The scope's skills as entries of the extension. A skill that does not pass the SDK's checks
+ * is left out and the others stay, each at the address it has with that skill in the list.
+ */
 async function publish(scope: Scope): Promise<Published[]> {
 	const skills = await listSkills(scope);
 	const dirs = skillDirs(skills);
-	return Promise.all(
+	const entries = await Promise.all(
 		skills.map(async (skill, i) => {
-			const markdown = skillMarkdown(skill);
-			const entry = await skillEntry(dirs[i], { 'SKILL.md': markdown }, { baseUri: BASE_URI });
-			return { entry, markdown };
+			try {
+				const description = cutDescription(skill.description);
+				const markdown = skillMarkdown({ ...skill, description });
+				const entry = await skillEntry(dirs[i], { 'SKILL.md': markdown }, { baseUri: BASE_URI });
+				return { entry, markdown };
+			} catch (err) {
+				logLeftOut(skill, err);
+				return null;
+			}
 		})
 	);
+	return entries.filter((e) => e !== null);
 }
 
 /**
@@ -60,11 +101,9 @@ async function publish(scope: Scope): Promise<Published[]> {
  */
 export function attachSkillsExtension(server: McpServer, scope: Scope): void {
 	let catalogue: Promise<Published[]> | null = null;
-	// The SDK answers a request that throws with the error's message. Its own error names the
-	// skill whose entry is not valid, by the skill's place in the extension.
+	// The SDK answers a request that throws with the error's message.
 	const load = () =>
 		(catalogue ??= publish(scope).catch((err: unknown) => {
-			if (err instanceof SkillCatalogError) throw err;
 			logger.error({ err }, 'skills extension failed');
 			throw new Error(INTERNAL_ERROR);
 		}));

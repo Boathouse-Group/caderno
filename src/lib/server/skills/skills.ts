@@ -454,8 +454,12 @@ export function skillTemplate(title: string, description: string): string {
 	return `---\nname: ${skillSlug(title)}\ndescription: ${JSON.stringify(description)}\n---\n\n# ${title}\n\n`;
 }
 
-/** `SKILL.md` content for the Skills over MCP extension: front matter `name` and `description`, then the body. */
-export function skillMarkdown(skill: Skill): string {
-	const description = skill.description.replace(/\n/g, ' ').replace(/"/g, '\\"');
-	return `---\nname: ${skill.name}\ndescription: "${description}"\n---\n\n${skill.body}\n`;
+/**
+ * `SKILL.md` content for the Skills over MCP extension: front matter `name` and `description`,
+ * then the body. A JSON string is a valid YAML string on one line, for any text; the name is
+ * one too, since YAML reads a name such as `2026` as a number.
+ */
+export function skillMarkdown(skill: Pick<Skill, 'name' | 'description' | 'body'>): string {
+	const description = JSON.stringify(skill.description.toWellFormed());
+	return `---\nname: ${JSON.stringify(skill.name)}\ndescription: ${description}\n---\n\n${skill.body}\n`;
 }

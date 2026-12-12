@@ -536,7 +536,7 @@ describe('the connector in the own notebook', () => {
 });
 
 describe('the skills extension', () => {
-	it('names a skill whose entry is not valid by its place in the extension', async () => {
+	it('names a skill it cuts, and one it leaves out, by its place in the extension', async () => {
 		const { ownerId, caller } = await aShare('write');
 		await service.writeNote(siteScope(ownerId), `${ROOT}/Skills/longa.md`, 'x');
 		await service.writeNote(
@@ -544,16 +544,24 @@ describe('the skills extension', () => {
 			`${ROOT}/Casa/Skills/longa.md`,
 			`---\ndescription: ${'x'.repeat(1025)}\n---\nTexto.`
 		);
+		// No description and no paragraph to take one from: the extension cannot serve it.
+		await service.writeNote(siteScope(ownerId), `${ROOT}/Casa/Skills/vazia.md`, '# Vazia');
 		const [shared] = await sharedSkills(caller);
 		await acceptShareSkills(caller.userId, shared.mount.shareId, shared.fingerprint);
-		const log = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		await withClient(caller, async (_, client) => {
-			const refused = await text(client.readResource({ uri: 'skill://base/x/SKILL.md' }));
-			expect(refused).toContain(
-				'1 skill problem:\n  shared/obra-casa/longa: frontmatter description must be 1-1024 characters'
-			);
+			const cut = await client.readResource({ uri: 'skill://shared/obra-casa/longa/SKILL.md' });
+			expect(JSON.stringify(cut)).toContain(`${'x'.repeat(1023)}…`);
+			expect(JSON.stringify(cut)).not.toContain('x'.repeat(1024));
+			expect(JSON.stringify(cut)).not.toMatch(OWNER_WORDS);
+			const uri = 'skill://shared/obra-casa/vazia/SKILL.md';
+			const refused = await text(client.readResource({ uri }));
+			expect(refused).toContain(uri);
 			expect(refused).not.toMatch(OWNER_WORDS);
-			expect(log).not.toHaveBeenCalled();
+			expect(warn).toHaveBeenCalledTimes(1);
+			expect(JSON.stringify(warn.mock.calls)).not.toMatch(OWNER_WORDS);
+			expect(error).not.toHaveBeenCalled();
 		});
 	});
 

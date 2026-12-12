@@ -2586,3 +2586,15 @@ Pages: [notes and folders](features/notes-and-folders.md).
 When the last chosen folder of a connection or an API token was deleted, its card on the connections page showed an empty badge ([#149](https://github.com/Boathouse-Group/caderno/issues/149)). It now reads "No folders" (pt-PT "Sem pastas"). The edit of the connection and the activity view never show an empty list, so they stay the same. The instructions to the assistant already said that it sees no folder.
 
 Pages: [connections and OAuth](features/connections-and-oauth.md).
+
+## [2026-12-12] fix | One skill that cannot be served no longer stops the Skills over MCP list
+
+One skill that did not pass the checks of the MCP SDK made `skills/list`, `skills/get` and the read of every skill fail ([#148](https://github.com/Boathouse-Group/caderno/issues/148)).
+
+- The front matter that the extension gets is valid YAML for any name and description: a backslash and a line break in a description arrive as written, and a name such as `2026` stays text.
+- The extension gets a description over 1,024 characters cut, with an ellipsis. The tools and the site keep the full text.
+- A skill that still fails is left out, with a warning that has no text of the note, and the others are served. Before, the client got the SDK's error with the name of the skill.
+
+`/shared` shows the same raw `SKILL.md`, so the name of a skill is now between quotes there, and a line break in a description shows as `\n`.
+
+Pages: [skills](features/skills.md), [MCP connector](features/mcp-connector.md).

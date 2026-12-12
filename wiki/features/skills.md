@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-02
+updated: 2026-12-12
 ---
 
 # Skills
@@ -39,6 +39,8 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 1. **Connector instructions.** At every connection the instructions list up to 40 skills (name, source, description) and tell the assistant to call `start_session` when work starts on a topic.
 2. **Tools.** `list_skills` lists them; `get_skill(name)` returns one (by name, or by note path when two share a name). `start_session(topic)` returns the rules of the matching folder in full and names its playbook ([MCP connector](mcp-connector.md)).
 3. **Skills over MCP.** The official extension (`io.modelcontextprotocol/skills`, SEP-2640, from the MCP SDK v2) serves the same catalogue as `skill://base/<name>/SKILL.md`, `skill://user/<name>/SKILL.md`, `skill://folders/<folder>/<name>/SKILL.md` (own folders), `skill://shared/<folder>/<name>/SKILL.md` (accepted shared folders) and `skill://team/<folder>/<name>/SKILL.md`, with SHA-256 digests the client verifies. Two folders whose names give the same slug get a number, so no two skills share a URI.
+   - The extension accepts a description of 1 to 1,024 characters. A longer one is cut to 1,023 characters and an ellipsis, in the extension only: the instructions, `list_skills` and the site keep the full text.
+   - A skill that the extension still cannot serve is left out of it, and the others are served. Examples are a skill with no description and no paragraph to take one from, and a name that ends with a hyphen after its cut at 64 characters. Its address answers as one where no skill is, for `skills/get` and `resources/read`. The server logs a warning with a hash of the note's path and the lengths of the name and the description, and no text of the note. The tools still give the skill.
 
 ### Sources and labels ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md))
 
