@@ -640,6 +640,7 @@
 	"connect_access_write_hint": "It reads your notes, writes new ones and edits them.",
 	"connect_folders_label": "Which folders?",
 	"connect_folders_all": "All folders",
+	"connect_folders_empty": "No folders",
 	"connect_folders_all_hint": "Every note, also in folders you create later.",
 	"connect_folders_some": "Only some folders",
 	"connect_folders_some_hint": "You pick them below.",
