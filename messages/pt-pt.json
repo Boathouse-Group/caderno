@@ -640,6 +640,7 @@
 	"connect_access_write_hint": "Lê as tuas notas, escreve notas novas e edita-as.",
 	"connect_folders_label": "Que pastas?",
 	"connect_folders_all": "Todas as pastas",
+	"connect_folders_empty": "Sem pastas",
 	"connect_folders_all_hint": "Todas as notas, também nas pastas que criares depois.",
 	"connect_folders_some": "Só algumas pastas",
 	"connect_folders_some_hint": "Escolhe-as em baixo.",

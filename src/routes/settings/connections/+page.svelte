@@ -22,6 +22,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { askFirst, type Question } from '#lib/confirm.ts';
 	import { formatDateTime, formatRelative } from '#lib/format.ts';
+	import { folderBadgeText } from '#lib/connections/folder-badge.ts';
 	import { apiTokenSchema, manualClientSchema } from '#lib/schemas/auth.ts';
 	import { REDIRECT_PRESETS, redirectLines } from '#lib/oauth-clients.ts';
 	import Plus from '@lucide/svelte/icons/plus';
@@ -221,7 +222,10 @@
 						{c.access === 'write' ? m.connect_access_write() : m.connect_access_read()}
 					</Badge>
 					<Badge tone="outline">
-						{c.folders ? c.folders.join(', ') : m.connect_folders_all()}
+						{folderBadgeText(c.folders, {
+							all: m.connect_folders_all(),
+							none: m.connect_folders_empty()
+						})}
 					</Badge>
 				</div>
 			</div>
