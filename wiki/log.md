@@ -2699,3 +2699,19 @@ The owner approved the texts for [#144](https://github.com/Boathouse-Group/cader
 - The privacy policy names the record of folder changes and its 30 days. Its date is 13 December 2026.
 
 Pages: [decision 0157](decisions/0157-folder-changes-are-recorded.md), [export and import](features/export-import.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-13] setup | Release 1.8.0
+
+The minor release 1.8.0 records the changes to folders and fixes edge cases of folders and the connector:
+
+- The activity page and the audit log of a team show each create, rename, move and delete of a folder, with who did it. The record of a person's notebook is kept for 30 days. Changes made before this release have no record ([#144](https://github.com/Boathouse-Group/caderno/issues/144), [decision 0157](decisions/0157-folder-changes-are-recorded.md)).
+- A note written, moved or restored during a delete or rename of its folder no longer stays without its folder ([#145](https://github.com/Boathouse-Group/caderno/issues/145), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md)). Such a change waits for the folder change, for at most 60 s.
+- A folder rename keeps the right path of its deleted notes when the old name has an emoji ([#147](https://github.com/Boathouse-Group/caderno/issues/147)). Paths that were already wrong are not repaired.
+- A skill that cannot go through Skills over MCP no longer stops the list of the others ([#148](https://github.com/Boathouse-Group/caderno/issues/148)). The digest of every `SKILL.md` changes once with this release, so a client may read the skills again.
+- The card of a connection with no folder left says "No folders" ([#149](https://github.com/Boathouse-Group/caderno/issues/149)).
+
+Migration `0031` adds the table `folder_change` and its type. It reads and rewrites no row. Its foreign keys lock `user` and `connection` against writes for milliseconds, with a lock wait of at most 5 s.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.8.0` on this commit makes CI publish the image `1.8.0`. 1.7.1 runs on its schema ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite runs in the CI of the branch's pull request before `main` moves to this commit.
+
+Pages: [rollback](operations/rollback.md).
