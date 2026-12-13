@@ -5,6 +5,7 @@ import {
 	connectionUsage,
 	deletedAccount,
 	emailFailure,
+	folderChange,
 	rateLimit,
 	renderTimeout,
 	session,
@@ -23,6 +24,7 @@ export interface Pruned {
 	emailFailures: number;
 	connectionUsage: number;
 	connectionChanges: number;
+	folderChanges: number;
 	deletedAccounts: number;
 	stripeEvents: number;
 }
@@ -54,8 +56,8 @@ async function countDeleted(remove: SQLWrapper): Promise<number> {
  * address, email or account). Better Auth deletes a session or a verification only when it
  * reads it, so a row nobody reads again would stay. A counter whose window ended starts from
  * zero on its next request, so deleting it changes no limit. Email send failures go after
- * their retention window too, and a connection's daily counts and access changes once they are
- * older than the activity view shows (`ACTIVITY_DAYS`), the hash of a deleted account's id
+ * their retention window too, and a connection's daily counts and access changes and the changes
+ * to folders once they are older than the activity view shows (`ACTIVITY_DAYS`), the hash of a deleted account's id
  * once no backup can bring the account back (`DELETED_ACCOUNT_DAYS`), and the ids of handled
  * Stripe events once Stripe can no longer send them again (`STRIPE_EVENT_DAYS`). The memory of
  * texts that ran out of time (`render_timeout`, decision 0145) goes once its few minutes end.
@@ -86,6 +88,9 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 	const connectionChanges = await countDeleted(
 		db.delete(connectionChange).where(lt(connectionChange.createdAt, since))
 	);
+	const folderChanges = await countDeleted(
+		db.delete(folderChange).where(lt(folderChange.createdAt, since))
+	);
 	const deletedAccounts = await countDeleted(
 		db
 			.delete(deletedAccount)
@@ -112,6 +117,7 @@ export async function pruneExpired(now = new Date()): Promise<Pruned> {
 		renderTimeouts,
 		emailFailures,
 		connectionUsage: connectionUsageDeleted,
-		connectionChanges
+		connectionChanges,
+		folderChanges
 	};
 }

@@ -264,6 +264,41 @@ export const connectionChange = pgTable(
 	(t) => [index('connection_change_connection_idx').on(t.connectionId, t.createdAt)]
 );
 
+export const folderChangeKind = pgEnum('folder_change_kind', [
+	'created',
+	'renamed',
+	'moved',
+	'deleted'
+]);
+
+/**
+ * One row per folder operation asked for in a notebook, kept as long as the activity view
+ * shows it. A team space has its audit log (`team_event`) and no row here.
+ */
+export const folderChange = pgTable(
+	'folder_change',
+	{
+		id: uuid('id').primaryKey().defaultRandom(),
+		/** The owner of the notebook, also when someone they share the folder with acts. */
+		ownerId: text('owner_id')
+			.notNull()
+			.references(() => user.id, { onDelete: 'cascade' }),
+		actorId: text('actor_id').references(() => user.id, { onDelete: 'set null' }),
+		/** Null when the change came from the site. */
+		connectionId: uuid('connection_id').references(() => connection.id, { onDelete: 'set null' }),
+		kind: folderChangeKind('kind').notNull(),
+		/** The folder's path after the change, as its owner sees it. */
+		path: text('path').notNull(),
+		/** The path before a rename or a move. */
+		previousPath: text('previous_path'),
+		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
+	},
+	(t) => [
+		index('folder_change_owner_idx').on(t.ownerId, t.createdAt),
+		index('folder_change_connection_idx').on(t.connectionId, t.createdAt)
+	]
+);
+
 export const shareAccess = pgEnum('share_access', ['read', 'write']);
 
 /** A share waits for the recipient's answer (decision 0049); only an accepted one is mounted. */

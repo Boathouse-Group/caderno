@@ -9,6 +9,7 @@ import {
 	connectionUsage,
 	deletedAccount,
 	emailFailure,
+	folderChange,
 	rateLimit,
 	session,
 	stripeEvent,
@@ -138,7 +139,7 @@ describe('expired rows', () => {
 		expect(left.map((r) => r.id)).toEqual([recent.id]);
 	});
 
-	it("deletes a connection's daily counts and access changes older than the activity view shows", async () => {
+	it("deletes a connection's daily counts, access changes and folder changes older than the activity view shows", async () => {
 		const now = new Date();
 		const [conn] = await db
 			.insert(connection)
@@ -164,11 +165,25 @@ describe('expired rows', () => {
 				}
 			])
 			.returning({ id: connectionChange.id });
+		await db.insert(folderChange).values(
+			[ACTIVITY_DAYS * 24 + 1, ACTIVITY_DAYS * 24 - 1].map((hours) => ({
+				ownerId: userId,
+				kind: 'created' as const,
+				path: `${hours} hours`,
+				createdAt: at(now, -hours * 60)
+			}))
+		);
 
 		const pruned = await pruneExpired(now);
 
 		expect(pruned.connectionUsage).toBeGreaterThanOrEqual(1);
 		expect(pruned.connectionChanges).toBeGreaterThanOrEqual(1);
+		expect(pruned.folderChanges).toBeGreaterThanOrEqual(1);
+		const folders = await db
+			.select({ path: folderChange.path })
+			.from(folderChange)
+			.where(eq(folderChange.ownerId, userId));
+		expect(folders).toEqual([{ path: `${ACTIVITY_DAYS * 24 - 1} hours` }]);
 		const usage = await db
 			.select({ day: connectionUsage.day })
 			.from(connectionUsage)

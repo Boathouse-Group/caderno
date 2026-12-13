@@ -35,6 +35,7 @@
 	import Card from '#lib/components/ui/Card.svelte';
 	import TeamCheckoutForm from './TeamCheckoutForm.svelte';
 	import TeamInviteForm from './TeamInviteForm.svelte';
+	import PathChange from '#lib/components/PathChange.svelte';
 	import TeamNameForm from './TeamNameForm.svelte';
 	import TeamSkillForm from './TeamSkillForm.svelte';
 	import { teamDoneText, teamErrorText, teamEventText } from './texts';
@@ -445,7 +446,11 @@
 								<li class="flex flex-col gap-1 px-2 py-3">
 									<span class="text-lg">
 										<span class="font-semibold">{teamEventText(e.kind, e.accountDeleted)}</span>
-										{#if e.subject}<span class="break-all"> {e.subject}</span>{/if}
+										{#if e.subject}
+											<span class="break-all">
+												<PathChange from={e.previousPath} to={e.subject} />
+											</span>
+										{/if}
 									</span>
 									<span class="text-ink-muted">
 										{formatDateTime(e.at)} · {e.system ? m.team_audit_system() : (e.actor ?? '—')}

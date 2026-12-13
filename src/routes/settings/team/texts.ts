@@ -74,6 +74,10 @@ const EVENT_TEXTS: Record<string, () => string> = {
 	skill_moved: m.team_event_skill_moved,
 	skill_deleted: m.team_event_skill_deleted,
 	skill_restored: m.team_event_skill_restored,
+	folder_created: m.team_event_folder_created,
+	folder_renamed: m.team_event_folder_renamed,
+	folder_moved: m.team_event_folder_moved,
+	folder_deleted: m.team_event_folder_deleted,
 	space_exported: m.team_event_space_exported,
 	audit_exported: m.team_event_audit_exported
 };

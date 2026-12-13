@@ -2,7 +2,8 @@
  * The team audit log. Membership, roles, invitations, revocations, exports and plan changes
  * are written by the teams module; changes to notes, skills and playbooks of the team space
  * are written here (a playbook is logged as a skill), inside the transaction of each version
- * (`recordVersion` in the notes service).
+ * (`recordVersion` in the notes service), and so are the folder operations asked for, whatever
+ * the folder holds (`recordFolderChange`).
  */
 import { asc, desc, eq } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
@@ -40,6 +41,10 @@ export const TEAM_EVENT_KINDS = [
 	'skill_moved',
 	'skill_deleted',
 	'skill_restored',
+	'folder_created',
+	'folder_renamed',
+	'folder_moved',
+	'folder_deleted',
 	'space_exported',
 	'audit_exported'
 ] as const;
@@ -85,6 +90,29 @@ const VERSION_KINDS = {
 	restore: 'restored'
 } as const;
 
+/** What an audit row of a change in a team space needs, or null for every other notebook. */
+async function spaceOf(q: Q, scope: Scope) {
+	if (!isTeamOwnerId(scope.userId)) return null;
+	const [t] = await q
+		.select({ id: team.id, base: folder.path })
+		.from(team)
+		.innerJoin(folder, eq(folder.id, team.folderId))
+		.where(eq(team.ownerUserId, scope.userId));
+	if (!t) return null;
+	const [via] = scope.connectionId
+		? await q
+				.select({ name: connection.name })
+				.from(connection)
+				.where(eq(connection.id, scope.connectionId))
+		: [];
+	return {
+		teamId: t.id,
+		actorId: scope.actorId ?? null,
+		via: via?.name ?? null,
+		within: (p: string) => (p.startsWith(`${t.base}/`) ? p.slice(t.base.length + 1) : p)
+	};
+}
+
 /**
  * Records a change to a note of a team space. Does nothing for every other notebook. A move
  * or a restore counts as a skill change when the old or the new path is a skill or a playbook.
@@ -96,30 +124,39 @@ export async function recordTeamNoteChange(
 	kind: keyof typeof VERSION_KINDS,
 	previousPath?: string
 ): Promise<void> {
-	if (!isTeamOwnerId(scope.userId)) return;
-	const [t] = await q
-		.select({ id: team.id, base: folder.path })
-		.from(team)
-		.innerJoin(folder, eq(folder.id, team.folderId))
-		.where(eq(team.ownerUserId, scope.userId));
-	if (!t) return;
-	const within = (p: string) => (p.startsWith(`${t.base}/`) ? p.slice(t.base.length + 1) : p);
+	const space = await spaceOf(q, scope);
+	if (!space) return;
+	const { within, ...event } = space;
 	const inside = within(path);
 	const isSkill =
 		isLockedPath(inside) || (previousPath !== undefined && isLockedPath(within(previousPath)));
-	const [via] = scope.connectionId
-		? await q
-				.select({ name: connection.name })
-				.from(connection)
-				.where(eq(connection.id, scope.connectionId))
-		: [];
 	await recordTeamEvent(
 		{
-			teamId: t.id,
+			...event,
 			kind: `${isSkill ? 'skill' : 'note'}_${VERSION_KINDS[kind]}` as TeamEventKind,
-			actorId: scope.actorId ?? null,
-			via: via?.name ?? null,
 			subject: inside
+		},
+		q
+	);
+}
+
+/** Records a folder operation in a team space, with the old path of a rename or a move. */
+export async function recordTeamFolderChange(
+	q: Q,
+	scope: Scope,
+	kind: 'created' | 'renamed' | 'moved' | 'deleted',
+	path: string,
+	previousPath: string | null
+): Promise<void> {
+	const space = await spaceOf(q, scope);
+	if (!space) return;
+	const { within, ...event } = space;
+	await recordTeamEvent(
+		{
+			...event,
+			kind: `folder_${kind}`,
+			subject: within(path),
+			details: previousPath === null ? {} : { from: within(previousPath) }
 		},
 		q
 	);

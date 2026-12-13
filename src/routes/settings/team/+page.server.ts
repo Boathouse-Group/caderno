@@ -129,7 +129,10 @@ export const load: PageServerLoad = async ({ locals, url }) => {
 				actor: e.actorLabel,
 				system: e.actorId === null && e.actorLabel === null,
 				via: e.via,
-				subject: e.subject
+				subject: e.subject,
+				/** The old path of a folder that got a new name or place. */
+				previousPath:
+					e.kind.startsWith('folder_') && typeof e.details.from === 'string' ? e.details.from : null
 			})),
 			renameForm: await superValidate({ teamName: mine.name }, zod4(teamTrialSchema), {
 				id: 'team-rename',

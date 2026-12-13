@@ -47,6 +47,7 @@ import {
 	type NoteMeta
 } from '#lib/server/render/note-parse.ts';
 import { countCutParse, countsAsTry, parseStored } from './reparse';
+import { folderPathChange, recordFolderChange } from './folder-changes';
 import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from './turns';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
@@ -1914,6 +1915,7 @@ export async function createFolder(scope: Scope, rawPath: string): Promise<{ pat
 			.where(and(eq(folder.ownerId, scope.userId), eq(folder.path, path)));
 		if (existing) throw folderExists(path);
 		await ensureFolders(tx, scope.userId, folderProbe(path));
+		await recordFolderChange(tx, scope, 'created', path);
 		return { path };
 	});
 }
@@ -2147,6 +2149,7 @@ export async function renameFolder(
 				.where(
 					and(eq(note.ownerId, scope.userId), isNotNull(note.deletedAt), startsWith(`${from}/`))
 				);
+			await recordFolderChange(tx, scope, folderPathChange(from, to), to, from);
 			return {
 				from,
 				to,
@@ -2217,6 +2220,7 @@ export async function deleteFolder(
 
 		for (const n of notes) await moveToTrash(tx, scope, n);
 		await tx.delete(folder).where(inArray(folder.id, ids));
+		await recordFolderChange(tx, scope, 'deleted', path);
 		return { path, deleted: notes.map((n) => n.path) };
 	});
 }

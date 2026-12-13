@@ -2640,3 +2640,14 @@ Corrections from the review of [#148](https://github.com/Boathouse-Group/caderno
 - The digest of every `SKILL.md` changes once with this release, since the name in its front matter is now between quotes. A client that keeps an entry from before must list the skills again.
 
 Pages: [skills](features/skills.md).
+
+## [2026-12-13] feature | Folder changes show in the activity and in the audit log
+
+An empty folder that an assistant or a person deleted left no trace ([#144](https://github.com/Boathouse-Group/caderno/issues/144)). Now each create, rename, move and delete of a folder is recorded with who made it ([decision 0157](decisions/0157-folder-changes-are-recorded.md)).
+
+- A person's notebook: the new table `folder_change` (migration `0031`), kept for 30 days. The activity page shows the changes of a connection in its card, with its note changes, and the others in the new card "Other changes to folders".
+- A team space: four new kinds in the audit log, on the page of the admins and in the CSV.
+- The texts of the home page and of the page for teams say what the history and the audit log have.
+- The privacy page does not name folder changes yet: that text is for the owner.
+
+Pages: [decision 0157](decisions/0157-folder-changes-are-recorded.md), [versions and activity](features/versions-and-activity.md), [teams](features/teams.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [rollback](operations/rollback.md).

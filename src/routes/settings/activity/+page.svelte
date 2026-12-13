@@ -9,6 +9,7 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
+	import PathChange from '#lib/components/PathChange.svelte';
 	import type { PageProps } from './$types';
 
 	let { data }: PageProps = $props();
@@ -21,6 +22,16 @@
 			delete: m.history_kind_delete(),
 			restore: m.history_kind_restore()
 		})[kind] ?? kind;
+
+	type FolderLine = (typeof data.folderChanges)[number];
+
+	const folderKindLabel = (kind: FolderLine['kind']) =>
+		({
+			created: m.activity_folder_created,
+			renamed: m.activity_folder_renamed,
+			moved: m.activity_folder_moved,
+			deleted: m.activity_folder_deleted
+		})[kind]();
 
 	type Change = (typeof data.activity)[number]['changes'][number];
 
@@ -60,7 +71,7 @@
 
 <div class="flex flex-col gap-8">
 	<p class="text-lg text-ink-soft">{m.activity_intro()}</p>
-	{#if data.activity.length === 0}
+	{#if data.activity.length === 0 && data.folderChanges.length === 0}
 		<EmptyState title={m.activity_empty()} description={m.activity_empty_body()}>
 			{#snippet icon()}<Activity aria-hidden="true" class="size-8" />{/snippet}
 			<Button data-variant="secondary">
@@ -85,23 +96,27 @@
 					</div>
 					{#if c.recent.length > 0}
 						<ul class="flex flex-col gap-1">
-							{#each c.recent as change (`${change.path}-${change.version}`)}
-								<li class="flex flex-wrap items-baseline gap-x-3 text-lg">
-									<span class="text-ink-muted">{formatRelative(change.createdAt)}</span>
-									<span class="font-semibold">{kindLabel(change.kind)}</span>
-									{#if change.kind === 'delete'}
-										<span class="break-words">{change.path}</span>
-									{:else}
-										<a
-											href={resolve(`/history/[...path]?v=${change.version}`, {
-												path: encodeNotePath(change.path)
-											})}
-											class="inline-flex min-h-11 items-center break-words underline underline-offset-4"
-										>
-											{change.path}
-										</a>
-									{/if}
-								</li>
+							{#each c.recent as change (change.on === 'folder' ? change.id : `${change.path}-${change.version}`)}
+								{#if change.on === 'folder'}
+									{@render folderLine(change)}
+								{:else}
+									<li class="flex flex-wrap items-baseline gap-x-3 text-lg">
+										<span class="text-ink-muted">{formatRelative(change.createdAt)}</span>
+										<span class="font-semibold">{kindLabel(change.kind)}</span>
+										{#if change.kind === 'delete'}
+											<span class="break-words">{change.path}</span>
+										{:else}
+											<a
+												href={resolve(`/history/[...path]?v=${change.version}`, {
+													path: encodeNotePath(change.path)
+												})}
+												class="inline-flex min-h-11 items-center break-words underline underline-offset-4"
+											>
+												{change.path}
+											</a>
+										{/if}
+									</li>
+								{/if}
 							{/each}
 						</ul>
 					{:else}
@@ -122,6 +137,25 @@
 					{/if}
 				</Card>
 			{/each}
+			{#if data.folderChanges.length > 0}
+				<Card as="li" class="flex flex-col gap-4" data-testid="activity-folder-changes">
+					<h2 class="text-2xl">{m.activity_other_folders_title()}</h2>
+					<ul class="flex flex-col gap-1">
+						{#each data.folderChanges as change (change.id)}
+							{@render folderLine(change, change.byYou ? m.history_by_you() : m.history_by_other())}
+						{/each}
+					</ul>
+				</Card>
+			{/if}
 		</ul>
 	{/if}
 </div>
+
+{#snippet folderLine(change: FolderLine, author?: string)}
+	<li class="flex flex-wrap items-baseline gap-x-3 text-lg">
+		<span class="text-ink-muted">{formatRelative(change.createdAt)}</span>
+		<span class="font-semibold">{folderKindLabel(change.kind)}</span>
+		<PathChange from={change.previousPath} to={change.path} />
+		{#if author}<span class="text-ink-muted">{author}</span>{/if}
+	</li>
+{/snippet}

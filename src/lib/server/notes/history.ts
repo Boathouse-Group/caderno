@@ -9,6 +9,7 @@ import {
 	note,
 	noteVersion
 } from '#lib/server/db/schema.ts';
+import { folderChangesBy, RECENT_CHANGES, type FolderChange } from './folder-changes';
 import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
@@ -356,6 +357,10 @@ export async function recordUsage(connectionId: string, kind: 'read' | 'write'):
 		});
 }
 
+export type RecentChange =
+	| { on: 'note'; path: string; kind: VersionSummary['kind']; createdAt: Date; version: number }
+	| ({ on: 'folder' } & FolderChange);
+
 export interface ConnectionActivity {
 	id: string;
 	name: string;
@@ -363,7 +368,8 @@ export interface ConnectionActivity {
 	status: 'pending' | 'active' | 'revoked';
 	reads: number;
 	writes: number;
-	recent: { path: string; kind: VersionSummary['kind']; createdAt: Date; version: number }[];
+	/** Changes to notes and folders of the person's own notebook, newest first. */
+	recent: RecentChange[];
 	/** Changes the person made to its access, newest first; folders by id. */
 	changes: {
 		id: string;
@@ -376,17 +382,21 @@ export interface ConnectionActivity {
 }
 
 /**
- * How far back the activity view looks. The tick deletes daily counts and access changes older
- * than this (retention.ts).
+ * How far back the activity view looks. The tick deletes daily counts, access changes and folder
+ * changes older than this (retention.ts).
  */
 export const ACTIVITY_DAYS = 30;
+
+/** The start of the activity view's period. */
+export const activitySince = (days = ACTIVITY_DAYS) =>
+	new Date(Date.now() - days * 24 * 3600 * 1000);
 
 /** Reads and writes per connection over the last `days` days, with the latest changes each made. */
 export async function listActivity(
 	userId: string,
 	days = ACTIVITY_DAYS
 ): Promise<ConnectionActivity[]> {
-	const since = new Date(Date.now() - days * 24 * 3600 * 1000);
+	const since = activitySince(days);
 	const conns = await db
 		.select({
 			id: connection.id,
@@ -411,7 +421,7 @@ export async function listActivity(
 					gte(connectionUsage.day, since.toISOString().slice(0, 10))
 				)
 			);
-		const recent = await db
+		const notes = await db
 			.select({
 				path: noteVersion.path,
 				kind: noteVersion.kind,
@@ -423,7 +433,15 @@ export async function listActivity(
 			.innerJoin(note, and(eq(note.id, noteVersion.noteId), eq(note.ownerId, userId)))
 			.where(and(eq(noteVersion.connectionId, c.id), gte(noteVersion.createdAt, since)))
 			.orderBy(desc(noteVersion.createdAt))
-			.limit(10);
+			.limit(RECENT_CHANGES);
+		const folders = await folderChangesBy(userId, c.id, since);
+		// A folder comes before the notes that moved or went with it, which have its moment.
+		const recent: RecentChange[] = [
+			...folders.map((f) => ({ on: 'folder' as const, ...f })),
+			...notes.map((n) => ({ on: 'note' as const, ...n }))
+		]
+			.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+			.slice(0, RECENT_CHANGES);
 		const changes = await db
 			.select({
 				id: connectionChange.id,
