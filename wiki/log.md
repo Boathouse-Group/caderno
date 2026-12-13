@@ -2729,3 +2729,19 @@ Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md).
 Every change of a note or a folder takes its locks first. Then it reads the access of the caller, and it decides on that. The suspension of an account is part of the access, and the site answers it with the notice. A move and a folder change lock the notes they touch at the start, in the order of their ids, so two of them in two processes end in no deadlock. The decision names the cost and the waits that stay after the read.
 
 Pages: [decision 0158](decisions/0158-a-change-reads-the-access-after-its-last-wait.md) (new), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [connections and OAuth](features/connections-and-oauth.md), [teams](features/teams.md), [admin tab](features/admin.md), [export and import](features/export-import.md), [decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-13] fix | The Helm steps of the restore and rollback runbooks are practised
+
+[#128](https://github.com/Boathouse-Group/caderno/issues/128). The Helm steps ran once on a throwaway k3s cluster, with the published images 1.7.1 and 1.8.0 and generated data only (200 people, 5 000 notes). The chart was installed at 1.7.1, upgraded to 1.8.0, rolled back in both ways of the runbook and upgraded again. A dump was restored by the runbook, with two accounts deleted after it deleted again. A backup of both volumes was restored into a new release.
+
+The steps of the two runbooks worked as written. These texts and commands changed:
+
+- The restore of `/data` into a new release uses `tar --strip-components=1`. Without it `tar` ended with code 2, since the directory belongs to root. The page also waits for the app's pod to end before it drops the schemas.
+- An upgrade with `--set image.tag` needs `--reuse-values`, or every other value goes back to its default. After a rollback the tag stays set, so the pages give the command that removes it.
+- The install waits for the app before it looks for the setup code in the log.
+- The Admin tab's Status shows the commit of a release, and not its number.
+- The restore page has the Helm commands for an account that the dry run refuses, for a restore that ends with an error, and for the clean-up.
+
+The chart now keeps the Secret with the database password when the release is removed. Before, a new install over the kept database volume generated another password and the app never started. The Kubernetes page has the repair for older charts.
+
+Pages: [restore](operations/restore.md), [rollback](operations/rollback.md), [Kubernetes](operations/kubernetes.md), [index](index.md).

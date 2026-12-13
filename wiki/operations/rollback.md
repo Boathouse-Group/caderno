@@ -28,7 +28,7 @@ An install that builds its image from source (`compose.build.yaml`) checks out t
 
 ## Helm
 
-**Not practised yet** ([#128](https://github.com/Boathouse-Group/caderno/issues/128)). For a release `notes`, never run against a cluster, like the rest of the chart ([Kubernetes](kubernetes.md)):
+For a release `notes`, in the namespace of your current `kubectl` context ([Kubernetes](kubernetes.md)):
 
 1. Back up both volumes ([Kubernetes](kubernetes.md#backups)).
 2. Deploy the previous image, with the chart's other values as they are:
@@ -38,15 +38,32 @@ An install that builds its image from source (`compose.build.yaml`) checks out t
    kubectl rollout status deployment/notes-notebook
    ```
 
-   `helm rollback notes <revision>` also works when the previous revision ran the previous release, and it brings back that revision's chart too (`helm history notes` lists them).
+   Or go back to the last revision that ran the previous release. This brings back that revision's chart and values too:
+
+   ```sh
+   helm history notes
+   helm rollback notes <revision>
+   kubectl rollout status deployment/notes-notebook
+   ```
+
+   `helm history` shows the chart's release under `APP VERSION`, and not the image. A revision with its own `image.tag` may run another release: `helm get values notes --revision <revision>` shows the tag.
 
 3. Check after the start (below).
 
+The `image.tag` of step 2 stays set. The next `helm upgrade` with a newer chart and no option says it succeeded and keeps the old image. So make the next upgrade with this command (Helm 3.14 or later), which removes the tag and runs the chart's own release:
+
+```sh
+helm upgrade notes deploy/helm/notebook --reset-then-reuse-values --set image.tag=
+kubectl rollout status deployment/notes-notebook
+```
+
+After `helm rollback` to a revision without an `image.tag`, a plain `helm upgrade notes deploy/helm/notebook` is enough.
+
 ## Checks after the start
 
-- The app answers: `/healthz` returns 200, and in Compose the container shows `healthy`.
-- The log of the start has `database migrations applied` and no error line. When the start fails on the schema, the log shows the error and the app never becomes healthy: go back to the release you came from, and restore instead.
-- The Admin tab's Status shows the previous release.
+- The app answers: `/healthz` returns 200. In Compose the container shows `healthy`. With Helm, `kubectl rollout status` ends only when `/healthz` answers 200.
+- The log of the start (`docker compose logs app`, or `kubectl logs deployment/notes-notebook`) has `database migrations applied` and no error line. When the start fails on the schema, the log shows the error and the app never becomes healthy: go back to the release you came from, and restore instead.
+- The Admin tab's Status shows the commit of the previous release. `git rev-list -n 1 vX.Y.Z` prints the commit of a release.
 - A person signs in and opens a note.
 
 ## The next upgrade after a rollback
@@ -56,6 +73,13 @@ The previous release writes in its own way while it runs. A release before 1.4.0
 ```sh
 docker compose exec -T db psql -U notebook -d notebook -c "delete from operation_run where kind = 'note_plain_text_filled'"
 docker compose restart app
+```
+
+With Helm:
+
+```sh
+kubectl exec statefulset/notes-notebook-postgresql -- psql -U notebook -d notebook -c "delete from operation_run where kind = 'note_plain_text_filled'"
+kubectl rollout restart deployment/notes-notebook
 ```
 
 Page metadata (1.5.0) needs no such step: a release before it leaves the old page metadata of a note it writes, the note page checks it against the text and parses the note instead, and the next write stores it again ([decision 0146](../decisions/0146-the-note-page-reads-what-the-write-stored.md)).
@@ -79,17 +103,34 @@ Earlier releases did not record it. After a rollback to 1.7.1, the rows of `fold
 
 ## Practised
 
+### With Compose
+
 Once, on 2026-12-02, on a throwaway Compose install on the maintainers' development server, with the published images and the generated data of the restore test (200 people, 5 000 notes):
 
 1. Installed 1.4.0, wrote the data, upgraded to 1.5.0 after a backup: migration `0028` applied (29 migrations recorded), and the page metadata fill started.
 2. Rolled back to 1.4.0 by the Compose steps above, after a backup: `CADERNO_VERSION=1.4.0`, `docker compose pull app`, `docker compose up -d --wait`. With the image already pulled, it took 9 s until the container was healthy. 1.4.0 applied nothing (29 migrations still recorded), its log had `database migrations applied` and no error line, `/healthz` answered 200, and a generated person signed in with the code from the log and opened a note, which showed its text.
 3. Upgraded again to 1.5.0 with the same checks, all passed.
 
-The setup was marked done in the database instead of the wizard, and the checks ran with `curl` against the forms; the Admin tab was not opened, since the install had no admin. The Helm steps were not practised.
+The setup was marked done in the database instead of the wizard, and the checks ran with `curl` against the forms; the Admin tab was not opened, since the install had no admin.
+
+### With Helm
+
+Once, on 2026-12-13, on a throwaway cluster of one node (k3s 1.37.3, Helm 3.22.1) on the maintainers' development server, with the charts 1.7.1 and 1.8.0, the published images and the same generated data ([#128](https://github.com/Boathouse-Group/caderno/issues/128)):
+
+1. Installed the chart 1.7.1, completed the setup wizard and wrote the data. Upgraded to the chart 1.8.0 after a backup of both volumes: migration `0031` applied (32 migrations recorded).
+2. Rolled back to 1.7.1 by step 2 above, after a backup: `--reuse-values --set image.tag=1.7.1`. With the image already pulled, it took 7.5 s until the rollout ended. 1.7.1 applied nothing (32 migrations still recorded).
+3. Upgraded again with `--reset-then-reuse-values --set image.tag=`, which took 6.7 s. Then rolled back with `helm rollback notes 1`, which took 6.9 s and brought back the chart 1.7.1.
+4. Upgraded again with a plain `helm upgrade`, which took 6.6 s.
+
+After each of the two rollbacks, every check above passed. The log had `database migrations applied` and no error line. `/healthz` answered 200. The Status showed the commit of 1.7.1. A generated person signed in with the code from the log and opened a note. The count and the hash of the main tables did not change.
+
+The rollback commands worked as written. The practice added the next upgrade after a rollback, since a plain `helm upgrade` stayed on 1.7.1, and corrected the check of the Status, which shows a commit and not a release number.
+
+Not covered: folder changes or other writes made by 1.8.0 before the rollback, and a rollback across 1.4.0 (its two Helm commands ran, with no fill to repeat). The pages were opened without a browser's scripts.
 
 ## Open questions
 
-- The Helm steps are not practised yet ([#128](https://github.com/Boathouse-Group/caderno/issues/128)).
+None.
 
 ## Related
 
