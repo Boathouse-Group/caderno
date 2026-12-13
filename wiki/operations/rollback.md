@@ -75,7 +75,7 @@ Whether the previous release runs on each release's schema, as each release's no
 | 1.5.0   | 1.4.0            | Yes                    | `0028`, a nullable column                                                 |
 | 1.4.0   | 1.3.1            | Yes                    | `0026`, a table; `0027`, a nullable column and a trigger for the rollback |
 
-Earlier releases did not record it. After a rollback to 1.7.1, the rows of `folder_change` stay unread and are not deleted until the next upgrade, and folder changes made meanwhile are not recorded ([decision 0157](../decisions/0157-folder-changes-are-recorded.md)). After a rollback from 1.6.0 to 1.5.0, the rows the newer processes left in `app_process` stay unread, and the next upgrade's first start deletes them, since none is fresh. A rollback to a release older than migration `0016` needs the manual check in [hosted service](hosted-service.md).
+Earlier releases did not record it. After a rollback to 1.7.1, the rows of `folder_change` stay unread and are not deleted until the next upgrade, and folder changes made meanwhile are not recorded ([decision 0157](../decisions/0157-folder-changes-are-recorded.md)). The audit log of a team keeps the folder events, and the page of 1.7.1 has no words for them: it shows the raw kind, for example `folder_deleted`. After a rollback from 1.6.0 to 1.5.0, the rows the newer processes left in `app_process` stay unread, and the next upgrade's first start deletes them, since none is fresh. A rollback to a release older than migration `0016` needs the manual check in [hosted service](hosted-service.md).
 
 ## Practised
 

@@ -5,7 +5,7 @@
  * (`recordVersion` in the notes service), and so are the folder operations asked for, whatever
  * the folder holds (`recordFolderChange`).
  */
-import { asc, desc, eq } from 'drizzle-orm';
+import { asc, desc, eq, sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { connection, folder, team, teamEvent, user } from '#lib/server/db/schema.ts';
 import type { Scope } from '#lib/server/notes/scope.ts';
@@ -70,9 +70,14 @@ async function actorLabel(q: Q, actorId: string | null): Promise<string | null> 
 	return row.name?.trim() ? `${row.name.trim()} <${row.email}>` : row.email;
 }
 
+/**
+ * Records an event at the time of the clock, not of its transaction: the events of one operation
+ * (a folder and each of its notes) then keep the order in which they were recorded.
+ */
 export async function recordTeamEvent(input: TeamEventInput, q: Q = db): Promise<void> {
 	await q.insert(teamEvent).values({
 		teamId: input.teamId,
+		at: sql`clock_timestamp()`,
 		kind: input.kind,
 		actorId: input.actorId,
 		actorLabel: await actorLabel(q, input.actorId),

@@ -5,6 +5,7 @@
 import { createHash } from 'node:crypto';
 import type postgres from 'postgres';
 import { parseAllowList } from './allow-list.ts';
+import { OWNER_FOLDERS_LOCK_ID, ownerFoldersKey } from './folder-lock-key.ts';
 
 type Sql = postgres.Sql | postgres.TransactionSql;
 
@@ -154,6 +155,62 @@ async function findAccount(
 		);
 	}
 	return rows[0];
+}
+
+/** The account, or its team, is not one whose folders the deletion locked: it starts again. */
+class FoldersNotLocked extends Error {
+	constructor() {
+		super('The team of the account changed during the deletion. Nothing was deleted. Try again.');
+		this.name = 'FoldersNotLocked';
+	}
+}
+
+/** How many times a deletion starts when the team of the account changes meanwhile. */
+const DELETION_ATTEMPTS = 3;
+
+/**
+ * Takes the exclusive lock on the folders of the accounts and of their teams' spaces (decision
+ * 0156), and returns the owners of those folders. A change that holds the lock can wait for the
+ * account's row, because its records refer to the person, while the deletion waits for a folder
+ * or the team that the change holds. Every deletion takes the locks in one order, so none waits
+ * for another in a circle: the accounts' own folders, then the spaces, each by the lock's key.
+ * A space is last, so its team does not wait while the deletion waits for the person's folders.
+ */
+async function lockFolders(
+	tx: postgres.TransactionSql,
+	accountIds: string[]
+): Promise<ReadonlySet<string>> {
+	const lockAll = async (ownerIds: string[]) => {
+		for (const key of ownerIds.map(ownerFoldersKey).sort((a, b) => a - b)) {
+			await tx`select pg_advisory_xact_lock(${OWNER_FOLDERS_LOCK_ID}::int, ${key}::int)`;
+		}
+	};
+	await lockAll(accountIds);
+	const spaces = await tx<{ ownerId: string }[]>`
+		select distinct t.owner_user_id as "ownerId"
+		from team_member m join team t on t.id = m.team_id where m.user_id = any(${accountIds})`;
+	const spaceIds = spaces.map((s) => s.ownerId);
+	await lockAll(spaceIds);
+	return new Set([...accountIds, ...spaceIds]);
+}
+
+/**
+ * Runs `run` in a transaction that holds the folders of the accounts `find` returns
+ * (`lockFolders`) before any row lock. It starts again when `run` needs the folders of another
+ * owner: to wait for them with row locks held could make a circle.
+ */
+async function withFolders<T>(
+	sql: postgres.Sql,
+	find: (tx: postgres.TransactionSql) => Promise<string[]>,
+	run: (tx: postgres.TransactionSql, locked: ReadonlySet<string>) => Promise<T>
+): Promise<T> {
+	for (let attempt = 1; ; attempt++) {
+		try {
+			return await sql.begin(async (tx) => run(tx, await lockFolders(tx, await find(tx))));
+		} catch (err) {
+			if (!(err instanceof FoldersNotLocked) || attempt === DELETION_ATTEMPTS) throw err;
+		}
+	}
 }
 
 /** The team the account is the only member of, which goes with it; null when there is none. */
@@ -382,10 +439,10 @@ export async function planAccountDeletion(sql: Sql, email: string): Promise<Acco
 
 /**
  * Deletes the account of `email` and everything in it, in one transaction, or throws and
- * changes nothing. The account's row, its team and its shares are locked first, so nobody
- * changes the team's members or roles, or accepts a share, between the checks and the delete. `record`
- * runs in the same transaction after the delete (the Admin tab writes its log row there).
- * `actor` is who the admin log names for the allow-list change; this script by default.
+ * changes nothing. The folders (`lockFolders`), the account's row, its team and its shares are
+ * locked first, so nobody changes the team's members or roles, or accepts a share, between the
+ * checks and the delete. `record` runs in the same transaction after the delete (the Admin tab
+ * writes its log row there). `actor` is who the admin log names for the allow-list change; this script by default.
  * Every admin log row about the account, `record`'s included, then loses the account's id.
  */
 export async function deleteAccount(
@@ -396,11 +453,16 @@ export async function deleteAccount(
 		actor?: DeletionActor;
 	} = {}
 ): Promise<AccountDeletionPlan> {
-	return sql.begin((tx) => deleteInTransaction(tx, email, opts));
+	return withFolders(
+		sql,
+		async (tx) => [(await findAccount(tx, email, false)).id],
+		(tx, locked) => deleteInTransaction(tx, locked, email, opts)
+	);
 }
 
 async function deleteInTransaction(
 	tx: postgres.TransactionSql,
+	locked: ReadonlySet<string>,
 	email: string,
 	opts: {
 		record?: (tx: postgres.TransactionSql, plan: AccountDeletionPlan) => Promise<unknown>;
@@ -411,8 +473,11 @@ async function deleteInTransaction(
 	const account = await findAccount(tx, email, true);
 	const id = account.id;
 	const em = normalizeEmail(account.email);
-	const [member] = await tx<{ teamId: string }[]>`
-		select team_id as "teamId" from team_member where user_id = ${id}`;
+	// With its row locked, the account can join or make no team until the end.
+	const [member] = await tx<{ teamId: string; ownerId: string }[]>`
+		select t.id as "teamId", t.owner_user_id as "ownerId"
+		from team_member m join team t on t.id = m.team_id where m.user_id = ${id}`;
+	if (!locked.has(id) || (member && !locked.has(member.ownerId))) throw new FoldersNotLocked();
 	if (member) await tx`select id from team where id = ${member.teamId} for update`;
 	await tx`select id from share where owner_id = ${id} for update`;
 	const plan: AccountDeletionPlan = {
@@ -440,12 +505,13 @@ async function deleteInTransaction(
 	// its audit log and its subscription and billing all reference that account.
 	const solo = await soloTeamOf(tx, id);
 	if (solo) await tx`delete from "user" where id = ${solo.ownerId}`;
-	// Every other team logs that the person left, with the name and email copied in.
+	// Every other team logs that the person left, with the name and email copied in, at the time
+	// of the clock as every event (`recordTeamEvent`): after the changes the deletion waited for.
 	const [person] = await tx<{ name: string | null }[]>`select name from "user" where id = ${id}`;
 	const label = person.name?.trim() ? `${person.name.trim()} <${account.email}>` : account.email;
 	await tx`
-		insert into team_event (team_id, kind, actor_id, actor_label, subject, details)
-		select team_id, 'member_left', ${id}, ${label}, ${account.email},
+		insert into team_event (team_id, at, kind, actor_id, actor_label, subject, details)
+		select team_id, clock_timestamp(), 'member_left', ${id}, ${label}, ${account.email},
 			${JSON.stringify(LEFT_BY_DELETION)}::jsonb
 		from team_member where user_id = ${id}`;
 	// Everything else references the account and goes with it (on delete cascade): the
@@ -482,9 +548,9 @@ export function deletedAccountHash(id: string): string {
  * The accounts whose id hash is in `deleted_account`: deleted after the backup a restore
  * brought back. The same hash in SQL, so no id leaves the database to be compared.
  */
-async function restoredAccounts(sql: Sql): Promise<{ email: string }[]> {
-	return sql<{ email: string }[]>`
-		select email from "user"
+async function restoredAccounts(sql: Sql): Promise<{ id: string; email: string }[]> {
+	return sql<{ id: string; email: string }[]>`
+		select id, email from "user"
 		where encode(sha256(convert_to(${DELETED_ACCOUNT_LABEL} || id, 'UTF8')), 'hex')
 			in (select id_hash from deleted_account)
 		order by email`;
@@ -504,13 +570,17 @@ export async function planRedeletion(sql: Sql): Promise<AccountDeletionPlan[]> {
  * deleted, with the same deletion and refusals: one refusal and nothing changes.
  */
 export async function redeleteFromHashes(sql: postgres.Sql): Promise<AccountDeletionPlan[]> {
-	return sql.begin(async (tx) => {
-		const plans: AccountDeletionPlan[] = [];
-		for (const { email } of await restoredAccounts(tx)) {
-			plans.push(await deleteInTransaction(tx, email, {}));
+	return withFolders(
+		sql,
+		async (tx) => (await restoredAccounts(tx)).map((a) => a.id),
+		async (tx, locked) => {
+			const plans: AccountDeletionPlan[] = [];
+			for (const { email } of await restoredAccounts(tx)) {
+				plans.push(await deleteInTransaction(tx, locked, email, {}));
+			}
+			return plans;
 		}
-		return plans;
-	});
+	);
 }
 
 /** The plan as lines for the terminal. */

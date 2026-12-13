@@ -1,4 +1,4 @@
-import { asc, eq } from 'drizzle-orm';
+import { asc, desc, eq, like } from 'drizzle-orm';
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { callTool, connectionScope } from '../../../../tests/helpers/mcp';
@@ -6,7 +6,7 @@ import { createUser } from '../../../../tests/helpers/users';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { createApiToken } from '#lib/server/connections.ts';
 import { db } from '#lib/server/db/index.ts';
-import { folderChange, teamEvent, user } from '#lib/server/db/schema.ts';
+import { folder, folderChange, note, teamEvent, user } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
 import {
@@ -14,6 +14,7 @@ import {
 	createTeam,
 	exportTeamEvents,
 	inviteMember,
+	recentTeamEvents,
 	teamFor
 } from '#lib/server/teams/teams.ts';
 import { load } from './+page.server';
@@ -115,6 +116,44 @@ describe('the changes to folders in the audit log of a team', () => {
 		const { csv } = await exportTeamEvents(admin);
 		expect(csv).toMatch(/,folder_renamed,Rui <[^,]+>,site,Casa,"\{""from"":""Obra""\}"\r\n/);
 		expect(csv).toMatch(/,folder_deleted,Rui <[^,]+>,Claude do Rui,Rascunhos,\r\n/);
+	});
+
+	it('has the folder first on the page and last in the CSV when many notes go with it', async () => {
+		await ws.createFolder(site, `${mount}/Obra`);
+		const [{ ownerId, path }] = await db
+			.select({ ownerId: folder.ownerId, path: folder.path })
+			.from(folder)
+			.where(like(folder.path, '%/Obra'))
+			.orderBy(desc(folder.createdAt))
+			.limit(1);
+		// More notes than the page has lines.
+		const names = Array.from({ length: 60 }, (_, i) => `Nota ${String(i).padStart(2, '0')}.md`);
+		await db
+			.insert(note)
+			.values(names.map((n) => ({ ownerId, path: `${path}/${n}`, content: 'x' })));
+		const deleted = await callTool(claude, 'delete_folder', {
+			path: `${mount}/Obra`,
+			recursive: true
+		});
+		expect(deleted.isError).toBe(false);
+
+		const page = await recentTeamEvents(admin);
+		expect(page.map((e) => `${e.kind} ${e.subject}`)).toEqual([
+			'folder_deleted Obra',
+			...names
+				.slice(-49)
+				.reverse()
+				.map((n) => `note_deleted Obra/${n}`)
+		]);
+		const { csv } = await exportTeamEvents(admin);
+		const events = csv
+			.trimEnd()
+			.split('\r\n')
+			.map((l) => l.split(','));
+		expect(events.slice(-61).map((e) => `${e[1]} ${e[4]}`)).toEqual([
+			...names.map((n) => `note_deleted Obra/${n}`),
+			'folder_deleted Obra'
+		]);
 	});
 
 	it('has none for a folder that a note makes, nor for an operation that fails', async () => {

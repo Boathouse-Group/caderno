@@ -17,6 +17,7 @@ Built 2026-11-26 and proved by `tests/e2e/history.e2e.ts` and `src/lib/server/no
 - Every write (create, edit, move, delete) creates a version. The version records the connection or the person that made the change.
 - Versions also give `edit_note` its optimistic concurrency: each write increases the note's version number ([MCP connector](mcp-connector.md)).
 - Deleting moves the note to the recycle bin. Restoring puts it back with its history.
+- **Deleted notes with a wrong path from before this release stay as they are** ([#147](https://github.com/Boathouse-Group/caderno/issues/147)). It concerns notes that were in the recycle bin, in a folder with an emoji in its path, when that folder got a new name or a new place: the recycle bin shows them with the first characters after the folder missing from the path (`PlansNotes.md` or `Plansotes.md`, not `Plans/Notes.md`), and a restore puts them there, outside the folder. The note and its history are complete, so a restore works, and the person can then move the note to the right place.
 - Restoring a version takes one click in the web app. It creates a new version and keeps the old ones.
 - Every create, rename, move and delete of a folder is recorded with who made it ([decision 0157](../decisions/0157-folder-changes-are-recorded.md)).
 - The activity view lists changes to notes and folders grouped by connection, so a person can answer "what did my assistant change today?".

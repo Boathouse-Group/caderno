@@ -34,7 +34,7 @@ COPY --from=build /app/package.json ./
 # checks the list).
 COPY --from=build /app/scripts/start.ts /app/scripts/settings-file.ts /app/scripts/send-issue.ts /app/scripts/issue-file.ts \
 	/app/scripts/delete-account.ts /app/scripts/account-deletion.ts /app/scripts/allow-list.ts \
-	/app/scripts/stripe-cancel.ts ./scripts/
+	/app/scripts/stripe-cancel.ts /app/scripts/folder-lock-key.ts ./scripts/
 # The settings file (setup wizard choices and the generated auth secret) lives in /data.
 RUN mkdir -p /data && chown node:node /data
 USER node

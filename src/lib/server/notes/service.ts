@@ -49,6 +49,7 @@ import {
 import { countCutParse, countsAsTry, parseStored } from './reparse';
 import { folderPathChange, recordFolderChange } from './folder-changes';
 import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from './turns';
+import { scopeNow } from './scope-now';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
@@ -354,16 +355,28 @@ export function transactionAt<T>(
 }
 
 /**
- * A transaction that holds the lock on the owner's folders (`inOwnerFolders`), in the turn of
- * the keys `keysNow` reads (`inNotesTurn`).
+ * A transaction that holds the lock on the folders of the scope's owner (`inOwnerFolders`). `fn`
+ * gets the scope as the database has it once the lock is held (`scopeNow`): the caller can lose
+ * its access, or the folder that gives it, while the change waits.
  */
+function foldersTransaction<T>(
+	scope: Scope,
+	mode: 'shared' | 'exclusive',
+	fn: (tx: Tx, scope: Scope) => Promise<T>
+): Promise<T> {
+	return inOwnerFolders(scope.userId, mode, async (tx) => fn(tx, await scopeNow(tx, scope)));
+}
+
+/** `foldersTransaction` in the turn of the keys `keysNow` reads (`inNotesTurn`). */
 function foldersTransactionIn<T>(
-	ownerId: string,
+	scope: Scope,
 	mode: 'shared' | 'exclusive',
 	keysNow: () => Promise<string[]>,
-	fn: (tx: Tx, turn: NoteTurn) => Promise<T>
+	fn: (tx: Tx, scope: Scope, turn: NoteTurn) => Promise<T>
 ): Promise<T> {
-	return inNotesTurn(keysNow, (turn) => inOwnerFolders(ownerId, mode, (tx) => fn(tx, turn)));
+	return inNotesTurn(keysNow, (turn) =>
+		foldersTransaction(scope, mode, (tx, now) => fn(tx, now, turn))
+	);
 }
 
 /** Holds in `turn` the note a transaction found at `path`, or the path when it found none. */
@@ -548,30 +561,6 @@ export async function ensureFolders(tx: Tx, userId: string, ...notePaths: string
 		.insert(folder)
 		.values(paths.map((path) => ({ ownerId: userId, path })))
 		.onConflictDoNothing();
-}
-
-/**
- * Refuses a new note or folder when the folder that lets the caller write there is gone. A scope
- * limited to folders is read before the transaction, and one of them can get a new name or go
- * while the change waits for the lock on the owner's folders.
- */
-async function assertScopeFolderStays(
-	tx: Tx,
-	scope: Scope,
-	path: string,
-	kind: 'note' | 'folder' = 'note'
-): Promise<void> {
-	if (scope.folderPaths === null) return;
-	const place = kind === 'folder' ? folderProbe(path) : path;
-	const around = scope.folderPaths.filter((p) => place.startsWith(`${p}/`));
-	const [row] = around.length
-		? await tx
-				.select({ id: folder.id })
-				.from(folder)
-				.where(and(eq(folder.ownerId, scope.userId), inArray(folder.path, around)))
-				.limit(1)
-		: [];
-	if (!row) throw kind === 'folder' ? folderNotFound(path) : notFound(path);
 }
 
 type VersionKind = 'create' | 'update' | 'move' | 'delete' | 'restore';
@@ -1326,7 +1315,7 @@ export async function writeNote(
 		// The text is stored with its metadata pending, in the note's turn, then parsed after the
 		// commit and the turn, so no database connection waits for a worker and a refused write
 		// parses nothing.
-		const write = async (tx: Tx, turn: NoteTurn) => {
+		const write = async (tx: Tx, scope: Scope, turn: NoteTurn) => {
 			const flags = await folderFlags(scope.userId, tx);
 			// A path the caller cannot see (a private folder, outside the connection's folders)
 			// answers as a missing note, so a write never tells that the folder exists.
@@ -1348,7 +1337,6 @@ export async function writeNote(
 				opts.expectedId !== undefined
 			)
 				throw notFound(path);
-			await assertScopeFolderStays(tx, scope, path);
 			await assertNewPathIn(tx, scope.userId, path, 'note');
 			const demo = Boolean(opts.demo) && !scope.agent;
 			const template = (Boolean(opts.template) && !scope.agent) || demo;
@@ -1375,8 +1363,8 @@ export async function writeNote(
 		// when that note is gone by the transaction, the turn starts again as that of a new note.
 		const { row, ...result } = await inTurnAt(scope.userId, path, (turn) =>
 			turn.allows(newNoteKey(scope.userId, path))
-				? inOwnerFolders(scope.userId, 'shared', (tx) => write(tx, turn))
-				: db.transaction((tx) => write(tx, turn))
+				? foldersTransaction(scope, 'shared', (tx, now) => write(tx, now, turn))
+				: db.transaction((tx) => write(tx, scope, turn))
 		);
 		await parseWritten(scope, row);
 		if (result.created) {
@@ -1418,7 +1406,7 @@ export async function createTemplateNotes(
 	const parsed = wanted.map((n) => ({ ...n, meta: shippedNoteMeta(n.path, n.content) }));
 	// Only new notes, so the turns of the paths; a path that has a note keeps it.
 	const keys = () => Promise.resolve(wanted.map((n) => newNoteKey(userId, n.path)));
-	const result = await foldersTransactionIn(userId, 'shared', keys, async (tx) => {
+	const result = await foldersTransactionIn(scope, 'shared', keys, async (tx) => {
 		const existing = await tx
 			.select({ path: note.path })
 			.from(note)
@@ -1773,11 +1761,10 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 		throw new NoteError('invalid_request', 'The new path is the same as the current one');
 	try {
 		const keys = () => moveKeys(scope.userId, eq(note.path, from));
-		return await foldersTransactionIn(scope.userId, 'shared', keys, async (tx, turn) => {
+		return await foldersTransactionIn(scope, 'shared', keys, async (tx, scope, turn) => {
 			const flags = await folderFlags(scope.userId, tx);
 			// A place the caller cannot see answers as missing before its names are judged.
 			if (!canSeePath(scope, flags, to)) throw notFound(to);
-			await assertScopeFolderStays(tx, scope, to);
 			await assertNewPathIn(tx, scope.userId, to, 'note');
 			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn });
 		});
@@ -1903,10 +1890,9 @@ function requiredFolderPath(raw: string): string {
 /** Creates an empty folder and the folders above it. Folders are not notes: no limit applies. */
 export async function createFolder(scope: Scope, rawPath: string): Promise<{ path: string }> {
 	const path = requiredFolderPath(rawPath);
-	return inOwnerFolders(scope.userId, 'shared', async (tx) => {
+	return foldersTransaction(scope, 'shared', async (tx, scope) => {
 		const flags = await folderFlags(scope.userId, tx);
 		if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
-		await assertScopeFolderStays(tx, scope, path, 'folder');
 		await assertNewPathIn(tx, scope.userId, path, 'folder');
 		assertWritable(scope, flags, folderProbe(path));
 		const [existing] = await tx
@@ -2106,7 +2092,7 @@ export async function renameFolder(
 	const swap = (p: string) => (isWithin(p, from) ? `${to}${p.slice(from.length)}` : p);
 	const keys = () => moveKeys(scope.userId, startsWith(`${from}/`));
 	try {
-		return await foldersTransactionIn(scope.userId, 'exclusive', keys, async (tx, turn) => {
+		return await foldersTransactionIn(scope, 'exclusive', keys, async (tx, scope, turn) => {
 			let flags = await folderFlags(scope.userId, tx);
 			const folders = await lockFolderTree(tx, scope, flags, from);
 			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);
@@ -2187,7 +2173,7 @@ export async function deleteFolder(
 			.where(and(eq(note.ownerId, scope.userId), isNull(note.deletedAt), startsWith(`${path}/`)));
 		return rows.map((r) => noteKey(r.id));
 	};
-	return foldersTransactionIn(scope.userId, 'exclusive', keys, async (tx, turn) => {
+	return foldersTransactionIn(scope, 'exclusive', keys, async (tx, scope, turn) => {
 		const flags = await folderFlags(scope.userId, tx);
 		const folders = await lockFolderTree(tx, scope, flags, path);
 		assertWritable(scope, flags, folderProbe(path));

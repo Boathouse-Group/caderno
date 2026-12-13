@@ -1,14 +1,42 @@
-import { and, eq, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hold, start, until, waiting } from '../../../../tests/helpers/locks';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { folder, note, share, team, teamMember, user } from '#lib/server/db/schema.ts';
+import {
+	deletedAccount,
+	folder,
+	note,
+	noteVersion,
+	share,
+	team,
+	teamMember,
+	user
+} from '#lib/server/db/schema.ts';
+import {
+	createApiToken,
+	editConnection,
+	revokeConnection,
+	scopeForApiToken
+} from '#lib/server/connections.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import * as lock from '#lib/server/sharing/lock.ts';
-import { createShare } from '#lib/server/sharing/sharing.ts';
-import { createTeam, restoreTeamTrash, teamFor } from '#lib/server/teams/teams.ts';
+import { createShare, revokeShare } from '#lib/server/sharing/sharing.ts';
+import {
+	createTeam,
+	removeMember,
+	exportTeamEvents,
+	recentTeamEvents,
+	restoreTeamTrash,
+	revokeMemberConnections,
+	teamFor
+} from '#lib/server/teams/teams.ts';
+import {
+	deleteAccount,
+	deletedAccountHash,
+	redeleteFromHashes
+} from '../../../../scripts/account-deletion.ts';
 import { siteScope, type Scope } from './scope';
 import { TURN_BUSY_MESSAGE } from './turns';
 import * as ws from './workspace';
@@ -129,6 +157,25 @@ async function withoutFolder(p: Place): Promise<string[]> {
 			.slice(0, -1)
 			.map((_, i, parts) => parts.slice(0, i + 1).join('/'));
 	return [...notes, ...folders].filter((path) => above(path).some((f) => !folders.includes(f)));
+}
+
+async function folderId(ownerId: string, path: string): Promise<string> {
+	const [row] = await db
+		.select({ id: folder.id })
+		.from(folder)
+		.where(and(eq(folder.ownerId, ownerId), eq(folder.path, path)));
+	return row.id;
+}
+
+async function emailOf(userId: string): Promise<string> {
+	const [row] = await db.select({ email: user.email }).from(user).where(eq(user.id, userId));
+	return row.email;
+}
+
+/** An API token of the person that writes in the folders, and the scope of a request with it. */
+async function tokenFor(userId: string, folderIds: string[]) {
+	const made = await createApiToken({ userId, name: 'Script', access: 'write', folderIds });
+	return { id: made.connection.id, scope: (await scopeForApiToken(made.token))! };
 }
 
 /** Holds the person's row: a new note, a new folder and a new version refer to it. */
@@ -574,7 +621,10 @@ describe('a new place for a note that changes while the operation waits', () => 
 		const p = await ownPlace();
 		await ws.writeNote(siteScope(p.personId), 'Obra/Plano.md', 'x');
 		await ws.writeNote(siteScope(p.personId), 'Fora/Solta.md', 'x');
-		const limited = { ...agent(p.personId), folderPaths: ['Fora', 'Obra'] };
+		const { scope: limited } = await tokenFor(p.personId, [
+			await folderId(p.ownerId, 'Fora'),
+			await folderId(p.ownerId, 'Obra')
+		]);
 		const [renamed, moved] = await inOrder(
 			() => holdNote(p, 'Obra/Plano.md'),
 			() => folderOps.rename(p),
@@ -631,6 +681,500 @@ describe('a new place for a note that changes while the operation waits', () => 
 			expect(await liveNotes(p)).toEqual(['Casa/Plano.md', 'Casa/Sub/Solta.md']);
 		}
 	);
+});
+
+/* The scope of a request is read before the change waits. The caller can lose its access, or the
+ * folder that gives it, while the change waits. */
+describe('a change by a caller who loses its access while the change waits', () => {
+	/** A caller, what its paths start with, whose notebook it is, and how it loses its access. */
+	interface Case {
+		scope: Scope;
+		seen: string;
+		ownerId: string;
+		lose: () => Promise<unknown>;
+	}
+
+	const GONE = { code: 'not_found', message: 'No shared folder "@Obra"' };
+	const READ_ONLY = { code: 'read_only', message: 'This connection can only read notes' };
+	const REVOKED = {
+		code: 'forbidden',
+		message: 'This connection was revoked or does not exist'
+	};
+	/** The folder is not at its path any more for the caller. */
+	const missing = (path: string, kind: 'Note' | 'Folder') => ({
+		code: 'not_found',
+		message: `${kind} not found: "${path}"`
+	});
+
+	const ops: {
+		name: string;
+		run: (c: Case) => Promise<unknown>;
+		missing: (seen: string) => object;
+	}[] = [
+		{
+			name: 'a new note',
+			run: (c) => other.ws.writeNote(c.scope, `${c.seen}Nova.md`, 'x'),
+			missing: (seen) => missing(`${seen}Nova.md`, 'Note')
+		},
+		{
+			name: 'a note move',
+			run: (c) => other.ws.moveNote(c.scope, `${c.seen}Sub/Solta.md`, `${c.seen}Nova.md`),
+			missing: (seen) => missing(`${seen}Nova.md`, 'Note')
+		},
+		{
+			name: 'a new folder',
+			run: (c) => other.ws.createFolder(c.scope, `${c.seen}Nova`),
+			missing: (seen) => missing(`${seen}Nova`, 'Folder')
+		},
+		{
+			name: 'a folder rename',
+			run: (c) => other.ws.renameFolder(c.scope, `${c.seen}Sub`, `${c.seen}Nova`),
+			missing: (seen) => missing(`${seen}Sub`, 'Folder')
+		},
+		{
+			name: 'a folder delete',
+			run: (c) => other.ws.deleteFolder(c.scope, `${c.seen}Sub`),
+			missing: (seen) => missing(`${seen}Sub`, 'Folder')
+		}
+	];
+
+	/** Ana's notebook with `Obra/Sub/Solta.md`. */
+	async function notebook(): Promise<{ ana: string; obra: string }> {
+		const { ownerId: ana } = await ownPlace();
+		await ws.writeNote(siteScope(ana), 'Obra/Sub/Solta.md', 'x');
+		return { ana, obra: await folderId(ana, 'Obra') };
+	}
+
+	/** Ana's folder `Obra`, which Rui may write in as `@Obra`. */
+	async function shared() {
+		const { ana, obra } = await notebook();
+		const rui = await createUser('Rui');
+		const { share: made } = await shareAccepted({
+			ownerId: ana,
+			folderId: obra,
+			email: await emailOf(rui),
+			access: 'write'
+		});
+		return { ana, obra, rui, shareId: made.id };
+	}
+
+	/** A team space with `Sub/Solta.md`, and Rui as a member of the team. */
+	async function inTeam() {
+		const p = await teamPlace();
+		await ws.writeNote(siteScope(p.personId), `${p.seen}Sub/Solta.md`, 'x');
+		const rui = await createUser('Rui');
+		const [{ id }] = await db.select().from(team).where(eq(team.ownerUserId, p.ownerId));
+		await db
+			.insert(teamMember)
+			.values({ teamId: id, userId: rui, role: 'member', mountName: p.seen.slice(1, -1) });
+		return { p, rui, teamId: id, space: await folderId(p.ownerId, p.base.slice(0, -1)) };
+	}
+
+	/** `Obra` gets a new name, and a new folder with the same content takes its path. */
+	async function replaceObra(ana: string): Promise<void> {
+		for (const table of [folder, note]) {
+			await db
+				.update(table)
+				.set({ path: sql`'Antiga' || substr(${table.path}, 5)` })
+				.where(and(eq(table.ownerId, ana), sql`starts_with(${table.path}, 'Obra')`));
+		}
+		await db.insert(folder).values(['Obra', 'Obra/Sub'].map((path) => ({ ownerId: ana, path })));
+		await db.insert(note).values({ ownerId: ana, path: 'Obra/Sub/Solta.md', content: 'x' });
+	}
+
+	const losses: {
+		name: string;
+		make: () => Promise<Case>;
+		says: (op: (typeof ops)[number], seen: string) => object;
+	}[] = [
+		{
+			name: 'the owner ends the share',
+			says: () => GONE,
+			make: async () => {
+				const { ana, rui, shareId } = await shared();
+				const lose = () => revokeShare(ana, shareId);
+				return { scope: siteScope(rui), seen: '@Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'the share is read-only',
+			says: () => READ_ONLY,
+			make: async () => {
+				const { ana, rui, shareId } = await shared();
+				const lose = () => db.update(share).set({ access: 'read' }).where(eq(share.id, shareId));
+				return { scope: siteScope(rui), seen: '@Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'another folder takes the path of the shared one',
+			says: (op, seen) => op.missing(seen),
+			make: async () => {
+				const { ana, rui } = await shared();
+				const lose = () => replaceObra(ana);
+				return { scope: siteScope(rui), seen: '@Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'an admin removes the person from the team',
+			says: (_, seen) => ({
+				code: 'not_found',
+				message: `No shared folder "${seen.slice(0, -1)}"`
+			}),
+			make: async () => {
+				const { p, rui } = await inTeam();
+				const lose = () => removeMember(p.personId, rui);
+				return { scope: siteScope(rui), seen: p.seen, ownerId: p.ownerId, lose };
+			}
+		},
+		{
+			name: 'the plan of the team ends',
+			says: () => READ_ONLY,
+			make: async () => {
+				const { p, rui, teamId } = await inTeam();
+				const lose = () => db.update(team).set({ status: 'lapsed' }).where(eq(team.id, teamId));
+				return { scope: siteScope(rui), seen: p.seen, ownerId: p.ownerId, lose };
+			}
+		},
+		{
+			name: 'an admin takes the team space from the connections of the person',
+			says: (_, seen) => ({
+				code: 'not_found',
+				message: `No shared folder "${seen.slice(0, -1)}"`
+			}),
+			make: async () => {
+				const { p, rui, space } = await inTeam();
+				const { scope } = await tokenFor(rui, [space]);
+				const lose = () => revokeMemberConnections(p.personId, rui);
+				return { scope, seen: p.seen, ownerId: p.ownerId, lose };
+			}
+		},
+		{
+			name: 'the connection is revoked',
+			says: () => REVOKED,
+			make: async () => {
+				const { ana, obra } = await notebook();
+				const { id, scope } = await tokenFor(ana, [obra]);
+				return { scope, seen: 'Obra/', ownerId: ana, lose: () => revokeConnection(ana, id) };
+			}
+		},
+		{
+			name: 'the connection that acts in a shared folder is revoked',
+			says: () => REVOKED,
+			make: async () => {
+				const { ana, obra, rui } = await shared();
+				const { id, scope } = await tokenFor(rui, [obra]);
+				return { scope, seen: '@Obra/', ownerId: ana, lose: () => revokeConnection(rui, id) };
+			}
+		},
+		{
+			name: 'the connection is read-only',
+			says: () => READ_ONLY,
+			make: async () => {
+				const { ana, obra } = await notebook();
+				const { id, scope } = await tokenFor(ana, [obra]);
+				const lose = () =>
+					editConnection({
+						userId: ana,
+						connectionId: id,
+						access: 'read',
+						folderIds: [obra],
+						recentSignIn: false
+					});
+				return { scope, seen: 'Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'the connection loses the folder',
+			says: (op, seen) => op.missing(seen),
+			make: async () => {
+				const { ana, obra } = await notebook();
+				await ws.createFolder(siteScope(ana), 'Fora');
+				const fora = await folderId(ana, 'Fora');
+				const { id, scope } = await tokenFor(ana, [obra, fora]);
+				const lose = () =>
+					editConnection({
+						userId: ana,
+						connectionId: id,
+						access: 'write',
+						folderIds: [fora],
+						recentSignIn: false
+					});
+				return { scope, seen: 'Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'the connection loses the shared folder',
+			says: () => GONE,
+			make: async () => {
+				const { ana, obra, rui } = await shared();
+				await ws.createFolder(siteScope(rui), 'Fora');
+				const fora = await folderId(rui, 'Fora');
+				const { id, scope } = await tokenFor(rui, [obra, fora]);
+				const lose = () =>
+					editConnection({
+						userId: rui,
+						connectionId: id,
+						access: 'write',
+						folderIds: [fora],
+						recentSignIn: false
+					});
+				return { scope, seen: '@Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'another folder takes the path of the one the connection has',
+			says: (op, seen) => op.missing(seen),
+			make: async () => {
+				const { ana, obra } = await notebook();
+				const { scope } = await tokenFor(ana, [obra]);
+				return { scope, seen: 'Obra/', ownerId: ana, lose: () => replaceObra(ana) };
+			}
+		}
+	];
+
+	/** Every folder, note and version of the notebook. */
+	async function content(ownerId: string) {
+		return {
+			folders: await folderPaths(ownerId),
+			notes: await db
+				.select({ path: note.path, version: note.version, deletedAt: note.deletedAt })
+				.from(note)
+				.where(eq(note.ownerId, ownerId))
+				.orderBy(note.path),
+			versions: await db.$count(
+				noteVersion,
+				sql`${noteVersion.noteId} in (select id from note where owner_id = ${ownerId})`
+			)
+		};
+	}
+
+	describe.each(losses)('$name', ({ make, says }) => {
+		it.each(ops)('$name is refused and changes nothing', async (op) => {
+			const c = await make();
+			const release = await holdFolders(c.ownerId, 'exclusive');
+			let before: unknown;
+			const change = start(op.run(c));
+			try {
+				// A shared change waits outside the database, an exclusive one in it.
+				await until(async () => other.lock.folderWaits() === 1 || (await waiting()) === 1);
+				await c.lose();
+				before = await content(c.ownerId);
+			} finally {
+				await release();
+			}
+			expect(await change.result).toMatchObject({ ok: false, error: says(op, c.seen) });
+			expect(await content(c.ownerId)).toEqual(before);
+		});
+	});
+
+	it.each(ops)('$name is made when the caller keeps its access', async (op) => {
+		const { ana, obra, rui } = await shared();
+		const { scope } = await tokenFor(rui, [obra]);
+		const c = { scope, seen: '@Obra/', ownerId: ana, lose: () => Promise.resolve() };
+		const release = await holdFolders(ana, 'exclusive');
+		const change = start(op.run(c));
+		await until(async () => other.lock.folderWaits() === 1 || (await waiting()) === 1).finally(
+			release
+		);
+		expect(await change.result).toMatchObject({ ok: true });
+	});
+});
+
+/* The records of a folder change refer to the person who made it, and the deletion of an account
+ * holds the person's row while it takes the folders. */
+describe('a folder change and the deletion of an account at the same moment', () => {
+	const deletionOf = async (userId: string) => {
+		const email = await emailOf(userId);
+		return () => deleteAccount(db.$client, email);
+	};
+
+	/** A share of the person that the deletion locks after the person's row and the team. */
+	async function holdShareOf(userId: string) {
+		await ws.createFolder(siteScope(userId), 'Partilhada');
+		const { share: made } = await createShare({
+			ownerId: userId,
+			folderId: await folderId(userId, 'Partilhada'),
+			email: `${crypto.randomUUID()}@example.test`,
+			access: 'read'
+		});
+		return () => hold((tx) => tx.select().from(share).where(eq(share.id, made.id)).for('update'));
+	}
+
+	it('both end when the owner deletes an empty folder meanwhile', async () => {
+		const p = await ownPlace();
+		await ws.createFolder(siteScope(p.personId), 'Vazia');
+		const [gone, deleted] = await inOrder(
+			await holdShareOf(p.personId),
+			await deletionOf(p.personId),
+			() => other.ws.deleteFolder(siteScope(p.personId), 'Vazia', { emptyOnly: true })
+		);
+		expect([gone, deleted].map(ending)).toEqual(['ok', 'not_found']);
+		expect(await folderPaths(p.ownerId)).toEqual([]);
+	});
+
+	it('both end when a person deletes an empty folder that someone shares with them', async () => {
+		const p = await ownPlace();
+		await ws.createFolder(siteScope(p.personId), 'Obra/Vazia');
+		const rui = await createUser('Rui');
+		await shareAccepted({
+			ownerId: p.ownerId,
+			folderId: await folderId(p.ownerId, 'Obra'),
+			email: await emailOf(rui),
+			access: 'write'
+		});
+		const [gone, deleted] = await inOrder(await holdShareOf(rui), await deletionOf(rui), () =>
+			other.ws.deleteFolder(siteScope(rui), '@Obra/Vazia', { emptyOnly: true })
+		);
+		// The person who asked is gone, so the record of the delete has nobody to refer to.
+		expect([gone, deleted].map(ending)).toEqual(['ok', '23503']);
+		expect(await folderPaths(p.ownerId)).toEqual(['Obra', 'Obra/Vazia']);
+	});
+
+	it('both end when an admin restores a note of the team space meanwhile', async () => {
+		const p = await teamPlace();
+		const [{ id: teamId }] = await db.select().from(team).where(eq(team.ownerUserId, p.ownerId));
+		await db
+			.insert(teamMember)
+			.values({ teamId, userId: await createUser('Rui'), role: 'admin', mountName: 'Equipa' });
+		const id = await deletedNote(p, 'Obra/Velha.md');
+		const [restored, gone] = await inOrder<unknown, unknown>(
+			() => hold((tx) => tx.select().from(note).where(eq(note.id, id)).for('update')),
+			() => other.teams.restoreTeamTrash(p.personId, id),
+			await deletionOf(p.personId)
+		);
+		expect([restored, gone].map(ending)).toEqual(['ok', 'ok']);
+		expect(await liveNotes(p)).toEqual(['Obra/Velha.md']);
+	});
+
+	/** A new person as a member of the team. */
+	async function newMember(p: Place, name: string): Promise<string> {
+		const [{ id: teamId }] = await db.select().from(team).where(eq(team.ownerUserId, p.ownerId));
+		const userId = await createUser(name);
+		const mountName = p.seen.slice(1, -1);
+		await db.insert(teamMember).values({ teamId, userId, role: 'member', mountName });
+		return userId;
+	}
+
+	/** Marks the accounts as deleted before, as after the restore of a backup. */
+	const restoredFromBackup = (...ids: string[]) =>
+		db.insert(deletedAccount).values(ids.map((id) => ({ idHash: deletedAccountHash(id) })));
+
+	it('logs that a member left after the folder change the deletion waited for', async () => {
+		const p = await teamPlace();
+		await ws.writeNote(siteScope(p.personId), `${p.seen}Obra/Plano.md`, 'x');
+		const rui = await newMember(p, 'Rui');
+		const results = await inOrder<unknown, unknown>(
+			() => holdNote(p, 'Obra/Plano.md'),
+			() => ws.renameFolder(siteScope(rui), `${p.seen}Obra`, `${p.seen}Casa`),
+			await deletionOf(rui)
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		const page = await recentTeamEvents(p.personId, 2);
+		expect(page.map((e) => e.kind)).toEqual(['member_left', 'folder_renamed']);
+		const { csv } = await exportTeamEvents(p.personId);
+		const kinds = csv
+			.trimEnd()
+			.split('\r\n')
+			.map((l) => l.split(',')[1]);
+		expect(kinds.slice(-2)).toEqual(['folder_renamed', 'member_left']);
+	});
+
+	it('does not stop the team while it waits for the own folders of the person', async () => {
+		const p = await teamPlace();
+		const rui = await newMember(p, 'Rui');
+		const deletion = await deletionOf(rui);
+		const release = await holdFolders(rui, 'exclusive');
+		const gone = start(deletion());
+		try {
+			await until(async () => (await waiting()) === 1);
+			const written = start(other.ws.writeNote(siteScope(p.personId), `${p.seen}Nova.md`, 'x'));
+			await until(() => Promise.resolve(written.done));
+			expect(await written.result).toMatchObject({ ok: true });
+			expect(gone.done).toBe(false);
+		} finally {
+			await release();
+		}
+		expect(await gone.result).toMatchObject({ ok: true });
+	});
+
+	it('both end when one of two accounts deleted again changes a folder of the other', async () => {
+		// The accounts go in the order of their addresses.
+		const [first, second] = (await Promise.all(['Ana', 'Rui'].map((n) => createUser(n)))).sort();
+		await db
+			.update(user)
+			.set({ email: `a-${first}@example.test` })
+			.where(eq(user.id, first));
+		await db
+			.update(user)
+			.set({ email: `b-${second}@example.test` })
+			.where(eq(user.id, second));
+		await ws.createFolder(siteScope(second), 'Obra/Vazia');
+		await shareAccepted({
+			ownerId: second,
+			folderId: await folderId(second, 'Obra'),
+			email: await emailOf(first),
+			access: 'write'
+		});
+		await restoredFromBackup(first, second);
+		const [deleted, gone] = await inOrder<unknown, unknown>(
+			() => holdFolder({ ownerId: second, personId: second, base: '', seen: '' }, 'Obra/Vazia'),
+			() => ws.deleteFolder(siteScope(first), '@Obra/Vazia', { emptyOnly: true }),
+			() => redeleteFromHashes(db.$client)
+		);
+		expect([deleted, gone].map(ending)).toEqual(['ok', 'ok']);
+		expect(await db.$count(user, inArray(user.id, [first, second]))).toBe(0);
+	});
+
+	it('all end when members of one team go at once, two of them again', async () => {
+		const p = await teamPlace();
+		const [ana, rui, eva] = [
+			await newMember(p, 'Ana'),
+			await newMember(p, 'Rui'),
+			await newMember(p, 'Eva')
+		];
+		await restoredFromBackup(ana, rui);
+		const alone = [await deletionOf(eva), await deletionOf(ana)];
+		const release = await holdFolders(p.ownerId, 'exclusive');
+		const again = start(redeleteFromHashes(db.$client));
+		let others: ReturnType<typeof start>[];
+		try {
+			await until(async () => (await waiting()) === 1);
+			others = alone.map((run) => start<unknown>(run()));
+			await until(async () => (await waiting()) === 3);
+		} finally {
+			await release();
+		}
+		// The account that went with the other deletion is not there any more.
+		const results = [await again.result, ...(await Promise.all(others.map((o) => o.result)))];
+		expect(results.map(ending)).toEqual(['ok', 'ok', 'not_found']);
+		expect(await db.$count(teamMember, eq(teamMember.userId, p.personId))).toBe(1);
+		expect(await db.$count(user, inArray(user.id, [ana, rui, eva]))).toBe(0);
+	});
+
+	it('starts again when the person changes to another team during the wait', async () => {
+		const [from, to] = [await teamPlace(), await teamPlace()];
+		const rui = await newMember(from, 'Rui');
+		const [{ id: toTeam }] = await db.select().from(team).where(eq(team.ownerUserId, to.ownerId));
+		const deletion = await deletionOf(rui);
+		const releaseFrom = await holdFolders(from.ownerId, 'exclusive');
+		const releaseTo = await holdFolders(to.ownerId, 'exclusive');
+		const gone = start(deletion());
+		try {
+			await until(async () => (await waiting()) === 1);
+			await db.update(teamMember).set({ teamId: toTeam }).where(eq(teamMember.userId, rui));
+			await releaseFrom();
+			// It waits for the space of the new team, with no row of the person locked.
+			await until(async () => gone.done || (await waiting()) === 1);
+			expect(gone.done).toBe(false);
+			await db.transaction((tx) =>
+				tx.select().from(user).where(eq(user.id, rui)).for('update', { noWait: true })
+			);
+		} finally {
+			await releaseFrom();
+			await releaseTo();
+		}
+		expect(await gone.result).toMatchObject({ ok: true });
+	});
 });
 
 describe('a new share and a folder delete at the same moment', () => {

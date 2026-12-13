@@ -96,7 +96,7 @@
 					</div>
 					{#if c.recent.length > 0}
 						<ul class="flex flex-col gap-1">
-							{#each c.recent as change (change.on === 'folder' ? change.id : `${change.path}-${change.version}`)}
+							{#each c.recent as change (change.id)}
 								{#if change.on === 'folder'}
 									{@render folderLine(change)}
 								{:else}

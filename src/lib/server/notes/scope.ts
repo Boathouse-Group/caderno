@@ -1,3 +1,5 @@
+import type { Mount } from '#lib/server/sharing/sharing.ts';
+
 /**
  * What a caller may see and change. Every note operation takes one.
  * The site user gets `siteScope`; agents get the scope of their connection.
@@ -31,6 +33,11 @@ export interface Scope {
 	 * nothing from its members, so links left by a move follow the rules of one's own notebook.
 	 */
 	teamSpace?: 'site' | 'agent';
+	/**
+	 * In a mount: the scope of the caller and the mount it acts in, so that a change that waited
+	 * can read both again (`scopeNow`).
+	 */
+	through?: { caller: Scope; mount: Mount };
 	/** Agents never see private folders and never write protected notes. */
 	agent: boolean;
 }

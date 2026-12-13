@@ -358,7 +358,15 @@ export async function recordUsage(connectionId: string, kind: 'read' | 'write'):
 }
 
 export type RecentChange =
-	| { on: 'note'; path: string; kind: VersionSummary['kind']; createdAt: Date; version: number }
+	| {
+			on: 'note';
+			/** The id of the version, the only value that two lines never share. */
+			id: string;
+			path: string;
+			kind: VersionSummary['kind'];
+			createdAt: Date;
+			version: number;
+	  }
 	| ({ on: 'folder' } & FolderChange);
 
 export interface ConnectionActivity {
@@ -423,6 +431,7 @@ export async function listActivity(
 			);
 		const notes = await db
 			.select({
+				id: noteVersion.id,
 				path: noteVersion.path,
 				kind: noteVersion.kind,
 				createdAt: noteVersion.createdAt,

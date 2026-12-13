@@ -182,11 +182,7 @@ export async function connectionsOfSameApp(
 		.orderBy(desc(connection.createdAt));
 }
 
-/**
- * The scope of a connection. Its access, its "all folders" choice and its folders come from
- * one statement, one snapshot, so an edit in place (editConnection) is seen whole or not at
- * all. Null when the connection was revoked meanwhile.
- */
+/** The scope of a request with this connection, whose use it records. Null when it was revoked meanwhile. */
 export async function scopeFromRow(row: Connection): Promise<Scope | null> {
 	const now = Date.now();
 	const touch: Partial<Connection> = {};
@@ -206,9 +202,22 @@ export async function scopeFromRow(row: Connection): Promise<Scope | null> {
 				)
 			);
 	}
+	return connectionScope(row.id);
+}
 
-	const rows = await db
+/**
+ * The scope of a connection as the database has it now. Its access, its "all folders" choice and
+ * its folders come from one statement, one snapshot, so an edit in place (editConnection) is seen
+ * whole or not at all. Null when the connection is revoked or gone.
+ */
+export async function connectionScope(
+	connectionId: string,
+	q: Tx | typeof db = db
+): Promise<Scope | null> {
+	const rows = await q
 		.select({
+			userId: connection.userId,
+			createdAt: connection.createdAt,
 			access: connection.access,
 			allFolders: connection.allFolders,
 			status: connection.status,
@@ -220,24 +229,24 @@ export async function scopeFromRow(row: Connection): Promise<Scope | null> {
 		.leftJoin(connectionFolder, eq(connectionFolder.connectionId, connection.id))
 		// A folder made private after the connection was created drops out of its scope.
 		.leftJoin(folder, and(eq(folder.id, connectionFolder.folderId), eq(folder.isPrivate, false)))
-		.where(eq(connection.id, row.id));
+		.where(eq(connection.id, connectionId));
 	if (rows.length === 0 || rows[0].status === 'revoked') return null;
 
-	const { access, allFolders } = rows[0];
+	const { userId, createdAt, access, allFolders } = rows[0];
 	let folderPaths: string[] | null = null;
 	let sharedFolderIds: string[] | undefined;
 	if (!allFolders) {
 		const listed = rows.filter((r) => r.folderId !== null);
-		folderPaths = listed.filter((r) => r.folderOwnerId === row.userId).map((r) => r.folderPath!);
-		sharedFolderIds = listed.filter((r) => r.folderOwnerId !== row.userId).map((r) => r.folderId!);
+		folderPaths = listed.filter((r) => r.folderOwnerId === userId).map((r) => r.folderPath!);
+		sharedFolderIds = listed.filter((r) => r.folderOwnerId !== userId).map((r) => r.folderId!);
 	}
 	return {
-		userId: row.userId,
-		connectionId: row.id,
+		userId,
+		connectionId,
 		canWrite: access === 'write',
 		folderPaths,
 		sharedFolderIds,
-		hiddenFolderIds: await hiddenTeamFolders(db, row),
+		hiddenFolderIds: await hiddenTeamFolders(q, { userId, createdAt }),
 		agent: true
 	};
 }

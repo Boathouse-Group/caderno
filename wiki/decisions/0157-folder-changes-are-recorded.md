@@ -21,7 +21,7 @@ Each change to a note has a version, with who made it. A change to a folder had 
 **Where.**
 
 - **A person's notebook: the table `folder_change`.** The row belongs to the owner of the notebook, also when a person they share the folder with made the change. The tick deletes rows older than the activity view shows (`ACTIVITY_DAYS`, 30 days), as it does for `connection_change` ([decision 0096](0096-connection-activity-kept-30-days.md)).
-- **A team space: the audit log.** The kinds are `folder_created`, `folder_renamed`, `folder_moved` and `folder_deleted`, also for a `Skills` folder. The subject is the path inside the space, and the detail `from` is the old path. They stay as long as the log does, they are in its CSV, and `folder_change` has no row for them.
+- **A team space: the audit log.** The kinds are `folder_created`, `folder_renamed`, `folder_moved` and `folder_deleted`, also for a `Skills` folder. The subject is the path inside the space, and the detail `from` is the old path. They stay as long as the log does, they are in its CSV, and `folder_change` has no row for them. An event has the time of the clock when it is recorded, not the time when its transaction started, also the event that a person left when their account is deleted. The folder is recorded after its notes. So the folder comes first on the page, which shows the 50 newest events, and last in the CSV, also when more than 50 notes went with it.
 
 **Who sees them.**
 

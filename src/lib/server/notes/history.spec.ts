@@ -1,5 +1,6 @@
 import { and, eq } from 'drizzle-orm';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { hold, start, until } from '../../../../tests/helpers/locks';
 import { createUser } from '../../../../tests/helpers/users';
 import { createApiToken } from '#lib/server/connections.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -53,6 +54,20 @@ describe('versions', () => {
 		expect((await notes.readNote(site, 'a.md')).content).toBe('one');
 		expect((await listVersions(userId, 'a.md'))[0].kind).toBe('restore');
 		await expect(getVersion(userId, 'a.md', 99)).rejects.toBeInstanceOf(NoteError);
+	});
+
+	it('restores a version with the one database connection its transaction has', async () => {
+		await notes.writeNote(site, 'a.md', 'one');
+		await notes.writeNote(site, 'a.md', 'two');
+		// Every connection of the pool but one is in use until the restore ends.
+		const others = await Promise.all(
+			Array.from({ length: db.$client.options.max - 1 }, () => hold(() => Promise.resolve()))
+		);
+		const restored = start(restoreVersion(userId, 'a.md', 1));
+		await until(() => Promise.resolve(restored.done)).finally(() =>
+			Promise.all(others.map((release) => release()))
+		);
+		expect(await restored.result).toMatchObject({ ok: true, value: { version: 3 } });
 	});
 });
 
@@ -225,5 +240,15 @@ describe('activity', () => {
 		const [a] = await listActivity(userId);
 		expect(a).toMatchObject({ name: 'Claude', reads: 2, writes: 1 });
 		expect(a.recent.map((r) => [r.path, r.kind])).toEqual([['b.md', 'create']]);
+	});
+
+	it('gives each change an id of its own when a path is used again', async () => {
+		for (let i = 0; i < 2; i++) {
+			await notes.writeNote(agent, 'b.md', 'x');
+			await notes.deleteNote(agent, 'b.md');
+		}
+		const [a] = await listActivity(userId);
+		expect(a.recent).toHaveLength(4);
+		expect(new Set(a.recent.map((r) => r.id)).size).toBe(4);
 	});
 });

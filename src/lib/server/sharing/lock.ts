@@ -1,15 +1,12 @@
-import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
 import { TURN_BUSY_MESSAGE, TURN_WAIT_MS } from '#lib/server/notes/turns.ts';
+import { OWNER_FOLDERS_LOCK_ID, ownerFoldersKey } from '../../../../scripts/folder-lock-key.ts';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 type Mode = 'shared' | 'exclusive';
-
-/** The first key of the lock on an owner's folders; the second one comes from the owner's id. */
-export const OWNER_FOLDERS_LOCK_ID = 7_100_403;
 
 /** The longest pause between two tries of the shared lock. */
 const MAX_PAUSE_MS = 250;
@@ -104,7 +101,8 @@ async function tryShared(tx: Tx, key: number): Promise<boolean> {
 
 /**
  * Runs `change` in a transaction that holds the lock on an owner's folders from its first
- * statement to its end. It is the only way to take the lock, so no caller takes it late.
+ * statement to its end. Only the deletion of an account takes the lock in another way, also
+ * first (`lockFolders` in scripts/account-deletion.ts), so no caller takes it late.
  *
  * - `exclusive`: a folder rename, move or delete, and a new share. They run one after the other,
  *   and beside no holder of the shared lock.
@@ -131,7 +129,7 @@ export async function inOwnerFolders<T>(
 	change: (tx: Tx) => Promise<T>,
 	waitMs = TURN_WAIT_MS
 ): Promise<T> {
-	const key = createHash('sha256').update(ownerId).digest().readInt32BE(0);
+	const key = ownerFoldersKey(ownerId);
 	const deadline = Date.now() + waitMs;
 	const leave = await takePlace(key, mode, waitMs);
 	let waiting = false;

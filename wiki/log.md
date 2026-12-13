@@ -2651,3 +2651,35 @@ An empty folder that an assistant or a person deleted left no trace ([#144](http
 - The privacy page does not name folder changes yet: that text is for the owner.
 
 Pages: [decision 0157](decisions/0157-folder-changes-are-recorded.md), [versions and activity](features/versions-and-activity.md), [teams](features/teams.md), [notes and folders](features/notes-and-folders.md), [architecture overview](architecture/overview.md), [rollback](operations/rollback.md).
+
+## [2026-12-13] fix | A change that waited reads its access again, and account deletion takes the folder lock
+
+Corrections from the second review of [#145](https://github.com/Boathouse-Group/caderno/issues/145).
+
+- A new note, a note move, a new folder, a folder rename and a folder delete can wait for another change of the same notebook. They went on with the access of the moment they were asked. When the share ended, the connection was revoked, or the folder was replaced by another one with the same name meanwhile, the change was still made. They now read the access again, by id, when the wait is over.
+- The deletion of an account and a delete of an empty folder by the same person at the same moment could end in a deadlock, because the new record of the folder refers to the person. The same was true for a restore by an admin in the space of a team. The deletion now takes the lock on those folders first.
+- Decision 0156 also says what can wait for what, which limits each attempt has, and how long a shared change can wait beside exclusive ones that never stop.
+
+Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [architecture overview](architecture/overview.md), [connections and OAuth](features/connections-and-oauth.md), [folder sharing](features/folder-sharing.md).
+
+## [2026-12-13] fix | The folder leads its notes in the audit log, and the activity page shows a path twice
+
+Corrections from the second review of [#144](https://github.com/Boathouse-Group/caderno/issues/144).
+
+- All events of one operation in the audit log of a team had the same time, and a random id decided their order. When more than 50 notes went with a folder, the page could show none but them. Each event now has the time of the clock, and the folder is recorded after its notes.
+- The activity page could stop with an error when a connection created, deleted and created a note again at one path, because two lines had the same key. The key is now the id of the version. This fault is older than the folder changes.
+- The rollback page says that the previous release shows the raw kind of the folder events.
+- Deleted notes that got a wrong path before the fix of [#147](https://github.com/Boathouse-Group/caderno/issues/147) are not repaired. The versions page says which ones and what the person can do.
+
+Pages: [decision 0157](decisions/0157-folder-changes-are-recorded.md), [versions and activity](features/versions-and-activity.md), [rollback](operations/rollback.md).
+
+## [2026-12-13] fix | Account deletion: the order of its locks, and the time of its event
+
+Corrections from the last review of [#145](https://github.com/Boathouse-Group/caderno/issues/145) and [#144](https://github.com/Boathouse-Group/caderno/issues/144).
+
+- The deletion of a member's account took the lock on the team's space and then waited for the person's own folders, so a long rename there stopped the changes of the team. The own folders now come first.
+- The command that deletes accounts again after a restore took the folder locks of the second account with the rows of the first one locked, and could end in a deadlock. It now takes the locks of all accounts first.
+- When the person changes to another team during the wait, the deletion starts again with the lock on the space of that team.
+- The event "left" of a deleted account had the time when the deletion started, so the audit log could show it before the changes the deletion waited for. It now has the time of the clock, as every other event.
+
+Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [decision 0157](decisions/0157-folder-changes-are-recorded.md).

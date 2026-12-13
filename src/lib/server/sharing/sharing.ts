@@ -503,8 +503,8 @@ export async function listSharesByOwner(ownerId: string): Promise<OwnShare[]> {
 }
 
 /** Every folder shared with the user and accepted by them, whatever the caller's scope. */
-export async function listMounts(granteeId: string): Promise<Mount[]> {
-	const rows = await db
+export async function listMounts(granteeId: string, q: Q = db): Promise<Mount[]> {
+	const rows = await q
 		.select({
 			s: share,
 			path: folder.path,
@@ -531,12 +531,12 @@ export async function listMounts(granteeId: string): Promise<Mount[]> {
 			skillsAcceptedHash: s.skillsAcceptedHash,
 			kind: 'share' as const
 		}));
-	return [...(await teamMounts(granteeId)), ...shares];
+	return [...(await teamMounts(granteeId, q)), ...shares];
 }
 
 /** The space of the person's team. After a trial that ended without payment it is read-only. */
-async function teamMounts(userId: string): Promise<Mount[]> {
-	const rows = await db
+async function teamMounts(userId: string, q: Q): Promise<Mount[]> {
+	const rows = await q
 		.select({ t: team, m: teamMember, path: folder.path })
 		.from(teamMember)
 		.innerJoin(team, eq(team.id, teamMember.teamId))
@@ -557,10 +557,10 @@ async function teamMounts(userId: string): Promise<Mount[]> {
 }
 
 /** The mounts a scope may use: all of them, or those its connection was given. */
-export async function mountsForScope(scope: Scope): Promise<Mount[]> {
+export async function mountsForScope(scope: Scope, q: Q = db): Promise<Mount[]> {
 	const userId = scope.actorId ?? scope.userId;
 	const hidden = new Set(scope.hiddenFolderIds ?? []);
-	const mounts = (await listMounts(userId)).filter((m) => !hidden.has(m.folderId));
+	const mounts = (await listMounts(userId, q)).filter((m) => !hidden.has(m.folderId));
 	if (scope.folderPaths === null) return mounts;
 	const allowed = new Set(scope.sharedFolderIds ?? []);
 	return mounts.filter((m) => allowed.has(m.folderId));
@@ -601,6 +601,7 @@ export function scopeInMount(caller: Scope, m: Mount): Scope {
 		...(m.kind === 'team'
 			? { teamSpace: caller.agent ? ('agent' as const) : ('site' as const) }
 			: {}),
+		through: { caller, mount: m },
 		agent: true
 	};
 }
@@ -627,6 +628,11 @@ export async function actInMount<T>(
 	}
 }
 
+/** What a path in a mount that the caller does not have answers. */
+export function noSharedFolder(mount: string): NoteError {
+	return new NoteError('not_found', () => `No shared folder "@${mount}"`);
+}
+
 /**
  * Resolves `@mount/rest` for a scope, or throws not_found as if the note did not exist.
  * The owner's path is normalised here, the way the notes service stores it, so that every
@@ -641,7 +647,7 @@ export async function resolveMount(
 	const parts = splitMountPath(path);
 	if (!parts) return null;
 	const mount = (await mounts(scope)).find((m) => mountKey(m.mount) === mountKey(parts.mount));
-	if (!mount) throw new NoteError('not_found', () => `No shared folder "@${parts.mount}"`);
+	if (!mount) throw noSharedFolder(parts.mount);
 	const ownerPath = await actInMount(scope, mount, () =>
 		normalizeFolderPath(parts.rest ? `${mount.folderPath}/${parts.rest}` : mount.folderPath)
 	);
