@@ -289,7 +289,7 @@
 	data-testid="notebook"
 >
 	<aside
-		class="flex flex-col gap-4 lg:sticky lg:top-8 lg:max-h-[calc(100dvh-4rem)] lg:self-start print:hidden"
+		class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-8 lg:max-h-[calc(100dvh-4rem)] lg:self-start print:hidden"
 		data-testid="notes-aside"
 	>
 		<!-- On a phone only this button sits above the note; search, New note, New folder and the list open from it.

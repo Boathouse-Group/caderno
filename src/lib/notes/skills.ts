@@ -4,8 +4,11 @@ export const SKILLS_FOLDER = 'Skills';
 /** The id of the new skill form of a skills folder's page, apart from the page's other forms. */
 export const NEW_SKILL_FORM = 'new-skill';
 
-/** The built-in skill and the heading of its page with the advice on splitting a note. */
-export const SPLIT_ADVICE = { skill: 'note-conventions', heading: 'h-small-notes-and-mocs' };
+/** The built-in skill with the advice on splitting a note, and the id its heading has on the page. */
+export const SPLIT_ADVICE = {
+	skill: 'note-conventions',
+	heading: 'user-content-h-small-notes-and-mocs'
+};
 
 /** Whether a folder path is a skills folder: the root one, or `<folder>/Skills`. */
 export function isSkillsFolder(path: string): boolean {

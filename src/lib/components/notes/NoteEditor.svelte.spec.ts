@@ -64,6 +64,6 @@ describe('the notice of a large note', () => {
 		await expect.element(link).toHaveAttribute('target', '_blank');
 		await expect
 			.element(link)
-			.toHaveAttribute('href', '/skills/note-conventions#h-small-notes-and-mocs');
+			.toHaveAttribute('href', '/skills/note-conventions#user-content-h-small-notes-and-mocs');
 	});
 });

@@ -156,6 +156,20 @@ describe('the width of the sidebar', () => {
 		expect(localStorage.getItem(KEY)).toBeNull();
 	});
 
+	it('stays inside a phone screen with the list open, however long a name is', async () => {
+		await page.viewport(390, 800);
+		const name = 'Comparação detalhada dos frigoríficos e das arcas congeladoras da casa';
+		await render(Layout, props({ notes: [{ path: `${name}.md` }] as LayoutData['notes'] }));
+		await page.getByTestId('notes-list-toggle').click();
+		await expect.element(page.getByRole('link', { name })).toBeVisible();
+		expect(panel().getBoundingClientRect().right).toBeLessThanOrEqual(390);
+		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(390);
+		const list = document.querySelector('#notes-sidebar')!;
+		expect(list.scrollWidth).toBe(list.clientWidth);
+		const text = page.getByText(name, { exact: true }).element();
+		expect(text.scrollWidth).toBeGreaterThan(text.clientWidth);
+	});
+
 	it('leaves vertical panning of the handle to the browser', async () => {
 		await render(Layout, props());
 		expect(getComputedStyle(handle()).touchAction).toBe('pan-y');

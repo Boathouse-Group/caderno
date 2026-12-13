@@ -27,7 +27,7 @@ A note holds at most 256 KB of text ([decision 0042](0042-a-byte-cap-per-note.md
 
 - The shipped text of `note-conventions` changed, so a person with a copy of it sees that a newer default exists ([decision 0124](0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md)). It needs no entry in `EARLIER_DEFAULTS`, as that decision says.
 - An assistant gets the line at every write of a large note, until the note is split.
-- A rename of the heading "Small notes and MOCs" needs the same change in `SPLIT_ADVICE` (`src/lib/notes/skills.ts`). A test fails without it.
+- A rename of the heading "Small notes and MOCs" needs the same change in `SPLIT_ADVICE` (`src/lib/notes/skills.ts`), which holds the `id` the renderer gives the heading. A test renders the skill and fails without it.
 
 ## Alternatives considered
 

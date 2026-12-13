@@ -2808,3 +2808,9 @@ Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-a
 A choice in the sort menu while no save runs is always posted, also when it is the order on screen, because the screen can be older than the account. A choice made while a save runs is posted when that save ends, if the save failed or sent another order. A refresh that moves the row with the keyboard focus no longer drops the focus: `NoteTree` focuses the row again, without scrolling, when the focus went to the body. Decision 0160 states the exception of a folder named `Skills` that is shared by itself. Covered by `notebook-order.svelte.spec.ts`, `notebook-focus.svelte.spec.ts` and the stories of `SortMenu`.
 
 Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [decision 0160](decisions/0160-every-skill-has-the-puzzle-piece-icon.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-13] fix | The open list fits a phone, and the link on splitting a note reaches its heading
+
+On a phone the open list grew to the width of its longest name, and the page cut what did not fit: its column may now be narrower than its content, so the name is cut with an ellipsis. The link "How to split a note" opened the skill at its top, because the renderer puts `user-content-` in front of every heading's `id`: `SPLIT_ADVICE` holds the whole `id`, and its test renders the skill. Found in a look at the pages in the running app. Covered by `notebook-sidebar.svelte.spec.ts` and `skills.spec.ts`.
+
+Pages: [decision 0161](decisions/0161-a-notice-when-a-note-passes-64-kb.md), [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.md), [notes and folders](features/notes-and-folders.md).

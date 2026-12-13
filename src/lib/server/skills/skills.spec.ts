@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
-import { anchorOf } from '#lib/markdown/obsidian.ts';
+import { renderNote } from '#lib/markdown/render.ts';
+import { rendererWords } from '#lib/markdown/words.ts';
 import { LARGE_NOTE_BYTES } from '#lib/notes/limits.ts';
 import { SPLIT_ADVICE } from '#lib/notes/skills.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -61,7 +62,8 @@ describe('skills', () => {
 	it('has the advice on splitting a note where the editor links to', () => {
 		const skill = baseSkills.find((s) => s.name === SPLIT_ADVICE.skill)!;
 		const [, rest] = skill.body.split('\n## Small notes and MOCs\n');
-		expect(anchorOf('Small notes and MOCs')).toBe(SPLIT_ADVICE.heading);
+		const html = renderNote(skill.body, { words: rendererWords('en'), resolveLink: () => null });
+		expect(html).toContain(`<h2 id="${SPLIT_ADVICE.heading}">Small notes and MOCs`);
 		const section = rest.split('\n## ')[0];
 		expect(section).toContain('about 15,000 characters');
 		expect(section).toContain(`Above ${LARGE_NOTE_BYTES / 1024} KB of text a split is overdue`);

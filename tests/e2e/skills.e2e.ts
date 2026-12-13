@@ -1,4 +1,5 @@
 import { expect, test } from './helpers/test';
+import { SPLIT_ADVICE } from '../../src/lib/notes/skills.ts';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { CallbackServer } from './helpers/callback-server';
 import { authorizeInBrowser, signIn } from './helpers/flows';
@@ -162,6 +163,13 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 		.getByTestId('built-in-skill-link')
 		.filter({ hasText: 'note-conventions' });
 	const edit = page.getByTestId('built-in-skill-edit');
+
+	await test.step('the link of the large note notice lands at the advice on splitting', async () => {
+		await page.goto(`/skills/${SPLIT_ADVICE.skill}#${SPLIT_ADVICE.heading}`);
+		const advice = page.getByRole('heading', { name: 'Small notes and MOCs' });
+		await expect(advice).toBeInViewport();
+		await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(0);
+	});
 
 	await test.step('"Edit" opens the text, and only a save that changes it makes the copy', async () => {
 		await page.goto('/folder/Skills', { waitUntil: 'networkidle' });
