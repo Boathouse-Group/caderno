@@ -59,8 +59,10 @@ const cookie = (name: string) =>
 		.find((c) => c.startsWith(`${name}=`))
 		?.slice(name.length + 1);
 
-/** A drag of the handle by `dx`, as the browser sends it, with a frame for each move. */
-async function drag(dx: number, { pointerType = 'mouse', end = 'pointerup' } = {}) {
+const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
+
+/** Sends the pointer events of a press on the handle, from where the handle is now. */
+function pointer(pointerType = 'mouse') {
 	const box = handle().getBoundingClientRect();
 	const at = { x: box.left + box.width / 2, y: box.top + box.height / 2 };
 	const send = (target: EventTarget, type: string, x: number) =>
@@ -77,7 +79,12 @@ async function drag(dx: number, { pointerType = 'mouse', end = 'pointerup' } = {
 				clientY: at.y
 			})
 		);
-	const frame = () => new Promise((done) => requestAnimationFrame(() => done(null)));
+	return { at, send };
+}
+
+/** A drag of the handle by `dx`, as the browser sends it, with a frame for each move. */
+async function drag(dx: number, { pointerType = 'mouse', end = 'pointerup' } = {}) {
+	const { at, send } = pointer(pointerType);
 	send(handle(), 'pointerdown', at.x);
 	send(document, 'pointermove', at.x + dx / 2);
 	await frame();
@@ -139,6 +146,67 @@ describe('the width of the sidebar', () => {
 		expect(panel().getBoundingClientRect().width).toBe(288);
 		expect(cookie(KEY)).toBeUndefined();
 		expect(localStorage.getItem(KEY)).toBeNull();
+	});
+
+	it('goes back when the browser takes the touch over, and nothing is kept', async () => {
+		await render(Layout, props());
+		await drag(60, { pointerType: 'touch', end: 'pointercancel' });
+		expect(panel().getBoundingClientRect().width).toBe(288);
+		expect(cookie(KEY)).toBeUndefined();
+		expect(localStorage.getItem(KEY)).toBeNull();
+	});
+
+	it('leaves the page to scroll up and down on a touch screen', async () => {
+		await render(Layout, props());
+		expect(getComputedStyle(handle()).touchAction).toBe('pan-y');
+	});
+
+	it('counts 16 px to a rem at any text size of the page', async () => {
+		document.documentElement.style.fontSize = '18px';
+		try {
+			await render(Layout, props());
+			expect(panel().getBoundingClientRect().width).toBe(324);
+			await drag(72);
+			// The handle follows the pointer: 72 px of the screen are 4 rem, or 64 of the width's units.
+			expect(panel().getBoundingClientRect().width).toBe(396);
+			expect(handle().getAttribute('aria-valuenow')).toBe('352');
+			expect(cookie(KEY)).toBe('352');
+		} finally {
+			document.documentElement.style.fontSize = '';
+		}
+	});
+
+	it('is not replaced by a refresh of the data that carries an older width', async () => {
+		const screen = await render(Layout, props());
+		await drag(60);
+		expect(cookie(KEY)).toBe('348');
+		const { at, send } = pointer();
+		send(handle(), 'pointerdown', at.x);
+		send(document, 'pointermove', at.x + 40);
+		await frame();
+		expect(panel().getBoundingClientRect().width).toBe(388);
+		await screen.rerender(props({ sidebarWidth: 348 }));
+		send(document, 'pointerup', at.x + 40);
+		await frame();
+		expect(panel().getBoundingClientRect().width).toBe(388);
+		expect(cookie(KEY)).toBe('388');
+		expect(localStorage.getItem(KEY)).toBe('388');
+	});
+
+	it('is not replaced by a refresh of the data after a key or a width from the storage', async () => {
+		const screen = await render(Layout, props());
+		handle().focus();
+		await userEvent.keyboard('{ArrowRight}');
+		await screen.rerender(props({ sidebarWidth: 400 }));
+		expect(panel().getBoundingClientRect().width).toBe(304);
+		await screen.unmount();
+
+		document.cookie = `${KEY}=; Path=/; Max-Age=0`;
+		localStorage.setItem(KEY, '320');
+		const restored = await render(Layout, props());
+		expect(panel().getBoundingClientRect().width).toBe(320);
+		await restored.rerender(props({ sidebarWidth: 400 }));
+		expect(panel().getBoundingClientRect().width).toBe(320);
 	});
 
 	it('changes with the keyboard and is kept', async () => {
@@ -222,9 +290,13 @@ describe('the sidebar at every width', () => {
 		await page.viewport(1024, 800);
 		await render(Layout, props({ sidebarWidth: 448 }));
 		expect(handle().checkVisibility()).toBe(true);
-		expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(
-			document.documentElement.clientWidth
-		);
+		// The grid clips its overflow, so scrollWidth cannot see it: the boxes are compared instead.
+		const viewport = document.documentElement.clientWidth;
+		const column = document.querySelector('h1')!.parentElement!.getBoundingClientRect();
+		expect(panel().getBoundingClientRect().width).toBe(448);
+		expect(panel().getBoundingClientRect().right).toBeLessThanOrEqual(column.left);
+		expect(column.left).toBeLessThan(column.right);
+		expect(column.right).toBeLessThanOrEqual(viewport);
 		await page.viewport(1000, 800);
 		await userEvent.click(byId('notes-list-toggle'));
 		expect(panel().checkVisibility()).toBe(true);

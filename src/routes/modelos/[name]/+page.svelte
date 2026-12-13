@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import FileText from '@lucide/svelte/icons/file-text';
 	import { m } from '#lib/paraglide/messages.js';
+	import NoteIcon from '#lib/components/notes/NoteIcon.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
 	import Landing from '#lib/components/site/Landing.svelte';
 	import type { PageProps } from './$types';
@@ -38,7 +38,7 @@
 				<ul class="flex flex-col gap-3 text-lg" data-testid="template-notes">
 					{#each data.paths as path (path)}
 						<li class="flex items-start gap-3">
-							<FileText aria-hidden="true" class="mt-1 size-5 shrink-0 text-navy" />
+							<NoteIcon {path} class="mt-1 size-5 shrink-0 text-navy" />
 							<span class="break-words">{path}</span>
 						</li>
 					{/each}

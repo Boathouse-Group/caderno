@@ -79,7 +79,7 @@ the window; only its drag (`bindDrag`) is used here.
 	aria-valuetext={m.notes_sidebar_width_value({ px: width })}
 	data-dragging={dragging || undefined}
 	data-testid="sidebar-handle"
-	class="group absolute inset-y-0 left-full hidden w-6 cursor-ew-resize touch-none rounded-control -outline-offset-2 select-none lg:block pointer-coarse:w-11 noscript:hidden"
+	class="group absolute inset-y-0 left-full hidden w-6 cursor-ew-resize touch-pan-y rounded-control -outline-offset-2 select-none lg:block pointer-coarse:w-11 noscript:hidden"
 	{onpointerdown}
 	{onkeydown}
 >

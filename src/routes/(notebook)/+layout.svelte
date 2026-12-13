@@ -136,10 +136,10 @@
 	let toggle = $state<HTMLButtonElement>();
 	const toggleLabel = $derived(collapsed ? m.notes_sidebar_show() : m.notes_sidebar_hide());
 
-	// The width follows what the server read only when that value changes: a refresh of the data
-	// never undoes a drag in progress.
-	const loadedWidth = $derived(data.sidebarWidth);
-	let width = $derived(loadedWidth ?? SIDEBAR_WIDTH.default);
+	// The width the server read sets the first one. Once the person changes it on this page, a
+	// refresh of the data, which may carry an older cookie, never replaces it.
+	let chosenWidth = $state<number | null>(null);
+	const width = $derived(chosenWidth ?? data.sidebarWidth ?? SIDEBAR_WIDTH.default);
 
 	function store(key: string, value: string) {
 		try {
@@ -206,7 +206,7 @@
 		if (data.sidebar === null && stored) setSidebar(stored);
 		else if (data.sidebar !== null && stored !== data.sidebar) keep(data.sidebar);
 		if (data.sidebarWidth === null && storedWidth) {
-			width = storedWidth;
+			chosenWidth = storedWidth;
 			keepWidth(storedWidth);
 		} else if (data.sidebarWidth !== null && storedWidth !== data.sidebarWidth) {
 			keepWidth(data.sidebarWidth);
@@ -363,7 +363,11 @@
 			inert={collapsed && wide.current}
 			data-sidebar-panel
 		>
-			<SidebarHandle bind:width controls="notes-panel" onsettle={keepWidth} />
+			<SidebarHandle
+				bind:width={() => width, (next: number) => (chosenWidth = next)}
+				controls="notes-panel"
+				onsettle={keepWidth}
+			/>
 			{@render search('phone')}
 			<div class="flex gap-3">
 				<Button

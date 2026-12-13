@@ -12,7 +12,7 @@ In the notes tree and on the folder page a built-in skill had a sparkle icon ([d
 
 ## Decision
 
-- **Every skill shows the puzzle piece in place of the note icon**, built in or not, in every list that shows a note icon: the notes tree, the folder page, Favourites and Recent on Home, and the protected notes of the settings. The sparkle icon of the built-in skills is gone. The search results show no icon, as before.
+- **Every skill shows the puzzle piece in place of the note icon**, built in or not, in every list that shows a note icon: the notes tree, the folder page, Favourites and Recent on Home, the protected notes of the settings and the list of notes of a template's public page (`/modelos/<name>`). The sparkle icon of the built-in skills is gone. The search results show no icon, as before.
 - **A note is a skill by the rule the server uses**: its direct parent folder is named `Skills`. `skillFolderOf` moved to `src/lib/notes/skills.ts`, and the server and the browser use that one function. A note in a subfolder of a `Skills` folder keeps the note icon. The wider checks that lock notes (`isInSkillsFolder`, `isLockedPath`) are for authorization and never choose an icon.
 - **The shape is the one of the skills folder's mark**, one constant in `SkillIcon.svelte`, drawn as an outline in its own 24 × 24 view box with the Lucide stroke. It takes the size, the colour and the breakpoints of the note icon of each list.
 - **The icon has a name, "Skill"**, since it says something the row's text does not. The note icon stays hidden from screen readers. A row reads "Skill playbook", and a built-in one still ends with "Built in".

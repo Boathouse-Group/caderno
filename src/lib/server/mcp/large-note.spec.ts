@@ -9,6 +9,7 @@ import { user } from '#lib/server/db/schema.ts';
 import { accountLocale, setEmailLocale } from '#lib/server/emails/engine.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
+import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
 import { buildMcpServer } from './server';
 
 vi.mock('#lib/server/emails/engine.ts', async (original) => {
@@ -131,6 +132,29 @@ describe('the line about a large note', () => {
 		expect(written.text).toBe(`Updated ${path} (version 2)\n${EN(65)}`);
 		const edited = await call(userId, 'edit_note', { path, content: 'More.' });
 		expect(edited.text).toBe(`Updated ${path} (version 3)\n${EN(65)}`);
+	});
+
+	it("comes for a note in a team space too, in the member's language", async () => {
+		const adminId = await createUser('Ana');
+		await setEmailLocale(adminId, 'pt-pt');
+		await createTeam({
+			creatorId: adminId,
+			name: `Equipa ${Math.random().toString(36).slice(2, 7)}`,
+			trial: true
+		});
+		const [{ email }] = await db
+			.select({ email: user.email })
+			.from(user)
+			.where(eq(user.id, userId));
+		const { invitation } = await inviteMember(adminId, email);
+		await acceptInvitation(userId, invitation.id);
+		const path = `@${(await teamFor(adminId))!.mount}/Plano.md`;
+		const content = note(LARGE_NOTE_BYTES + 1);
+		const written = await call(userId, 'write_note', { path, content });
+		expect(written.text).toBe(`Created ${path} (version 1)\n${EN(65)}`);
+		expect(written.structured).toMatchObject({ largeNote: EN(65), text: written.text });
+		const edited = await call(userId, 'edit_note', { path, content: 'More.' });
+		expect(edited.text).toBe(`Updated ${path} (version 2)\n${EN(65)}`);
 	});
 
 	it('is left out when the language cannot be read: the note is stored', async () => {

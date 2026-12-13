@@ -33,6 +33,7 @@ The notes sidebar had one width, 18 rem ([decision 0063](0063-the-notebook-view-
 - **The width in the cookie of the state.** The release before this one reads that cookie and would take a new form of it as no choice. Rejected.
 - **A width kept on the account.** It suits one screen and not another, as the size of a note's text does ([decision 0126](0126-the-reader-chooses-the-size-of-a-notes-text.md)).
 - **A `title` on every name.** It repeats every name of the tree in the HTML, also the ones that fit. Rejected.
+- **Loading or drawing the tree folder by folder.** Deferred. The list of paths is the smaller cost and the rows of closed folders are the larger one, and [#159](https://github.com/Boathouse-Group/caderno/issues/159) holds the measurement and the next step: draw a folder's contents only when it opens.
 
 ## Related
 
