@@ -834,6 +834,7 @@ export async function listNotePaths(scope: Scope): Promise<{ path: string }[]> {
 }
 
 export interface NoteWithContent {
+	id: string;
 	path: string;
 	content: string;
 	updatedAt: Date;
@@ -874,6 +875,7 @@ export async function notesWithContent(
 	}
 	const rows = await db
 		.select({
+			id: note.id,
 			path: note.path,
 			content: note.content,
 			updatedAt: note.updatedAt,

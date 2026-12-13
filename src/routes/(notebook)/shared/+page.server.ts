@@ -47,8 +47,9 @@ export const load: PageServerLoad = async ({ locals }) => {
 						? {
 								fingerprint: s.fingerprint,
 								accepted: s.accepted,
-								// The exact text an assistant receives once accepted, unrendered: a
-								// rendered view would hide comments, raw HTML and link definitions.
+								// The whole text that becomes active once accepted, unrendered: a rendered
+								// view would hide comments, raw HTML and link definitions. The skills
+								// extension can cut the end of a long description or name.
 								items: s.skills.map((k) => ({
 									name: k.name,
 									description: k.description,

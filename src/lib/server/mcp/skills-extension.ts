@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import type { McpServer } from '@modelcontextprotocol/server';
 import {
 	SkillsExtension,
@@ -15,6 +14,9 @@ const BASE_URI = 'skill://';
 /** One fixed text, as in the tools. The log has the details. */
 export const INTERNAL_ERROR = 'internal_error: the server could not complete this call';
 
+/** The skill's name in the extension, which refuses one that ends with a hyphen after a cut. */
+const entryName = (skill: Pick<Skill, 'name'>) => skill.name.replace(/-+$/, '');
+
 /**
  * Folder of a skill in the extension's namespace; its last segment is the skill name. Each
  * source has its own branch (an own folder and a mount with the same name never share one),
@@ -29,8 +31,9 @@ export function skillDirs(skills: Skill[]): string[] {
 				: skill.kind === 'user'
 					? 'user'
 					: `${skill.source === 'own' ? 'folders' : skill.source === 'share' ? 'shared' : 'team'}/${skillSlug(skill.folder ?? '')}`;
-		let dir = `${branch}/${skill.name}`;
-		for (let n = 2; used.has(dir); n++) dir = `${branch}-${n}/${skill.name}`;
+		const name = entryName(skill);
+		let dir = `${branch}/${name}`;
+		for (let n = 2; used.has(dir); n++) dir = `${branch}-${n}/${name}`;
 		used.add(dir);
 		return dir;
 	});
@@ -51,23 +54,27 @@ function cutDescription(text: string): string {
 	return `${characters.slice(0, MAX_DESCRIPTION - 1).join('')}…`;
 }
 
+/** How many of the skills left out the log line describes; the count has them all. */
+const MAX_LOGGED = 5;
+
 /**
- * Logs that a skill is left out. The SDK's message can hold the skill's name, which a person
- * wrote, so the line has the hash of the note's path and the lengths the SDK checks.
+ * Logs the skills left out, in one line. The SDK's message can hold the skill's name, which a
+ * person wrote, so the line has the note's id and the lengths the SDK checks.
  */
-function logLeftOut(skill: Skill, err: unknown): void {
+function logLeftOut(left: { skill: Skill; err: unknown }[]): void {
+	if (left.length === 0) return;
 	logger.warn(
 		{
-			note: createHash('sha256')
-				.update(skill.path ?? skill.name)
-				.digest('hex')
-				.slice(0, 16),
-			source: skill.source,
-			reason: err instanceof Error ? err.name : 'Error',
-			nameLength: skill.name.length,
-			descriptionLength: charLength(skill.description)
+			count: left.length,
+			skills: left.slice(0, MAX_LOGGED).map(({ skill, err }) => ({
+				note: skill.noteId,
+				source: skill.source,
+				reason: err instanceof Error ? err.name : 'Error',
+				nameLength: skill.name.length,
+				descriptionLength: charLength(skill.description)
+			}))
 		},
-		'skill left out of the skills extension'
+		'skills left out of the skills extension'
 	);
 }
 
@@ -78,19 +85,21 @@ function logLeftOut(skill: Skill, err: unknown): void {
 async function publish(scope: Scope): Promise<Published[]> {
 	const skills = await listSkills(scope);
 	const dirs = skillDirs(skills);
+	const left: { skill: Skill; err: unknown }[] = [];
 	const entries = await Promise.all(
 		skills.map(async (skill, i) => {
 			try {
 				const description = cutDescription(skill.description);
-				const markdown = skillMarkdown({ ...skill, description });
+				const markdown = skillMarkdown({ ...skill, name: entryName(skill), description });
 				const entry = await skillEntry(dirs[i], { 'SKILL.md': markdown }, { baseUri: BASE_URI });
 				return { entry, markdown };
 			} catch (err) {
-				logLeftOut(skill, err);
+				left.push({ skill, err });
 				return null;
 			}
 		})
 	);
+	logLeftOut(left);
 	return entries.filter((e) => e !== null);
 }
 

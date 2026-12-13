@@ -37,6 +37,8 @@ export interface Skill {
 	folder: string | null;
 	/** Path of the note, for user and folder skills. */
 	path: string | null;
+	/** Id of the note, which a log line can name; null for a built-in skill. */
+	noteId: string | null;
 	/** The skill text without its front matter. */
 	body: string;
 	updatedAt: Date | null;
@@ -117,6 +119,7 @@ const baseEntries = Object.entries(baseFiles)
 			kind: 'base',
 			folder: null,
 			path: null,
+			noteId: null,
 			updatedAt: null,
 			source: 'base',
 			sourceName: null,
@@ -255,6 +258,7 @@ async function notebookSkills(scope: Scope): Promise<Skill[]> {
 			kind: folder === '' ? 'user' : 'folder',
 			folder: folder === '' ? null : folder,
 			path: n.path,
+			noteId: n.id,
 			updatedAt: n.updatedAt,
 			source: 'own',
 			sourceName: null,
@@ -456,10 +460,14 @@ export function skillTemplate(title: string, description: string): string {
 
 /**
  * `SKILL.md` content for the Skills over MCP extension: front matter `name` and `description`,
- * then the body. A JSON string is a valid YAML string on one line, for any text; the name is
- * one too, since YAML reads a name such as `2026` as a number.
+ * then the body. A JSON string is a valid YAML string on one line; the name is one too, since
+ * YAML reads a name such as `2026` as a number. The characters that JSON leaves as they are, and
+ * that a YAML reader can take for a line break or refuse, are escaped as well.
  */
 export function skillMarkdown(skill: Pick<Skill, 'name' | 'description' | 'body'>): string {
-	const description = JSON.stringify(skill.description.toWellFormed());
+	const description = JSON.stringify(skill.description.toWellFormed()).replace(
+		/[\u007f-\u009f\u2028\u2029\ufeff]/g,
+		(c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`
+	);
 	return `---\nname: ${JSON.stringify(skill.name)}\ndescription: ${description}\n---\n\n${skill.body}\n`;
 }

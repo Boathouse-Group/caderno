@@ -396,6 +396,7 @@ describe('where skills come from', () => {
 		kind: 'folder',
 		folder: '@Projetos',
 		path: '@Projetos/Skills/tone.md',
+		noteId: null,
 		body: 'x',
 		updatedAt: null,
 		source: 'share',

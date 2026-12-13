@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-12
+updated: 2026-12-13
 ---
 
 # Skills
@@ -40,13 +40,14 @@ Progress (2026-11-26): base, user and per-folder skills, the three delivery laye
 2. **Tools.** `list_skills` lists them; `get_skill(name)` returns one (by name, or by note path when two share a name). `start_session(topic)` returns the rules of the matching folder in full and names its playbook ([MCP connector](mcp-connector.md)).
 3. **Skills over MCP.** The official extension (`io.modelcontextprotocol/skills`, SEP-2640, from the MCP SDK v2) serves the same catalogue as `skill://base/<name>/SKILL.md`, `skill://user/<name>/SKILL.md`, `skill://folders/<folder>/<name>/SKILL.md` (own folders), `skill://shared/<folder>/<name>/SKILL.md` (accepted shared folders) and `skill://team/<folder>/<name>/SKILL.md`, with SHA-256 digests the client verifies. Two folders whose names give the same slug get a number, so no two skills share a URI.
    - The extension accepts a description of 1 to 1,024 characters. A longer one is cut to 1,023 characters and an ellipsis, in the extension only: the instructions, `list_skills` and the site keep the full text.
-   - A skill that the extension still cannot serve is left out of it, and the others are served. Examples are a skill with no description and no paragraph to take one from, and a name that ends with a hyphen after its cut at 64 characters. Its address answers as one where no skill is, for `skills/get` and `resources/read`. The server logs a warning with a hash of the note's path and the lengths of the name and the description, and no text of the note. The tools still give the skill.
+   - A name cut at 64 characters can end with a hyphen, which the extension refuses. The extension gets that name without the hyphen, in the address and in the front matter. When another skill of the same folder then has the same name, one of the two gets a number in its address.
+   - A skill that the extension still cannot serve is left out of it, and the others are served. An example is a skill with no description and no paragraph to take one from. Its address answers as one where no skill is, for `skills/get` and `resources/read`. The server logs one warning for the request, with the number of skills left out and, for the first five, the note's id and the lengths of the name and the description. It has no text of the note. The tools still give the skill.
 
 ### Sources and labels ([decision 0039](../decisions/0039-other-peoples-text-reaches-assistants-as-data.md))
 
 - Every skill carries its source: `built in`, `yours` (the person's own notebook; `yours, replaces the built-in one` for a copy of a built-in skill), `folder shared by "<name>"` (accepted by the person) or `team "<name>"`. The instructions, `list_skills`, `get_skill` and `start_session` show the label; names are quoted.
 - Skills are the only text presented as instructions. An index note or any other note, in the person's notebook or in a mount, reaches the assistant as fenced data.
-- A shared skill is accepted as the exact text the assistant will receive: `/shared` shows the raw `SKILL.md` (front matter and body), not a rendered view that would hide HTML comments, raw HTML or link definitions. A shared folder's playbooks are accepted with its skills, each shown as the note's own text, and their path and text are part of the fingerprint.
+- A shared skill is accepted as its whole text: `/shared` shows the raw `SKILL.md` (front matter and body), not a rendered view that would hide HTML comments, raw HTML or link definitions. The assistant receives that text, except that the Skills over MCP extension can cut the end of a description over 1,024 characters and a hyphen at the end of a name. A shared folder's playbooks are accepted with its skills, each shown as the note's own text, and their path and text are part of the fingerprint.
 
 ### On the site
 

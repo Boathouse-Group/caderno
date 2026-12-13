@@ -1,7 +1,10 @@
+import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { SkillsClient } from '@modelcontextprotocol/client/ext/skills';
 import { createUser } from '../../../../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { note } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import { writeNote } from '#lib/server/notes/service.ts';
@@ -55,7 +58,8 @@ describe('the description of a skill', () => {
 		const descriptions: Record<string, string> = {
 			padrao: 'Match \\d+ in a name',
 			aspas: 'Say "yes" or \'no\' \\" # not a comment: really',
-			separador: '--- {a: [b]} & *c !d %e @f `g`\t🍳'
+			separador: '--- {a: [b]} & *c !d %e @f `g`\t🍳',
+			quebras: 'One\u2028two\u2029three\u0085four\u007f'
 		};
 		for (const [name, text] of Object.entries(descriptions)) await skill(name, text);
 		await writeNote(
@@ -76,6 +80,15 @@ describe('the description of a skill', () => {
 			const file = await skills.read(entry);
 			expect(file.verified).toBe(true);
 			expect(file.text).toContain('Body.');
+		});
+	});
+
+	it('has no character that a YAML reader can take for a line break or refuse', async () => {
+		await skill('quebras', 'One\u2028two\u2029three\u0085four\u007f');
+		await withSkills(async (skills) => {
+			const { skill: entry } = await skills.get('skill://user/quebras/SKILL.md');
+			const { text } = await skills.read(entry);
+			expect(text).toContain('description: "One\\u2028two\\u2029three\\u0085four\\u007f"\n');
 		});
 	});
 
@@ -113,7 +126,13 @@ describe('a skill the extension cannot serve', () => {
 	it('is left out, with a warning that has no text of the note, and the others are served', async () => {
 		await skill('tom', 'How to write');
 		// No description, and no paragraph to take one from.
-		await writeNote(siteScope(userId), 'Skills/segredo-do-cofre.md', '# Combination 1234');
+		const empty = ['segredo-do-cofre', ...Array.from({ length: 6 }, (_, i) => `cofre-${i}`)];
+		for (const name of empty) {
+			await writeNote(siteScope(userId), `Skills/${name}.md`, '# Combination 1234');
+		}
+		const ids = (await db.select({ id: note.id }).from(note).where(eq(note.ownerId, userId))).map(
+			(n) => n.id
+		);
 		const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
 		const error = vi.spyOn(logger, 'error').mockImplementation(() => undefined);
 
@@ -124,13 +143,16 @@ describe('a skill the extension cannot serve', () => {
 			expect(warn).toHaveBeenCalledTimes(1);
 			expect(warn).toHaveBeenCalledWith(
 				{
-					note: expect.stringMatching(/^[0-9a-f]{16}$/) as string,
-					source: 'own',
-					reason: 'SkillCatalogError',
-					nameLength: 16,
-					descriptionLength: 0
+					count: empty.length,
+					skills: Array.from({ length: 5 }, () => ({
+						note: expect.toBeOneOf(ids) as string,
+						source: 'own',
+						reason: 'SkillCatalogError',
+						nameLength: expect.any(Number) as number,
+						descriptionLength: 0
+					}))
 				},
-				'skill left out of the skills extension'
+				'skills left out of the skills extension'
 			);
 			expect(JSON.stringify(warn.mock.calls)).not.toMatch(/segredo|cofre|combination|1234/i);
 			expect(error).not.toHaveBeenCalled();
@@ -151,5 +173,26 @@ describe('a skill the extension cannot serve', () => {
 			});
 			expect(textOf(read)).toContain('# Combination 1234');
 		});
+	});
+});
+
+it('serves two skills whose names differ only in the hyphen their cut leaves', async () => {
+	const name = 'a'.repeat(63);
+	await skill(name, 'The short one');
+	await skill(`${name} and more`, 'The long one');
+	expect((await listSkills(siteScope(userId))).map((s) => s.name)).toContain(`${name}-`);
+	const warn = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+	await withSkills(async (skills) => {
+		const own = (await skills.list()).skills.filter((s) => s.frontmatter.name === name);
+		expect(own.map((s) => s.frontmatter.description).sort()).toEqual([
+			'The long one',
+			'The short one'
+		]);
+		expect(own.map((s) => s.uri).sort()).toEqual([
+			`skill://user-2/${name}/SKILL.md`,
+			`skill://user/${name}/SKILL.md`
+		]);
+		for (const entry of own) expect((await skills.read(entry)).verified).toBe(true);
+		expect(warn).not.toHaveBeenCalled();
 	});
 });

@@ -2629,3 +2629,14 @@ Two older faults of the same kind as [#145](https://github.com/Boathouse-Group/c
 - The rename of a team asked for a second database connection while it held the team's row. With the pool full of other actions on the same team, none could end. It now uses its own connection.
 
 Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [teams](features/teams.md).
+
+## [2026-12-13] fix | Skills over MCP: names cut at a hyphen, line separators and one log line
+
+Corrections from the review of [#148](https://github.com/Boathouse-Group/caderno/issues/148).
+
+- A skill whose name ends with a hyphen after its cut at 64 characters is now served, without that hyphen. Only the extension gets the shorter name, because the name is part of what a person accepted in a shared folder.
+- The characters U+2028, U+2029, U+FEFF and U+007F to U+009F of a description are escaped in `SKILL.md`, because a YAML reader can take them for a line break or refuse them.
+- The warning about skills left out is one line for each request, with a count and the ids of at most five notes. Before, it was one line for each skill, with a hash of the note's path.
+- The digest of every `SKILL.md` changes once with this release, since the name in its front matter is now between quotes. A client that keeps an entry from before must list the skills again.
+
+Pages: [skills](features/skills.md).
