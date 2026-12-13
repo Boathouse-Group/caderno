@@ -2620,3 +2620,12 @@ The lock on the folders of an owner ([decision 0156](decisions/0156-one-lock-on-
 - The wiki now says what happens in a rolling deploy, in the last attempt of a turn, and to a delete of an empty folder when a note comes just before it. It also says that a share that ends or a team left can empty the folders of a connection.
 
 Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [connections and OAuth](features/connections-and-oauth.md).
+
+## [2026-12-13] fix | A team restore and a note change no longer stop each other
+
+Two older faults of the same kind as [#145](https://github.com/Boathouse-Group/caderno/issues/145), found in its review.
+
+- Admin actions locked the team's row with `FOR UPDATE`. A restore from the recycle bin of the space, or of a version of one of its notes, held that row and then waited for a folder or a note. A note change at the same moment held that folder or note and then waited to write its audit row, which refers to the team. The database ended one of the two with a deadlock. The lock is now `FOR NO KEY UPDATE`: admin actions still run one after the other, and audit rows do not wait for them.
+- The rename of a team asked for a second database connection while it held the team's row. With the pool full of other actions on the same team, none could end. It now uses its own connection.
+
+Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [teams](features/teams.md).

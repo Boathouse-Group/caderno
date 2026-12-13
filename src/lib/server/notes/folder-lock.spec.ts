@@ -8,7 +8,7 @@ import { folder, note, share, team, teamMember, user } from '#lib/server/db/sche
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import * as lock from '#lib/server/sharing/lock.ts';
 import { createShare } from '#lib/server/sharing/sharing.ts';
-import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
+import { createTeam, restoreTeamTrash, teamFor } from '#lib/server/teams/teams.ts';
 import { siteScope, type Scope } from './scope';
 import { TURN_BUSY_MESSAGE } from './turns';
 import * as ws from './workspace';
@@ -668,5 +668,53 @@ describe('a new share and a folder delete at the same moment', () => {
 		expect(deleted).toMatchObject({ ok: false, error: { code: 'forbidden', reason: 'shared' } });
 		expect(await db.select().from(share).where(eq(share.folderId, folderId))).toHaveLength(1);
 		expect(await liveNotes(p)).toEqual(['Obra/Plano.md']);
+	});
+});
+
+/* A restore by a team's admin locks the team's row first, and a note change writes an audit row
+ * that refers to it last. */
+describe('a team restore and a note change in the space at the same moment', () => {
+	let p: Place;
+	let site: Scope;
+	beforeEach(async () => {
+		p = await teamPlace();
+		site = siteScope(p.personId);
+		await ws.writeNote(site, `${p.seen}Obra/Plano.md`, 'antes');
+	});
+
+	it.each([
+		{
+			name: 'a new text',
+			change: () => ws.writeNote(site, `${p.seen}Obra/Plano.md`, 'depois'),
+			ends: 'ok',
+			leaves: ['Obra/Plano.md']
+		},
+		{
+			name: 'a delete',
+			change: () => ws.deleteNote(site, `${p.seen}Obra/Plano.md`),
+			ends: 'not_found',
+			leaves: []
+		}
+	])('both end when a version comes back beside $name', async ({ change, ends, leaves }) => {
+		const results = await inOrder<unknown, unknown>(
+			() => holdPerson(p),
+			change,
+			() => other.teams.restoreTeamNoteVersion(p.personId, 'Obra/Plano.md', 1)
+		);
+		expect(results.map(ending)).toEqual(['ok', ends]);
+		expect(await liveNotes(p)).toEqual(leaves);
+	});
+
+	it('both end when a restore and a new note make the same folder again', async () => {
+		const id = await deletedNote(p, 'Obra/Velha.md');
+		await folderOps.delete(p);
+		const results = await inOrder<unknown, unknown>(
+			() => holdPerson(p),
+			() => ws.writeNote(site, `${p.seen}Obra/Nova.md`, 'x'),
+			() => restoreTeamTrash(p.personId, id)
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await liveNotes(p)).toEqual(['Obra/Nova.md', 'Obra/Velha.md']);
+		expect(await withoutFolder(p)).toEqual([]);
 	});
 });

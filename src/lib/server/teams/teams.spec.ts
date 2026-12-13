@@ -1204,6 +1204,13 @@ describe('renaming a team', () => {
 		expect((await teamFor(admin))?.mount).toBe(taken.toUpperCase());
 	});
 
+	it('ends when more renames run at once than the pool has connections', async () => {
+		const { admin, mount } = await teamWith(1);
+		const names = Array.from({ length: 12 }, (_, i) => `${mount.slice(1)} ${10 + i}`);
+		await Promise.all(names.map((name) => renameTeam(admin, name)));
+		expect(names).toContain((await teamFor(admin))!.mount);
+	});
+
 	it('is still possible once the trial has ended, and a team cannot be left without an admin', async () => {
 		const { admin, teamId } = await teamWith(1);
 		await db

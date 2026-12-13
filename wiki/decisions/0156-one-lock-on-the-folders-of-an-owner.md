@@ -53,7 +53,7 @@ The app can run as more than one process ([decision 0152](0152-the-app-runs-more
 - A note that arrives just before a folder delete goes to the recycle bin with the folder. When the delete is for an empty folder only (`delete_folder` without `recursive`), it is refused, because the folder is not empty. A note that arrives just after the delete makes the folder again, as a new one.
 - A new operation that calls `ensureFolders`, or that takes a folder row away, must run in `inOwnerFolders`.
 - The sharing form of a folder can now answer `busy`, with the text that the other folder forms have.
-- When a team admin makes an earlier version of a note current, the team row is locked before the note, and this lock is not taken. In another process, a change or a delete of the same note at the same moment can still end that restore in a deadlock, which PostgreSQL stops: one of the two fails and can be tried again.
+- The row of a team is locked with `FOR NO KEY UPDATE`, not `FOR UPDATE`. Two administration actions still wait for each other, and the audit row of a note change, which only refers to the team, does not wait. With `FOR UPDATE`, a restore by an admin held that row and waited for a note or a folder row, while the holder of that one waited to write its audit row: PostgreSQL stopped one of the two.
 - A change of a folder's marks (private, protected) does not take the lock. A new share and a change of its parent folder to private at the same moment can still both pass ([#59](https://github.com/Boathouse-Group/caderno/issues/59)).
 
 ## Alternatives considered

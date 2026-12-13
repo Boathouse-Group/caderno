@@ -195,6 +195,9 @@ interface Membership {
  * With `lock`, the team row is locked first (every administration action queues on it, so
  * locks are always taken in the same order) and the membership is read afterwards, with
  * its row locked too: a role changed while this call waited is the role it reads.
+ *
+ * The lock is NO KEY UPDATE. Two of them wait for each other, and the audit row of a note
+ * change, which only refers to the team, waits for none.
  */
 async function membershipOf(userId: string, q: Q = db, lock = false): Promise<Membership | null> {
 	if (lock) {
@@ -203,7 +206,7 @@ async function membershipOf(userId: string, q: Q = db, lock = false): Promise<Me
 			.from(teamMember)
 			.where(eq(teamMember.userId, userId));
 		if (!own) return null;
-		await q.select({ id: team.id }).from(team).where(eq(team.id, own.teamId)).for('update');
+		await q.select({ id: team.id }).from(team).where(eq(team.id, own.teamId)).for('no key update');
 	}
 	const query = q
 		.select({ t: team, role: teamMember.role, mountName: teamMember.mountName, path: folder.path })
@@ -211,7 +214,7 @@ async function membershipOf(userId: string, q: Q = db, lock = false): Promise<Me
 		.innerJoin(team, eq(team.id, teamMember.teamId))
 		.innerJoin(folder, eq(folder.id, team.folderId))
 		.where(eq(teamMember.userId, userId));
-	const [row] = lock ? await query.for('update', { of: [team, teamMember] }) : await query;
+	const [row] = lock ? await query.for('no key update', { of: [team, teamMember] }) : await query;
 	return row ? { t: row.t, role: row.role, mountName: row.mountName, folderPath: row.path } : null;
 }
 
@@ -671,7 +674,7 @@ export async function acceptInvitation(userId: string, invitationId: string): Pr
 	try {
 		await db.transaction(async (tx) => {
 			const inv = await invitationForUser(tx, userId, invitationId);
-			const [t] = await tx.select().from(team).where(eq(team.id, inv.teamId)).for('update');
+			const [t] = await tx.select().from(team).where(eq(team.id, inv.teamId)).for('no key update');
 			if (teamState(t) === 'ended') {
 				throw new TeamError('ended', 'The trial of this team has ended');
 			}
@@ -814,7 +817,7 @@ export async function renameTeam(adminId: string, rawName: string): Promise<void
 			.from(teamMember)
 			.where(eq(teamMember.teamId, m.t.id));
 		for (const { userId } of members) {
-			const mountName = await freeMountName(userId, name, name, m.t.id);
+			const mountName = await freeMountName(userId, name, name, m.t.id, undefined, tx);
 			await tx
 				.update(teamMember)
 				.set({ mountName })
@@ -1104,7 +1107,7 @@ export async function activatePaidTeam(
 	now = new Date()
 ): Promise<void> {
 	await db.transaction(async (tx) => {
-		const [t] = await tx.select().from(team).where(eq(team.id, input.teamId)).for('update');
+		const [t] = await tx.select().from(team).where(eq(team.id, input.teamId)).for('no key update');
 		if (!t) throw new TeamError('not_found', 'The team no longer exists');
 		// People may have joined or been invited while Checkout was open: the seats bought must
 		// still cover them, or the payment is refused and refunded.

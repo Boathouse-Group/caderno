@@ -21,6 +21,7 @@ import { inOwnerFolders } from './lock.ts';
 
 export type Share = typeof share.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
+type Q = Pick<typeof db, 'select'>;
 
 export class ShareError extends Error {
 	constructor(
@@ -99,17 +100,19 @@ export async function freeMountName(
 	/** A team whose own mount does not count as taken: it is the one being renamed. */
 	exceptTeamId?: string,
 	/** A share whose own mount does not count as taken: it is the one being renamed. */
-	exceptShareId?: string
+	exceptShareId?: string,
+	/** Inside a transaction, its own connection: one more could wait for the pool with rows locked. */
+	q: Q = db
 ): Promise<string> {
 	// Compared as mountKey: two names that differ only in case or Unicode form are the same mount.
 	const [shares, teams] = await Promise.all([
-		db
+		q
 			.select({ m: share.mountName })
 			.from(share)
 			.where(
 				and(eq(share.granteeId, granteeId), exceptShareId ? ne(share.id, exceptShareId) : undefined)
 			),
-		db
+		q
 			.select({ m: teamMember.mountName })
 			.from(teamMember)
 			.where(
