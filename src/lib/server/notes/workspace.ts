@@ -452,17 +452,22 @@ export async function listNotes(
 	return all.slice(0, Math.min(Math.max(filters.limit ?? 100, 1), 500));
 }
 
-/** The path of every note the person can see, own or shared, for the sidebar's tree: no cap. */
-export async function listNotePaths(scope: Scope): Promise<{ path: string }[]> {
+/**
+ * The path of every note the person can see, own or shared, for the sidebar's tree: no cap. With
+ * `updatedAt`, also when each last changed.
+ */
+export async function listNotePaths(
+	scope: Scope,
+	options: { updatedAt?: boolean } = {}
+): Promise<service.NotePath[]> {
 	const [own, shared] = await Promise.all([
-		service.listNotePaths(scope),
+		service.listNotePaths(scope, options),
 		mountsForScope(scope).then((mounts) =>
 			Promise.all(
 				mounts.map(async (mount) =>
-					(await actInMount(scope, mount, service.listNotePaths)).map((n) => ({
-						...n,
-						path: mountPath(mount, n.path)
-					}))
+					(await actInMount(scope, mount, (inside) => service.listNotePaths(inside, options))).map(
+						(n) => ({ ...n, path: mountPath(mount, n.path) })
+					)
 				)
 			)
 		)

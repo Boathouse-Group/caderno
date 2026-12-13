@@ -25,6 +25,7 @@ export const DELETED = {
 	sharesReceived: 'folder shares received or addressed to the email',
 	declines: 'declines remembered for the email',
 	favourites: 'favourites',
+	notebookPreference: 'notebook preferences (the order of the sidebar)',
 	connections: 'connections and API tokens',
 	usageDays: 'days of connection activity',
 	oauthClients: 'manual OAuth clients',
@@ -288,6 +289,7 @@ async function countsFor(
 				and (grantee_id = ${id} or lower(grantee_email) = ${em}))::int as "sharesReceived",
 			(select count(*) from share_decline where lower(grantee_email) = ${em})::int as "declines",
 			(select count(*) from favourite where user_id = ${id})::int as "favourites",
+			(select count(*) from notebook_preference where user_id = ${id})::int as "notebookPreference",
 			(select count(*) from connection where user_id = ${id})::int as "connections",
 			(select count(*) from connection_usage u join connection c on c.id = u.connection_id
 				where c.user_id = ${id})::int as "usageDays",

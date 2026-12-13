@@ -45,12 +45,14 @@
 	import { preloadRendererWhenIdle } from '#lib/markdown/browser/preload.ts';
 	import NoteTree from '#lib/components/notes/NoteTree.svelte';
 	import SidebarHandle from '#lib/components/notes/SidebarHandle.svelte';
+	import SortMenu from '#lib/components/notes/SortMenu.svelte';
 	import { rendersNote } from '#lib/notes/loading.ts';
 	import type { LayoutProps } from './$types';
 
 	let { data, children }: LayoutProps = $props();
 
-	const tree = $derived(buildTree(data.folders, data.notes, data.builtInSkills));
+	const tree = $derived(buildTree(data.folders, data.notes, data.builtInSkills, data.order));
+	let orderFailed = $state(false);
 	// The note on screen, the built-in skill on screen or the folder on screen: the tree opens
 	// its folders and marks it.
 	const note = $derived(
@@ -72,6 +74,7 @@
 
 	afterNavigate(() => {
 		listOpen = false;
+		orderFailed = false;
 	});
 
 	// On a phone the list closes when a note is the target, so the page is not left behind it.
@@ -239,7 +242,7 @@
 	// Home sits above the tree, and Shared with me and the recycle bin at its end, drawn like its
 	// folders: 44 px rows below 1024 px, where the list is for touch, 36 px in the sidebar.
 	const place =
-		'flex min-h-11 items-center gap-2 rounded-control py-1.5 pr-2 pl-2 font-semibold hover:bg-wash lg:min-h-9';
+		'flex min-h-11 items-center gap-2 rounded-control py-1.5 pl-2 font-semibold hover:bg-wash lg:min-h-9';
 	const inHome = $derived(page.route.id === '/(notebook)/notes');
 	const inShared = $derived(page.route.id === '/(notebook)/shared');
 	const inTrash = $derived(page.route.id === '/(notebook)/trash');
@@ -393,20 +396,27 @@
 					aria-label={m.notes_sidebar_label()}
 					class="flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1.5"
 				>
-					<ul class="flex flex-col gap-0.5" data-testid="notes-home-place">
-						<li>
-							<a
-								href={resolve('/(notebook)/notes')}
-								aria-current={inHome ? 'page' : undefined}
-								class={[place, inHome && 'bg-selection']}
-								data-testid="notes-home"
-							>
-								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
-								<House aria-hidden="true" class="size-4 shrink-0 text-navy" />
-								<span class="truncate">{m.notes_home()}</span>
-							</a>
-						</li>
-					</ul>
+					<!-- The order's button sits at the row's end, above the buttons of the folders. -->
+					<div class="relative">
+						<ul class="flex flex-col gap-0.5" data-testid="notes-home-place">
+							<li>
+								<a
+									href={resolve('/(notebook)/notes')}
+									aria-current={inHome ? 'page' : undefined}
+									class={[place, 'pr-12 lg:pr-10', inHome && 'bg-selection']}
+									data-testid="notes-home"
+								>
+									<span aria-hidden="true" class="size-3.5 shrink-0"></span>
+									<House aria-hidden="true" class="size-4 shrink-0 text-navy" />
+									<span class="truncate">{m.notes_home()}</span>
+								</a>
+							</li>
+						</ul>
+						<SortMenu order={data.order} bind:failed={orderFailed} class="absolute top-0 right-0" />
+					</div>
+					{#if orderFailed}
+						<p class="px-2 py-1.5 text-danger" role="alert">{m.notes_action_error()}</p>
+					{/if}
 					{#if data.notes.length === 0 && data.folders.length === 0}
 						<p class="px-2 py-1.5 text-ink-muted">{m.notes_sidebar_empty()}</p>
 					{/if}
@@ -418,7 +428,7 @@
 							<a
 								href={resolve('/(notebook)/shared')}
 								aria-current={inShared ? 'page' : undefined}
-								class={[place, inShared && 'bg-selection']}
+								class={[place, 'pr-2', inShared && 'bg-selection']}
 							>
 								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
 								<Users aria-hidden="true" class="size-4 shrink-0 text-navy" />
@@ -429,7 +439,7 @@
 							<a
 								href={resolve('/(notebook)/trash')}
 								aria-current={inTrash ? 'page' : undefined}
-								class={[place, inTrash && 'bg-selection']}
+								class={[place, 'pr-2', inTrash && 'bg-selection']}
 							>
 								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
 								<Trash2 aria-hidden="true" class="size-4 shrink-0 text-navy" />

@@ -75,6 +75,7 @@
 		{ name: 'Field', source: 'ui-sdk', use: m.design_part_field },
 		{ name: 'Input, Input Group, Textarea', source: 'ui-sdk', use: m.design_part_input },
 		{ name: 'Select', source: 'ui-sdk', use: m.design_part_select },
+		{ name: 'Menu', source: 'ui-sdk', use: m.notes_sort },
 		{ name: 'Checkbox, RadioCard', source: 'native', use: m.design_part_checkbox },
 		{ name: 'select, number, file', source: 'native', use: m.design_part_field_controls },
 		{ name: 'details, summary', source: 'native', use: m.design_part_details },

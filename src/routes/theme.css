@@ -585,7 +585,8 @@
 		}
 	}
 
-	[data-slot='select-content'] {
+	/* The lists that open from a button: the choices of a Select and of a Menu look the same. */
+	:is([data-slot='select-content'], [data-slot='menu-content']) {
 		box-sizing: border-box;
 		min-width: var(--anchor-width);
 		max-width: calc(100vw - 2rem);
@@ -610,7 +611,7 @@
 	}
 
 	/* 44 px rows on a phone; the keyboard's row gets the navy ring, since a tint alone is faint. */
-	[data-slot='select-item'] {
+	:is([data-slot='select-item'], [data-slot='menu-radio-item']) {
 		display: flex;
 		min-height: var(--button-min-size);
 		align-items: center;
@@ -625,7 +626,7 @@
 			background-color: var(--color-wash);
 		}
 
-		&[data-selected] {
+		&:is([data-selected], [data-checked]) {
 			background-color: var(--color-selection);
 			font-weight: 600;
 		}
@@ -639,18 +640,22 @@
 		}
 	}
 
-	[data-slot='select-content'][data-modality='keyboard']
-		[data-slot='select-item'][data-highlighted] {
+	/* A menu moves the focus to its items; a Select keeps it on the trigger and says which input is in use. */
+	:is(
+		[data-slot='select-content'][data-modality='keyboard']
+			[data-slot='select-item'][data-highlighted],
+		[data-slot='menu-radio-item']:focus-visible
+	) {
 		outline: var(--focus-ring);
 		outline-offset: calc(-1 * var(--focus-offset));
 	}
 
-	[data-slot='select-item-indicator'] {
+	:is([data-slot='select-item-indicator'], [data-slot='menu-item-indicator']) {
 		display: flex;
 		margin-inline-start: auto;
 		color: var(--color-navy);
 
-		&:not([data-selected]) {
+		&:not([data-selected], [data-checked]) {
 			visibility: hidden;
 		}
 

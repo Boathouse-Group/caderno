@@ -17,6 +17,7 @@ import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/h
 import { acceptShare, createShare, declineShare } from '#lib/server/sharing/sharing.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
+import { setNoteOrder } from './order';
 import { siteScope } from './scope';
 import * as service from './service';
 import { notebookStamp } from './stamp';
@@ -197,6 +198,17 @@ describe('the stamp of the start page’s onboarding', () => {
 		expect(await changes(me, () => markFirstAgentNote(me, 'Ideias.md'))).toBe(true);
 		expect(await changes(me, () => markActivatedIfAgentNote(me, 'Ideias.md'))).toBe(true);
 		expect(await changes(me, () => markTemplateUsed(me, 'personal'))).toBe(true);
+	});
+
+	it('changes when another device changes the order of the sidebar, and only then', async () => {
+		const me = await createUser('Ana');
+		const other = await createUser('Rui');
+		// By name is the order without a choice.
+		expect(await changes(me, () => setNoteOrder(me, 'name'))).toBe(false);
+		expect(await changes(me, () => setNoteOrder(me, 'changed'))).toBe(true);
+		expect(await changes(me, () => setNoteOrder(me, 'changed'))).toBe(false);
+		expect(await changes(me, () => setNoteOrder(other, 'changed'))).toBe(false);
+		expect(await changes(me, () => setNoteOrder(me, 'name'))).toBe(true);
 	});
 
 	it('does not change with milestones the start page does not show, nor with someone else’s', async () => {

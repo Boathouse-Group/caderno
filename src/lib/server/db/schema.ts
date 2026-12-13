@@ -382,6 +382,16 @@ export const userMilestone = pgTable('user_milestone', {
 	welcomeDueAt: timestamp('welcome_due_at', { withTimezone: true })
 });
 
+/** How a person sees their notebook on every device. No row: the defaults. */
+export const notebookPreference = pgTable('notebook_preference', {
+	userId: text('user_id')
+		.primaryKey()
+		.references(() => user.id, { onDelete: 'cascade' }),
+	/** The order of the sidebar's tree, one of `NOTE_ORDERS`; any other value reads as by name. */
+	noteOrder: text('note_order').notNull(),
+	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
+});
+
 /**
  * Email preferences: language, the separate marketing consent, the opt-in list of releases
  * and security notices, and the unsubscribe token.

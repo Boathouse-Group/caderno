@@ -22,6 +22,7 @@ import {
 	instance,
 	inviteRedemption,
 	note,
+	notebookPreference,
 	noteVersion,
 	oauthClient,
 	oauthConsent,
@@ -251,6 +252,7 @@ describe('deleting an account', () => {
 		await db.insert(emailLog).values({ userId: id, emailId: 'A1', key: 'A1' });
 		await db.insert(emailPreference).values({ userId: id, unsubscribeToken: randomUUID() });
 		await db.insert(userMilestone).values({ userId: id, firstSignInAt: new Date() });
+		await db.insert(notebookPreference).values({ userId: id, noteOrder: 'changed' });
 		await db.insert(userPlan).values({ userId: id, plan: 'personal' });
 		await db.insert(subscription).values({
 			userId: id,
@@ -327,6 +329,7 @@ describe('deleting an account', () => {
 			sharesReceived: 1,
 			declines: 1,
 			favourites: 1,
+			notebookPreference: 1,
 			connections: 1,
 			usageDays: 1,
 			oauthClients: 1,
@@ -386,6 +389,9 @@ describe('deleting an account', () => {
 			consents: 0,
 			users: 0
 		});
+		expect(
+			await db.select().from(notebookPreference).where(eq(notebookPreference.userId, id))
+		).toEqual([]);
 		expect(await db.select().from(share).where(eq(share.granteeEmail, email))).toEqual([]);
 		expect(
 			await db.select().from(shareDecline).where(eq(shareDecline.granteeEmail, email))

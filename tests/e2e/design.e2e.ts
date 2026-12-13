@@ -38,7 +38,7 @@ test('the design page lists every part with its source, and shows the toggles', 
 	await page.goto('/design', { waitUntil: 'networkidle' });
 	const rows = page.getByTestId('design-parts').getByRole('row');
 	// The header row and one row for each part.
-	await expect(rows).toHaveCount(17);
+	await expect(rows).toHaveCount(18);
 	for (const source of ['ui-sdk', 'native', 'ours']) {
 		expect(
 			await page.locator(`[data-testid="design-parts"] tr[data-source="${source}"]`).count()

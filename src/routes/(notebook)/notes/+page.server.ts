@@ -11,7 +11,8 @@ import { listFavourites, setFavourite } from '#lib/server/notes/favourites.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { absolute, childPath, invalidName, siteFailure } from '#lib/server/notes/site.ts';
 import { createFolder, listNotes, recentNotes, writeNote } from '#lib/server/notes/workspace.ts';
-import { createItemSchema, favouriteSchema } from '#lib/schemas/notes.ts';
+import { setNoteOrder } from '#lib/server/notes/order.ts';
+import { createItemSchema, favouriteSchema, noteOrderSchema } from '#lib/schemas/notes.ts';
 import { listPendingShares } from '#lib/server/sharing/sharing.ts';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
@@ -99,6 +100,15 @@ export const actions: Actions = {
 			throw err;
 		}
 		return { favourite: 'saved' as const };
+	},
+
+	/** The order of the sidebar's tree, from any page of the notebook view (`SortMenu.svelte`). */
+	order: async ({ request, locals }) => {
+		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(noteOrderSchema));
+		if (!form.valid || !form.data.order) return fail(400, { order: 'invalid' as const });
+		await setNoteOrder(locals.user.id, form.data.order);
+		return { order: 'saved' as const };
 	},
 
 	template: async ({ request, locals }) => {

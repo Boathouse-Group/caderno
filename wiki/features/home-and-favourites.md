@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-09
+updated: 2026-12-13
 ---
 
 # Home and favourites
@@ -27,7 +27,7 @@ Confirmed by the product owner (2026-11-27). Built 2026-11-27: the data model an
 - **Like the other actions.** A ui-sdk Tooltip with the same words as the name, on hover and keyboard focus, and on a long press on a touch screen without running it. 44 px targets on a phone: the eight actions of a note fit a 390 px screen in one row because the gap between them starts at 640 px.
 - **Without scripts.** Each star is a form post (`?/favourite` on the note page and on `/notes`, with `use:enhance` when scripts run), so it works before and without hydration.
 - **Per person.** Favourites belong to the person who marks them. In a shared folder or a team space, the owner, each recipient and each member have their own, and none sees the others'.
-- **Order.** By the note's name, then its path.
+- **Order.** By the note's name, then its path, whatever order the person chose for the sidebar's tree ([decision 0163](../decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md)).
 - **Access.** A person only ever sees, marks or unmarks favourites of notes they can read now: their own notes, and the notes of the shared folders they accepted and of their team space, without the owner's private sub-folders. A note they cannot read answers as if it did not exist, so no title leaks. A revoked or removed share, leaving the team or being removed from it also deletes their favourites in that folder, so sharing it again starts with none. A folder made private hides them until it is not private again.
 - **The note's life.** A favourite follows the note through renames and moves, of the note or of its folder. A note in the recycle bin leaves the favourites; restored, it comes back, also at `<name> (restored).md`. Deleted for good, its favourites go. A new note at the path of a deleted one is not a favourite. A note the owner moves out of a shared folder leaves the recipients' favourites, and comes back if it returns.
 - **Accounts.** Favourites are deleted with the person's account, and every person's favourites of a note go when its owner's account goes.

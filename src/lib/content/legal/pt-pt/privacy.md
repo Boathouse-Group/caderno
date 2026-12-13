@@ -10,7 +10,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), sociedade com sede em Portug
 
 - **Conta:** o teu email e, se o deres, o teu nome.
 - **Passkeys:** a chave pública de cada passkey que acrescentas e o nome que lhe dás. A chave privada fica no teu dispositivo.
-- **As tuas notas:** o texto das notas, as pastas, as versões, a reciclagem e as notas que marcas como favoritas.
+- **As tuas notas:** o texto das notas, as pastas, as versões, a reciclagem, as notas que marcas como favoritas e a ordem que escolhes para a lista de notas.
 - **Ligações:** os assistentes e tokens que ligaste, com o nome que lhes deste, o âmbito que escolheste e quando foram usados. Dos tokens guardamos só uma impressão digital, nunca o token.
 - **Convites:** o email das pessoas a quem partilhas uma pasta ou que convidas para uma equipa, para lhes enviarmos o convite.
 - **Atividade:** contagens diárias de leituras e escritas por ligação, as mudanças que fazes ao acesso de cada ligação e as pastas criadas, movidas, apagadas ou com novo nome no teu caderno, com quem o fez, durante 30 dias, para te mostrarmos o que cada assistente fez e o que mudou nas tuas pastas.

@@ -179,3 +179,53 @@ test('the arrow and the open state of a folder are the same at every level', asy
 		await page.screenshot({ path: test.info().outputPath('sidebar-1440.png') });
 	});
 });
+
+test('the order of the tree is the person’s, on every device', async ({
+	page,
+	browser,
+	baseURL
+}) => {
+	const email = `e2e-note-order-${Date.now()}@example.test`;
+	await signIn(page, email);
+	await deleteDemoFolder(page);
+	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'T'));
+	for (const path of ['Semana 10.md', 'Semana 2.md', 'Água.md', 'Zona/Fim.md', 'Arquivo/Nota.md']) {
+		await client.callTool({ name: 'write_note', arguments: { path, content: `# ${path}` } });
+	}
+	await client.callTool({
+		name: 'write_note',
+		arguments: { path: 'Semana 2.md', content: 'changed last' }
+	});
+	await client.close();
+
+	const order = (on: Page) =>
+		on
+			.getByRole('navigation', { name: 'Notes and folders' })
+			.locator('summary, a[data-testid="note-link"]:visible')
+			.allInnerTexts()
+			.then((names) => names.map((name) => name.trim()));
+	const byName = ['Arquivo', 'Skills', 'Zona', 'Água', 'Semana 2', 'Semana 10'];
+	const byChange = ['Arquivo', 'Zona', 'Skills', 'Semana 2', 'Água', 'Semana 10'];
+
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/notes', { waitUntil: 'networkidle' });
+	expect(await order(page)).toEqual(byName);
+
+	await page.getByRole('button', { name: 'Sort notes' }).click();
+	const changed = page.getByRole('menuitemradio', { name: 'By last change, newest first' });
+	await expect(changed).toBeVisible();
+	expect(describeFindings(await axeFindings(page, 'the sort menu open'))).toBe('');
+	await changed.click();
+	await expect.poll(() => order(page)).toEqual(byChange);
+
+	// Another device has it in its first HTML.
+	const other = await browser.newContext({ baseURL });
+	try {
+		const there = await other.newPage();
+		await signIn(there, email);
+		await there.goto('/notes', { waitUntil: 'networkidle' });
+		expect(await order(there)).toEqual(byChange);
+	} finally {
+		await other.close();
+	}
+});
