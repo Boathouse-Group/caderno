@@ -8,7 +8,6 @@
 	import { holdForTooltip } from '#lib/components/ui/hold-for-tooltip.ts';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
-	import FileText from '@lucide/svelte/icons/file-text';
 	import FilePlus from '@lucide/svelte/icons/file-plus';
 	import FolderClosed from '@lucide/svelte/icons/folder-closed';
 	import FolderInput from '@lucide/svelte/icons/folder-input';
@@ -42,6 +41,7 @@
 	import { formatDateTime } from '#lib/format.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
+	import NoteIcon from '#lib/components/notes/NoteIcon.svelte';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -69,8 +69,8 @@
 	import BookOpen from '@lucide/svelte/icons/book-open';
 	import PencilLine from '@lucide/svelte/icons/pencil-line';
 	import Share2 from '@lucide/svelte/icons/share-2';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
 	import NewSkillForm from '#lib/components/skills/NewSkillForm.svelte';
+	import SkillIcon from '#lib/components/skills/SkillIcon.svelte';
 	import { onMount, untrack } from 'svelte';
 	import { superForm } from 'sveltekit-superforms';
 	import { zod4Client } from 'sveltekit-superforms/adapters';
@@ -588,7 +588,7 @@
 						data-testid="note-link"
 					>
 						<span class="flex flex-wrap items-center gap-3 text-xl font-semibold">
-							<FileText aria-hidden="true" class="size-6 text-navy" />
+							<NoteIcon path={note.path} class="size-6 text-navy" />
 							{noteName(note.path)}
 							{#if data.skills?.copies[note.path]}
 								<Badge tone="navy">{m.skills_base_edited()}</Badge>
@@ -606,7 +606,7 @@
 						data-testid="built-in-skill-link"
 					>
 						<span class="flex flex-wrap items-center gap-3 text-xl font-semibold">
-							<Sparkles aria-hidden="true" class="size-6 text-navy" />
+							<SkillIcon class="size-6 text-navy" />
 							{skill.name}
 							<Badge tone="outline">{m.skills_built_in()}</Badge>
 						</span>

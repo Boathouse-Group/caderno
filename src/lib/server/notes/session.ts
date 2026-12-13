@@ -1,10 +1,10 @@
 import { noteNameFromPath } from '#lib/markdown/extract.ts';
+import { skillFolderOf } from '#lib/notes/skills.ts';
 import { fold, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import {
 	listSkills,
 	playbookAccepted,
 	sharedSkills,
-	skillFolderOf,
 	skillOrigin,
 	skillsForFolder,
 	SKILLS_FOLDER,

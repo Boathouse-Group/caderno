@@ -94,6 +94,8 @@ test('skills reach the assistant by tools, instructions and the skills extension
 		const contents = page.getByTestId('folder-contents');
 		await expect(contents.getByTestId('note-link')).toHaveText([/tom/]);
 		await expect(contents.getByTestId('built-in-skill-link')).toHaveCount(5);
+		// Each of them, built in or not, has the skill icon.
+		await expect(contents.getByRole('img', { name: 'Skill' })).toHaveCount(6);
 		// The tree shows them too, in the root Skills folder.
 		await expect(
 			page.getByTestId('notes-aside').getByTestId('built-in-skill-link').first()

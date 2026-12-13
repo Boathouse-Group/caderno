@@ -2,7 +2,6 @@
 	import { resolve } from '$app/paths';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import FileText from '@lucide/svelte/icons/file-text';
 	import { m } from '#lib/paraglide/messages.js';
 	import { formatDateTime, formatShortDateTime } from '#lib/format.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
@@ -15,6 +14,7 @@
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
 	import FavouriteStar from '#lib/components/notes/FavouriteStar.svelte';
+	import NoteIcon from '#lib/components/notes/NoteIcon.svelte';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
@@ -194,7 +194,7 @@
 			data-testid={testid}
 			class="group flex h-full items-start gap-3 rounded-[inherit] py-3 pr-14 pl-4 transition-colors hover:bg-wash sm:p-4 sm:pr-14"
 		>
-			<FileText aria-hidden="true" class="mt-0.5 hidden size-5 shrink-0 text-navy sm:block" />
+			<NoteIcon path={note.path} class="mt-0.5 hidden size-5 shrink-0 text-navy sm:block" />
 			<span class="flex min-w-0 flex-col gap-0.5">
 				<span
 					class="line-clamp-2 font-note-title text-base leading-snug font-semibold wrap-anywhere group-hover:underline sm:text-lg"

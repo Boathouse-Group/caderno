@@ -827,6 +827,7 @@
 	"notes_protect_hint": "Os assistentes podem ler esta nota, mas não a podem mudar.",
 	"notes_protected_by_folder": "Protegida pela pasta",
 	"skills_intro": "As skills são instruções para o teu assistente. São notas numa pasta chamada Skills: no topo valem para tudo, dentro de uma pasta de projeto são as regras dessa pasta. O teu assistente também as pode escrever quando lhe pedes para guardar uma regra.",
+	"skills_icon": "Skill",
 	"skills_built_in": "Incluída",
 	"skills_new_title": "Nova skill",
 	"skills_new_name": "Nome",

@@ -2776,3 +2776,9 @@ The patch release 1.8.2 holds the sentences of the privacy policy and of the acc
 It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.8.2` on this commit makes CI publish the image `1.8.2`. 1.8.1 runs on its schema ([rollback](operations/rollback.md)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-13] feature | Every skill has the puzzle-piece icon
+
+[#107](https://github.com/Boathouse-Group/caderno/issues/107). Every skill, built in or written by a person, has the puzzle piece of the skills folder's mark in place of the note icon, in the tree, on the folder page, on Home and in the settings' list of protected notes, with the size and colour of each list's note icon. Its name for screen readers is "Skill". The sparkle of the built-in skills is gone, so decision 0125 is partly superseded. `skillFolderOf` moved to `src/lib/notes/skills.ts`, one rule for the server and the browser. Covered by the stories of `NoteTree`, `NoteIcon` and `SkillIcon`, and by component tests of the folder page, of Home and of the settings' list.
+
+Pages: [decision 0160](decisions/0160-every-skill-has-the-puzzle-piece-icon.md), [decision 0125](decisions/0125-skills-as-a-folder-in-the-notes-tree.md), [skills](features/skills.md), [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md).

@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { expect, within } from 'storybook/test';
 	import preview from '#storybook/preview.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { buildTree, type TreeFolder } from '#lib/notes/tree.ts';
@@ -34,6 +35,25 @@
 	const LONG_NOTE = `${LONG_FOLDER}/Notas de uma reunião muito longa sobre o orçamento do próximo ano.md`;
 	const long = buildTree([{ path: LONG_FOLDER, isPrivate: true }], [{ path: LONG_NOTE }]);
 
+	const skills = buildTree(
+		[],
+		[
+			{ path: 'Projetos/Ideias.md' },
+			{ path: 'Projetos/Skills/Orçamentos.md' },
+			{ path: 'Skills/Antigas/Cartas.md' },
+			{ path: 'Skills/tom.md' }
+		],
+		['note-conventions']
+	);
+
+	/** The icon of a row, and what a screen reader hears of it. */
+	async function expectIcon(link: HTMLElement, skill: boolean) {
+		const icon = link.querySelector('svg');
+		await expect(icon).toHaveClass('size-4', 'text-ink-muted');
+		await expect(within(link).queryAllByRole('img', { name: 'Skill' })).toHaveLength(skill ? 1 : 0);
+		if (!skill) await expect(icon).toHaveAttribute('aria-hidden', 'true');
+	}
+
 	const { Story } = preview.meta({ component: NoteTree, args: { root: notebook } });
 </script>
 
@@ -56,6 +76,29 @@
 	name="Skills folders"
 	args={{ current: 'Projetos/Restaurante/Skills/Orçamentos.md', folder: '@Equipa/Skills' }}
 	template={sidebar}
+	play={async ({ canvas }) => {
+		await expectIcon(canvas.getByRole('link', { name: 'Skill Orçamentos' }), true);
+		await expectIcon(canvas.getByRole('link', { name: 'Skill Revisão' }), true);
+	}}
+/>
+<!-- Every skill has the puzzle piece, built in or not. A note deeper in a Skills folder is no skill. -->
+<Story
+	name="Skills"
+	args={{
+		root: skills,
+		current: 'Projetos/Skills/Orçamentos.md',
+		folder: 'Skills/Antigas'
+	}}
+	template={sidebar}
+	play={async ({ canvas }) => {
+		await expectIcon(canvas.getByRole('link', { name: 'Skill tom' }), true);
+		await expectIcon(canvas.getByRole('link', { name: 'Skill Orçamentos' }), true);
+		const builtIn = canvas.getByRole('link', { name: /^Skill note-conventions/ });
+		await expectIcon(builtIn, true);
+		await expect(builtIn).toHaveTextContent(`note-conventions, ${m.skills_built_in()}`);
+		await expectIcon(canvas.getByRole('link', { name: 'Ideias' }), false);
+		await expectIcon(canvas.getByRole('link', { name: 'Cartas' }), false);
+	}}
 />
 <!-- A built-in skill is not a note: it opens its own page, and the tree marks it as built in. -->
 <Story name="Current built-in skill" args={{ skill: 'note-conventions' }} template={sidebar} />

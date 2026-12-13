@@ -2,22 +2,14 @@
 	import { resolve } from '$app/paths';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
-	import FileText from '@lucide/svelte/icons/file-text';
 	import Folder from '@lucide/svelte/icons/folder';
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import Lock from '@lucide/svelte/icons/lock';
-	import Sparkles from '@lucide/svelte/icons/sparkles';
+	import { PUZZLE } from '#lib/components/skills/SkillIcon.svelte';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isSkillsFolder, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 	import type { TreeFolder, TreeNote } from '#lib/notes/tree.ts';
-
-	/**
-	 * An upright puzzle piece: a 14-unit square (3 to 17 by 7 to 21) with corners of 1.5, a round
-	 * knob out of its top and right sides and a round socket into its bottom and left sides. Each
-	 * knob and socket is a circle of radius √5 whose 2-unit neck sits on the side's middle.
-	 */
-	const PUZZLE =
-		'M4.5 7H9A2.236 2.236 0 1 1 11 7H15.5A1.5 1.5 0 0 1 17 8.5V13A2.236 2.236 0 1 1 17 15V19.5A1.5 1.5 0 0 1 15.5 21H11A2.236 2.236 0 1 0 9 21H4.5A1.5 1.5 0 0 1 3 19.5V15A2.236 2.236 0 1 0 3 13V8.5A1.5 1.5 0 0 1 4.5 7Z';
+	import NoteIcon from './NoteIcon.svelte';
 
 	interface Props {
 		root: TreeFolder;
@@ -106,13 +98,12 @@
 						isCurrent(note) ? 'bg-selection font-semibold' : 'hover:bg-wash'
 					]}
 				>
+					<NoteIcon path={note.path} class="size-4 shrink-0 text-ink-muted" />
 					{#if note.builtIn}
-						<Sparkles aria-hidden="true" class="size-4 shrink-0 text-ink-muted" />
 						<span class="truncate">
 							{note.name}<span class="sr-only">, {m.skills_built_in()}</span>
 						</span>
 					{:else}
-						<FileText aria-hidden="true" class="size-4 shrink-0 text-ink-muted" />
 						<span class="truncate">{note.name}</span>
 					{/if}
 				</a>

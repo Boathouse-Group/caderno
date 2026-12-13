@@ -6,6 +6,8 @@ status: accepted
 
 # 0125 Skills are a folder in the notes tree, with the built-in skills
 
+Partly superseded on 2026-12-13 by [decision 0160](0160-every-skill-has-the-puzzle-piece-icon.md): a built-in skill no longer has a sparkle icon, every skill has the puzzle piece. Everything else stands.
+
 ## Context
 
 Skills lived in a settings tab, `/settings/skills`: the person's skills, a form for a new one and the built-in skills with "Edit" and "Back to the default" ([decision 0124](0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md)). The person's own skills are notes in `Skills/` ([decision 0009](0009-skills-as-notes-three-layers.md)), so they also showed in the notes tree, but the built-in skills did not, and a new account had no Skills folder at all. The owner asked for skills to live where the person already works with notes, with no skills section in the settings ([#57](https://github.com/Boathouse-Group/caderno/issues/57)), and answered the issue's open questions.

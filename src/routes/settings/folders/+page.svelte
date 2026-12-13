@@ -2,12 +2,12 @@
 	import { resolve } from '$app/paths';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import EyeOff from '@lucide/svelte/icons/eye-off';
-	import FileText from '@lucide/svelte/icons/file-text';
 	import FolderClosed from '@lucide/svelte/icons/folder-closed';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteName } from '#lib/notes/tree.ts';
+	import NoteIcon from '#lib/components/notes/NoteIcon.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
@@ -91,7 +91,7 @@
 							>
 								<span class="flex min-w-0 flex-col">
 									<span class="flex items-center gap-2 text-lg font-semibold">
-										<FileText aria-hidden="true" class="size-5 shrink-0 text-navy" />
+										<NoteIcon {path} class="size-5 shrink-0 text-navy" />
 										<span class="min-w-0 wrap-anywhere">{noteName(path)}</span>
 									</span>
 									{#if path.includes('/')}

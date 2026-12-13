@@ -8,3 +8,13 @@ export const NEW_SKILL_FORM = 'new-skill';
 export function isSkillsFolder(path: string): boolean {
 	return path.split('/').at(-1) === SKILLS_FOLDER;
 }
+
+/**
+ * The folder a skill note applies to: '' for `Skills/x.md`, 'Work' for `Work/Skills/x.md`. Null
+ * for a note that is not a skill.
+ */
+export function skillFolderOf(path: string): string | null {
+	const parts = path.split('/');
+	if (parts.length < 2 || parts[parts.length - 2] !== SKILLS_FOLDER) return null;
+	return parts.slice(0, -2).join('/');
+}

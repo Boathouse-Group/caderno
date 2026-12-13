@@ -5,6 +5,7 @@ import {
 	splitFrontmatterBlock,
 	trimNewlinesEnd
 } from '#lib/markdown/extract.ts';
+import { skillFolderOf } from '#lib/notes/skills.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
 import {
@@ -236,13 +237,6 @@ export function sameAsDefault(name: string, content: string): boolean {
 	if (!Object.values(versions).includes(hash)) return false;
 	const version = fromContent(content, name, splitFrontmatter(content).frontmatter).defaultVersion;
 	return version !== null && earlierDefaultHash(name, version) === hash;
-}
-
-/** The folder a skill note applies to: '' for `Skills/x.md`, 'Work' for `Work/Skills/x.md`. */
-export function skillFolderOf(path: string): string | null {
-	const parts = path.split('/');
-	if (parts.length < 2 || parts[parts.length - 2] !== SKILLS_FOLDER) return null;
-	return parts.slice(0, -2).join('/');
 }
 
 /** Every skill the scope can see: base skills, then the person's, then per-folder ones. */

@@ -827,6 +827,7 @@
 	"notes_protect_hint": "Assistants can read this note but not change it.",
 	"notes_protected_by_folder": "Protected by its folder",
 	"skills_intro": "Skills are instructions for your assistant. They are notes in a folder called Skills: at the top they apply everywhere, inside a project folder they are that folder's rules. Your assistant can also write them when you ask it to remember a rule.",
+	"skills_icon": "Skill",
 	"skills_built_in": "Built in",
 	"skills_new_title": "New skill",
 	"skills_new_name": "Name",
