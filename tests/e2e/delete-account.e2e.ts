@@ -77,7 +77,7 @@ test('a person deletes their account: sign in again, type the email, confirm, si
 		// The assistant's note and its folder, and the Demo folder's seven notes and two folders.
 		await expect(page.getByTestId('delete-counts')).toContainText(/Notes\s*8\s*Folders\s*3/);
 		await expect(page.getByTestId('delete-stays')).toContainText(
-			"The changes you made to other people's notes, without your name."
+			"The changes you made to other people's notes, without your name. The record of your changes to their folders stays for up to 30 days, also without your name."
 		);
 	});
 

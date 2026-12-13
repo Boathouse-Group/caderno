@@ -2689,3 +2689,13 @@ Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [
 Only a test changes, and the app is the same. The test of the emails at each note threshold compared their order, but read them from the database without an order. One run of the full suite got the right three emails with the last one first. The test now reads them by the time they were sent.
 
 Pages: none.
+
+## [2026-12-13] feature | The texts of the folder changes, approved by the owner
+
+The owner approved the texts for [#144](https://github.com/Boathouse-Group/caderno/issues/144) on 2026-12-13, in both languages.
+
+- The introduction of the activity page names the other changes to the person's folders.
+- The account deletion page and the privacy policy say that the record of the changes a person made in other people's folders stays for up to 30 days, without their name.
+- The privacy policy names the record of folder changes and its 30 days. Its date is 13 December 2026.
+
+Pages: [decision 0157](decisions/0157-folder-changes-are-recorded.md), [export and import](features/export-import.md), [hosted service](operations/hosted-service.md).

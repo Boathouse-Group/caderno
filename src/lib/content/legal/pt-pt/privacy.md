@@ -13,7 +13,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), sociedade com sede em Portug
 - **As tuas notas:** o texto das notas, as pastas, as versões, a reciclagem e as notas que marcas como favoritas.
 - **Ligações:** os assistentes e tokens que ligaste, com o nome que lhes deste, o âmbito que escolheste e quando foram usados. Dos tokens guardamos só uma impressão digital, nunca o token.
 - **Convites:** o email das pessoas a quem partilhas uma pasta ou que convidas para uma equipa, para lhes enviarmos o convite.
-- **Atividade:** contagens diárias de leituras e escritas por ligação e as mudanças que fazes ao acesso de cada ligação, durante 30 dias, para te mostrarmos o que cada assistente fez.
+- **Atividade:** contagens diárias de leituras e escritas por ligação, as mudanças que fazes ao acesso de cada ligação e as pastas criadas, movidas, apagadas ou com novo nome no teu caderno, com quem o fez, durante 30 dias, para te mostrarmos o que cada assistente fez e o que mudou nas tuas pastas.
 - **Emails:** que emails te enviámos e quando, e a tua escolha sobre dicas e novidades.
 - **Contactos de empresas:** o nome, o email, a empresa e a mensagem que envias pelo formulário da página para empresas, que nos chegam por email.
 - **Registos técnicos:** o endereço IP e o browser de cada sessão iniciada, e contagens de pedidos por endereço IP para travar abusos. Os registos de erros do servidor não guardam o teu endereço IP.
@@ -57,9 +57,9 @@ As ligações são cifradas (TLS) entre ti e a Cloudflare e entre a Cloudflare e
 - Guardamos as versões de cada nota enquanto a nota existir. O teu plano define até onde consegues ver e restaurar o histórico.
 - Nunca apagamos notas por falta de pagamento ou por inatividade.
 - O endereço IP e o browser de uma sessão ficam guardados enquanto a sessão estiver aberta, e são apagados até 7 dias depois de ela terminar. As contagens de pedidos por endereço IP são apagadas ao fim de uma hora.
-- A atividade das ligações (as contagens diárias e as mudanças ao acesso) é apagada ao fim de 30 dias.
+- A atividade das ligações (as contagens diárias e as mudanças ao acesso) e o registo das mudanças nas pastas são apagados ao fim de 30 dias.
 - Os dados na PostHog: os eventos durante 1 ano e as gravações das sessões durante 30 dias. Se apagares a conta, estes dados ficam na PostHog sob o identificador pseudónimo até esse prazo acabar.
-- Para apagar a conta, usa "Apagar a minha conta" nas Definições, em "Os teus dados": a conta e tudo o que ela contém são apagados de imediato. Também podes escrever para privacy@caderno.io a partir do email da conta, e apagamo-los até 30 dias depois do pedido. As pastas que partilhas desaparecem também para quem as aceitou. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome; o registo de atividade da equipa, que guarda o teu nome e email, e que saíste, para os administradores; e os dados na PostHog, até ao fim dos prazos acima. A Brevo guarda só os registos de envio dos emails que te enviámos, durante 1 mês. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois. Durante 30 dias guardamos um identificador irreversível da conta apagada, só para a voltar a apagar se tivermos de repor uma cópia de segurança.
+- Para apagar a conta, usa "Apagar a minha conta" nas Definições, em "Os teus dados": a conta e tudo o que ela contém são apagados de imediato. Também podes escrever para privacy@caderno.io a partir do email da conta, e apagamo-los até 30 dias depois do pedido. As pastas que partilhas desaparecem também para quem as aceitou. Ficam as alterações que fizeste em notas de outras pessoas, sem o teu nome; o registo das tuas mudanças nas pastas delas, também sem o teu nome, até 30 dias; o registo de atividade da equipa, que guarda o teu nome e email, e que saíste, para os administradores; e os dados na PostHog, até ao fim dos prazos acima. A Brevo guarda só os registos de envio dos emails que te enviámos, durante 1 mês. As cópias de segurança são substituídas por outras mais recentes, e o que apagaste desaparece delas até 30 dias depois. Durante 30 dias guardamos um identificador irreversível da conta apagada, só para a voltar a apagar se tivermos de repor uma cópia de segurança.
 
 ## Os teus direitos
 
@@ -69,4 +69,4 @@ Podes pedir acesso, retificação, apagamento, portabilidade e limitação do tr
 
 Se mudarmos esta política de forma importante, avisamos por email antes de a mudança valer.
 
-Última atualização: 2 de dezembro de 2026.
+Última atualização: 13 de dezembro de 2026.

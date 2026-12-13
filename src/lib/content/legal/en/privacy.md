@@ -13,7 +13,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), a company with its registere
 - **Your notes:** the text of your notes, folders, versions, the recycle bin and the notes you mark as favourites.
 - **Connections:** the assistants and tokens you connected, with the name you gave them, the scope you chose and when they were used. For tokens we keep only a fingerprint, never the token.
 - **Invitations:** the email of the people you share a folder with or invite to a team, so we can send them the invitation.
-- **Activity:** daily counts of reads and writes per connection and the changes you make to each connection's access, for 30 days, to show you what each assistant did.
+- **Activity:** daily counts of reads and writes per connection, the changes you make to each connection's access, and the folders created, renamed, moved or deleted in your notebook, with who did it, for 30 days, to show you what each assistant did and what changed in your folders.
 - **Emails:** which emails we sent you and when, and your choice about tips and news.
 - **Business enquiries:** the name, email, company and message you send through the form on the business page, which reach us by email.
 - **Technical logs:** the IP address and browser of each signed-in session, and counts of requests per IP address to stop abuse. The server's error logs do not keep your IP address.
@@ -57,9 +57,9 @@ Connections are encrypted (TLS) between you and Cloudflare and between Cloudflar
 - We keep the versions of each note for as long as the note exists. Your plan sets how far back you can see and restore its history.
 - We never delete notes for lack of payment or for inactivity.
 - The IP address and browser of a session are kept while the session is open, and deleted within 7 days after it ends. Request counts per IP address are deleted after one hour.
-- The activity of connections (the daily counts and the changes to access) is deleted after 30 days.
+- The activity of connections (the daily counts and the changes to access) and the record of changes to folders are deleted after 30 days.
 - The data at PostHog: events for 1 year and session recordings for 30 days. If you delete your account, this data stays at PostHog under the pseudonymous identifier until that period ends.
-- To delete your account, use "Delete my account" in Settings, under "Your data": the account and everything in it are deleted at once. You can also write to privacy@caderno.io from the account's email address, and we delete them within 30 days of the request. Folders you share go for the people who accepted them too. What stays are the changes you made to other people's notes, without your name; the team's activity log, which keeps your name and email, and that you left, for its admins; and the data at PostHog, until the periods above end. Brevo keeps only the sending logs of the emails we sent you, for 1 month. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that. For 30 days we keep a one-way identifier of the deleted account, only to delete it again if we restore a backup.
+- To delete your account, use "Delete my account" in Settings, under "Your data": the account and everything in it are deleted at once. You can also write to privacy@caderno.io from the account's email address, and we delete them within 30 days of the request. Folders you share go for the people who accepted them too. What stays are the changes you made to other people's notes, without your name; the record of your changes to their folders, also without your name, for up to 30 days; the team's activity log, which keeps your name and email, and that you left, for its admins; and the data at PostHog, until the periods above end. Brevo keeps only the sending logs of the emails we sent you, for 1 month. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that. For 30 days we keep a one-way identifier of the deleted account, only to delete it again if we restore a backup.
 
 ## Your rights
 
@@ -69,4 +69,4 @@ You can ask for access, rectification, erasure, portability and restriction of p
 
 If we change this policy in an important way, we tell you by email before the change applies.
 
-Last updated: 2 December 2026.
+Last updated: 13 December 2026.

@@ -37,7 +37,7 @@ Each change to a note has a version, with who made it. A change to a folder had 
 - Changes made before this release have no record.
 - The migration adds one table and one type. The previous release does not read them, so it can run beside this one and after a rollback; folder changes made by it have no record in `folder_change` or in the audit log.
 - The private and protected marks of a folder, and its shares, are not folder changes here and have no record. A folder of a team space can have neither mark, and nobody can share it.
-- The privacy page names the daily counts and the access changes of a connection as the activity that is kept for 30 days. It does not name folder changes yet. A change of that text is for the owner.
+- The privacy policy names the record of folder changes: what it holds, its 30 days, and that the changes a person made in other people's folders stay for that time without their name after their account is deleted. The account deletion page says the last point too.
 
 ## Alternatives considered
 
