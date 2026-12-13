@@ -40,8 +40,8 @@ The hosted service is to run two app replicas behind one Service, so that a rest
 - A restored database whose settings file is lost still starts with a new secret once the old process's row is 60 s old, with the consequences in [self-hosting](../features/self-hosting.md).
 - The background pass runs in one process at a time, so its turns between owners rotate per process, and two processes may each start from their own place ([decision 0142](0142-turns-between-people-and-bounded-parse-work.md)).
 - No request reads the email language. A language chosen while signed out reaches the emails at the next sign-in on that browser.
-- Planned: the hosted service will run two replicas once this release is deployed, with anti-affinity, so they sit on two nodes, a PodDisruptionBudget and a rolling update. Its manifests live outside this repository and are prepared, not applied yet ([hosted service](../operations/hosted-service.md)).
-- **The limit of two replicas there.** Two replicas will give deploys without downtime and survive the loss or drain of one node. They will not protect against a failure of the site or of the hardware both nodes depend on, which the encrypted off-site backup copy covers.
+- The hosted service runs two replicas on two nodes (a topology spread constraint), with a PodDisruptionBudget and a rolling update. Its manifests live outside this repository ([hosted service](../operations/hosted-service.md)).
+- **The limit of two replicas there.** Two replicas give deploys without downtime and survive the loss or drain of one node, unless the database runs on it. They do not protect against a failure of the site or of the hardware both nodes depend on, which the encrypted off-site backup copy covers.
 
 ## Alternatives considered
 

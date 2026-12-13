@@ -2851,3 +2851,9 @@ Migration `0032` adds the table `notebook_preference`. It reads and rewrites no 
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.9.0` on this commit makes CI publish the image `1.9.0`. 1.8.2 runs on its schema ([rollback](operations/rollback.md)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-14] fix | The hosted service page says what runs today
+
+The copy of the logs has run since release 1.8.2 ([decision 0159](decisions/0159-the-hosted-service-keeps-a-copy-of-its-logs.md)), and the two app replicas were in place before it ([#101](https://github.com/Boathouse-Group/caderno/issues/101)). The page and decision 0152 still called them planned. Both also say now that the two replicas do not cover the loss of the node that runs the database. The nodes load `dm_crypt` at boot. No decision changes.
+
+Pages: [hosted service](operations/hosted-service.md), [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md).
