@@ -2683,3 +2683,9 @@ Corrections from the last review of [#145](https://github.com/Boathouse-Group/ca
 - The event "left" of a deleted account had the time when the deletion started, so the audit log could show it before the changes the deletion waited for. It now has the time of the clock, as every other event.
 
 Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [decision 0157](decisions/0157-folder-changes-are-recorded.md).
+
+## [2026-12-13] fix | A test of the plan emails reads them in the order they were sent
+
+Only a test changes, and the app is the same. The test of the emails at each note threshold compared their order, but read them from the database without an order. One run of the full suite got the right three emails with the last one first. The test now reads them by the time they were sent.
+
+Pages: none.

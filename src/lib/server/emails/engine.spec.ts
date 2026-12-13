@@ -85,10 +85,14 @@ afterEach(async () => {
 	await db.delete(emailIssue);
 });
 
+/** The keys of the emails a person got, in the order they were sent. */
 async function keysOf(id: string): Promise<string[]> {
-	return (await db.select({ k: emailLog.key }).from(emailLog).where(eq(emailLog.userId, id))).map(
-		(r) => r.k
-	);
+	const rows = await db
+		.select({ k: emailLog.key })
+		.from(emailLog)
+		.where(eq(emailLog.userId, id))
+		.orderBy(emailLog.sentAt);
+	return rows.map((r) => r.k);
 }
 const keys = () => keysOf(userId);
 
