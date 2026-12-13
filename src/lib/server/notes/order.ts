@@ -1,8 +1,16 @@
 /** The order of a person's sidebar, saved on their account, so it is the same on every device. */
 import { eq } from 'drizzle-orm';
-import { FOLDER_POSITIONS, NOTE_ORDERS, type TreeOrder } from '#lib/notes/order.ts';
+import { FOLDER_POSITIONS, NOTE_ORDERS, type NoteOrder, type TreeOrder } from '#lib/notes/order.ts';
 import { db } from '#lib/server/db/index.ts';
 import { notebookPreference } from '#lib/server/db/schema.ts';
+import type { NoteTime } from './service';
+
+/** The time of a note each order uses; by name uses none. */
+export const ORDER_TIME: Record<NoteOrder, NoteTime | undefined> = {
+	name: undefined,
+	changed: 'updatedAt',
+	created: 'createdAt'
+};
 
 /** The saved choices; the default for one that is not there or that this release does not know. */
 export async function treeOrder(userId: string): Promise<TreeOrder> {

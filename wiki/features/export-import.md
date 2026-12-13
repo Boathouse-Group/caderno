@@ -26,6 +26,7 @@ Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export
 
 - A zip of markdown files, in their folder structure, becomes notes and folders. One folder wrapping everything (as exports and most zip tools make) is dropped.
 - Existing notes are kept by default; with "Replace notes that already exist" they get the imported text as a new version.
+- An imported note has the date of the import as its creation date and its last change; a note that is replaced keeps its creation date ([decision 0163](../decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md)).
 - Other files (images, `.obsidian/`, names a note cannot have) are left out and listed after the import. A markdown file whose name or folder starts with a dot is listed too; `__MACOSX/` and macOS `._` files are left out without a word. File names follow the rules of note names: NFC, `.md` in lower case ([decision 0137](../decisions/0137-note-names-and-the-addresses-that-reach-them.md)).
 - Limits against zip bombs: 50 MB unpacked in total and 5000 files; above them the import stops before writing anything. The page states the smaller of 50 MB and the server's request limit (`BODY_SIZE_LIMIT`, `52M` in every deployment, [decision 0048](../decisions/0048-self-hosted-port-and-body-size.md)).
 - A note above the note cap (256 KB, [decision 0042](../decisions/0042-a-byte-cap-per-note.md)) is left out and named after the import; the rest is imported.

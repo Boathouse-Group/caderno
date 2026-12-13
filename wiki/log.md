@@ -2824,3 +2824,13 @@ Decisions 0162 and 0163 are not released yet, so both were edited. The new strin
 Covered by `tree.spec.ts`, `stamp.spec.ts`, `notebook-order.spec.ts`, `notebook-order.svelte.spec.ts`, `notebook-focus.svelte.spec.ts`, `notebook-sidebar.svelte.spec.ts`, the stories of `SortMenu` and `NoteTree`, `note-tree.e2e.ts` and `notebook-view.e2e.ts`.
 
 Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [rollback](operations/rollback.md).
+
+## [2026-12-13] feature | The sidebar sorts by creation date too
+
+Two requests of the owner for [#100](https://github.com/Boathouse-Group/caderno/issues/100). The sort menu has a third order, by creation date, the newest first, with every position of the folders. It needs no migration. It follows the rule of the order by last change: one comparison by time, and one field, `time`, in the tree and in the layout's data, which holds the time the order uses. The orders have shorter names without the direction, so the menu is narrower, opens aligned to the end of its button at every width and has no label of two lines.
+
+The owner approved the texts on 2026-12-13, in both languages: the three orders, "Name", "Last change" and "Creation date" ("Nome", "Última alteração", "Data de criação"), and the four of the position of the folders, "Folder position", "Folders first", "Folders last" and "Folders mixed with notes" ("Posição das pastas", "Pastas primeiro", "Pastas no fim", "Pastas entre as notas").
+
+Covered by `tree.spec.ts`, `stamp.spec.ts`, `notebook-order.spec.ts`, `notebook-order.svelte.spec.ts`, the stories of `SortMenu` and `note-tree.e2e.ts`.
+
+Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [export and import](features/export-import.md), [index](index.md).

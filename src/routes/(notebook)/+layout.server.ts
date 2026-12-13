@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { treeOrder } from '#lib/server/notes/order.ts';
+import { ORDER_TIME, treeOrder } from '#lib/server/notes/order.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { creatableFolders } from '#lib/server/notes/site.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
@@ -26,7 +26,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 		listFolders(scope),
 		treeOrder(locals.user.id).then(async (saved) => ({
 			...saved,
-			notes: await listNotePaths(scope, { updatedAt: saved.order === 'changed' })
+			notes: await listNotePaths(scope, { time: ORDER_TIME[saved.order] })
 		})),
 		skillsFolder(scope)
 	]);
@@ -40,10 +40,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 		/** The order of the tree and where its folders go, saved on the account. */
 		order,
 		folderPosition,
-		/** Every note, with what the tree uses: its path and, only in the order by last change, its time. */
-		notes: notes.map(({ path, updatedAt }) =>
-			updatedAt ? { path, changed: updatedAt.getTime() } : { path }
-		),
+		/** Every note, with what the tree uses: its path and, only in an order by time, that time. */
+		notes: notes.map(({ path, time }) => (time ? { path, time: time.getTime() } : { path })),
 		/** The built-in skills the tree shows in the root Skills folder: those without a copy. */
 		builtInSkills: skills.builtIn.map((s) => s.name),
 		/** Folders where new notes and folders can go, besides the top of the notebook. */

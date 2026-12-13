@@ -206,22 +206,30 @@ test('the order of the tree is the person’s, on every device', async ({
 			.then((names) => names.map((name) => name.trim()));
 	const byName = ['Arquivo', 'Skills', 'Zona', 'Água', 'Semana 2', 'Semana 10'];
 	const byChange = ['Arquivo', 'Zona', 'Skills', 'Semana 2', 'Água', 'Semana 10'];
-	const mixed = ['Semana 2', 'Arquivo', 'Zona', 'Água', 'Semana 10', 'Skills'];
+	// The second write of "Semana 2" does not move it.
+	const byCreation = ['Arquivo', 'Zona', 'Skills', 'Água', 'Semana 2', 'Semana 10'];
+	const mixed = ['Arquivo', 'Zona', 'Água', 'Semana 2', 'Semana 10', 'Skills'];
 
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/notes', { waitUntil: 'networkidle' });
 	expect(await order(page)).toEqual(byName);
 
 	await page.getByRole('button', { name: 'Sort notes' }).click();
-	const changed = page.getByRole('menuitemradio', { name: 'By last change, newest first' });
+	const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
+	const changed = choice('Last change');
 	await expect(changed).toBeVisible();
 	expect(describeFindings(await axeFindings(page, 'the sort menu open'))).toBe('');
 	await changed.click();
 	await expect.poll(() => order(page)).toEqual(byChange);
 
+	await page.getByRole('button', { name: 'Sort notes' }).click();
+	await expect(choice('Name')).toBeVisible();
+	await choice('Creation date').click();
+	await expect.poll(() => order(page)).toEqual(byCreation);
+
 	// Where the folders go is a choice of its own, and both stay after a reload.
 	await page.getByRole('button', { name: 'Sort notes' }).click();
-	await page.getByRole('menuitemradio', { name: 'Folders mixed with notes' }).click();
+	await choice('Folders mixed with notes').click();
 	await expect.poll(() => order(page)).toEqual(mixed);
 	await page.reload({ waitUntil: 'networkidle' });
 	expect(await order(page)).toEqual(mixed);

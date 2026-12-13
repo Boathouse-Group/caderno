@@ -1,9 +1,9 @@
 /**
- * How the sidebar's tree orders folders and notes: by name or by last change, and where the
- * folders go. The person's choices are on their account (`src/lib/server/notes/order.ts`). The
- * first value of each list is the one without a choice.
+ * How the sidebar's tree orders folders and notes: by name, by last change or by creation date,
+ * and where the folders go. The person's choices are on their account
+ * (`src/lib/server/notes/order.ts`). The first value of each list is the one without a choice.
  */
-export const NOTE_ORDERS = ['name', 'changed'] as const;
+export const NOTE_ORDERS = ['name', 'changed', 'created'] as const;
 export type NoteOrder = (typeof NOTE_ORDERS)[number];
 
 /** The folders of a level before its notes, after them, or in one list with them. */
@@ -24,8 +24,8 @@ const names = new Intl.Collator('en', { numeric: true });
 interface Ordered {
 	path: string;
 	name: string;
-	/** When it last changed, in milliseconds. A folder without notes and a built-in skill have none. */
-	changed?: number;
+	/** The time the order uses, in milliseconds. A folder without notes and a built-in skill have none. */
+	time?: number;
 	/** What is inside a folder; a note has none. */
 	items?: unknown[];
 }
@@ -45,16 +45,16 @@ function byName(a: Ordered, b: Ordered): number {
 }
 
 /** The newest first; what has no time comes last, and equal times go by name. */
-function byLastChange(a: Ordered, b: Ordered): number {
-	if (a.changed === b.changed) return byName(a, b);
-	if (a.changed === undefined) return 1;
-	if (b.changed === undefined) return -1;
-	return b.changed - a.changed;
+function byTime(a: Ordered, b: Ordered): number {
+	if (a.time === b.time) return byName(a, b);
+	if (a.time === undefined) return 1;
+	if (b.time === undefined) return -1;
+	return b.time - a.time;
 }
 
 /** Compares two folders or notes of the same level of the tree. */
 export function compareItems({ order, folderPosition }: TreeOrder) {
-	const compare = order === 'changed' ? byLastChange : byName;
+	const compare = order === 'name' ? byName : byTime;
 	const side = { first: 1, last: -1, mixed: 0 }[folderPosition];
 	return (a: Ordered, b: Ordered): number => side * foldersFirst(a, b) || compare(a, b);
 }

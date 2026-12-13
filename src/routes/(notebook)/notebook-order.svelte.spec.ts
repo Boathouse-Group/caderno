@@ -5,7 +5,7 @@ import { render } from 'vitest-browser-svelte';
 import '@fontsource-variable/dm-sans';
 import '../layout.css';
 import { afterNavigate, invalidate } from '$app/navigation';
-import { FOLDER_POSITIONS, type TreeOrder } from '#lib/notes/order.ts';
+import { FOLDER_POSITIONS, NOTE_ORDERS, type TreeOrder } from '#lib/notes/order.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
@@ -39,17 +39,23 @@ vi.mock('#lib/markdown/browser/preload.ts', () => ({ preloadRendererWhenIdle: ()
 
 const DEFAULT: TreeOrder = { order: 'name', folderPosition: 'first' };
 
-/** The same notebook in any order: "Casa" has the newest note, and "Skills" none. */
+/** When each note changed and was created: "Casa" has the note changed last, "Ata" is the newest. */
+const TIMES: Record<string, Record<string, number>> = {
+	name: {},
+	changed: { 'Ata.md': 1, 'Zelo.md': 2, 'Casa/Obras.md': 3 },
+	created: { 'Ata.md': 3, 'Zelo.md': 1, 'Casa/Obras.md': 2 }
+};
+
+/** The same notebook in any order, with the time of that order. "Skills" has no note. */
 const props = (order: Partial<TreeOrder> = {}, over: Partial<LayoutData> = {}): LayoutProps => ({
 	data: {
 		folders: [{ path: 'Casa', isPrivate: false, isProtected: false, kind: null }],
 		...DEFAULT,
 		...order,
-		notes: [
-			{ path: 'Ata.md', changed: 1 },
-			{ path: 'Zelo.md', changed: 2 },
-			{ path: 'Casa/Obras.md', changed: 3 }
-		],
+		notes: ['Ata.md', 'Zelo.md', 'Casa/Obras.md'].map((path) => ({
+			path,
+			time: TIMES[order.order ?? 'name'][path]
+		})),
 		builtInSkills: [],
 		targets: [],
 		sidebar: null,
@@ -62,7 +68,7 @@ const props = (order: Partial<TreeOrder> = {}, over: Partial<LayoutData> = {}): 
 });
 
 const button = () => page.getByRole('button', { name: m.notes_sort() });
-const choice = (name: string) => page.getByRole('menuitemradio', { name });
+const choice = (name: string) => page.getByRole('menuitemradio', { name, exact: true });
 const alert = () => document.querySelector('[role="alert"]');
 const pause = () => new Promise((done) => setTimeout(done, 200));
 
@@ -150,7 +156,10 @@ describe('the tree on screen', () => {
 		[{ folderPosition: 'last' }, FOLDERS_LAST],
 		[{ order: 'changed', folderPosition: 'last' }, ['Zelo', 'Ata', 'Casa', 'Skills']],
 		[{ folderPosition: 'mixed' }, MIXED],
-		[{ order: 'changed', folderPosition: 'mixed' }, ['Casa', 'Zelo', 'Ata', 'Skills']]
+		[{ order: 'changed', folderPosition: 'mixed' }, ['Casa', 'Zelo', 'Ata', 'Skills']],
+		[{ order: 'created' }, ['Casa', 'Skills', 'Ata', 'Zelo']],
+		[{ order: 'created', folderPosition: 'last' }, ['Ata', 'Zelo', 'Casa', 'Skills']],
+		[{ order: 'created', folderPosition: 'mixed' }, ['Ata', 'Casa', 'Zelo', 'Skills']]
 	] as [Partial<TreeOrder>, string[]][])('is in the order of %j', async (order, rows) => {
 		await render(Layout, props(order));
 		expect(listed()).toEqual(rows);
@@ -226,6 +235,18 @@ describe('a choice in the sort menu', () => {
 			expect(alert()).toBeNull();
 		}
 	);
+
+	it('goes from an order by time to the other, with the folders where they are', async () => {
+		const before: TreeOrder = { order: 'changed', folderPosition: 'mixed' };
+		const screen = await render(Layout, props(before));
+		const { posts, account } = answer(() => 'saved');
+		Object.assign(account, before);
+		follow(screen, account);
+		await choose(m.notes_sort_created());
+		await expect.poll(listed).toEqual(['Ata', 'Casa', 'Zelo', 'Skills']);
+		expect(posts).toEqual([{ order: 'created' }]);
+		await expectChecked(m.notes_sort_created(), m.notes_folder_position_mixed());
+	});
 
 	it('is posted from the button of the phone too', async () => {
 		await page.viewport(390, 800);
@@ -318,7 +339,7 @@ describe('the message of a save that failed', () => {
 			'folderPosition',
 			'first',
 			() => m.notes_folder_position_first(),
-			'{Home}{ArrowDown}{ArrowDown}'
+			`{Home}${'{ArrowDown}'.repeat(NOTE_ORDERS.length)}`
 		]
 	] as const;
 
@@ -376,6 +397,19 @@ describe('a choice made while a save runs', () => {
 		await expect.poll(listed).toEqual(BY_NAME);
 		await expectChecked(m.notes_sort_name(), m.notes_folder_position_first());
 		expect(alert()).toBeNull();
+	});
+
+	it('is the last of three orders, and the one between is never posted', async () => {
+		const { posts, answerNext } = await saving();
+		await choose(m.notes_sort_name());
+		await choose(m.notes_sort_created());
+
+		answerNext('saved');
+		await expect.poll(() => posts).toEqual([{ order: 'changed' }, { order: 'created' }]);
+		answerNext('saved');
+		await expect.poll(() => vi.mocked(invalidate).mock.calls.length).toBe(2);
+		await expectChecked(m.notes_sort_created(), m.notes_folder_position_first());
+		expect(posts).toHaveLength(2);
 	});
 
 	it('is saved when the first one fails, and the check mark stays with the list', async () => {
@@ -619,11 +653,10 @@ describe('the sort button', () => {
 		const screen = new DOMRect(0, 0, width, 800);
 		expect(list.top).toBe(sort.bottom + 4);
 		expect(inside(list, screen)).toBe(true);
-		// To its end, unless the screen has no room on the other side.
-		if (list.left > 8) expect(Math.abs(list.right - sort.right)).toBeLessThanOrEqual(1);
+		expect(Math.abs(list.right - sort.right)).toBeLessThanOrEqual(1);
 		expect(menu.element().scrollHeight).toBe(menu.element().clientHeight);
 		const items = page.getByRole('menuitemradio').elements();
-		expect(items).toHaveLength(2 + FOLDER_POSITIONS.length);
+		expect(items).toHaveLength(NOTE_ORDERS.length + FOLDER_POSITIONS.length);
 		for (const item of items) {
 			expect(box(item).height).toBeGreaterThanOrEqual(width < 640 ? 44 : 40);
 			expect(inside(box(item), list)).toBe(true);

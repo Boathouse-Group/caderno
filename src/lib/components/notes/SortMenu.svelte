@@ -53,7 +53,8 @@ without them the button does not show.
 			value: order,
 			choices: [
 				{ value: 'name', label: m.notes_sort_name },
-				{ value: 'changed', label: m.notes_sort_changed }
+				{ value: 'changed', label: m.notes_sort_changed },
+				{ value: 'created', label: m.notes_sort_created }
 			]
 		},
 		{

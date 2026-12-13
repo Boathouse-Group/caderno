@@ -618,7 +618,8 @@
 		min-height: var(--button-min-size);
 		align-items: center;
 		gap: 0.5rem;
-		/* The block padding is for a label of two lines: one line fits in the minimum height. */
+		/* The block padding is for a label of two lines, such as a long folder path in a Select: one
+		   line fits in the minimum height. */
 		padding: 0.375rem 0.75rem;
 		border-radius: var(--radius-control);
 		overflow-wrap: anywhere;

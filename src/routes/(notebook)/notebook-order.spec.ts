@@ -1,4 +1,5 @@
 import { eq, like, sql } from 'drizzle-orm';
+import { strToU8, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shareAccepted } from '../../../tests/helpers/sharing';
 import { createUser } from '../../../tests/helpers/users';
@@ -6,10 +7,12 @@ import { buildTree } from '#lib/notes/tree.ts';
 import { FOLDER_POSITIONS, type TreeOrder } from '#lib/notes/order.ts';
 import { db } from '#lib/server/db/index.ts';
 import { note, notebookPreference } from '#lib/server/db/schema.ts';
+import { listTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
 import { setTreeOrder, treeOrder } from '#lib/server/notes/order.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { folderIdsByPath } from '#lib/server/notes/service.ts';
-import { writeNote } from '#lib/server/notes/workspace.ts';
+import { importZip } from '#lib/server/notes/transfer.ts';
+import { deleteNote, editNote, moveNote, writeNote } from '#lib/server/notes/workspace.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
 import { load } from './+layout.server';
@@ -19,7 +22,7 @@ import { actions } from './notes/+page.server';
 
 interface Data extends TreeOrder {
 	folders: { path: string; isPrivate: boolean }[];
-	notes: { path: string; changed?: number }[];
+	notes: { path: string; time?: number }[];
 	builtInSkills: string[];
 }
 
@@ -50,12 +53,20 @@ async function choose(body: Record<string, string>, userId = me) {
 	} as never)) as { order?: string; status?: number; data?: { order: string } };
 }
 
-/** Sets when a note last changed, by a name no other note has. */
-const setChanged = (name: string, at: Date) =>
+/** Sets when a note was created and last changed, by a name no other note has. */
+const setTimes = (name: string, createdAt: Date, updatedAt: Date) =>
 	db
 		.update(note)
-		.set({ updatedAt: at })
+		.set({ createdAt, updatedAt })
 		.where(like(note.path, `%${name}.md`));
+
+/** The names at the top of the tree the sidebar draws from the layout's data. */
+async function drawn(): Promise<string[]> {
+	const data = await layout();
+	return buildTree(data.folders, data.notes, data.builtInSkills, data).items.map(
+		(item) => item.name
+	);
+}
 
 describe('the saved order', () => {
 	/** The two choices as the layout sends them. */
@@ -72,6 +83,8 @@ describe('the saved order', () => {
 		expect(await shown()).toEqual({ order: 'changed', folderPosition: 'last' });
 		expect(await choose({ order: 'name', folderPosition: 'mixed' })).toEqual(saved);
 		expect(await shown()).toEqual({ order: 'name', folderPosition: 'mixed' });
+		expect(await choose({ order: 'created' })).toEqual(saved);
+		expect(await shown()).toEqual({ order: 'created', folderPosition: 'mixed' });
 		expect(
 			await db.select().from(notebookPreference).where(eq(notebookPreference.userId, me))
 		).toHaveLength(1);
@@ -170,7 +183,7 @@ describe('the notes the layout sends', () => {
 	beforeEach(() => setPlansConfigForTests(config));
 	afterEach(() => setPlansConfigForTests(undefined));
 
-	it('have their time only by last change: own notes, shared ones and the team space', async () => {
+	it('have only the time of the order: own notes, shared ones and the team space', async () => {
 		const tag = Math.random().toString(36).slice(2, 8);
 		const owner = await createUser('Dono');
 		await writeNote(siteScope(owner), `Projetos/Dias/Mala ${tag}.md`, 'x');
@@ -185,9 +198,10 @@ describe('the notes the layout sends', () => {
 		const team = `@${(await teamFor(me))!.mount}`;
 		await writeNote(siteScope(me), `${team}/Ata ${tag}.md`, 'x');
 		await writeNote(siteScope(me), `Casa/Obras ${tag}.md`, 'x');
-		await setChanged(`Obras ${tag}`, new Date('2026-12-01T10:00:00Z'));
-		await setChanged(`Mala ${tag}`, new Date('2026-12-03T10:00:00Z'));
-		await setChanged(`Ata ${tag}`, new Date('2026-12-02T10:00:00Z'));
+		const day = (n: number) => new Date(`2026-12-0${n}T10:00:00Z`);
+		await setTimes(`Obras ${tag}`, day(3), day(4));
+		await setTimes(`Mala ${tag}`, day(1), day(6));
+		await setTimes(`Ata ${tag}`, day(2), day(5));
 
 		for (const folderPosition of FOLDER_POSITIONS) {
 			await setTreeOrder(me, { folderPosition });
@@ -196,17 +210,25 @@ describe('the notes the layout sends', () => {
 			for (const n of byName.notes) expect(Object.keys(n)).toEqual(['path']);
 		}
 
-		await setTreeOrder(me, { order: 'changed' });
 		const mount = `@${share.mountName}`;
-		const data = await layout();
-		expect(Object.fromEntries(data.notes.map((n) => [n.path, n.changed]))).toEqual({
-			[`Casa/Obras ${tag}.md`]: Date.parse('2026-12-01T10:00:00Z'),
-			[`${mount}/Dias/Mala ${tag}.md`]: Date.parse('2026-12-03T10:00:00Z'),
-			[`${team}/Ata ${tag}.md`]: Date.parse('2026-12-02T10:00:00Z')
-		});
-		// The tree the sidebar draws from it.
-		const tree = buildTree(data.folders, data.notes, data.builtInSkills, data);
-		expect(tree.items.map((item) => item.name)).toEqual([mount, team, 'Casa', 'Skills']);
+		for (const { order, times, names } of [
+			{ order: 'changed', times: [4, 6, 5], names: [mount, team, 'Casa', 'Skills'] },
+			{ order: 'created', times: [3, 1, 2], names: ['Casa', team, mount, 'Skills'] }
+		] as const) {
+			await setTreeOrder(me, { order });
+			const [own, shared, inTeam] = times.map((n) => day(n).getTime());
+			const { notes } = await layout();
+			expect(notes, order).toHaveLength(3);
+			expect(notes, order).toEqual(
+				expect.arrayContaining([
+					{ path: `Casa/Obras ${tag}.md`, time: own },
+					{ path: `${mount}/Dias/Mala ${tag}.md`, time: shared },
+					{ path: `${team}/Ata ${tag}.md`, time: inTeam }
+				])
+			);
+			// The tree the sidebar draws from it.
+			expect(await drawn(), order).toEqual(names);
+		}
 	});
 
 	it('have the new time after a change', async () => {
@@ -218,9 +240,34 @@ describe('the notes the layout sends', () => {
 			.set({ updatedAt: new Date('2026-12-01T10:00:00Z') })
 			.where(eq(note.ownerId, me));
 		await writeNote(siteScope(me), 'Primeira.md', 'mudou');
-		const data = await layout();
-		const tree = buildTree(data.folders, data.notes, data.builtInSkills, data);
 		// The Skills folder has no notes here, so it has no time.
-		expect(tree.items.map((item) => item.name)).toEqual(['Primeira', 'Segunda', 'Skills']);
+		expect(await drawn()).toEqual(['Primeira', 'Segunda', 'Skills']);
+	});
+
+	it('keep their creation date through every change, and a new note goes first', async () => {
+		const site = siteScope(me);
+		await setTreeOrder(me, { order: 'created', folderPosition: 'mixed' });
+		for (const name of ['Antiga', 'Meio', 'Recente']) await writeNote(site, `${name}.md`, 'x');
+		expect(await drawn()).toEqual(['Recente', 'Meio', 'Antiga', 'Skills']);
+
+		await writeNote(site, 'Antiga.md', 'mudou');
+		await editNote(site, 'Antiga.md', { operation: 'append', content: 'mais' });
+		expect(await drawn()).toEqual(['Recente', 'Meio', 'Antiga', 'Skills']);
+
+		await moveNote(site, 'Antiga.md', 'Casa/Velha.md');
+		expect(await drawn()).toEqual(['Recente', 'Meio', 'Casa', 'Skills']);
+
+		await deleteNote(site, 'Meio.md');
+		const [binned] = await listTrash(me);
+		await restoreFromTrash(me, binned.id);
+		expect(await drawn()).toEqual(['Recente', 'Meio', 'Casa', 'Skills']);
+
+		await writeNote(site, 'Nova.md', 'x');
+		expect(await drawn()).toEqual(['Nova', 'Recente', 'Meio', 'Casa', 'Skills']);
+
+		// An import creates a note now, and replaces the text of one that exists.
+		const zip = zipSync({ 'Importada.md': strToU8('x'), 'Meio.md': strToU8('novo') });
+		await importZip(me, zip, { overwrite: true });
+		expect(await drawn()).toEqual(['Importada', 'Nova', 'Recente', 'Meio', 'Casa', 'Skills']);
 	});
 });

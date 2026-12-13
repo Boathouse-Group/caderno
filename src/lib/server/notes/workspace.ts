@@ -454,11 +454,11 @@ export async function listNotes(
 
 /**
  * The path of every note the person can see, own or shared, for the sidebar's tree: no cap. With
- * `updatedAt`, also when each last changed.
+ * `time`, also that time of each.
  */
 export async function listNotePaths(
 	scope: Scope,
-	options: { updatedAt?: boolean } = {}
+	options: { time?: service.NoteTime } = {}
 ): Promise<service.NotePath[]> {
 	const [own, shared] = await Promise.all([
 		service.listNotePaths(scope, options),

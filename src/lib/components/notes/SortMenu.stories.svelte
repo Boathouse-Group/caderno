@@ -73,7 +73,8 @@
 		);
 		await expect(group(m.notes_sort()).labels).toEqual([
 			m.notes_sort_name(),
-			m.notes_sort_changed()
+			m.notes_sort_changed(),
+			m.notes_sort_created()
 		]);
 		await expect(group(m.notes_folder_position()).labels).toEqual([
 			m.notes_folder_position_first(),
@@ -84,7 +85,7 @@
 		const line = screen.getByRole('separator').getBoundingClientRect();
 		await expect(line.height).toBe(1);
 		await expect(line.top).toBeGreaterThan(
-			choice(m.notes_sort_changed()).getBoundingClientRect().bottom
+			choice(m.notes_sort_created()).getBoundingClientRect().bottom
 		);
 		await expect(line.bottom).toBeLessThan(
 			choice(m.notes_folder_position_first()).getBoundingClientRect().top
@@ -99,6 +100,18 @@
 		await expectInUse(
 			canvas.getByRole('button', { name: m.notes_sort() }),
 			m.notes_sort_changed(),
+			m.notes_folder_position_first()
+		);
+	}}
+/>
+<Story
+	name="By creation date"
+	args={{ order: 'created' }}
+	template={row}
+	play={async ({ canvas }) => {
+		await expectInUse(
+			canvas.getByRole('button', { name: m.notes_sort() }),
+			m.notes_sort_created(),
 			m.notes_folder_position_first()
 		);
 	}}
@@ -138,14 +151,16 @@
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(screen.getByRole('menu')).toBeVisible());
 		// The arrows go from one group to the other, across the line.
-		await userEvent.keyboard('{Home}{ArrowDown}');
-		await waitFor(() => expect(choice(m.notes_sort_changed())).toHaveFocus());
+		await userEvent.keyboard('{Home}');
+		await waitFor(() => expect(choice(m.notes_sort_name())).toHaveFocus());
 		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => expect(choice(m.notes_sort_changed())).toHaveFocus());
+		await userEvent.keyboard('{ArrowDown}{ArrowDown}');
 		await waitFor(() => expect(choice(m.notes_folder_position_first())).toHaveFocus());
 		await userEvent.keyboard('{ArrowUp}');
-		await waitFor(() => expect(choice(m.notes_sort_changed())).toHaveFocus());
+		await waitFor(() => expect(choice(m.notes_sort_created())).toHaveFocus());
 		await userEvent.keyboard('{Enter}');
-		await expect(posted).toHaveBeenLastCalledWith({ order: 'changed' });
+		await expect(posted).toHaveBeenLastCalledWith({ order: 'created' });
 		await waitFor(() => expect(button).toHaveFocus());
 
 		await userEvent.keyboard('{Enter}');
@@ -178,11 +193,8 @@
 	template={row}
 	globals={{ locale: 'en' }}
 	play={async ({ canvas }) => {
-		await expectInUse(
-			canvas.getByRole('button', { name: 'Sort notes' }),
-			'By name, A to Z',
-			'Folders first'
-		);
+		await expectInUse(canvas.getByRole('button', { name: 'Sort notes' }), 'Name', 'Folders first');
+		await expect(group('Sort notes').labels).toEqual(['Name', 'Last change', 'Creation date']);
 		await expect(group('Folder position').labels).toEqual([
 			'Folders first',
 			'Folders last',

@@ -4,8 +4,8 @@ import { SKILLS_FOLDER } from './skills';
 export interface TreeNote {
 	path: string;
 	name: string;
-	/** When it last changed, in milliseconds, only in the order by last change. */
-	changed?: number;
+	/** When it last changed or was created, in milliseconds, only in the order that uses it. */
+	time?: number;
 	/** A built-in skill, shown in the root Skills folder: not a note, it opens `/skills/<name>`. */
 	builtIn?: boolean;
 }
@@ -13,8 +13,8 @@ export interface TreeNote {
 export interface TreeFolder {
 	path: string;
 	name: string;
-	/** The newest change of any note inside it, at any depth, only in the order by last change. */
-	changed?: number;
+	/** The newest time of any note inside it, at any depth, only in an order by time. */
+	time?: number;
 	isPrivate: boolean;
 	/** The folders and notes inside it, in the order they show. */
 	items: TreeItem[];
@@ -40,7 +40,7 @@ export function folderOf(path: string): string {
  */
 export function buildTree(
 	folders: { path: string; isPrivate: boolean }[],
-	notes: { path: string; changed?: number }[],
+	notes: { path: string; time?: number }[],
 	builtIn: string[] = [],
 	{ order = 'name', folderPosition = 'first' }: Partial<TreeOrder> = {}
 ): TreeFolder {
@@ -64,11 +64,11 @@ export function buildTree(
 	};
 
 	for (const f of folders) ensure(f.path);
-	for (const { path, changed } of notes)
+	for (const { path, time } of notes)
 		ensure(folderOf(path)).items.push({
 			path,
 			name: noteName(path),
-			...(order === 'changed' && changed !== undefined && { changed })
+			...(order !== 'name' && time !== undefined && { time })
 		});
 	const skills = ensure(SKILLS_FOLDER);
 	for (const name of builtIn)
@@ -79,8 +79,7 @@ export function buildTree(
 	const sort = (node: TreeFolder) => {
 		for (const item of node.items) {
 			if (isFolder(item)) sort(item);
-			if (item.changed !== undefined)
-				node.changed = Math.max(item.changed, node.changed ?? item.changed);
+			if (item.time !== undefined) node.time = Math.max(item.time, node.time ?? item.time);
 		}
 		node.items.sort(compare);
 	};

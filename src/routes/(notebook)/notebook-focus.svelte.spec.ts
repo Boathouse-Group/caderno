@@ -39,12 +39,12 @@ const folders = [
 ];
 
 /** The notes' times: the data of a refresh differs from the one before only in these. */
-const data = (changed: Record<string, number>, folderPosition: FolderPosition) =>
+const data = (times: Record<string, number>, folderPosition: FolderPosition) =>
 	({
 		folders,
 		order: 'changed',
 		folderPosition,
-		notes: Object.entries(changed).map(([path, time]) => ({ path, changed: time })),
+		notes: Object.entries(times).map(([path, time]) => ({ path, time })),
 		builtInSkills: [],
 		targets: [],
 		sidebar: null,
@@ -53,10 +53,10 @@ const data = (changed: Record<string, number>, folderPosition: FolderPosition) =
 	}) as unknown as LayoutData;
 
 const props = (
-	changed: Record<string, number>,
+	times: Record<string, number>,
 	folderPosition: FolderPosition = 'first'
 ): LayoutProps => ({
-	data: data(changed, folderPosition),
+	data: data(times, folderPosition),
 	children: createRawSnippet(() => ({ render: () => '<h1>Nota</h1>' })),
 	params: {}
 });

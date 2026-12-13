@@ -927,20 +927,23 @@ export async function listNotes(scope: Scope, filters: ListFilters = {}): Promis
 		.limit(limit);
 }
 
-/** A note in the sidebar's tree: its path and, when asked for, when it last changed. */
+/** The times of a note the sidebar's tree can be in the order of. */
+export type NoteTime = 'updatedAt' | 'createdAt';
+
+/** A note in the sidebar's tree: its path and, when asked for, one of its times. */
 export interface NotePath {
 	path: string;
-	updatedAt?: Date;
+	time?: Date;
 }
 
 /** Every visible note's path, with no cap, for the sidebar's tree. */
 export async function listNotePaths(
 	scope: Scope,
-	options: { updatedAt?: boolean } = {}
+	options: { time?: NoteTime } = {}
 ): Promise<NotePath[]> {
 	const flags = await folderFlags(scope.userId);
 	return db
-		.select({ path: note.path, ...(options.updatedAt && { updatedAt: note.updatedAt }) })
+		.select({ path: note.path, ...(options.time && { time: note[options.time] }) })
 		.from(note)
 		.where(visibleWhere(scope, flags))
 		.orderBy(asc(note.path));
