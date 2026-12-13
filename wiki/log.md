@@ -2715,3 +2715,11 @@ Migration `0031` adds the table `folder_change` and its type. It reads and rewri
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.8.0` on this commit makes CI publish the image `1.8.0`. 1.7.1 runs on its schema ([rollback](operations/rollback.md)). It follows [decision 0134](decisions/0134-the-full-suite-runs-in-ci-before-main.md): the full suite runs in the CI of the branch's pull request before `main` moves to this commit.
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-13] fix | A folder delete writes its record before the folders go
+
+A correction from the review of [#156](https://github.com/Boathouse-Group/caderno/pull/156), before the release. The delete of an empty folder in someone else's notebook could end in a deadlock with the deletion of the account of the person who asked, when that person had declined a share of the same folder before. The record of the change is now written before the folders are deleted. Decision 0156 also names the case that stays from before: the person leaves their team, or removes a member, while their account is deleted.
+
+The tag `v1.8.0` goes on this commit.
+
+Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md).

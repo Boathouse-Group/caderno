@@ -2205,8 +2205,10 @@ export async function deleteFolder(
 		}
 
 		for (const n of notes) await moveToTrash(tx, scope, n);
-		await tx.delete(folder).where(inArray(folder.id, ids));
+		// The record refers to the person's row, which the deletion of their account holds before it
+		// takes the shares they declined. These go with the folder, so the record comes first.
 		await recordFolderChange(tx, scope, 'deleted', path);
+		await tx.delete(folder).where(inArray(folder.id, ids));
 		return { path, deleted: notes.map((n) => n.path) };
 	});
 }

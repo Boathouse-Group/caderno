@@ -10,6 +10,7 @@ import {
 	note,
 	noteVersion,
 	share,
+	shareDecline,
 	team,
 	teamMember,
 	user
@@ -1026,6 +1027,27 @@ describe('a folder change and the deletion of an account at the same moment', ()
 			other.ws.deleteFolder(siteScope(rui), '@Obra/Vazia', { emptyOnly: true })
 		);
 		// The person who asked is gone, so the record of the delete has nobody to refer to.
+		expect([gone, deleted].map(ending)).toEqual(['ok', '23503']);
+		expect(await folderPaths(p.ownerId)).toEqual(['Obra', 'Obra/Vazia']);
+	});
+
+	it('both end when the person declined a share of that folder before', async () => {
+		const p = await ownPlace();
+		await ws.createFolder(siteScope(p.personId), 'Obra/Vazia');
+		const rui = await createUser('Rui');
+		await shareAccepted({
+			ownerId: p.ownerId,
+			folderId: await folderId(p.ownerId, 'Obra'),
+			email: await emailOf(rui),
+			access: 'write'
+		});
+		await db.insert(shareDecline).values({
+			folderId: await folderId(p.ownerId, 'Obra/Vazia'),
+			granteeEmail: await emailOf(rui)
+		});
+		const [gone, deleted] = await inOrder(await holdShareOf(rui), await deletionOf(rui), () =>
+			other.ws.deleteFolder(siteScope(rui), '@Obra/Vazia', { emptyOnly: true })
+		);
 		expect([gone, deleted].map(ending)).toEqual(['ok', '23503']);
 		expect(await folderPaths(p.ownerId)).toEqual(['Obra', 'Obra/Vazia']);
 	});
