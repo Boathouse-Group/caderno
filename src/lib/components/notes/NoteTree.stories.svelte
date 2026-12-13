@@ -46,6 +46,28 @@
 		['note-conventions']
 	);
 
+	const DEEP = Array.from(
+		{ length: 7 },
+		(_, i) => `Nível ${i + 1} de uma árvore de pastas com nomes muito compridos`
+	);
+	const DEEP_NOTE = `${DEEP.join('/')}/Ata da reunião com os fornecedores de equipamento de cozinha.md`;
+	const deep = buildTree(
+		[],
+		[
+			{ path: DEEP_NOTE },
+			{ path: `${DEEP.join('/')}/Skills/Uma skill com um nome também comprido.md` },
+			{ path: 'Curta.md' }
+		]
+	);
+
+	/** The element that cuts a name, found by the name. */
+	const nameOf = (canvasElement: HTMLElement, name: string) =>
+		[...canvasElement.querySelectorAll<HTMLElement>('.truncate')].find((el) =>
+			el.textContent?.trim().startsWith(name)
+		)!;
+
+	const isCut = (el: HTMLElement) => el.scrollWidth > el.clientWidth;
+
 	/** The icon of a row, and what a screen reader hears of it. */
 	async function expectIcon(link: HTMLElement, skill: boolean) {
 		const icon = link.querySelector('svg');
@@ -104,4 +126,76 @@
 <Story name="Current built-in skill" args={{ skill: 'note-conventions' }} template={sidebar} />
 <Story name="Empty" args={{ root: buildTree([], []) }} template={sidebar} />
 <Story name="Long text" args={{ root: long, current: LONG_NOTE }} template={sidebar} />
+<!-- The indent stops after four levels, and a cut name shows in full on hover. -->
+<Story
+	name="Deep tree with long names"
+	args={{ root: deep, current: DEEP_NOTE }}
+	template={sidebar}
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		const left = (name: string) =>
+			nameOf(canvasElement, name).closest('summary, a')!.getBoundingClientRect().left;
+		const steps = DEEP.slice(1).map((name, i) => left(name) - left(DEEP[i]));
+		// Four equal small steps, then none.
+		await expect(steps[0]).toBeGreaterThan(8);
+		await expect(steps[0]).toBeLessThan(20);
+		await expect(steps).toEqual([steps[0], steps[0], steps[0], steps[0], 0, 0]);
+
+		// The nested lists still give screen readers every level.
+		const noteLink = canvas.getByRole('link', { current: 'page' });
+		let lists = 0;
+		for (let ul = noteLink.closest('ul'); ul; ul = ul.parentElement!.closest('ul')) lists++;
+		await expect(lists).toBe(DEEP.length + 1);
+
+		// Nothing in the HTML until the pointer reaches a name that is cut.
+		await expect(canvasElement.querySelectorAll('.truncate[title]')).toHaveLength(0);
+		for (const full of [
+			DEEP[0],
+			DEEP[6],
+			'Ata da reunião com os fornecedores de equipamento de cozinha'
+		]) {
+			const name = nameOf(canvasElement, full);
+			await expect(isCut(name)).toBe(true);
+			await userEvent.hover(name);
+			await expect(name).toHaveAttribute('title', full);
+		}
+		const short = nameOf(canvasElement, 'Curta');
+		await expect(isCut(short)).toBe(false);
+		await userEvent.hover(short);
+		await expect(short).not.toHaveAttribute('title');
+
+		// What a screen reader reads of a name that is cut: all of it.
+		await expect(noteLink).toHaveAccessibleName(
+			'Ata da reunião com os fornecedores de equipamento de cozinha'
+		);
+	}}
+/>
+<!-- A skill's full name on hover, without what only screen readers read. -->
+<Story
+	name="Long skill names"
+	args={{
+		root: buildTree(
+			[],
+			[{ path: 'Skills/A minha skill com um nome bastante comprido.md' }],
+			['a-built-in-skill-with-a-very-long-name']
+		),
+		skill: 'a-built-in-skill-with-a-very-long-name'
+	}}
+	template={sidebar}
+	play={async ({ canvas, canvasElement, userEvent }) => {
+		for (const full of [
+			'A minha skill com um nome bastante comprido',
+			'a-built-in-skill-with-a-very-long-name'
+		]) {
+			const name = nameOf(canvasElement, full);
+			await expect(isCut(name)).toBe(true);
+			await userEvent.hover(name);
+			await expect(name).toHaveAttribute('title', full);
+		}
+		const builtIn = canvas.getByRole('link', { current: 'page' });
+		await expect(builtIn).toHaveAccessibleName(
+			expect.stringContaining('Skill a-built-in-skill-with-a-very-long-name')
+		);
+		await expect(builtIn).toHaveAccessibleName(expect.stringContaining(m.skills_built_in()));
+	}}
+/>
 <Story name="English" template={sidebar} globals={{ locale: 'en' }} />

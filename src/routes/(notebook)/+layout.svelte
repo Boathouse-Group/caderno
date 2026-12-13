@@ -32,13 +32,19 @@
 	import {
 		SIDEBAR_SHORTCUT,
 		SIDEBAR_STORAGE_KEY,
+		SIDEBAR_WIDTH,
+		SIDEBAR_WIDTH_STORAGE_KEY,
 		sidebarCookie,
 		sidebarState,
+		sidebarWidth,
+		sidebarWidthCookie,
+		sidebarWidthRem,
 		type SidebarState
 	} from '#lib/notes/sidebar.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
 	import { preloadRendererWhenIdle } from '#lib/markdown/browser/preload.ts';
 	import NoteTree from '#lib/components/notes/NoteTree.svelte';
+	import SidebarHandle from '#lib/components/notes/SidebarHandle.svelte';
 	import { rendersNote } from '#lib/notes/loading.ts';
 	import type { LayoutProps } from './$types';
 
@@ -127,13 +133,27 @@
 	let toggle = $state<HTMLButtonElement>();
 	const toggleLabel = $derived(collapsed ? m.notes_sidebar_show() : m.notes_sidebar_hide());
 
-	function keep(state: SidebarState) {
+	// The width follows what the server read only when that value changes: a refresh of the data
+	// never undoes a drag in progress.
+	const loadedWidth = $derived(data.sidebarWidth);
+	let width = $derived(loadedWidth ?? SIDEBAR_WIDTH.default);
+
+	function store(key: string, value: string) {
 		try {
-			localStorage.setItem(SIDEBAR_STORAGE_KEY, state);
+			localStorage.setItem(key, value);
 		} catch {
 			// Storage blocked: the cookie still keeps the choice.
 		}
+	}
+
+	function keep(state: SidebarState) {
+		store(SIDEBAR_STORAGE_KEY, state);
 		document.cookie = sidebarCookie(state, location.protocol === 'https:');
+	}
+
+	function keepWidth(width: number) {
+		store(SIDEBAR_WIDTH_STORAGE_KEY, String(width));
+		document.cookie = sidebarWidthCookie(width, location.protocol === 'https:');
 	}
 
 	function setSidebar(state: SidebarState) {
@@ -170,16 +190,24 @@
 	}
 
 	onMount(() => {
-		// The cookie is what the server drew. Without one (cleared, or expired), the stored choice
+		// The cookies are what the server drew. Without one (cleared, or expired), the stored choice
 		// comes back; with one, the storage follows it.
 		let stored: SidebarState | null;
+		let storedWidth: number | null;
 		try {
 			stored = sidebarState(localStorage.getItem(SIDEBAR_STORAGE_KEY));
+			storedWidth = sidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_STORAGE_KEY));
 		} catch {
 			return;
 		}
 		if (data.sidebar === null && stored) setSidebar(stored);
 		else if (data.sidebar !== null && stored !== data.sidebar) keep(data.sidebar);
+		if (data.sidebarWidth === null && storedWidth) {
+			width = storedWidth;
+			keepWidth(storedWidth);
+		} else if (data.sidebarWidth !== null && storedWidth !== data.sidebarWidth) {
+			keepWidth(data.sidebarWidth);
+		}
 	});
 
 	function onToggle(event: SubmitEvent) {
@@ -248,8 +276,11 @@
 		'lg:overflow-x-clip',
 		// Collapsed, the first column is the width of its button (40 px from 640 px), and the note
 		// takes the rest.
-		collapsed ? 'lg:grid-cols-[2.5rem_minmax(0,1fr)]' : 'lg:grid-cols-[18rem_minmax(0,1fr)]'
+		collapsed
+			? 'lg:grid-cols-[2.5rem_minmax(0,1fr)]'
+			: 'lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]'
 	]}
+	style:--sidebar-width={sidebarWidthRem(width)}
 	data-sidebar={sidebar}
 	data-sidebar-motion={moves ? '' : undefined}
 	data-testid="notebook"
@@ -315,19 +346,21 @@
 				</TooltipContent>
 			</Tooltip>
 		</form>
-		<!-- From 1024 px the panel keeps its 18 rem and slides out of its narrowed column (layout.css).
-		     Out of reach from the first moment of a collapse, and out of the layout at its end. -->
+		<!-- From 1024 px the panel keeps its width and slides out of its narrowed column (layout.css),
+		     with the handle that changes it. Out of reach from the first moment of a collapse, and
+		     out of the layout at its end. -->
 		<div
 			bind:this={panel}
 			id="notes-panel"
 			class={[
-				'min-h-0 flex-col gap-4 lg:w-72',
+				'relative min-h-0 flex-col gap-4 lg:w-(--sidebar-width)',
 				listOpen ? 'flex' : 'hidden',
 				collapsed ? 'lg:hidden' : 'lg:flex'
 			]}
 			inert={collapsed && wide.current}
 			data-sidebar-panel
 		>
+			<SidebarHandle bind:width controls="notes-panel" onsettle={keepWidth} />
 			{@render search('phone')}
 			<div class="flex gap-3">
 				<Button

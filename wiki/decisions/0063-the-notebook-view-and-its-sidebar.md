@@ -6,6 +6,8 @@ status: accepted
 
 # 0063 The notebook view, its collapsible sidebar and the note's actions
 
+Partly superseded on 2026-12-13 by [decision 0162](0162-the-person-sets-the-width-of-the-sidebar.md): the person sets the width of the open sidebar, so the widths of the note column below hold for the default of 18 rem.
+
 ## Context
 
 The notes sidebar (search, New note, New folder, the tree, "Shared with me" and the recycle bin) lived in the layout of `/notes`, so a note had it but search, the recycle bin, "Shared with me" and a folder were separate pages without it: following a link in the sidebar left the sidebar. On a desktop the sidebar also takes 18 rem that a long note could use, and the note's actions sat beside its title when it was short and under it when it was long. The PM asked for one view with the sidebar always there, a way to collapse it, and the actions always under the title. The product owner was away, so open details take the most conservative option and are recorded as assumptions in the [log](../log.md).

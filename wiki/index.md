@@ -200,6 +200,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0159 The hosted service keeps a copy of its logs](decisions/0159-the-hosted-service-keeps-a-copy-of-its-logs.md): 14 days on another of the company's servers, without the detail lines of failed queries, and the privacy policy says what the copy can contain.
 - [0160 Every skill has the puzzle-piece icon](decisions/0160-every-skill-has-the-puzzle-piece-icon.md): a skill, built in or not, has the puzzle piece of the skills folder's mark in place of the note icon in every list with one, named "Skill" for screen readers; the rule is `skillFolderOf`, shared by the server and the browser.
 - [0161 A notice when a note passes 64 KB](decisions/0161-a-notice-when-a-note-passes-64-kb.md): above 64 KB the editor shows the size with a link to the advice on splitting, the answers of `write_note` and `edit_note` carry a line in the account's language, and `note-conventions` calls the split overdue; the cap stays at 256 KB.
+- [0162 The person sets the width of the sidebar, and the tree's indent stops](decisions/0162-the-person-sets-the-width-of-the-sidebar.md): a separator with a drag and the keyboard, 16 to 28 rem from 1024 px, kept on the device as the collapsed state is; 17 px of indent a level for four levels; a cut name in full on hover, set only when it is cut.
 
 ## Operations
 

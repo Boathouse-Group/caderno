@@ -5,7 +5,12 @@ import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { skillsFolder } from '#lib/server/skills/skills.ts';
 import { listFolders, listNotePaths } from '#lib/server/notes/workspace.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
-import { SIDEBAR_COOKIE, sidebarState } from '#lib/notes/sidebar.ts';
+import {
+	SIDEBAR_COOKIE,
+	SIDEBAR_WIDTH_COOKIE,
+	sidebarState,
+	sidebarWidth
+} from '#lib/notes/sidebar.ts';
 import { appPaths } from '#lib/paths.ts';
 import type { LayoutServerLoad } from './$types';
 
@@ -36,6 +41,8 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 		targets: creatableFolders(folders),
 		/** The sidebar as the browser last left it, or null when it has no choice stored. */
 		sidebar: sidebarState(cookies.get(SIDEBAR_COOKIE)),
+		/** Its width, the same way. */
+		sidebarWidth: sidebarWidth(cookies.get(SIDEBAR_WIDTH_COOKIE)),
 		/** What the person could see when this loaded: the page's checks compare against it. */
 		stamp
 	};

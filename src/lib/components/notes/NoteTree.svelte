@@ -6,6 +6,7 @@
 	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import Lock from '@lucide/svelte/icons/lock';
 	import { PUZZLE } from '#lib/components/skills/SkillIcon.svelte';
+	import { fullNames } from '#lib/notes/cut-names.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isSkillsFolder, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 	import type { TreeFolder, TreeNote } from '#lib/notes/tree.ts';
@@ -30,10 +31,16 @@
 
 	const isCurrent = (note: TreeNote) =>
 		note.builtIn ? note.name === skill : note.path === current;
+
+	/**
+	 * Levels that are indented, each with its line under the folder's arrow. Deeper ones keep the
+	 * indent of the last, so a deep name keeps its room; the nested lists still carry the level.
+	 */
+	const INDENTED_LEVELS = 4;
 </script>
 
-{#snippet list(folder: TreeFolder)}
-	<ul class="flex flex-col gap-0.5">
+{#snippet list(folder: TreeFolder, level: number)}
+	<ul class="flex flex-col gap-0.5" {@attach level === 0 && fullNames}>
 		{#each folder.folders as child (child.path)}
 			<li class="relative">
 				<!-- Outside the summary, which only opens and closes the folder. -->
@@ -79,8 +86,8 @@
 							<Lock aria-hidden="true" class="size-3.5 shrink-0 text-ink-muted" />
 						{/if}
 					</summary>
-					<div class="ml-4 border-l border-line pl-2">
-						{@render list(child)}
+					<div class={level < INDENTED_LEVELS ? 'ml-3.5 border-l border-line pl-0.5' : undefined}>
+						{@render list(child, level + 1)}
 					</div>
 				</details>
 			</li>
@@ -112,4 +119,4 @@
 	</ul>
 {/snippet}
 
-{@render list(root)}
+{@render list(root, 0)}

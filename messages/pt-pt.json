@@ -672,6 +672,8 @@
 	"notes_hide_list": "Esconder a lista",
 	"notes_sidebar_hide": "Esconder a barra lateral",
 	"notes_sidebar_show": "Mostrar a barra lateral",
+	"notes_sidebar_width": "Largura da barra lateral",
+	"notes_sidebar_width_value": "{px} píxeis",
 	"notes_recent": "Recentes",
 	"notes_home": "Início",
 	"notes_favourites": "Favoritos",

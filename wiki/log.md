@@ -2788,3 +2788,9 @@ Pages: [decision 0160](decisions/0160-every-skill-has-the-puzzle-piece-icon.md),
 [#99](https://github.com/Boathouse-Group/caderno/issues/99). Above 64 KB (`LARGE_NOTE_BYTES`, beside `MAX_NOTE_BYTES`) the editor shows an information box below the text with the note's size and a link, in another tab, to the advice on splitting in `note-conventions`. The answers of `write_note` and `edit_note` end with one line with the size, in the language of the account, so the assistant proposes a split. `note-conventions` keeps its advice at about 15,000 characters and says that above 64 KB a split is overdue. The cap of 256 KB and its refusal do not change.
 
 Pages: [decision 0161](decisions/0161-a-notice-when-a-note-passes-64-kb.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [skills](features/skills.md), [architecture overview](architecture/overview.md).
+
+## [2026-12-13] feature | The sidebar's width, the tree's indent and cut names
+
+[#104](https://github.com/Boathouse-Group/caderno/issues/104). From 1024 px a handle beside the open sidebar sets its width between 16 and 28 rem, by drag or by keyboard, and the browser keeps it in a cookie that the server reads and in localStorage. The tree is indented 17 px a level for four levels and no more after. A name that the sidebar cuts shows in full on hover, set only when it is cut. The folder path of the note page wraps a folder name without spaces. Covered by the stories of `SidebarHandle` and `NoteTree`, `notebook-sidebar.svelte.spec.ts`, `note-page.svelte.spec.ts`, `sidebar.spec.ts` and `notebook-layout.spec.ts`. The privacy policy names the width.
+
+Pages: [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.md), [decision 0063](decisions/0063-the-notebook-view-and-its-sidebar.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md).

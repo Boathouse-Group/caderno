@@ -13,10 +13,10 @@ type Data = { notes: { path: string }[] };
 
 let me: string;
 
-function event() {
+function event(cookies: Record<string, string> = {}) {
 	return {
 		locals: { user: { id: me } },
-		cookies: { get: () => undefined },
+		cookies: { get: (name: string) => cookies[name] },
 		depends: () => {}
 	} as never;
 }
@@ -40,6 +40,17 @@ function numbered(folderPath: string, count: number): string[] {
 
 beforeEach(async () => {
 	me = await createUser('Ana');
+});
+
+describe('the sidebar the layout draws in the first HTML', () => {
+	it('has the width the browser keeps, and none for a value that is no width', async () => {
+		const width = async (cookies?: Record<string, string>) =>
+			((await load(event(cookies))) as { sidebarWidth: number | null }).sidebarWidth;
+		expect(await width({ 'notes-sidebar-width': '320' })).toBe(320);
+		expect(await width()).toBeNull();
+		expect(await width({ 'notes-sidebar-width': '4000' })).toBeNull();
+		expect(await width({ 'notes-sidebar-width': '300;color:red' })).toBeNull();
+	});
 });
 
 describe('the notes the layout gives the sidebar', () => {

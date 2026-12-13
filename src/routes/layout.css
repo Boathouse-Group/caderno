@@ -665,9 +665,10 @@
 	}
 
 	/*
-	 * The notes sidebar from 1024 px (`src/routes/(notebook)/+layout.svelte`): a column of 18 rem
-	 * open and 2.5 rem collapsed, which keeps only the toggle. The panel keeps its 18 rem, so its
-	 * content never reflows. Collapsed, it sits 15.5 rem to the left, transparent, and out of the
+	 * The notes sidebar from 1024 px (`src/routes/(notebook)/+layout.svelte`): a column as wide as
+	 * the person left it open (`--sidebar-width`, which the layout sets) and 2.5 rem collapsed,
+	 * which keeps only the toggle. The panel keeps its width, so its content never reflows in a
+	 * toggle. Collapsed, it sits to the left by what the column lost, transparent, and out of the
 	 * layout (`lg:hidden`), so it adds no height to the page.
 	 *
 	 * The columns change width at once. Only after a toggle on the page (`data-sidebar-motion`,
@@ -679,7 +680,7 @@
 	@media (width >= 64rem) {
 		[data-sidebar='collapsed'] [data-sidebar-panel] {
 			opacity: 0;
-			transform: translateX(-15.5rem);
+			transform: translateX(calc(2.5rem - var(--sidebar-width)));
 		}
 
 		@media (prefers-reduced-motion: no-preference) {
@@ -694,7 +695,7 @@
 			@starting-style {
 				[data-sidebar-motion][data-sidebar='open'] [data-sidebar-panel] {
 					opacity: 0;
-					transform: translateX(-15.5rem);
+					transform: translateX(calc(2.5rem - var(--sidebar-width)));
 				}
 			}
 		}

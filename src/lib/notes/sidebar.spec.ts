@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { backTo, sidebarCookie, sidebarState } from './sidebar.ts';
+import {
+	backTo,
+	clampSidebarWidth,
+	sidebarCookie,
+	sidebarState,
+	sidebarWidth,
+	sidebarWidthCookie,
+	sidebarWidthRem
+} from './sidebar.ts';
 
 const base = new URL('https://caderno.test/notes-sidebar');
 
@@ -44,6 +52,51 @@ describe('sidebarCookie', () => {
 		);
 		expect(sidebarCookie('open', false)).toBe(
 			'notes-sidebar=open; Path=/; Max-Age=31536000; SameSite=Lax'
+		);
+	});
+});
+
+describe('the sidebar width', () => {
+	it('is read back only as a whole number between the limits', () => {
+		expect(sidebarWidth('256')).toBe(256);
+		expect(sidebarWidth('301')).toBe(301);
+		expect(sidebarWidth('448')).toBe(448);
+		for (const value of [
+			'255',
+			'449',
+			'999',
+			'-300',
+			'0300',
+			'300.5',
+			'3e2',
+			' 300',
+			'300px',
+			'300;color:red',
+			'300rem;background:url(//elsewhere.test)',
+			'',
+			'NaN',
+			300,
+			null,
+			undefined
+		]) {
+			expect(sidebarWidth(value), String(value)).toBeNull();
+		}
+	});
+
+	it('stays between the limits, as a whole number, wherever the person drags', () => {
+		expect(clampSidebarWidth(-40)).toBe(256);
+		expect(clampSidebarWidth(5000)).toBe(448);
+		expect(clampSidebarWidth(300.4)).toBe(300);
+	});
+
+	it('is written in rem, so it grows with the text size of the browser', () => {
+		expect(sidebarWidthRem(288)).toBe('18rem');
+		expect(sidebarWidthRem(301)).toBe('18.8125rem');
+	});
+
+	it("is kept in a cookie of its own, with the state cookie's options", () => {
+		expect(sidebarWidthCookie(320, true)).toBe(
+			'notes-sidebar-width=320; Path=/; Max-Age=31536000; SameSite=Lax; Secure'
 		);
 	});
 });

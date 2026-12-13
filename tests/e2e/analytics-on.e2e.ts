@@ -141,10 +141,11 @@ async function watchStorage(context: BrowserContext): Promise<StorageWrite[]> {
 }
 
 /**
- * The app's own storage: the sidebar's state, a cookie and a localStorage key (decision 0063),
- * and SvelteKit's scroll positions and snapshots in sessionStorage.
+ * The app's own storage: the sidebar's state and width, a cookie and a localStorage key each
+ * (decisions 0063 and 0162), and SvelteKit's scroll positions and snapshots in sessionStorage.
  */
-const isAppKey = (key: string) => key === 'notes-sidebar' || key.startsWith('sveltekit:');
+const isAppKey = (key: string) =>
+	key === 'notes-sidebar' || key === 'notes-sidebar-width' || key.startsWith('sveltekit:');
 
 /** An elements chain with a tag and a position per element and nothing else. */
 const CHAIN =

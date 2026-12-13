@@ -327,12 +327,12 @@
 				<ol class="flex flex-wrap items-center gap-1 text-base text-ink-muted">
 					{#each folders as folder, i (i)}
 						<li class="flex items-center gap-1">
-							{#if i > 0}<ChevronRight aria-hidden="true" class="size-4" />{/if}
+							{#if i > 0}<ChevronRight aria-hidden="true" class="size-4 shrink-0" />{/if}
 							<a
 								href={resolve('/(notebook)/folder/[...path]', {
 									path: encodeNotePath(folders.slice(0, i + 1).join('/'))
 								})}
-								class="inline-flex min-h-11 items-center rounded-control px-1.5 hover:bg-wash hover:text-ink"
+								class="inline-flex min-h-11 items-center rounded-control px-1.5 wrap-anywhere hover:bg-wash hover:text-ink"
 							>
 								{folder}
 							</a>
