@@ -1,5 +1,5 @@
 import { redirect } from '@sveltejs/kit';
-import { noteOrder } from '#lib/server/notes/order.ts';
+import { treeOrder } from '#lib/server/notes/order.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { creatableFolders } from '#lib/server/notes/site.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
@@ -22,11 +22,11 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 	const scope = siteScope(locals.user.id);
 	// Taken before the lists: a change between the two shows at the next check.
 	const stamp = await requestStamp(locals, locals.user.id);
-	const [folders, { order, notes }, skills] = await Promise.all([
+	const [folders, { order, folderPosition, notes }, skills] = await Promise.all([
 		listFolders(scope),
-		noteOrder(locals.user.id).then(async (order) => ({
-			order,
-			notes: await listNotePaths(scope, { updatedAt: order === 'changed' })
+		treeOrder(locals.user.id).then(async (saved) => ({
+			...saved,
+			notes: await listNotePaths(scope, { updatedAt: saved.order === 'changed' })
 		})),
 		skillsFolder(scope)
 	]);
@@ -37,8 +37,9 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 			isProtected,
 			kind: shared?.kind ?? null
 		})),
-		/** The order of the tree, saved on the account. */
+		/** The order of the tree and where its folders go, saved on the account. */
 		order,
+		folderPosition,
 		/** Every note, with what the tree uses: its path and, only in the order by last change, its time. */
 		notes: notes.map(({ path, updatedAt }) =>
 			updatedAt ? { path, changed: updatedAt.getTime() } : { path }

@@ -232,6 +232,13 @@
       "when": 1797184951485,
       "tag": "0032_notebook_preference",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797199178245,
+      "tag": "0033_folder_position",
+      "breakpoints": true
     }
   ]
 }

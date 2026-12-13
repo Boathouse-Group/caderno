@@ -51,7 +51,7 @@
 
 	let { data, children }: LayoutProps = $props();
 
-	const tree = $derived(buildTree(data.folders, data.notes, data.builtInSkills, data.order));
+	const tree = $derived(buildTree(data.folders, data.notes, data.builtInSkills, data));
 	let orderFailed = $state(false);
 	// The note on screen, the built-in skill on screen or the folder on screen: the tree opens
 	// its folders and marks it.
@@ -242,33 +242,37 @@
 	// Home sits above the tree, and Shared with me and the recycle bin at its end, drawn like its
 	// folders: 44 px rows below 1024 px, where the list is for touch, 36 px in the sidebar.
 	const place =
-		'flex min-h-11 items-center gap-2 rounded-control py-1.5 pl-2 font-semibold hover:bg-wash lg:min-h-9';
+		'flex min-h-11 items-center gap-2 rounded-control py-1.5 pr-2 pl-2 font-semibold hover:bg-wash lg:min-h-9';
 	const inHome = $derived(page.route.id === '/(notebook)/notes');
 	const inShared = $derived(page.route.id === '/(notebook)/shared');
 	const inTrash = $derived(page.route.id === '/(notebook)/trash');
 </script>
 
-<!-- One form per layout: at the top of the panel on a phone, at the top of the card from 1024 px. -->
+<!-- One row per layout: at the top of the panel on a phone, at the top of the card from 1024 px.
+     The row that is not shown is out of reach of the keyboard and screen readers too. -->
 {#snippet search(where: 'phone' | 'wide')}
-	<form
-		method="GET"
-		action={resolve('/(notebook)/search')}
-		role="search"
-		class={where === 'phone' ? 'lg:hidden' : 'hidden p-1.5 lg:block'}
-		data-testid="notes-search-{where}"
-	>
-		<InputGroup>
-			<Search aria-hidden="true" />
-			<Input
-				type="search"
-				name="q"
-				enterkeyhint="search"
-				aria-label={m.search_label()}
-				placeholder={m.search_title()}
-				data-testid="notes-search-input"
-			/>
-		</InputGroup>
-	</form>
+	<div class={['gap-3', where === 'phone' ? 'flex lg:hidden' : 'hidden p-1.5 lg:flex']}>
+		<form
+			method="GET"
+			action={resolve('/(notebook)/search')}
+			role="search"
+			class="min-w-0 flex-1"
+			data-testid="notes-search-{where}"
+		>
+			<InputGroup>
+				<Search aria-hidden="true" />
+				<Input
+					type="search"
+					name="q"
+					enterkeyhint="search"
+					aria-label={m.search_label()}
+					placeholder={m.search_title()}
+					data-testid="notes-search-input"
+				/>
+			</InputGroup>
+		</form>
+		<SortMenu order={data.order} folderPosition={data.folderPosition} bind:failed={orderFailed} />
+	</div>
 {/snippet}
 
 <div
@@ -394,33 +398,30 @@
 				data-testid="notes-card"
 			>
 				{@render search('wide')}
+				<!-- Outside the scroll box, so it shows wherever the list is. -->
+				{#if orderFailed}
+					<p class="px-3.5 py-1.5 text-danger" role="alert">{m.notes_action_error()}</p>
+				{/if}
 				<!-- The padding sits inside the scroll box, so focus rings at its edges are not cut. -->
 				<nav
 					id="notes-sidebar"
 					aria-label={m.notes_sidebar_label()}
 					class="flex min-h-0 flex-col gap-0.5 overflow-y-auto p-1.5"
 				>
-					<!-- The order's button sits at the row's end, above the buttons of the folders. -->
-					<div class="relative">
-						<ul class="flex flex-col gap-0.5" data-testid="notes-home-place">
-							<li>
-								<a
-									href={resolve('/(notebook)/notes')}
-									aria-current={inHome ? 'page' : undefined}
-									class={[place, 'pr-12 lg:pr-10', inHome && 'bg-selection']}
-									data-testid="notes-home"
-								>
-									<span aria-hidden="true" class="size-3.5 shrink-0"></span>
-									<House aria-hidden="true" class="size-4 shrink-0 text-navy" />
-									<span class="truncate">{m.notes_home()}</span>
-								</a>
-							</li>
-						</ul>
-						<SortMenu order={data.order} bind:failed={orderFailed} class="absolute top-0 right-0" />
-					</div>
-					{#if orderFailed}
-						<p class="px-2 py-1.5 text-danger" role="alert">{m.notes_action_error()}</p>
-					{/if}
+					<ul class="flex flex-col gap-0.5" data-testid="notes-home-place">
+						<li>
+							<a
+								href={resolve('/(notebook)/notes')}
+								aria-current={inHome ? 'page' : undefined}
+								class={[place, inHome && 'bg-selection']}
+								data-testid="notes-home"
+							>
+								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
+								<House aria-hidden="true" class="size-4 shrink-0 text-navy" />
+								<span class="truncate">{m.notes_home()}</span>
+							</a>
+						</li>
+					</ul>
 					{#if data.notes.length === 0 && data.folders.length === 0}
 						<p class="px-2 py-1.5 text-ink-muted">{m.notes_sidebar_empty()}</p>
 					{/if}
@@ -432,7 +433,7 @@
 							<a
 								href={resolve('/(notebook)/shared')}
 								aria-current={inShared ? 'page' : undefined}
-								class={[place, 'pr-2', inShared && 'bg-selection']}
+								class={[place, inShared && 'bg-selection']}
 							>
 								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
 								<Users aria-hidden="true" class="size-4 shrink-0 text-navy" />
@@ -443,7 +444,7 @@
 							<a
 								href={resolve('/(notebook)/trash')}
 								aria-current={inTrash ? 'page' : undefined}
-								class={[place, 'pr-2', inTrash && 'bg-selection']}
+								class={[place, inTrash && 'bg-selection']}
 							>
 								<span aria-hidden="true" class="size-3.5 shrink-0"></span>
 								<Trash2 aria-hidden="true" class="size-4 shrink-0 text-navy" />

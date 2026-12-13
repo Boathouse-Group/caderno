@@ -37,6 +37,7 @@ function props(over: Partial<LayoutData> = {}): LayoutProps {
 	const data = {
 		folders: [{ path: 'Casa', isPrivate: false, isProtected: false, kind: null }],
 		order: 'name',
+		folderPosition: 'first',
 		notes: [{ path: 'Casa/Obras.md' }],
 		builtInSkills: [],
 		targets: ['Casa'],
@@ -315,5 +316,92 @@ describe('the sidebar at every width', () => {
 		await userEvent.click(byId('notes-list-toggle'));
 		expect(panel().checkVisibility()).toBe(true);
 		expect(handle().checkVisibility()).toBe(false);
+	});
+});
+
+describe('the rows of the tree', () => {
+	const DEEP = 'A/B/C/D/E/F';
+	const notes = [
+		'Obras.md',
+		'Casa/Nota.md',
+		'Casa/Sala/Nota.md',
+		'Skills/tom.md',
+		'Skills/Antigas/Cartas.md',
+		`${DEEP}/Nota.md`,
+		`${DEEP}/Skills/regras.md`,
+		`${DEEP}/Skills/Antigas/Cartas.md`
+	].map((path) => ({ path })) as LayoutData['notes'];
+
+	async function open(width: number, over: Partial<LayoutData> = {}) {
+		await page.viewport(width, 900);
+		await render(Layout, props({ folders: [], notes, sidebarWidth: 256, ...over }));
+		if (width < 1024) byId('notes-list-toggle').click();
+		for (const details of document.querySelectorAll('#notes-sidebar details'))
+			(details as HTMLDetailsElement).open = true;
+		await frame();
+	}
+
+	/** Where the parts of a row start. A folder's first icon is its arrow. */
+	function starts(row: Element) {
+		const icon = row.querySelectorAll('svg')[row.matches('summary') ? 1 : 0];
+		return {
+			icon: icon.getBoundingClientRect().left,
+			name: row.querySelector('.truncate')!.getBoundingClientRect().left,
+			row: row.getBoundingClientRect().left,
+			end: row.getBoundingClientRect().right
+		};
+	}
+
+	it.each([1280, 390])(
+		'line up the icons and names of notes and folders at every level at %i px',
+		async (width) => {
+			await open(width, { builtInSkills: ['note-conventions'] });
+			// The folder, the plain note, the person's skill or the built-in one of each level.
+			const levels: Record<string, string[]> = {
+				'the top': ['Casa', 'Obras'],
+				'level 1': ['Sala', 'Nota'],
+				'level 1 of the skills': ['Antigas', 'tom', 'note-conventions'],
+				'level 6': ['Skills', 'Nota'],
+				'level 7, of skills': ['Antigas', 'regras']
+			};
+			const lists = [...document.querySelectorAll('#notes-sidebar ul')].map((list) =>
+				[...list.querySelectorAll(':scope > li > details > summary, :scope > li > a')].filter(
+					(row) => !row.matches('[data-testid="folder-link"]')
+				)
+			);
+			const nameOf = (row: Element) => row.querySelector('.truncate')!.firstChild!.textContent;
+			for (const [level, names] of Object.entries(levels)) {
+				const list = lists.find((rows) => {
+					const all = rows.map(nameOf);
+					return names.every((name) => all.includes(name));
+				})!;
+				const [folder, ...others] = names.map((name) =>
+					starts(list.find((row) => nameOf(row) === name)!)
+				);
+				for (const other of others) expect(other, level).toEqual(folder);
+			}
+		}
+	);
+
+	it.each([1280, 390])('line up with Home and the places after them at %i px', async (width) => {
+		await open(width);
+		const top = starts(page.getByRole('link', { name: 'Obras' }).element());
+		const around = document.querySelectorAll(
+			'[data-testid="notes-home"], [data-testid="notes-places"] a'
+		);
+		expect(around).toHaveLength(3);
+		for (const row of around) expect(starts(row)).toEqual(top);
+	});
+
+	it.each([1280, 390])('cut a long name and show it on hover at %i px', async (width) => {
+		const name = 'Comparação detalhada dos frigoríficos e das arcas congeladoras da casa';
+		await open(width, { notes: [{ path: `${DEEP}/${name}.md` }] as LayoutData['notes'] });
+		const text = page.getByText(name, { exact: true });
+		expect(text.element().scrollWidth).toBeGreaterThan(text.element().clientWidth);
+		expect(text.element().clientWidth).toBeGreaterThan(40);
+		await userEvent.hover(text);
+		await expect.element(text).toHaveAttribute('title', name);
+		const list = document.querySelector('#notes-sidebar')!;
+		expect(list.scrollWidth).toBe(list.clientWidth);
 	});
 });

@@ -109,6 +109,11 @@ test('search, the recycle bin, shared and folders are pages of the notes view', 
 			await expect(bare.getByTestId('notes-card')).toBeVisible();
 		}
 		await bare.goto(NOTE);
+		// The sort button needs scripts, so the search has the whole row, as wide as the list.
+		for (const sort of await bare.getByTestId('notes-sort').all()) await expect(sort).toBeHidden();
+		const searchBox = (await bare.getByTestId('notes-search-wide').boundingBox())!;
+		const homeBox = (await bare.getByTestId('notes-home').boundingBox())!;
+		expect([searchBox.x, searchBox.width]).toEqual([homeBox.x, homeBox.width]);
 		const field = bare.getByTestId('notes-search-wide').getByRole('searchbox');
 		await field.fill('obras');
 		await field.press('Enter');

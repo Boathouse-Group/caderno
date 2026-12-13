@@ -1,22 +1,35 @@
 /** The order of a person's sidebar, saved on their account, so it is the same on every device. */
 import { eq } from 'drizzle-orm';
-import { NOTE_ORDERS, type NoteOrder } from '#lib/notes/order.ts';
+import { FOLDER_POSITIONS, NOTE_ORDERS, type TreeOrder } from '#lib/notes/order.ts';
 import { db } from '#lib/server/db/index.ts';
 import { notebookPreference } from '#lib/server/db/schema.ts';
 
-/** The saved order; by name without one, or with a value this release does not know. */
-export async function noteOrder(userId: string): Promise<NoteOrder> {
+/** The saved choices; the default for one that is not there or that this release does not know. */
+export async function treeOrder(userId: string): Promise<TreeOrder> {
 	const [row] = await db
-		.select({ order: notebookPreference.noteOrder })
+		.select({
+			order: notebookPreference.noteOrder,
+			folderPosition: notebookPreference.folderPosition
+		})
 		.from(notebookPreference)
 		.where(eq(notebookPreference.userId, userId));
-	return NOTE_ORDERS.find((order) => order === row?.order) ?? 'name';
+	return {
+		order: NOTE_ORDERS.find((known) => known === row?.order) ?? NOTE_ORDERS[0],
+		folderPosition:
+			FOLDER_POSITIONS.find((known) => known === row?.folderPosition) ?? FOLDER_POSITIONS[0]
+	};
 }
 
-export async function setNoteOrder(userId: string, order: NoteOrder): Promise<void> {
-	const saved = { noteOrder: order, updatedAt: new Date() };
+/** Saves only the choices given: the others keep their saved value. */
+export async function setTreeOrder(userId: string, choice: Partial<TreeOrder>): Promise<void> {
+	// Drizzle leaves an undefined column out of the update.
+	const saved = {
+		noteOrder: choice.order,
+		folderPosition: choice.folderPosition,
+		updatedAt: new Date()
+	};
 	await db
 		.insert(notebookPreference)
-		.values({ userId, ...saved })
+		.values({ userId, ...saved, noteOrder: choice.order ?? NOTE_ORDERS[0] })
 		.onConflictDoUpdate({ target: notebookPreference.userId, set: saved });
 }

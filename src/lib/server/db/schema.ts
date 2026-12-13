@@ -389,6 +389,8 @@ export const notebookPreference = pgTable('notebook_preference', {
 		.references(() => user.id, { onDelete: 'cascade' }),
 	/** The order of the sidebar's tree, one of `NOTE_ORDERS`; any other value reads as by name. */
 	noteOrder: text('note_order').notNull(),
+	/** Where its folders go, one of `FOLDER_POSITIONS`; any other value reads as first. */
+	folderPosition: text('folder_position').notNull().default('first'),
 	updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow()
 });
 

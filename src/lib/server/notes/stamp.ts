@@ -65,8 +65,8 @@ function personal(userId: string): SQL {
 		(select concat_ws(':', m.first_call_at is not null, m.activated_at is not null,
 				coalesce(m.template_used, ''), coalesce(m.first_agent_note_path, ''))
 			from (select 1) one left join user_milestone m on m.user_id = ${userId}) as milestones,
-		coalesce((select p.note_order from notebook_preference p where p.user_id = ${userId}), 'name')
-			as note_order
+		coalesce((select concat_ws(':', p.note_order, p.folder_position)
+			from notebook_preference p where p.user_id = ${userId}), 'name:first') as tree_order
 		from (select count(*)::text as count, coalesce(sum(hashtext(n.id::text)), 0)::text as ids,
 				max(n.deleted_at)::text as newest
 			from note n where n.owner_id = ${userId} and n.deleted_at is not null) t,
@@ -82,7 +82,7 @@ interface PersonalRow extends Record<string, unknown> {
 	invitations: string;
 	invitation_ids: string;
 	milestones: string | null;
-	note_order: string;
+	tree_order: string;
 }
 
 /**
@@ -137,7 +137,7 @@ export async function notebookStamp(userId: string): Promise<string> {
 			own?.invitations,
 			own?.invitation_ids,
 			own?.milestones,
-			own?.note_order
+			own?.tree_order
 		].join('|')
 	);
 	return createHash('sha256').update(text.join('\n')).digest('base64url').slice(0, 22);

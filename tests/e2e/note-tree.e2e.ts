@@ -206,6 +206,7 @@ test('the order of the tree is the person’s, on every device', async ({
 			.then((names) => names.map((name) => name.trim()));
 	const byName = ['Arquivo', 'Skills', 'Zona', 'Água', 'Semana 2', 'Semana 10'];
 	const byChange = ['Arquivo', 'Zona', 'Skills', 'Semana 2', 'Água', 'Semana 10'];
+	const mixed = ['Semana 2', 'Arquivo', 'Zona', 'Água', 'Semana 10', 'Skills'];
 
 	await page.setViewportSize({ width: 1440, height: 900 });
 	await page.goto('/notes', { waitUntil: 'networkidle' });
@@ -218,13 +219,20 @@ test('the order of the tree is the person’s, on every device', async ({
 	await changed.click();
 	await expect.poll(() => order(page)).toEqual(byChange);
 
+	// Where the folders go is a choice of its own, and both stay after a reload.
+	await page.getByRole('button', { name: 'Sort notes' }).click();
+	await page.getByRole('menuitemradio', { name: 'Folders mixed with notes' }).click();
+	await expect.poll(() => order(page)).toEqual(mixed);
+	await page.reload({ waitUntil: 'networkidle' });
+	expect(await order(page)).toEqual(mixed);
+
 	// Another device has it in its first HTML.
 	const other = await browser.newContext({ baseURL });
 	try {
 		const there = await other.newPage();
 		await signIn(there, email);
 		await there.goto('/notes', { waitUntil: 'networkidle' });
-		expect(await order(there)).toEqual(byChange);
+		expect(await order(there)).toEqual(mixed);
 	} finally {
 		await other.close();
 	}

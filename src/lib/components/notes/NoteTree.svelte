@@ -10,7 +10,7 @@
 	import { fullNames } from '#lib/notes/cut-names.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isSkillsFolder, SKILLS_FOLDER } from '#lib/notes/skills.ts';
-	import type { TreeFolder, TreeNote } from '#lib/notes/tree.ts';
+	import { isFolder, type TreeFolder, type TreeItem, type TreeNote } from '#lib/notes/tree.ts';
 	import NoteIcon from './NoteIcon.svelte';
 
 	interface Props {
@@ -32,6 +32,14 @@
 
 	const isCurrent = (note: TreeNote) =>
 		note.builtIn ? note.name === skill : note.path === current;
+
+	/** A folder can have the name of a note with its `.md`, so each kind has its own keys. */
+	const rowKey = (item: TreeItem) =>
+		isFolder(item)
+			? `folder:${item.path}`
+			: item.builtIn
+				? `built-in:${item.name}`
+				: `note:${item.path}`;
 
 	/**
 	 * Levels that are indented, each with its line under the folder's arrow. Deeper ones keep the
@@ -66,80 +74,85 @@
 		{@attach level === 0 && fullNames}
 		{@attach level === 0 && keepTree}
 	>
-		{#each folder.folders as child (child.path)}
-			<li class="relative">
-				<!-- Outside the summary, which only opens and closes the folder. -->
-				<a
-					href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(child.path) })}
-					aria-label={m.notes_open_folder({ name: child.name })}
-					aria-current={child.path === shown ? 'page' : undefined}
-					title={m.notes_open_folder({ name: child.name })}
-					data-testid="folder-link"
-					class="absolute top-0 right-0 grid size-11 place-items-center rounded-control text-navy hover:bg-wash lg:size-9"
-				>
-					<FolderOpen aria-hidden="true" class="size-4" />
-				</a>
-				<!-- The summary itself tells screen readers whether the folder is open, at every level. -->
-				<details open={isOpen(child)}>
-					<summary
+		{#each folder.items as item (rowKey(item))}
+			{#if isFolder(item)}
+				<!-- Through a binding, which writes it only when it changes: an attribute is written again at
+				each refresh, and closes the folders the person opened. -->
+				{@const open = isOpen(item)}
+				<li class="relative">
+					<!-- Outside the summary, which only opens and closes the folder. -->
+					<a
+						href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(item.path) })}
+						aria-label={m.notes_open_folder({ name: item.name })}
+						aria-current={item.path === shown ? 'page' : undefined}
+						title={m.notes_open_folder({ name: item.name })}
+						data-testid="folder-link"
+						class="absolute top-0 right-0 grid size-11 place-items-center rounded-control text-navy hover:bg-wash lg:size-9"
+					>
+						<FolderOpen aria-hidden="true" class="size-4" />
+					</a>
+					<!-- The summary itself tells screen readers whether the folder is open, at every level. -->
+					<details bind:open={() => open, () => {}}>
+						<summary
+							class={[
+								'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control py-1.5 pr-12 pl-2 font-semibold lg:min-h-9 lg:pr-10 [&::-webkit-details-marker]:hidden',
+								item.path === shown ? 'bg-selection' : 'hover:bg-wash'
+							]}
+						>
+							<!-- Turned only by its own folder: a group variant would follow any open ancestor. -->
+							<ChevronRight
+								aria-hidden="true"
+								class="size-3.5 shrink-0 transition-transform [details[open]>summary>&]:rotate-90"
+							/>
+							<Folder aria-hidden="true" class="size-4 shrink-0 text-navy">
+								{#if isSkillsFolder(item.path)}
+									<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 13.55): with its edge
+									it spans 7.9 to 17.2, clear of the folder's top line (7) and bottom line (19). Its
+									edge is the folder's navy stroke, thin enough to leave the knobs open. -->
+									<path
+										d={PUZZLE}
+										transform="translate(12 13.55) scale(0.47) translate(-10 -14)"
+										stroke-width="1.5"
+										class="fill-sky"
+										data-testid="skills-folder-mark"
+									/>
+								{/if}
+							</Folder>
+							<span class="truncate">{item.name}</span>
+							{#if item.isPrivate}
+								<Lock aria-hidden="true" class="size-3.5 shrink-0 text-ink-muted" />
+							{/if}
+						</summary>
+						<div class={level < INDENTED_LEVELS ? 'ml-3.5 border-l border-line pl-0.5' : undefined}>
+							{@render list(item, level + 1)}
+						</div>
+					</details>
+				</li>
+			{:else}
+				<li>
+					<!-- The left padding is that of a folder's row, its arrow and the gap: the icons line up. -->
+					<a
+						href={item.builtIn
+							? resolve('/(notebook)/skills/[name]', { name: item.name })
+							: resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(item.path) })}
+						data-testid={item.builtIn ? 'built-in-skill-link' : 'note-link'}
+						aria-current={isCurrent(item) ? 'page' : undefined}
 						class={[
-							'flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-control py-1.5 pr-12 pl-2 font-semibold lg:min-h-9 lg:pr-10 [&::-webkit-details-marker]:hidden',
-							child.path === shown ? 'bg-selection' : 'hover:bg-wash'
+							'flex min-h-11 items-center gap-2 rounded-control py-1.5 pr-2 pl-7.5 lg:min-h-9',
+							isCurrent(item) ? 'bg-selection font-semibold' : 'hover:bg-wash'
 						]}
 					>
-						<!-- Turned only by its own folder: a group variant would follow any open ancestor. -->
-						<ChevronRight
-							aria-hidden="true"
-							class="size-3.5 shrink-0 transition-transform [details[open]>summary>&]:rotate-90"
-						/>
-						<Folder aria-hidden="true" class="size-4 shrink-0 text-navy">
-							{#if isSkillsFolder(child.path)}
-								<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 13.55): with its edge
-								it spans 7.9 to 17.2, clear of the folder's top line (7) and bottom line (19). Its
-								edge is the folder's navy stroke, thin enough to leave the knobs open. -->
-								<path
-									d={PUZZLE}
-									transform="translate(12 13.55) scale(0.47) translate(-10 -14)"
-									stroke-width="1.5"
-									class="fill-sky"
-									data-testid="skills-folder-mark"
-								/>
-							{/if}
-						</Folder>
-						<span class="truncate">{child.name}</span>
-						{#if child.isPrivate}
-							<Lock aria-hidden="true" class="size-3.5 shrink-0 text-ink-muted" />
+						<NoteIcon path={item.path} class="size-4 shrink-0 text-ink-muted" />
+						{#if item.builtIn}
+							<span class="truncate">
+								{item.name}<span class="sr-only">, {m.skills_built_in()}</span>
+							</span>
+						{:else}
+							<span class="truncate">{item.name}</span>
 						{/if}
-					</summary>
-					<div class={level < INDENTED_LEVELS ? 'ml-3.5 border-l border-line pl-0.5' : undefined}>
-						{@render list(child, level + 1)}
-					</div>
-				</details>
-			</li>
-		{/each}
-		{#each folder.notes as note (note.builtIn ? `built-in:${note.name}` : note.path)}
-			<li>
-				<a
-					href={note.builtIn
-						? resolve('/(notebook)/skills/[name]', { name: note.name })
-						: resolve('/(notebook)/notes/[...path]', { path: encodeNotePath(note.path) })}
-					data-testid={note.builtIn ? 'built-in-skill-link' : 'note-link'}
-					aria-current={isCurrent(note) ? 'page' : undefined}
-					class={[
-						'flex min-h-11 items-center gap-2 rounded-control px-2 py-1.5 lg:min-h-9',
-						isCurrent(note) ? 'bg-selection font-semibold' : 'hover:bg-wash'
-					]}
-				>
-					<NoteIcon path={note.path} class="size-4 shrink-0 text-ink-muted" />
-					{#if note.builtIn}
-						<span class="truncate">
-							{note.name}<span class="sr-only">, {m.skills_built_in()}</span>
-						</span>
-					{:else}
-						<span class="truncate">{note.name}</span>
-					{/if}
-				</a>
-			</li>
+					</a>
+				</li>
+			{/if}
 		{/each}
 	</ul>
 {/snippet}

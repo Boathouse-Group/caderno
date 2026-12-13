@@ -1,7 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { buildTree, folderOf, type TreeFolder } from './tree';
+import { FOLDER_POSITIONS, NOTE_ORDERS, type NoteOrder, type TreeOrder } from './order';
+import { buildTree, folderOf, isFolder, type TreeFolder, type TreeNote } from './tree';
 
-const names = (folder: TreeFolder) => folder.folders.map((f) => f.name);
+const foldersIn = (folder: TreeFolder) => folder.items.filter(isFolder);
+const notesIn = (folder: TreeFolder) =>
+	folder.items.filter((item): item is TreeNote => !isFolder(item));
+const names = (folder: TreeFolder) => foldersIn(folder).map((f) => f.name);
+const noteNames = (folder: TreeFolder) => notesIn(folder).map((n) => n.name);
 
 describe('the folder of a note', () => {
 	it('is the path above it, a shared folder by its name with the @, the top level empty', () => {
@@ -17,7 +22,7 @@ describe('the notes tree', () => {
 	it('always has the root Skills folder, with the built-in skills among its notes', () => {
 		const root = buildTree([], [], ['note-conventions', 'using-the-notebook']);
 		expect(names(root)).toEqual(['Skills']);
-		expect(root.folders[0].notes).toEqual([
+		expect(foldersIn(root)[0].items).toEqual([
 			{ path: 'Skills/note-conventions.md', name: 'note-conventions', builtIn: true },
 			{ path: 'Skills/using-the-notebook.md', name: 'using-the-notebook', builtIn: true }
 		]);
@@ -33,9 +38,9 @@ describe('the notes tree', () => {
 			['using-the-notebook']
 		);
 		expect(names(root)).toEqual(['Projetos', 'Skills']);
-		const skills = root.folders[1];
+		const skills = foldersIn(root)[1];
 		expect(skills.isPrivate).toBe(true);
-		expect(skills.notes.map((n) => [n.name, n.builtIn ?? false])).toEqual([
+		expect(notesIn(skills).map((n) => [n.name, n.builtIn ?? false])).toEqual([
 			['note-conventions', false],
 			['tom', false],
 			['using-the-notebook', true]
@@ -45,15 +50,15 @@ describe('the notes tree', () => {
 	it('leaves folder skills where they are', () => {
 		const root = buildTree([], [{ path: 'Projetos/Skills/regras.md' }]);
 		expect(names(root)).toEqual(['Projetos', 'Skills']);
-		expect(root.folders[0].folders[0].notes).toEqual([
+		const [projects, skills] = foldersIn(root);
+		expect(foldersIn(projects)[0].items).toEqual([
 			{ path: 'Projetos/Skills/regras.md', name: 'regras' }
 		]);
-		expect(root.folders[1].notes).toEqual([]);
+		expect(skills.items).toEqual([]);
 	});
 });
 
 const folders = (...paths: string[]) => paths.map((path) => ({ path, isPrivate: false }));
-const noteNames = (folder: TreeFolder) => folder.notes.map((n) => n.name);
 
 describe('the tree by name', () => {
 	const inOrder = (...sorted: string[]) => {
@@ -85,7 +90,7 @@ describe('the tree by name', () => {
 			{ path: 'B.md', changed: 2 },
 			{ path: 'A.md', changed: 1 }
 		];
-		expect(buildTree([], notes).notes).toEqual([
+		expect(notesIn(buildTree([], notes))).toEqual([
 			{ path: 'A.md', name: 'A' },
 			{ path: 'B.md', name: 'B' }
 		]);
@@ -102,7 +107,7 @@ describe('the tree by last change', () => {
 			folders(...folderPaths),
 			Object.entries(notes).map(([path, changed]) => ({ path, changed })),
 			builtIn,
-			'changed'
+			{ order: 'changed' }
 		);
 
 	it('puts the newest first at every level, folders above notes', () => {
@@ -113,9 +118,14 @@ describe('the tree by last change', () => {
 			'Antiga/b.md': 30,
 			'Nova/c.md': 40
 		});
-		expect(names(root)).toEqual(['Nova', 'Antiga', 'Skills']);
-		expect(noteNames(root.folders[1])).toEqual(['b', 'a']);
-		expect(noteNames(root)).toEqual(['Solta recente', 'Solta antiga']);
+		expect(root.items.map((item) => item.name)).toEqual([
+			'Nova',
+			'Antiga',
+			'Skills',
+			'Solta recente',
+			'Solta antiga'
+		]);
+		expect(noteNames(foldersIn(root)[1])).toEqual(['b', 'a']);
 	});
 
 	it('takes the time of a folder from the newest note inside it, at any depth', () => {
@@ -126,7 +136,7 @@ describe('the tree by last change', () => {
 			'C/nota.md': 55
 		});
 		expect(names(root)).toEqual(['B', 'C', 'A', 'Skills']);
-		expect(root.folders.map((f) => f.changed)).toEqual([60, 55, 50, undefined]);
+		expect(root.items.map((f) => f.changed)).toEqual([60, 55, 50, undefined]);
 	});
 
 	it('puts folders without notes and built-in skills last, by name', () => {
@@ -143,7 +153,7 @@ describe('the tree by last change', () => {
 			'Vazia',
 			'Zero vazia'
 		]);
-		expect(noteNames(root.folders[1])).toEqual(['zelo', 'a-primeira', 'note-conventions']);
+		expect(noteNames(foldersIn(root)[1])).toEqual(['zelo', 'a-primeira', 'note-conventions']);
 	});
 
 	it('sorts equal times by name, whatever order they arrive in', () => {
@@ -157,5 +167,180 @@ describe('the tree by last change', () => {
 	it('mixes the folders shared with the person by the same rule', () => {
 		const root = build([], { '@Viagem/Mala.md': 5, 'Casa/Obras.md': 4, '@Equipa/Ata.md': 3 });
 		expect(names(root)).toEqual(['@Viagem', 'Casa', '@Equipa', 'Skills']);
+	});
+});
+
+/** Every row of the tree from top to bottom, all folders open: a folder ends in "/". */
+const rows = (folder: TreeFolder): string[] =>
+	folder.items.flatMap((item) => (isFolder(item) ? [`${item.path}/`, ...rows(item)] : [item.path]));
+
+describe('where the folders go', () => {
+	const folderPaths = ['Mapas', 'Vazia', 'Mapas/Baixa', 'Mapas/Aldeia vazia', '@Viagem'];
+	const noteTimes: Record<string, number> = {
+		'Agenda.md': 40,
+		'Zelo.md': 90,
+		'Mapas/Aveiro.md': 20,
+		'Mapas/Coimbra.md': 80,
+		'Mapas/Baixa/Rua.md': 30,
+		'@Viagem/Mala.md': 60,
+		'Skills/tom.md': 10
+	};
+	const draw = (order: Partial<TreeOrder>, backwards = false) => {
+		const turn = <T>(list: T[]) => (backwards ? [...list].reverse() : list);
+		return rows(
+			buildTree(
+				folders(...turn(folderPaths)),
+				turn(Object.entries(noteTimes)).map(([path, changed]) => ({ path, changed })),
+				turn(['note-conventions', 'using-the-notebook']),
+				order
+			)
+		);
+	};
+
+	const viagem = ['@Viagem/', '@Viagem/Mala.md'];
+	const baixa = ['Mapas/Baixa/', 'Mapas/Baixa/Rua.md'];
+	const builtIn = ['Skills/note-conventions.md', 'Skills/using-the-notebook.md'];
+
+	const expected: Record<string, string[]> = {
+		'name, first': [
+			...viagem,
+			'Mapas/',
+			'Mapas/Aldeia vazia/',
+			...baixa,
+			'Mapas/Aveiro.md',
+			'Mapas/Coimbra.md',
+			'Skills/',
+			'Skills/note-conventions.md',
+			'Skills/tom.md',
+			'Skills/using-the-notebook.md',
+			'Vazia/',
+			'Agenda.md',
+			'Zelo.md'
+		],
+		'name, last': [
+			'Agenda.md',
+			'Zelo.md',
+			...viagem,
+			'Mapas/',
+			'Mapas/Aveiro.md',
+			'Mapas/Coimbra.md',
+			'Mapas/Aldeia vazia/',
+			...baixa,
+			'Skills/',
+			'Skills/note-conventions.md',
+			'Skills/tom.md',
+			'Skills/using-the-notebook.md',
+			'Vazia/'
+		],
+		'name, mixed': [
+			...viagem,
+			'Agenda.md',
+			'Mapas/',
+			'Mapas/Aldeia vazia/',
+			'Mapas/Aveiro.md',
+			...baixa,
+			'Mapas/Coimbra.md',
+			'Skills/',
+			'Skills/note-conventions.md',
+			'Skills/tom.md',
+			'Skills/using-the-notebook.md',
+			'Vazia/',
+			'Zelo.md'
+		],
+		'changed, first': [
+			'Mapas/',
+			...baixa,
+			'Mapas/Aldeia vazia/',
+			'Mapas/Coimbra.md',
+			'Mapas/Aveiro.md',
+			...viagem,
+			'Skills/',
+			'Skills/tom.md',
+			...builtIn,
+			'Vazia/',
+			'Zelo.md',
+			'Agenda.md'
+		],
+		'changed, last': [
+			'Zelo.md',
+			'Agenda.md',
+			'Mapas/',
+			'Mapas/Coimbra.md',
+			'Mapas/Aveiro.md',
+			...baixa,
+			'Mapas/Aldeia vazia/',
+			...viagem,
+			'Skills/',
+			'Skills/tom.md',
+			...builtIn,
+			'Vazia/'
+		],
+		'changed, mixed': [
+			'Zelo.md',
+			'Mapas/',
+			'Mapas/Coimbra.md',
+			...baixa,
+			'Mapas/Aveiro.md',
+			'Mapas/Aldeia vazia/',
+			...viagem,
+			'Agenda.md',
+			'Skills/',
+			'Skills/tom.md',
+			...builtIn,
+			'Vazia/'
+		]
+	};
+
+	it.each(
+		NOTE_ORDERS.flatMap((order) =>
+			FOLDER_POSITIONS.map((folderPosition) => ({ order, folderPosition }))
+		)
+	)('is the same at every level: $order, $folderPosition', (order) => {
+		const drawn = expected[`${order.order}, ${order.folderPosition}`];
+		expect(draw(order)).toEqual(drawn);
+		expect(draw(order, true)).toEqual(drawn);
+	});
+
+	it('is first without a choice', () => {
+		for (const order of NOTE_ORDERS)
+			expect(draw({ order })).toEqual(draw({ order, folderPosition: 'first' }));
+	});
+
+	it.each<NoteOrder>(['name', 'changed'])(
+		'puts a folder before a note of the same name when mixed, by %s',
+		(order) => {
+			// "02" and "2" compare equal: the kind decides before the path does.
+			const paths = ['02.md', '2/Dentro.md', 'Plano.md', 'Plano/Dentro.md'];
+			for (const given of [paths, [...paths].reverse()]) {
+				const root = buildTree(
+					[],
+					given.map((path) => ({ path, changed: 5 })),
+					[],
+					{ order, folderPosition: 'mixed' }
+				);
+				expect(root.items.map((item) => item.path).filter((path) => path !== 'Skills')).toEqual([
+					'2',
+					'02.md',
+					'Plano',
+					'Plano.md'
+				]);
+			}
+		}
+	);
+
+	it('puts an empty folder among the built-in skills by name when mixed by last change', () => {
+		const root = buildTree(
+			folders('Skills/b-vazia'),
+			[{ path: 'Skills/zelo.md', changed: 1 }],
+			['a-primeira', 'c-terceira'],
+			{ order: 'changed', folderPosition: 'mixed' }
+		);
+		expect(rows(root)).toEqual([
+			'Skills/',
+			'Skills/zelo.md',
+			'Skills/a-primeira.md',
+			'Skills/b-vazia/',
+			'Skills/c-terceira.md'
+		]);
 	});
 });

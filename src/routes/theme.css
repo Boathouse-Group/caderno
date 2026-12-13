@@ -211,12 +211,14 @@
  */
 @layer components {
 	/*
-	 * Buttons: Button, tooltip triggers, and the triggers and answers of dialogs. `data-variant`
-	 * picks the look, `data-size` the size (`sm`, or `icon` for a square with only an icon).
+	 * Buttons: Button, tooltip and menu triggers, and the triggers and answers of dialogs.
+	 * `data-variant` picks the look, `data-size` the size (`sm`, or `icon` for a square with only
+	 * an icon).
 	 */
 	:is(
 		[data-slot='button'],
 		[data-slot='tooltip-trigger'],
+		[data-slot='menu-trigger'],
 		[data-slot='dialog-trigger'],
 		[data-slot='dialog-close'],
 		[data-slot='alert-dialog-trigger'],
@@ -616,7 +618,8 @@
 		min-height: var(--button-min-size);
 		align-items: center;
 		gap: 0.5rem;
-		padding-inline: 0.75rem;
+		/* The block padding is for a label of two lines: one line fits in the minimum height. */
+		padding: 0.375rem 0.75rem;
 		border-radius: var(--radius-control);
 		overflow-wrap: anywhere;
 		cursor: default;
@@ -638,6 +641,13 @@
 		@media (width >= 40rem) {
 			min-height: var(--button-min-size-wide);
 		}
+	}
+
+	/* A line between the groups of a menu, from edge to edge. */
+	[data-slot='menu-separator'] {
+		height: var(--outline-width);
+		margin: 0.375rem -0.375rem;
+		background-color: var(--color-line);
 	}
 
 	/* A menu moves the focus to its items; a Select keeps it on the trigger and says which input is in use. */

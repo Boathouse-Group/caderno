@@ -1,16 +1,35 @@
 <script module lang="ts">
-	import { expect, fn, screen, waitFor } from 'storybook/test';
+	import { expect, fn, screen, waitFor, within } from 'storybook/test';
 	import preview from '#storybook/preview.ts';
-	import type { NoteOrder } from '#lib/notes/order.ts';
+	import type { TreeOrder } from '#lib/notes/order.ts';
 	import { m } from '#lib/paraglide/messages.js';
 	import SortMenu from './SortMenu.svelte';
 
 	const { Story } = preview.meta({
 		component: SortMenu,
-		args: { order: 'name' }
+		args: { order: 'name', folderPosition: 'first' }
 	});
 
 	const choice = (name: string) => screen.getByRole('menuitemradio', { name });
+
+	/** The labels of the choices in a group, with the one that is checked. */
+	function group(name: string) {
+		const items = within(screen.getByRole('group', { name })).getAllByRole('menuitemradio');
+		return {
+			labels: items.map((item) => item.textContent?.trim()),
+			checked: items
+				.filter((item) => item.getAttribute('aria-checked') === 'true')
+				.map((item) => item.textContent?.trim())
+		};
+	}
+
+	/** Opens the menu and finds the choices in use. */
+	async function expectInUse(button: HTMLElement, order: string, position: string) {
+		button.click();
+		await waitFor(() => expect(screen.getByRole('menu', { name: m.notes_sort() })).toBeVisible());
+		await expect(group(m.notes_sort()).checked).toEqual([order]);
+		await expect(group(m.notes_folder_position()).checked).toEqual([position]);
+	}
 
 	/** What the menu's form posts, kept from leaving the page. */
 	const posted = fn();
@@ -25,9 +44,9 @@
 	}
 </script>
 
-<!-- At the end of the sidebar's first row, as narrow as the sidebar gets. -->
-{#snippet row(args: { order: NoteOrder })}
-	<div class="flex h-72 w-64 items-start justify-end rounded-card border border-line p-3">
+<!-- At the end of the search's row, as narrow as the sidebar gets. -->
+{#snippet row(args: TreeOrder)}
+	<div class="flex h-80 w-64 items-start justify-end rounded-card border border-line p-3">
 		<SortMenu {...args} />
 	</div>
 {/snippet}
@@ -46,22 +65,66 @@
 <Story
 	name="Open"
 	template={row}
-	play={async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole('button', { name: m.notes_sort() }));
-		await waitFor(() => expect(screen.getByRole('menu', { name: m.notes_sort() })).toBeVisible());
-		await expect(choice(m.notes_sort_name())).toHaveAttribute('aria-checked', 'true');
-		await expect(choice(m.notes_sort_changed())).toHaveAttribute('aria-checked', 'false');
+	play={async ({ canvas }) => {
+		await expectInUse(
+			canvas.getByRole('button', { name: m.notes_sort() }),
+			m.notes_sort_name(),
+			m.notes_folder_position_first()
+		);
+		await expect(group(m.notes_sort()).labels).toEqual([
+			m.notes_sort_name(),
+			m.notes_sort_changed()
+		]);
+		await expect(group(m.notes_folder_position()).labels).toEqual([
+			m.notes_folder_position_first(),
+			m.notes_folder_position_last(),
+			m.notes_folder_position_mixed()
+		]);
+		// A line that shows between the two.
+		const line = screen.getByRole('separator').getBoundingClientRect();
+		await expect(line.height).toBe(1);
+		await expect(line.top).toBeGreaterThan(
+			choice(m.notes_sort_changed()).getBoundingClientRect().bottom
+		);
+		await expect(line.bottom).toBeLessThan(
+			choice(m.notes_folder_position_first()).getBoundingClientRect().top
+		);
 	}}
 />
 <Story
 	name="By last change"
 	args={{ order: 'changed' }}
 	template={row}
-	play={async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole('button', { name: m.notes_sort() }));
-		await waitFor(() => expect(choice(m.notes_sort_changed())).toBeVisible());
-		await expect(choice(m.notes_sort_changed())).toHaveAttribute('aria-checked', 'true');
-		await expect(choice(m.notes_sort_name())).toHaveAttribute('aria-checked', 'false');
+	play={async ({ canvas }) => {
+		await expectInUse(
+			canvas.getByRole('button', { name: m.notes_sort() }),
+			m.notes_sort_changed(),
+			m.notes_folder_position_first()
+		);
+	}}
+/>
+<Story
+	name="Folders last"
+	args={{ folderPosition: 'last' }}
+	template={row}
+	play={async ({ canvas }) => {
+		await expectInUse(
+			canvas.getByRole('button', { name: m.notes_sort() }),
+			m.notes_sort_name(),
+			m.notes_folder_position_last()
+		);
+	}}
+/>
+<Story
+	name="Folders mixed with notes"
+	args={{ order: 'changed', folderPosition: 'mixed' }}
+	template={row}
+	play={async ({ canvas }) => {
+		await expectInUse(
+			canvas.getByRole('button', { name: m.notes_sort() }),
+			m.notes_sort_changed(),
+			m.notes_folder_position_mixed()
+		);
 	}}
 />
 <Story
@@ -74,20 +137,34 @@
 		await expect(button).toHaveFocus();
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(screen.getByRole('menu')).toBeVisible());
-		await userEvent.keyboard('{End}');
+		// The arrows go from one group to the other, across the line.
+		await userEvent.keyboard('{Home}{ArrowDown}');
+		await waitFor(() => expect(choice(m.notes_sort_changed())).toHaveFocus());
+		await userEvent.keyboard('{ArrowDown}');
+		await waitFor(() => expect(choice(m.notes_folder_position_first())).toHaveFocus());
+		await userEvent.keyboard('{ArrowUp}');
 		await waitFor(() => expect(choice(m.notes_sort_changed())).toHaveFocus());
 		await userEvent.keyboard('{Enter}');
-		await expect(posted).toHaveBeenCalledWith({ order: 'changed' });
+		await expect(posted).toHaveBeenLastCalledWith({ order: 'changed' });
 		await waitFor(() => expect(button).toHaveFocus());
 
-		// Nothing was saved here, so the mark is still on the order of the list. Choosing that order
-		// posts it too, and Escape closes the menu.
 		await userEvent.keyboard('{Enter}');
-		await waitFor(() => expect(choice(m.notes_sort_name())).toBeVisible());
-		await expect(choice(m.notes_sort_name())).toHaveAttribute('aria-checked', 'true');
-		await userEvent.click(choice(m.notes_sort_name()));
+		await waitFor(() => expect(screen.getByRole('menu')).toBeVisible());
+		await userEvent.keyboard('{End}');
+		await waitFor(() => expect(choice(m.notes_folder_position_mixed())).toHaveFocus());
+		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
-		await expect(posted).toHaveBeenLastCalledWith({ order: 'name' });
+		await expect(posted).toHaveBeenLastCalledWith({ folderPosition: 'mixed' });
+		await waitFor(() => expect(button).toHaveFocus());
+
+		// Nothing was saved here, so the marks are still on the order of the list. Choosing one of
+		// those posts it too, and Escape closes the menu.
+		await userEvent.keyboard('{Enter}');
+		await waitFor(() => expect(choice(m.notes_folder_position_first())).toBeVisible());
+		await expect(choice(m.notes_folder_position_first())).toHaveAttribute('aria-checked', 'true');
+		await userEvent.click(choice(m.notes_folder_position_first()));
+		await waitFor(() => expect(posted).toHaveBeenCalledTimes(3));
+		await expect(posted).toHaveBeenLastCalledWith({ folderPosition: 'first' });
 		await waitFor(() => expect(button).toHaveFocus());
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(screen.getByRole('menu')).toBeVisible());
@@ -100,9 +177,16 @@
 	name="English"
 	template={row}
 	globals={{ locale: 'en' }}
-	play={async ({ canvas, userEvent }) => {
-		await userEvent.click(canvas.getByRole('button', { name: 'Sort notes' }));
-		await waitFor(() => expect(choice('By last change, newest first')).toBeVisible());
-		await expect(choice('By name, A to Z')).toBeVisible();
+	play={async ({ canvas }) => {
+		await expectInUse(
+			canvas.getByRole('button', { name: 'Sort notes' }),
+			'By name, A to Z',
+			'Folders first'
+		);
+		await expect(group('Folder position').labels).toEqual([
+			'Folders first',
+			'Folders last',
+			'Folders mixed with notes'
+		]);
 	}}
 />

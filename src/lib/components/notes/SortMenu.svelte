@@ -1,14 +1,15 @@
 <!--
 @component
-The order of the notes sidebar (decision 0163): an icon button that opens a menu with the two
-orders, the one in use checked. A choice posts to the notebook's `order` action, which saves it
-on the account, and the sidebar loads again. The save is an idempotent upsert and the list on
-screen can be older than the account, so a choice made while no save runs is always posted. The
-check mark follows the list on screen and never the choice, so a save that fails leaves both as
-they were and sets `failed`, which goes away at the next choice and when the order on screen
-changes. A choice made while a save runs is kept, and the last one is posted when that save
-ends, if the save failed or sent another order. The menu needs scripts, so without them the
-button does not show.
+The order of the notes sidebar (decision 0163): an icon button, as tall as the search field beside
+it, that opens a menu with two groups of choices, the order and where the folders go, the ones in
+use checked. A choice posts to the notebook's `order` action, which saves that choice alone on the
+account, and the sidebar loads again. The save is an idempotent upsert and the list on screen can
+be older than the account, so a choice made while no save runs is always posted. The check marks
+follow the list on screen and never the choice, so a save that fails leaves all as it was and sets
+`failed`, which goes away at the next choice and when the order on screen changes. Choices made
+while a save runs are kept, the last of each group. When that save ends, one post carries those it
+did not send, or, if it failed, all of them and the ones it lost. The menu needs scripts, so
+without them the button does not show.
 -->
 <script lang="ts">
 	import {
@@ -17,93 +18,114 @@ button does not show.
 		MenuItemIndicator,
 		MenuRadioGroup,
 		MenuRadioItem,
+		MenuSeparator,
 		MenuTrigger
 	} from '@ui-sdk/svelte/menu';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
 	import Check from '@lucide/svelte/icons/check';
-	import { untrack } from 'svelte';
+	import { flushSync, untrack } from 'svelte';
 	import { enhance as kitEnhance, type SubmitFunction } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
-	import type { ClassValue } from 'svelte/elements';
 	import { holdForTooltip } from '#lib/components/ui/hold-for-tooltip.ts';
-	import { NOTE_ORDERS, type NoteOrder } from '#lib/notes/order.ts';
+	import type { FolderPosition, NoteOrder, TreeOrder } from '#lib/notes/order.ts';
 	import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 	import { m } from '#lib/paraglide/messages.js';
 
 	interface Props {
 		/** The order of the list on screen. */
 		order: NoteOrder;
+		/** Where its folders are. */
+		folderPosition: FolderPosition;
 		/** The last choice was not saved. */
 		failed?: boolean;
-		class?: ClassValue;
 	}
 
-	let { order, failed = $bindable(false), class: className }: Props = $props();
+	let { order, folderPosition, failed = $bindable(false) }: Props = $props();
 
-	const choices: { value: NoteOrder; label: () => string }[] = [
-		{ value: 'name', label: m.notes_sort_name },
-		{ value: 'changed', label: m.notes_sort_changed }
-	];
+	type Choice = Partial<TreeOrder>;
+
+	const groups = $derived([
+		{
+			name: 'order',
+			label: m.notes_sort,
+			value: order,
+			choices: [
+				{ value: 'name', label: m.notes_sort_name },
+				{ value: 'changed', label: m.notes_sort_changed }
+			]
+		},
+		{
+			name: 'folderPosition',
+			label: m.notes_folder_position,
+			value: folderPosition,
+			choices: [
+				{ value: 'first', label: m.notes_folder_position_first },
+				{ value: 'last', label: m.notes_folder_position_last },
+				{ value: 'mixed', label: m.notes_folder_position_mixed }
+			]
+		}
+	]);
 
 	let form = $state<HTMLFormElement>();
-	let input = $state<HTMLInputElement>();
+	/** What the running save sent, or the last one: the form's fields. */
+	let sent = $state.raw<Choice>({});
 	let saving = false;
-	/** The order the running save sent. */
-	let sent: FormDataEntryValue | null = null;
-	/** The last choice made while a save runs. */
-	let latest: NoteOrder | undefined;
+	/** The last choice of each group made while a save runs. */
+	let queued: Choice = {};
 	/** Shown by a long press: touch screens have no hover. */
 	let tip = $state(false);
 
-	// A new order on screen makes the message about an earlier save stale.
+	// A new order on screen makes the message about an earlier save stale. A refresh that brings the
+	// same one does not: the derived value changes only with the order.
+	const onScreen = $derived(`${order} ${folderPosition}`);
 	$effect(() => {
-		void order;
+		void onScreen;
 		untrack(() => (failed = false));
 	});
 
-	function post(value: NoteOrder) {
-		if (!form || !input) return;
-		input.value = value;
-		form.requestSubmit();
+	function post(choice: Choice) {
+		flushSync(() => (sent = choice));
+		form?.requestSubmit();
 	}
 
-	function choose(value: string) {
-		const picked = NOTE_ORDERS.find((known) => known === value);
-		if (!picked) return;
+	function choose(group: string, value: string) {
+		const choice: Choice = { [group]: value };
 		failed = false;
-		if (saving) latest = picked;
-		else post(picked);
+		if (saving) queued = { ...queued, ...choice };
+		else post(choice);
 	}
 
-	// Choosing the order that is checked changes no value, so the group says nothing; the press
+	// Choosing the item that is checked changes no value, so its group says nothing; the press
 	// that closes the menu names the item.
 	function onOpenChange(open: boolean, details: { reason: string; event?: Event }) {
 		if (open || details.reason !== 'item-press') return;
-		const item = (details.event?.target as Element | null)?.closest('[role="menuitemradio"]');
-		const value = item?.getAttribute('data-value');
-		if (value === order) choose(value);
+		const item = (details.event?.target as Element | null)?.closest<HTMLElement>(
+			'[role="menuitemradio"]'
+		);
+		const group = groups.find(({ name }) => name === item?.dataset.group);
+		if (group && item?.dataset.value === group.value) choose(group.name, group.value);
 	}
 
-	const save: SubmitFunction = ({ formData }) => {
+	const save: SubmitFunction = () => {
 		saving = true;
 		failed = false;
-		sent = formData.get('order');
 		return async ({ result }) => {
 			const ok = result.type === 'success';
-			let again: NoteOrder | undefined;
 			try {
 				if (ok) await invalidate(NOTEBOOK_DEPENDENCY);
 				else failed = true;
 			} catch {
 				failed = true;
-			} finally {
-				saving = false;
-				again = latest;
-				latest = undefined;
 			}
-			if (again !== undefined && (!ok || again !== sent)) post(again);
+			saving = false;
+			const waiting = Object.entries(queued);
+			queued = {};
+			const left = ok
+				? waiting.filter(([group, value]) => value !== sent[group as keyof Choice])
+				: waiting;
+			if (left.length > 0) post({ ...(!ok && sent), ...Object.fromEntries(left) });
 		};
 	};
 </script>
@@ -112,37 +134,44 @@ button does not show.
 	<Tooltip type="label" bind:open={tip}>
 		<TooltipTrigger aria-label={m.notes_sort()}>
 			{#snippet render({ props })}
+				<!-- In a row it stretches to the height of the search field, which is 44 px or a little more. -->
 				<MenuTrigger
 					{...props}
-					data-variant="icon"
+					data-variant="secondary"
+					data-size="icon"
 					data-testid="notes-sort"
-					class={[
-						'grid size-11 cursor-pointer place-items-center rounded-control text-navy hover:bg-wash data-open:bg-wash lg:size-9 noscript:hidden',
-						className
-					]}
+					class="h-auto min-h-11 w-11 cursor-pointer text-navy data-open:bg-wash noscript:hidden"
 					{@attach holdForTooltip(() => {
 						tip = true;
 					})}
 				>
-					<ArrowDownUp aria-hidden="true" class="size-4" />
+					<ArrowDownUp aria-hidden="true" />
 				</MenuTrigger>
 			{/snippet}
 		</TooltipTrigger>
 		<TooltipContent side="bottom">{m.notes_sort()}</TooltipContent>
 	</Tooltip>
 	<MenuContent align="end" sideOffset={4} aria-label={m.notes_sort()}>
-		<MenuRadioGroup
-			bind:value={() => order, () => {}}
-			onValueChange={choose}
-			aria-label={m.notes_sort()}
-		>
-			{#each choices as choice (choice.value)}
-				<MenuRadioItem value={choice.value} data-value={choice.value} closeOnSelect>
-					{choice.label()}
-					<MenuItemIndicator keepMounted><Check aria-hidden="true" /></MenuItemIndicator>
-				</MenuRadioItem>
-			{/each}
-		</MenuRadioGroup>
+		{#each groups as group, i (group.name)}
+			{#if i > 0}<MenuSeparator />{/if}
+			<MenuRadioGroup
+				bind:value={() => group.value, () => {}}
+				onValueChange={(value) => choose(group.name, value)}
+				aria-label={group.label()}
+			>
+				{#each group.choices as choice (choice.value)}
+					<MenuRadioItem
+						value={choice.value}
+						data-group={group.name}
+						data-value={choice.value}
+						closeOnSelect
+					>
+						{choice.label()}
+						<MenuItemIndicator keepMounted><Check aria-hidden="true" /></MenuItemIndicator>
+					</MenuRadioItem>
+				{/each}
+			</MenuRadioGroup>
+		{/each}
 	</MenuContent>
 </Menu>
 <form
@@ -152,5 +181,7 @@ button does not show.
 	use:kitEnhance={save}
 	hidden
 >
-	<input bind:this={input} type="hidden" name="order" value={order} />
+	{#each Object.entries(sent) as [name, value] (name)}
+		<input type="hidden" {name} {value} />
+	{/each}
 </form>

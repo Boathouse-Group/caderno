@@ -2814,3 +2814,13 @@ Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-a
 On a phone the open list grew to the width of its longest name, and the page cut what did not fit: its column may now be narrower than its content, so the name is cut with an ellipsis. The link "How to split a note" opened the skill at its top, because the renderer puts `user-content-` in front of every heading's `id`: `SPLIT_ADVICE` holds the whole `id`, and its test renders the skill. Found in a look at the pages in the running app. Covered by `notebook-sidebar.svelte.spec.ts` and `skills.spec.ts`.
 
 Pages: [decision 0161](decisions/0161-a-notice-when-a-note-passes-64-kb.md), [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-13] feature | The person chooses where the folders go, the sort button moves beside the search, and notes line up with folders
+
+Three requests of the owner after a review of [#100](https://github.com/Boathouse-Group/caderno/issues/100) and [#104](https://github.com/Boathouse-Group/caderno/issues/104). The sort menu has a second group of choices: the folders first (the default), last, or mixed with the notes, at every level and in both orders. It is a column with a default in `notebook_preference` (migration `0033`). A save changes only the choice the person made, and a save that fails while others wait goes again with them. `buildTree` now gives one list per level, in its final order. The sort button leaves the Home row, where people did not notice it, and sits beside the search, as tall as the field, in the folders card and in the phone's panel. The icon and the name of a note line up with those of the folders of its level. A refresh, and so each sort choice, closed the folders the person had opened: the tree now writes a folder's open state only when it changes.
+
+Decisions 0162 and 0163 are not released yet, so both were edited. The new strings wait for the owner's approval in both languages: the name of the second group, "Folder position", and its choices "Folders first", "Folders last" and "Folders mixed with notes".
+
+Covered by `tree.spec.ts`, `stamp.spec.ts`, `notebook-order.spec.ts`, `notebook-order.svelte.spec.ts`, `notebook-focus.svelte.spec.ts`, `notebook-sidebar.svelte.spec.ts`, the stories of `SortMenu` and `NoteTree`, `note-tree.e2e.ts` and `notebook-view.e2e.ts`.
+
+Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [rollback](operations/rollback.md).

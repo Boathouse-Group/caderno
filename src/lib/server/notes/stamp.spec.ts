@@ -17,7 +17,7 @@ import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/h
 import { acceptShare, createShare, declineShare } from '#lib/server/sharing/sharing.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
-import { setNoteOrder } from './order';
+import { setTreeOrder } from './order';
 import { siteScope } from './scope';
 import * as service from './service';
 import { notebookStamp } from './stamp';
@@ -203,12 +203,19 @@ describe('the stamp of the start page’s onboarding', () => {
 	it('changes when another device changes the order of the sidebar, and only then', async () => {
 		const me = await createUser('Ana');
 		const other = await createUser('Rui');
-		// By name is the order without a choice.
-		expect(await changes(me, () => setNoteOrder(me, 'name'))).toBe(false);
-		expect(await changes(me, () => setNoteOrder(me, 'changed'))).toBe(true);
-		expect(await changes(me, () => setNoteOrder(me, 'changed'))).toBe(false);
-		expect(await changes(me, () => setNoteOrder(other, 'changed'))).toBe(false);
-		expect(await changes(me, () => setNoteOrder(me, 'name'))).toBe(true);
+		// By name, with the folders first, is the order without a choice.
+		expect(await changes(me, () => setTreeOrder(me, { order: 'name' }))).toBe(false);
+		expect(await changes(me, () => setTreeOrder(me, { folderPosition: 'first' }))).toBe(false);
+		expect(await changes(me, () => setTreeOrder(me, { order: 'changed' }))).toBe(true);
+		expect(await changes(me, () => setTreeOrder(me, { order: 'changed' }))).toBe(false);
+		expect(await changes(me, () => setTreeOrder(me, { folderPosition: 'last' }))).toBe(true);
+		expect(await changes(me, () => setTreeOrder(me, { folderPosition: 'mixed' }))).toBe(true);
+		expect(await changes(me, () => setTreeOrder(me, { folderPosition: 'mixed' }))).toBe(false);
+		expect(
+			await changes(me, () => setTreeOrder(other, { order: 'changed', folderPosition: 'last' }))
+		).toBe(false);
+		expect(await changes(me, () => setTreeOrder(me, { order: 'name' }))).toBe(true);
+		expect(await changes(me, () => setTreeOrder(me, { folderPosition: 'first' }))).toBe(true);
 	});
 
 	it('does not change with milestones the start page does not show, nor with someone else’s', async () => {

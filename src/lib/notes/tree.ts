@@ -1,4 +1,4 @@
-import { byLastChange, byName, type NoteOrder } from './order';
+import { compareItems, type TreeOrder } from './order';
 import { SKILLS_FOLDER } from './skills';
 
 export interface TreeNote {
@@ -16,9 +16,13 @@ export interface TreeFolder {
 	/** The newest change of any note inside it, at any depth, only in the order by last change. */
 	changed?: number;
 	isPrivate: boolean;
-	folders: TreeFolder[];
-	notes: TreeNote[];
+	/** The folders and notes inside it, in the order they show. */
+	items: TreeItem[];
 }
+
+export type TreeItem = TreeFolder | TreeNote;
+
+export const isFolder = (item: TreeItem): item is TreeFolder => 'items' in item;
 
 export function noteName(path: string): string {
 	return (path.split('/').pop() ?? path).replace(/\.md$/i, '');
@@ -31,16 +35,16 @@ export function folderOf(path: string): string {
 
 /**
  * Builds the folder tree from folder rows and note paths. The root has path ''. The root Skills
- * folder is always there, with the built-in skills named in `builtIn` among its notes. Folders
- * come before notes at every level, both in `order`.
+ * folder is always there, with the built-in skills named in `builtIn` among its notes. Every
+ * level is one list, in the person's order.
  */
 export function buildTree(
 	folders: { path: string; isPrivate: boolean }[],
 	notes: { path: string; changed?: number }[],
 	builtIn: string[] = [],
-	order: NoteOrder = 'name'
+	{ order = 'name', folderPosition = 'first' }: Partial<TreeOrder> = {}
 ): TreeFolder {
-	const root: TreeFolder = { path: '', name: '', isPrivate: false, folders: [], notes: [] };
+	const root: TreeFolder = { path: '', name: '', isPrivate: false, items: [] };
 	const byPath = new Map<string, TreeFolder>([['', root]]);
 	const flags = new Map(folders.map((f) => [f.path, f.isPrivate]));
 
@@ -52,36 +56,33 @@ export function buildTree(
 			path,
 			name: path.slice(path.lastIndexOf('/') + 1),
 			isPrivate: flags.get(path) ?? false,
-			folders: [],
-			notes: []
+			items: []
 		};
-		parent.folders.push(node);
+		parent.items.push(node);
 		byPath.set(path, node);
 		return node;
 	};
 
 	for (const f of folders) ensure(f.path);
 	for (const { path, changed } of notes)
-		ensure(folderOf(path)).notes.push({
+		ensure(folderOf(path)).items.push({
 			path,
 			name: noteName(path),
 			...(order === 'changed' && changed !== undefined && { changed })
 		});
 	const skills = ensure(SKILLS_FOLDER);
 	for (const name of builtIn)
-		skills.notes.push({ path: `${SKILLS_FOLDER}/${name}.md`, name, builtIn: true });
+		skills.items.push({ path: `${SKILLS_FOLDER}/${name}.md`, name, builtIn: true });
 
-	const compare = order === 'changed' ? byLastChange : byName;
+	const compare = compareItems({ order, folderPosition });
 	// The folders inside first: a folder's time comes from theirs.
 	const sort = (node: TreeFolder) => {
-		node.folders.forEach(sort);
-		node.folders.sort(compare);
-		node.notes.sort(compare);
-		if (order !== 'changed') return;
-		const newest = [node.folders[0]?.changed, node.notes[0]?.changed].filter(
-			(time) => time !== undefined
-		);
-		if (newest.length > 0) node.changed = Math.max(...newest);
+		for (const item of node.items) {
+			if (isFolder(item)) sort(item);
+			if (item.changed !== undefined)
+				node.changed = Math.max(item.changed, node.changed ?? item.changed);
+		}
+		node.items.sort(compare);
 	};
 	sort(root);
 	return root;

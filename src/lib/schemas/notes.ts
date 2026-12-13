@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NOTE_ORDERS } from '#lib/notes/order.ts';
+import { FOLDER_POSITIONS, NOTE_ORDERS } from '#lib/notes/order.ts';
 
 const noteIdSchema = z.uuid();
 
@@ -37,10 +37,13 @@ export const favouriteSchema = z.object({
 });
 
 /**
- * The order of the sidebar's tree. Optional so that a post without one stays without one: a
- * required choice would read as the first.
+ * The order of the sidebar's tree: a post carries only what the person chose. Optional so that a
+ * choice that is not there stays so: a required one would read as the first.
  */
-export const noteOrderSchema = z.object({ order: z.enum(NOTE_ORDERS).optional() });
+export const treeOrderSchema = z.object({
+	order: z.enum(NOTE_ORDERS).optional(),
+	folderPosition: z.enum(FOLDER_POSITIONS).optional()
+});
 
 /**
  * A folder's new name and the folder it goes in ('' for the top), with the warnings the

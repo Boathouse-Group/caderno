@@ -31,6 +31,22 @@
 		['note-conventions', 'using-the-notebook']
 	);
 
+	const mixed = buildTree(
+		[{ path: 'Pessoal', isPrivate: true }],
+		[
+			{ path: 'Agenda.md' },
+			{ path: 'Projetos/Ideias.md' },
+			{ path: 'Projetos/Restaurante/Ementa.md' },
+			{ path: 'Projetos/Restaurante/Fornecedores/Peixe.md' },
+			{ path: 'Projetos/Restaurante/Localização.md' },
+			{ path: 'Projetos/Tarefas.md' },
+			{ path: 'Plano da semana.md' },
+			{ path: 'Zona.md' }
+		],
+		['note-conventions'],
+		{ folderPosition: 'mixed' }
+	);
+
 	const LONG_FOLDER = 'Uma pasta com um nome muito comprido que não cabe na barra lateral';
 	const LONG_NOTE = `${LONG_FOLDER}/Notas de uma reunião muito longa sobre o orçamento do próximo ano.md`;
 	const long = buildTree([{ path: LONG_FOLDER, isPrivate: true }], [{ path: LONG_NOTE }]);
@@ -120,6 +136,32 @@
 		await expect(builtIn).toHaveTextContent(`note-conventions, ${m.skills_built_in()}`);
 		await expectIcon(canvas.getByRole('link', { name: 'Ideias' }), false);
 		await expectIcon(canvas.getByRole('link', { name: 'Cartas' }), false);
+	}}
+/>
+<!-- Folders among the notes, at every level. The page has the order of the screen. -->
+<Story
+	name="Folders mixed with notes"
+	args={{ root: mixed, current: 'Projetos/Restaurante/Localização.md' }}
+	template={sidebar}
+	play={async ({ canvasElement }) => {
+		const rows = [...canvasElement.querySelectorAll<HTMLElement>('summary, li > a:not([title])')];
+		const shown = rows.filter((row) => row.checkVisibility());
+		await expect(shown.map((row) => row.querySelector('.truncate')!.textContent)).toEqual([
+			'Agenda',
+			'Pessoal',
+			'Plano da semana',
+			'Projetos',
+			'Ideias',
+			'Restaurante',
+			'Ementa',
+			'Fornecedores',
+			'Localização',
+			'Tarefas',
+			'Skills',
+			'Zona'
+		]);
+		const tops = shown.map((row) => row.getBoundingClientRect().top);
+		await expect(tops).toEqual(tops.toSorted((a, b) => a - b));
 	}}
 />
 <!-- A built-in skill is not a note: it opens its own page, and the tree marks it as built in. -->

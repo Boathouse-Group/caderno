@@ -1,0 +1,1 @@
+ALTER TABLE "notebook_preference" ADD COLUMN "folder_position" text DEFAULT 'first' NOT NULL;
