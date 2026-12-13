@@ -66,6 +66,15 @@ export async function setEmailLocale(userId: string, locale: string): Promise<vo
 		.onConflictDoUpdate({ target: emailPreference.userId, set: { locale: wanted } });
 }
 
+/** The language of a person's account, as their emails use it. Writes nothing. */
+export async function accountLocale(userId: string): Promise<Locale> {
+	const [row] = await db
+		.select({ locale: emailPreference.locale })
+		.from(emailPreference)
+		.where(eq(emailPreference.userId, userId));
+	return row?.locale === 'en' ? 'en' : 'pt-pt';
+}
+
 export type EmailList = 'marketing' | 'releases';
 
 /** Leaves one list without signing in: marketing (the default) or releases and security notices. */

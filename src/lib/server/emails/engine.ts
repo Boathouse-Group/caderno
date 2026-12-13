@@ -23,6 +23,7 @@ import { runTrialEmails } from './team-trial';
 import { runWeeklySummary } from './weekly';
 
 export {
+	accountLocale,
 	emailPreferences,
 	sendFlowEmail,
 	setEmailLocale,

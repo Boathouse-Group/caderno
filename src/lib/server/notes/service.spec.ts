@@ -101,7 +101,12 @@ describe('write and read', () => {
 			'Projects/Work/Plan',
 			'# Plan\n\nHello #idea [[Other]]\n'
 		);
-		expect(created).toEqual({ path: 'Projects/Work/Plan.md', version: 1, created: true });
+		expect(created).toEqual({
+			path: 'Projects/Work/Plan.md',
+			version: 1,
+			created: true,
+			bytes: 30
+		});
 
 		const read = await notes.readNote(site, 'Projects/Work/Plan.md');
 		expect(read.content).toContain('Hello');

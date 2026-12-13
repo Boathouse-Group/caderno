@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
+import { anchorOf } from '#lib/markdown/obsidian.ts';
+import { LARGE_NOTE_BYTES } from '#lib/notes/limits.ts';
+import { SPLIT_ADVICE } from '#lib/notes/skills.ts';
 import { db } from '#lib/server/db/index.ts';
 import { note } from '#lib/server/db/schema.ts';
 import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
@@ -53,6 +56,15 @@ describe('skills', () => {
 			'welcome-interview'
 		]);
 		for (const s of baseSkills) expect(s.description.length).toBeGreaterThan(20);
+	});
+
+	it('has the advice on splitting a note where the editor links to', () => {
+		const skill = baseSkills.find((s) => s.name === SPLIT_ADVICE.skill)!;
+		const [, rest] = skill.body.split('\n## Small notes and MOCs\n');
+		expect(anchorOf('Small notes and MOCs')).toBe(SPLIT_ADVICE.heading);
+		const section = rest.split('\n## ')[0];
+		expect(section).toContain('about 15,000 characters');
+		expect(section).toContain(`Above ${LARGE_NOTE_BYTES / 1024} KB of text a split is overdue`);
 	});
 
 	it('turns notes in Skills folders into user and folder skills', async () => {

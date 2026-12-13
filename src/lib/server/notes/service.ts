@@ -1403,6 +1403,8 @@ export interface WriteResult {
 	path: string;
 	version: number;
 	created: boolean;
+	/** The size of the stored text, in bytes of UTF-8. */
+	bytes: number;
 }
 
 export async function writeNote(
@@ -1421,6 +1423,7 @@ export async function writeNote(
 ): Promise<WriteResult> {
 	const path = normalizeNotePath(rawPath);
 	assertNoteSize(content);
+	const bytes = Buffer.byteLength(content, 'utf8');
 	await refuseHidden(before, path, notFound(path));
 	try {
 		// The text is stored with its metadata pending, in the note's turn, then parsed after the
@@ -1433,7 +1436,7 @@ export async function writeNote(
 			if (existing) {
 				checkVersion(existing, opts.expectedVersion, opts.expectedId);
 				const updated = await updateContent(tx, scope, existing, content);
-				return { path, version: updated.version, created: false, row: updated };
+				return { path, version: updated.version, created: false, bytes, row: updated };
 			}
 			if (
 				(opts.expectedVersion !== undefined && opts.expectedVersion !== 0) ||
@@ -1445,7 +1448,7 @@ export async function writeNote(
 			const template = (Boolean(opts.template) && !scope.agent) || demo;
 			if (!template) await assertCanCreateNote(scope.userId, tx);
 			// Starter-vault notes count toward the storage cap like any other note.
-			await assertCanStore(scope.userId, Buffer.byteLength(content, 'utf8'), tx, { create: true });
+			await assertCanStore(scope.userId, bytes, tx, { create: true });
 			await ensureFolders(tx, scope.userId, path);
 			const [created] = await tx
 				.insert(note)
@@ -1460,7 +1463,7 @@ export async function writeNote(
 				})
 				.returning(noteColumns);
 			await recordVersion(tx, scope, created, 'create');
-			return { path, version: created.version, created: true, row: created };
+			return { path, version: created.version, created: true, bytes, row: created };
 		};
 		// A new note needs the lock on the owner's folders. A change of a note that exists does not;
 		// when that note is gone by the transaction, the turn starts again as that of a new note.
@@ -1728,13 +1731,10 @@ async function storeEdit(
 		const { row, scope } = await lockForChange(tx, before, path, turn);
 		checkVersion(row, input.expectedVersion);
 		if (parsed && (row.id !== parsed.id || row.version !== parsed.version)) return null;
-		const updated = await updateContent(
-			tx,
-			scope,
-			row,
-			applyEdit(row.content, input, parsed?.headings)
-		);
-		return { result: { path, version: updated.version, created: false }, row: updated };
+		const content = applyEdit(row.content, input, parsed?.headings);
+		const updated = await updateContent(tx, scope, row, content);
+		const bytes = Buffer.byteLength(content, 'utf8');
+		return { result: { path, version: updated.version, created: false, bytes }, row: updated };
 	});
 }
 

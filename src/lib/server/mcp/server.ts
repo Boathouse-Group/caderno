@@ -2,13 +2,15 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { ORIGIN } from '$app/env/private';
+import { largeNoteKb } from '#lib/notes/limits.ts';
+import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/workspace.ts';
 import { MAX_SEARCH_CHARS } from '#lib/server/notes/service.ts';
 import { countedConnection, recordUsage } from '#lib/server/notes/history.ts';
 import { noteUsageLine } from '#lib/server/plans/plans.ts';
-import { sendFlowEmail } from '#lib/server/emails/engine.ts';
+import { accountLocale, sendFlowEmail } from '#lib/server/emails/engine.ts';
 import {
 	markFirstAgentNote,
 	markFirstCall,
@@ -36,6 +38,22 @@ function text(value: string, structured: Record<string, unknown> = {}): ToolResu
 		content: [{ type: 'text', text: value }],
 		structuredContent: { ...structured, text: value }
 	};
+}
+
+/**
+ * The line about the size of a large note, in the language of the person's account; null for any
+ * other note, with no query. The note is stored by then, so a failure here only drops the line.
+ */
+async function largeNoteLine(scope: Scope, bytes: number): Promise<string | null> {
+	const kb = largeNoteKb(bytes);
+	if (kb === null) return null;
+	try {
+		const locale = await accountLocale(scope.actorId ?? scope.userId);
+		return m.notes_large_agent({ kb }, { locale });
+	} catch (err) {
+		logger.warn({ err }, 'large note line left out');
+		return null;
+	}
 }
 
 async function run(tool: string, fn: () => Promise<ToolResult>): Promise<ToolResult> {
@@ -466,14 +484,16 @@ export function buildMcpServer(
 		},
 		async ({ path, content, expected_version }) =>
 			exec('write_note', async () => {
-				const r = await notes.writeNote(scope, path, content, {
+				const { bytes, ...r } = await notes.writeNote(scope, path, content, {
 					expectedVersion: expected_version
 				});
 				// A factual line once the notebook nears its plan limit (own notes only).
 				const usage =
 					r.created && !notes.isSharedPath(r.path) ? await noteUsageLine(scope.userId) : null;
+				const largeNote = await largeNoteLine(scope, bytes);
 				const summary = `${r.created ? 'Created' : 'Updated'} ${r.path} (version ${r.version})`;
-				return text(usage ? `${summary}\n${usage}` : summary, { ...r, usage });
+				const lines = [summary, usage, largeNote].filter((line) => line !== null);
+				return text(lines.join('\n'), { ...r, usage, largeNote });
 			})
 	);
 
@@ -500,14 +520,16 @@ export function buildMcpServer(
 		},
 		async (args) =>
 			exec('edit_note', async () => {
-				const r = await notes.editNote(scope, args.path, {
+				const { bytes, ...r } = await notes.editNote(scope, args.path, {
 					operation: args.operation ?? 'append',
 					content: args.content,
 					oldText: args.old_text,
 					section: args.section,
 					expectedVersion: args.expected_version
 				});
-				return text(`Updated ${r.path} (version ${r.version})`, { ...r });
+				const largeNote = await largeNoteLine(scope, bytes);
+				const summary = `Updated ${r.path} (version ${r.version})`;
+				return text(largeNote ? `${summary}\n${largeNote}` : summary, { ...r, largeNote });
 			})
 	);
 

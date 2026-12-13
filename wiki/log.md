@@ -2782,3 +2782,9 @@ Pages: [rollback](operations/rollback.md).
 [#107](https://github.com/Boathouse-Group/caderno/issues/107). Every skill, built in or written by a person, has the puzzle piece of the skills folder's mark in place of the note icon, in the tree, on the folder page, on Home and in the settings' list of protected notes, with the size and colour of each list's note icon. Its name for screen readers is "Skill". The sparkle of the built-in skills is gone, so decision 0125 is partly superseded. `skillFolderOf` moved to `src/lib/notes/skills.ts`, one rule for the server and the browser. Covered by the stories of `NoteTree`, `NoteIcon` and `SkillIcon`, and by component tests of the folder page, of Home and of the settings' list.
 
 Pages: [decision 0160](decisions/0160-every-skill-has-the-puzzle-piece-icon.md), [decision 0125](decisions/0125-skills-as-a-folder-in-the-notes-tree.md), [skills](features/skills.md), [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-13] feature | A notice when a note passes 64 KB
+
+[#99](https://github.com/Boathouse-Group/caderno/issues/99). Above 64 KB (`LARGE_NOTE_BYTES`, beside `MAX_NOTE_BYTES`) the editor shows an information box below the text with the note's size and a link, in another tab, to the advice on splitting in `note-conventions`. The answers of `write_note` and `edit_note` end with one line with the size, in the language of the account, so the assistant proposes a split. `note-conventions` keeps its advice at about 15,000 characters and says that above 64 KB a split is overdue. The cap of 256 KB and its refusal do not change.
+
+Pages: [decision 0161](decisions/0161-a-notice-when-a-note-passes-64-kb.md), [notes and folders](features/notes-and-folders.md), [MCP connector](features/mcp-connector.md), [skills](features/skills.md), [architecture overview](architecture/overview.md).

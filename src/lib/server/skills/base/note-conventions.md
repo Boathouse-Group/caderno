@@ -59,6 +59,7 @@ Not shown:
 ## Small notes and MOCs
 
 - When a note grows past about 15,000 characters and covers sub-topics, propose a split before you append more. The note becomes a MOC, and each sub-topic moves to its own sub-note.
+- Above 64 KB of text a split is overdue. The answers of `write_note` and `edit_note` then have a line with the note's size: propose the split to the person when you see it.
 - The MOC lists each sub-note with one line. Each sub-note links back up to the MOC.
 - Sub-notes of one project share a tag in the front matter (`tags: [menu]`), so `list_notes` with `tag` finds them as a group.
 
