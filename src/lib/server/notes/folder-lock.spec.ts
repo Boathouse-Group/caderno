@@ -1229,6 +1229,165 @@ describe('a change by a caller who loses its access while the change waits', () 
 		}
 	);
 
+	/* A wait would tell that the path holds something. */
+	describe('a path the caller cannot see', () => {
+		/** The place holds `Priv/Segredo.md`, which the caller cannot see. */
+		const places = [
+			{
+				name: 'outside the folders of a connection',
+				make: async (): Promise<Case> => {
+					const { ana, obra } = await notebook();
+					await ws.writeNote(siteScope(ana), 'Priv/Segredo.md', TEXT);
+					const { id, scope } = await tokenFor(ana, [obra]);
+					return { scope, seen: '', ownerId: ana, lose: () => revokeConnection(ana, id) };
+				}
+			},
+			{
+				name: 'in a private folder of a shared one',
+				make: async (): Promise<Case> => {
+					const { ana, rui } = await shared();
+					await ws.writeNote(siteScope(ana), 'Obra/Priv/Segredo.md', TEXT);
+					await setFolderFlagsById(ana, await folderId(ana, 'Obra/Priv'), { isPrivate: true });
+					return { scope: siteScope(rui), seen: '@Obra/', ownerId: ana, lose: () => suspend(rui) };
+				}
+			}
+		];
+		const secret = (c: Case) => `${c.seen}Priv/Segredo.md`;
+		const edit = { operation: 'append' as const, content: 'y' };
+		const named: { name: string; kind: 'Note' | 'Folder'; run: Op['run'] }[] = [
+			{ name: 'an edit', kind: 'Note', run: (c) => other.ws.editNote(c.scope, secret(c), edit) },
+			{
+				name: 'an edit of a section',
+				kind: 'Note',
+				run: (c) => other.ws.editNote(c.scope, secret(c), { ...edit, section: 'Plano' })
+			},
+			{
+				name: 'a write on the note',
+				kind: 'Note',
+				run: (c) => other.ws.writeNote(c.scope, secret(c), 'y')
+			},
+			{ name: 'a note delete', kind: 'Note', run: (c) => other.ws.deleteNote(c.scope, secret(c)) },
+			{
+				name: 'a note move',
+				kind: 'Note',
+				run: (c) => other.ws.moveNote(c.scope, secret(c), `${c.seen || 'Obra/'}Nova.md`)
+			},
+			{
+				name: 'a folder rename',
+				kind: 'Folder',
+				run: (c) => other.ws.renameFolder(c.scope, `${c.seen}Priv`, `${c.seen || 'Obra/'}Nova`)
+			},
+			{
+				name: 'a folder delete',
+				kind: 'Folder',
+				run: (c) => other.ws.deleteFolder(c.scope, `${c.seen}Priv`)
+			}
+		];
+		/** Holds the rows of the folder and of its note, with the note's turn in the second process. */
+		async function holdHidden(c: Case) {
+			const releaseFolder = await hold((tx) =>
+				tx
+					.select()
+					.from(folder)
+					.where(and(eq(folder.ownerId, c.ownerId), like(folder.path, '%Priv')))
+					.for('update')
+			);
+			const releases = [
+				releaseFolder,
+				await holdRow(c.ownerId, 'Priv/Segredo.md'),
+				await holdTurn(c.ownerId, 'Priv/Segredo.md')
+			];
+			return async () => void (await Promise.all(releases.map((release) => release())));
+		}
+
+		describe.each(places)('$name', ({ make }) => {
+			it.each(named)('$name answers with no wait', async ({ kind, run }) => {
+				const c = await make();
+				const before = await content(c.ownerId);
+				const release = await holdHidden(c);
+				const change = start(run(c));
+				try {
+					await until(() => Promise.resolve(change.done));
+				} finally {
+					await release();
+				}
+				const path = kind === 'Note' ? secret(c) : `${c.seen}Priv`;
+				expect(await change.result).toMatchObject({ ok: false, error: missing(path, kind) });
+				expect(await content(c.ownerId)).toEqual(before);
+			});
+
+			it('a note move answers for its new path first', async () => {
+				const c = await make();
+				const move = (to: string) => start(other.ws.moveNote(c.scope, secret(c), to)).result;
+				const hidden = `${c.seen}Priv/Outra.md`;
+				expect(await move(hidden)).toMatchObject({ ok: false, error: missing(hidden, 'Note') });
+				expect(await move(`${c.seen || 'Obra/'}.x/Nova.md`)).toMatchObject({
+					ok: false,
+					error: { code: 'invalid_path' }
+				});
+			});
+
+			it.each(named)('$name answers the loss of the access first', async ({ run }) => {
+				const c = await make();
+				await c.lose();
+				const error = c.seen ? SUSPENDED : REVOKED;
+				expect(await start(run(c)).result).toMatchObject({ ok: false, error });
+			});
+		});
+	});
+
+	/** Expects one transaction: one that finds a note outside its turn rolls back and starts again. */
+	async function inOneTransaction(run: () => Promise<unknown>): Promise<void> {
+		const transactions = vi.spyOn(other.db, 'transaction');
+		try {
+			await run();
+			expect(transactions).toHaveBeenCalledTimes(1);
+		} finally {
+			transactions.mockRestore();
+		}
+	}
+
+	it('a folder rename takes the notes in the recycle bin at once', async () => {
+		const p = await ownPlace();
+		const id = await deletedNote(p, 'Obra/Velha.md');
+		await inOneTransaction(() => other.ws.renameFolder(siteScope(p.personId), 'Obra', 'Casa'));
+		const [row] = await db.select({ path: note.path }).from(note).where(eq(note.id, id));
+		expect(row.path).toBe('Casa/Velha.md');
+	});
+
+	describe('a connection that gets another folder after the start of its request', () => {
+		/** The scope of a request from before the connection got `Fora` beside `Obra`. */
+		async function widened() {
+			const { ana, obra } = await notebook();
+			await ws.writeNote(siteScope(ana), 'Fora/Liga.md', '[[Obra/Sub/Solta]]');
+			const { id, scope } = await tokenFor(ana, [obra]);
+			await editConnection({
+				userId: ana,
+				connectionId: id,
+				access: 'write',
+				folderIds: [obra, await folderId(ana, 'Fora')],
+				recentSignIn: true
+			});
+			return { scope, seen: 'Obra/', ownerId: ana, lose: () => Promise.resolve() };
+		}
+
+		it('changes a note there', async () => {
+			const c = await widened();
+			const written = await other.ws.writeNote(c.scope, 'Fora/Liga.md', 'y');
+			expect(written).toMatchObject({ created: false });
+		});
+
+		it.each([
+			{ op: moves[0], link: '[[Obra/Nova]]' },
+			{ op: moves[1], link: '[[Obra/Nova/Solta]]' }
+		])('takes the notes there with a link at once ($op.name)', async ({ op, link }) => {
+			const c = await widened();
+			await inOneTransaction(() => op.run(c));
+			const read = await ws.readNote(siteScope(c.ownerId), 'Fora/Liga.md');
+			expect(read.content).toBe(link);
+		});
+	});
+
 	describe('the links fix', () => {
 		const fix = (c: Case) => () => other.ws.repairMovedLinks(c.scope, `${c.seen}Sub/Solta.md`);
 
@@ -1330,6 +1489,17 @@ describe('a change by a caller who loses its access while the change waits', () 
 				() => hold((tx) => tx.select().from(note).where(eq(note.id, id)).for('update')),
 				p,
 				() => other.history.purgeFromTrash(p.personId, id)
+			);
+		});
+
+		it('no folder with a note in the recycle bin gets a new name', async () => {
+			const p = await ownPlace();
+			await ws.writeNote(siteScope(p.personId), 'Obra/Plano.md', 'x');
+			const id = await deletedNote(p, 'Obra/Velha.md');
+			await refusedToSuspended(
+				() => hold((tx) => tx.select().from(note).where(eq(note.id, id)).for('update')),
+				p,
+				() => other.ws.renameFolder(siteScope(p.personId), 'Obra', 'Casa')
 			);
 		});
 

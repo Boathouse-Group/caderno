@@ -2745,3 +2745,9 @@ The steps of the two runbooks worked as written. These texts and commands change
 The chart now keeps the Secret with the database password when the release is removed. Before, a new install over the kept database volume generated another password and the app never started. The Kubernetes page has the repair for older charts.
 
 Pages: [restore](operations/restore.md), [rollback](operations/rollback.md), [Kubernetes](operations/kubernetes.md), [index](index.md).
+
+## [2026-12-13] decision | The order of the checks and locks of a change
+
+Decision 0158 states the order of the checks and the locks. A path that the caller cannot see answers before any wait. The notes with a link are found for the access at the start of each turn. A folder rename takes the notes of the recycle bin with the others. The list of waits after the read names the new folder that two changes make in one process, and the rows that go with a deleted folder. The admin page names the answer of the connector, and decision 0156 names what is read for the person in their own notebook.
+
+Pages: [decision 0158](decisions/0158-a-change-reads-the-access-after-its-last-wait.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [admin tab](features/admin.md), [architecture overview](architecture/overview.md).
