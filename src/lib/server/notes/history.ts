@@ -11,6 +11,7 @@ import {
 } from '#lib/server/db/schema.ts';
 import { folderChangesBy, RECENT_CHANGES, type FolderChange } from './folder-changes';
 import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
+import { scopeNow } from './scope-now';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import {
@@ -209,6 +210,7 @@ export async function restoreVersion(
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)))
 			.for('update');
+		await scopeNow(tx, scope);
 		if (!row) throw notFound(path);
 		turn?.hold(noteKey(row.id));
 		const old = await getVersion(userId, path, version, tx);
@@ -285,12 +287,14 @@ export async function restoreFromTrash(
 	noteId: string,
 	opts: RestoreOptions & { within?: string } = {}
 ): Promise<{ path: string }> {
+	const scope = actorScope(userId, opts.actorId);
 	const restore = async (tx: Tx) => {
 		const [row] = await tx
 			.select(noteColumns)
 			.from(note)
 			.where(and(eq(note.ownerId, userId), eq(note.id, noteId), isNotNull(note.deletedAt)))
 			.for('update');
+		await scopeNow(tx, scope);
 		if (!row || (opts.within && !row.path.startsWith(`${opts.within}/`))) {
 			throw new NoteError('not_found', 'This note is not in the recycle bin');
 		}
@@ -322,7 +326,7 @@ export async function restoreFromTrash(
 			})
 			.where(eq(note.id, row.id))
 			.returning(noteColumns);
-		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore', row.path);
+		await recordVersion(tx, scope, restored, 'restore', row.path);
 		return { path };
 	};
 	return opts.tx
@@ -332,11 +336,16 @@ export async function restoreFromTrash(
 
 /** Deletes a note from the recycle bin for good, with its history. */
 export async function purgeFromTrash(userId: string, noteId: string): Promise<void> {
-	const deleted = await db
-		.delete(note)
-		.where(and(eq(note.ownerId, userId), eq(note.id, noteId), isNotNull(note.deletedAt)))
-		.returning({ id: note.id });
-	if (deleted.length === 0) throw new NoteError('not_found', 'This note is not in the recycle bin');
+	await db.transaction(async (tx) => {
+		const [row] = await tx
+			.select({ id: note.id })
+			.from(note)
+			.where(and(eq(note.ownerId, userId), eq(note.id, noteId), isNotNull(note.deletedAt)))
+			.for('update');
+		await scopeNow(tx, siteScope(userId));
+		if (!row) throw new NoteError('not_found', 'This note is not in the recycle bin');
+		await tx.delete(note).where(eq(note.id, row.id));
+	});
 }
 
 // ---------------------------------------------------------------- activity

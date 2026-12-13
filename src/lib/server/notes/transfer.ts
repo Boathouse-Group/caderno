@@ -101,7 +101,8 @@ function stripCommonRoot(paths: string[]): (path: string) => string {
 /**
  * Imports the markdown files of a zip as notes. Existing notes are skipped, or
  * replaced (as a new version) when `overwrite` is set. Other files are ignored:
- * the notebook holds no attachments.
+ * the notebook holds no attachments. It throws the refusal of a suspended account
+ * (`assertNotSuspended`) at the first file that gets it; the notes before it stay.
  */
 export async function importZip(
 	userId: string,
@@ -183,6 +184,8 @@ export async function importZip(
 				result.storageFull = true;
 				break;
 			}
+			// Every file after it has the same answer.
+			if (err instanceof NoteError && err.reason === 'suspended') throw err;
 			if (err instanceof NoteError && err.code === 'conflict') result.skipped++;
 			else if (err instanceof NoteError && err.code === 'too_large') result.tooLarge.push(relative);
 			else if (err instanceof NoteError && err.code === 'busy') (result.busy ??= []).push(relative);

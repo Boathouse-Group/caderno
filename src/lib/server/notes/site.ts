@@ -5,6 +5,7 @@
  */
 import { fail, type ActionFailure } from '@sveltejs/kit';
 import type { NoteActionError } from '#lib/notes/actions.ts';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { logger } from '#lib/server/logger.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
@@ -70,16 +71,20 @@ export function actionError(err: unknown, shared: boolean): NoteActionError | nu
 		case 'storage_full':
 			return { code: shared ? 'storage_full_shared' : 'storage_full' };
 		default:
-			return { code: err.reason ?? 'access' };
+			return { code: err.reason && err.reason !== 'suspended' ? err.reason : 'access' };
 	}
 }
 
-/** A refused change as a form failure the page shows; anything unexpected is logged. */
+/**
+ * A refused change as a form failure the page shows; anything unexpected is logged. It throws the
+ * redirect to the notice for a person whose account is suspended (`noticeWhenSuspended`).
+ */
 export function siteFailure(
 	err: unknown,
 	path: string,
 	what: string
 ): ActionFailure<{ error: NoteActionError }> {
+	noticeWhenSuspended(err);
 	const error = actionError(err, isSharedPath(path));
 	if (error) {
 		const status =

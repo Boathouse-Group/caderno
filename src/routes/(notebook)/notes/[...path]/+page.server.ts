@@ -16,6 +16,7 @@ import { parseStored, REPARSE_MAX_ATTEMPTS } from '#lib/server/notes/reparse.ts'
 import { logParseGaveUp, logPlainNote, TIMED_OUT_BEFORE } from '#lib/server/render/note-render.ts';
 import { ranOutOfTimeRecently, rememberTimeout } from '#lib/server/render/timeouts.ts';
 import { m } from '#lib/paraglide/messages.js';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import { setNoteProtected } from '#lib/server/notes/service.ts';
@@ -169,6 +170,7 @@ export const actions: Actions = {
 		try {
 			await setNoteProtected(locals.user.id, params.path, form.data.value);
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof NoteError) error(404, 'not_found');
 			throw err;
 		}
@@ -279,6 +281,7 @@ export const actions: Actions = {
 			form.data.version = result.version;
 			return message<NoteSaveMessage>(form, { kind: 'saved' });
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof NoteError && err.code === 'conflict') {
 				return message<NoteSaveMessage>(form, { kind: 'conflict' }, { status: 409 });
 			}

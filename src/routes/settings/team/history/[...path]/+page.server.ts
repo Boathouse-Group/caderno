@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { textRender } from '#lib/server/notes/note-html.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
@@ -64,6 +65,7 @@ export const actions: Actions = {
 		try {
 			await restoreTeamNoteVersion(me, params.path, form.data.version);
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof TeamError && err.code === 'ended')
 				return fail(409, { teamError: 'ended' });
 			if (err instanceof LimitError) return fail(403, { teamError: 'limit' });

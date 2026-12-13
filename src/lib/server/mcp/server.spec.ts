@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { callTool } from '../../../../tests/helpers/mcp';
 import { createUser } from '../../../../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { userSuspension } from '#lib/server/db/schema.ts';
+import { siteScope } from '#lib/server/notes/scope.ts';
+import * as notes from '#lib/server/notes/service.ts';
 import { connectorInstructions } from './instructions';
 import { buildMcpServer, READ_TOOLS, WRITE_TOOLS } from './server';
 
@@ -73,5 +78,29 @@ describe('repeated headings', () => {
 				agent: true
 			})
 		).toContain('section "2026-11-29 > Details"');
+	});
+});
+
+describe('a change of a suspended account', () => {
+	it('is refused by every write tool in the words of the endpoint, and changes nothing', async () => {
+		const userId = await createUser();
+		const agent = { ...siteScope(userId), agent: true };
+		await notes.writeNote(siteScope(userId), 'Obra/Plano.md', 'x');
+		await db.insert(userSuspension).values({ userId });
+		const calls: Record<(typeof WRITE_TOOLS)[number], Record<string, unknown>> = {
+			write_note: { path: 'Obra/Nova.md', content: 'y' },
+			edit_note: { path: 'Obra/Plano.md', operation: 'append', content: 'y' },
+			move_note: { from: 'Obra/Plano.md', to: 'Plano.md' },
+			delete_note: { path: 'Obra/Plano.md' },
+			delete_folder: { path: 'Obra', recursive: true }
+		};
+		for (const [tool, args] of Object.entries(calls)) {
+			expect(await callTool(agent, tool, args), tool).toEqual({
+				text: 'forbidden: This account is suspended. Its notes cannot be used now.',
+				isError: true
+			});
+		}
+		const left = await notes.listNotes(siteScope(userId));
+		expect(left).toMatchObject([{ path: 'Obra/Plano.md', version: 1 }]);
 	});
 });

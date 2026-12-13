@@ -3,6 +3,7 @@ import { message, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { builtInSkillHref, noteHref } from '#lib/notes/href.ts';
 import { appPaths } from '#lib/paths.ts';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import { writeNote } from '#lib/server/notes/service.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
@@ -57,6 +58,7 @@ export const actions: Actions = {
 		try {
 			await writeNote(siteScope(locals.user.id), path, form.data.content, { expectedVersion: 0 });
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof LimitError) {
 				return message<BaseSkillSaveMessage>(
 					form,

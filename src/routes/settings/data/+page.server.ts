@@ -1,5 +1,6 @@
 import { error, fail } from '@sveltejs/kit';
 import { and, eq, inArray } from 'drizzle-orm';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { db } from '#lib/server/db/index.ts';
 import { account } from '#lib/server/db/auth.schema.ts';
 import { signInProvider } from '#lib/server/sign-in/provider.ts';
@@ -86,6 +87,7 @@ export const actions: Actions = {
 			logger.info({ created: result.created, updated: result.updated }, 'zip imported');
 			return { outcome: { kind: 'done', result } satisfies ImportOutcome };
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof ImportError) {
 				return fail(400, { outcome: { kind: 'error', code: err.code } satisfies ImportOutcome });
 			}

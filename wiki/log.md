@@ -2723,3 +2723,9 @@ A correction from the review of [#156](https://github.com/Boathouse-Group/cadern
 The tag `v1.8.0` goes on this commit.
 
 Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md).
+
+## [2026-12-13] decision | A change reads the access after its last wait
+
+Every change of a note or a folder takes its locks first. Then it reads the access of the caller, and it decides on that. The suspension of an account is part of the access, and the site answers it with the notice. A move and a folder change lock the notes they touch at the start, in the order of their ids, so two of them in two processes end in no deadlock. The decision names the cost and the waits that stay after the read.
+
+Pages: [decision 0158](decisions/0158-a-change-reads-the-access-after-its-last-wait.md) (new), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [connections and OAuth](features/connections-and-oauth.md), [teams](features/teams.md), [admin tab](features/admin.md), [export and import](features/export-import.md), [decision 0124](decisions/0124-a-built-in-skill-copy-is-written-at-the-first-save-that-changes-it.md), [architecture overview](architecture/overview.md), [index](index.md).

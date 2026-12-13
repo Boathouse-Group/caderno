@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { logger } from '#lib/server/logger.ts';
-import { operationRun } from '#lib/server/db/schema.ts';
+import { operationRun, userSuspension } from '#lib/server/db/schema.ts';
 import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/service.ts';
 import { listTrash } from '#lib/server/notes/history.ts';
@@ -185,5 +185,27 @@ describe('returning unchanged copies to the built-in skill', () => {
 		expect(await returnUnchangedCopiesOnce([userId])).toBe(1);
 		expect(await runs()).toHaveLength(1);
 		busy.mockRestore();
+	});
+
+	it('does not record the run when it left the copy of a suspended account', async () => {
+		const ana = await createUser('Ana');
+		for (const id of [userId, ana]) {
+			const copy = baseCopyContent('note-conventions')!;
+			await notes.writeNote(siteScope(id), baseCopyPath('note-conventions'), copy);
+		}
+		await db.insert(userSuspension).values({ userId: ana });
+		await db.delete(operationRun).where(eq(operationRun.kind, UNCHANGED_COPIES_RUN));
+
+		expect(await returnUnchangedCopiesOnce([userId, ana])).toBe(1);
+		const runs = () =>
+			db.select().from(operationRun).where(eq(operationRun.kind, UNCHANGED_COPIES_RUN));
+		expect(await runs()).toHaveLength(0);
+		expect(await listTrash(ana)).toEqual([]);
+
+		// The first start after the account is active again sends the copy back and records the run.
+		await db.delete(userSuspension).where(eq(userSuspension.userId, ana));
+		expect(await returnUnchangedCopiesOnce([userId, ana])).toBe(1);
+		expect(await runs()).toHaveLength(1);
+		expect(await listTrash(ana)).toHaveLength(1);
 	});
 });

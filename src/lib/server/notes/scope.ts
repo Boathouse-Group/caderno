@@ -63,7 +63,8 @@ export function siteScope(userId: string): Scope {
  * root of a mounted folder, `across` a move between two notebooks, `private_share` a shared
  * folder moved under a private one, `share_overlap` a move that nests two shares with the
  * same person, `too_long` a path over the cap, `dot_name` a new name that starts with a dot,
- * `invisible` a new name with control or invisible characters.
+ * `invisible` a new name with control or invisible characters, `suspended` a change of a person
+ * whose account is suspended, whom the site leads to the notice (`noticeWhenSuspended`).
  */
 export type NoteErrorReason =
 	| 'access'
@@ -79,7 +80,8 @@ export type NoteErrorReason =
 	| 'share_overlap'
 	| 'too_long'
 	| 'dot_name'
-	| 'invisible';
+	| 'invisible'
+	| 'suspended';
 
 /** The longest folder path, and the longest note path without its `.md`, in characters. */
 export const MAX_PATH_LENGTH = 512;

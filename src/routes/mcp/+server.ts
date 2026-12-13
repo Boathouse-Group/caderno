@@ -3,7 +3,7 @@ import { createMcpHandler } from '@modelcontextprotocol/server';
 import { auth, mcpResource } from '#lib/server/auth.ts';
 import { API_TOKEN_PREFIX, scopeForApiToken, scopeForConnection } from '#lib/server/connections.ts';
 import { logger } from '#lib/server/logger.ts';
-import { isSuspended } from '#lib/server/admin/suspension.ts';
+import { isSuspended, SUSPENDED_MESSAGE } from '#lib/server/admin/suspension.ts';
 import { buildMcpServer } from '#lib/server/mcp/server.ts';
 import { listSkills } from '#lib/server/skills/skills.ts';
 import { mountsForScope } from '#lib/server/sharing/sharing.ts';
@@ -47,7 +47,7 @@ async function suspended(scope: Scope): Promise<Response | null> {
 		{
 			jsonrpc: '2.0',
 			id: null,
-			error: { code: -32003, message: 'This account is suspended. Its notes cannot be used now.' }
+			error: { code: -32003, message: SUSPENDED_MESSAGE }
 		},
 		{ status: 403 }
 	);

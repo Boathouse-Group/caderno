@@ -35,6 +35,7 @@ Built 2026-11-26 (`src/lib/server/notes/transfer.ts`, `/settings/data`, `/export
 ### Limits and states
 
 - Export is always available. A read-only account (for example when a team trial has ended without payment, see [plans and limits](plans-and-limits.md)) can still export everything.
+- An import stops when the account is suspended while it runs, and keeps what it imported. The site leads to the notice of the suspension ([decision 0158](../decisions/0158-a-change-reads-the-access-after-its-last-wait.md)).
 - Import creates notes, so it follows the note limit of the hosted service, and its reasonable-use storage cap: the import stops at the first file that does not fit, keeps what it imported and says so ([decision 0068](../decisions/0068-a-reasonable-use-storage-cap-per-account.md)).
 - Private folders and protected notes are included in the exports of their owner.
 - Favourites are not exported, and an import creates none ([decision 0064](../decisions/0064-favourites-per-person-follow-the-note.md)).

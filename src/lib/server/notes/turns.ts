@@ -28,9 +28,11 @@ export const TURN_WAIT_MS = 60_000;
 export const TURN_BUSY_MESSAGE =
 	'The note is busy with another change. Nothing was changed. Try again in a moment.';
 
+const NOTE_KEY = 'note:';
+
 /** The key of a note's turn. */
 export function noteKey(id: string): string {
-	return `note:${id}`;
+	return `${NOTE_KEY}${id}`;
 }
 
 /** The key of the turn at a path with no live note, for a write that creates one there. */
@@ -87,6 +89,8 @@ export interface NoteTurn {
 	 * anything, to take first what it needs in that case.
 	 */
 	allows(key: string): boolean;
+	/** The ids of the notes of the turn, for a transaction that locks their rows first. */
+	noteIds: string[];
 }
 
 /** Thrown by `NoteTurn.hold` when the turn does not hold a key. */
@@ -112,6 +116,9 @@ export async function inNotesTurn<T>(
 		const allows = (key: string) => last || keys.has(key);
 		const turn: NoteTurn = {
 			allows,
+			noteIds: [...keys]
+				.filter((key) => key.startsWith(NOTE_KEY))
+				.map((key) => key.slice(NOTE_KEY.length)),
 			hold(key) {
 				if (!allows(key)) throw new OtherNotes('the note is not in this turn');
 			}

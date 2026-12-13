@@ -2,6 +2,7 @@ import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { noteHref } from '#lib/notes/href.ts';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { listTrash, purgeFromTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
@@ -25,6 +26,7 @@ async function withItem(request: Request, run: (id: string) => Promise<unknown>)
 	try {
 		return await run(form.data.id);
 	} catch (err) {
+		noticeWhenSuspended(err);
 		// Another change of the note held its turn too long: nothing changed, try again.
 		if (err instanceof NoteError && err.code === 'busy') return fail(503, { busy: true });
 		if (err instanceof NoteError && !(err instanceof LimitError)) error(404, 'not_found');

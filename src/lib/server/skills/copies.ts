@@ -20,8 +20,11 @@ export async function returnUnchangedCopies(owners?: string[]): Promise<number> 
 	return (await sendCopiesBack(owners)).returned;
 }
 
-/** `returnUnchangedCopies`, and how many copies it left because their note was busy. */
-async function sendCopiesBack(owners?: string[]): Promise<{ returned: number; busy: number }> {
+/**
+ * `returnUnchangedCopies`, and how many copies it left for a later run: their note was busy, or
+ * the account of their owner is suspended.
+ */
+async function sendCopiesBack(owners?: string[]): Promise<{ returned: number; left: number }> {
 	const byPath = new Map(baseSkills.map((s) => [baseCopyPath(s.name), s.name]));
 	const rows = await db
 		.select({
@@ -41,7 +44,7 @@ async function sendCopiesBack(owners?: string[]): Promise<{ returned: number; bu
 			)
 		);
 	let returned = 0;
-	let busy = 0;
+	let left = 0;
 	for (const row of rows) {
 		const name = byPath.get(row.path);
 		// The front matter the last write stored: the server parses no note here (decision 0138).
@@ -58,16 +61,17 @@ async function sendCopiesBack(owners?: string[]): Promise<{ returned: number; bu
 			);
 		} catch (err) {
 			if (!(err instanceof NoteError)) throw err;
-			if (err.code === 'busy') busy++;
+			if (err.code === 'busy' || err.reason === 'suspended') left++;
 		}
 	}
-	return { returned, busy };
+	return { returned, left };
 }
 
 /**
  * `returnUnchangedCopies` once per installation, at start-up: a row in `operation_run` says it
- * ran. Returns null when it had already run. A run that left a copy because its note was busy
- * leaves no row, so the next start runs it again.
+ * ran. Returns null when it had already run. A run that left a copy for later, because its note
+ * was busy or the account of its owner is suspended, leaves no row, so the next start runs it
+ * again.
  */
 export async function returnUnchangedCopiesOnce(owners?: string[]): Promise<number | null> {
 	const [done] = await db
@@ -76,7 +80,7 @@ export async function returnUnchangedCopiesOnce(owners?: string[]): Promise<numb
 		.where(eq(operationRun.kind, UNCHANGED_COPIES_RUN))
 		.limit(1);
 	if (done) return null;
-	const { returned, busy } = await sendCopiesBack(owners);
-	if (busy === 0) await db.insert(operationRun).values({ kind: UNCHANGED_COPIES_RUN });
+	const { returned, left } = await sendCopiesBack(owners);
+	if (left === 0) await db.insert(operationRun).values({ kind: UNCHANGED_COPIES_RUN });
 	return returned;
 }

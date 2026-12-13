@@ -8,6 +8,7 @@ import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 import { moveFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, folderSkillSchema, newShareSchema } from '#lib/schemas/settings.ts';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { skillsFolder, skillTemplate } from '#lib/server/skills/skills.ts';
 import { sendShareInvitationEmail } from '#lib/server/emails.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -166,6 +167,7 @@ export const actions: Actions = {
 				expectedVersion: 0
 			});
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (
 				err instanceof NoteError &&
 				(err.code === 'conflict' ||
@@ -188,11 +190,14 @@ export const actions: Actions = {
 		const form = await superValidate(request, zod4(folderFlagSchema));
 		if (!form.valid) return fail(400, { form });
 		const { folderId, flag, value } = form.data;
-		const found = await setFolderFlagsById(
-			locals.user.id,
-			folderId,
-			flag === 'private' ? { isPrivate: value } : { isProtected: value }
-		);
+		const mark = flag === 'private' ? { isPrivate: value } : { isProtected: value };
+		let found;
+		try {
+			found = await setFolderFlagsById(locals.user.id, folderId, mark);
+		} catch (err) {
+			noticeWhenSuspended(err);
+			throw err;
+		}
 		if (!found) error(404, 'not_found');
 		return { form };
 	},
@@ -243,6 +248,7 @@ export const actions: Actions = {
 				notified: notify
 			});
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof RateLimitError) {
 				return message<ShareMessage>(form, { kind: 'limited' }, { status: 429 });
 			}

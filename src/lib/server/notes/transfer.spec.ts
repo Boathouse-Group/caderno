@@ -1,6 +1,8 @@
 import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createUser } from '../../../../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { userSuspension } from '#lib/server/db/schema.ts';
 import { MAX_NOTE_BYTES } from '#lib/notes/limits.ts';
 import { NoteError, siteScope } from './scope';
 import * as notes from './service';
@@ -116,5 +118,23 @@ describe('export and import', () => {
 			skipped: 1
 		});
 		expect((await notes.readNote(siteScope(userId), 'busy.md')).content).toBe('b');
+	});
+
+	it('stops when the account is suspended, and keeps the notes before that', async () => {
+		const real = notes.writeNote;
+		const write = vi.spyOn(notes, 'writeNote').mockImplementation(async (...args) => {
+			const written = await real(...args);
+			if (args[1] === 'a.md') await db.insert(userSuspension).values({ userId });
+			return written;
+		});
+		const zip = zipSync({ 'a.md': strToU8('a'), 'b.md': strToU8('b'), 'c.md': strToU8('c') });
+		await expect(importZip(userId, zip, { overwrite: false })).rejects.toMatchObject({
+			reason: 'suspended'
+		});
+		// The first file it refuses is the last one it tries.
+		expect(write.mock.calls.map((call) => call[1])).toEqual(['a.md', 'b.md']);
+		vi.restoreAllMocks();
+		const left = await notes.listNotes(siteScope(userId));
+		expect(left.map((n) => n.path)).toEqual(['a.md']);
 	});
 });

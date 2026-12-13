@@ -13,6 +13,7 @@ import {
 	teamMember,
 	user
 } from '#lib/server/db/schema.ts';
+import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
 import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/server/notes/scope.ts';
 import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
 import { isTeamOwnerEmail, teamState } from '#lib/server/teams/state.ts';
@@ -275,6 +276,7 @@ async function createShareInTx(
 ): Promise<{ share: Share; granteeExists: boolean; notify: boolean }> {
 	const [owner] = await tx.select().from(user).where(eq(user.id, input.ownerId));
 	if (!owner) throw new ShareError('not_found', 'Unknown owner');
+	await assertNotSuspended(owner.id, tx);
 	if (normalizeEmail(owner.email) === email)
 		throw new ShareError('self', 'You cannot share with yourself');
 

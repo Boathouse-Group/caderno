@@ -3,6 +3,7 @@ import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
 import { noteHref } from '#lib/notes/href.ts';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { addMonths } from '#lib/server/billing/subscription.ts';
 import { devToolsEnabled } from '#lib/server/dev-tools.ts';
 import { sendTeamInvitationEmail } from '#lib/server/emails.ts';
@@ -260,6 +261,7 @@ export const actions: Actions = {
 		try {
 			await restoreTeamTrash(me.id, form.data.id);
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof LimitError) return fail(403, { teamError: 'limit' });
 			if (err instanceof NoteError && err.code === 'busy') return fail(503, { teamError: 'busy' });
 			if (err instanceof NoteError) return fail(404, { teamError: 'not_found' });
@@ -321,6 +323,7 @@ export const actions: Actions = {
 				{ expectedVersion: 0 }
 			);
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof NoteError) {
 				return setError(form, 'title', err.code, err.code === 'busy' ? { status: 503 } : undefined);
 			}

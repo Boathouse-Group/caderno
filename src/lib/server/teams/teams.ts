@@ -1299,6 +1299,8 @@ export async function restoreTeamTrash(adminId: string, noteId: string): Promise
 				within: m.folderPath,
 				tx
 			});
+			// The team's rows are locked, but a trial can end while the restore waits for the note.
+			assertCanRestore(m);
 			return { path: insideSpace(m, path) };
 		});
 	});
@@ -1349,11 +1351,13 @@ export async function restoreTeamNoteVersion(
 	const { restored } = await transactionAt(before.t.ownerUserId, at, async (tx, turn) => {
 		const m = await adminOf(adminId, tx, true);
 		assertCanRestore(m);
-		return restoreVersion(m.t.ownerUserId, ownerPathOf(m, path), version, {
+		const done = await restoreVersion(m.t.ownerUserId, ownerPathOf(m, path), version, {
 			actorId: adminId,
 			tx,
 			turn
 		});
+		assertCanRestore(m);
+		return done;
 	});
 	await parseRestored(restored, adminId);
 	return { version: restored.version };

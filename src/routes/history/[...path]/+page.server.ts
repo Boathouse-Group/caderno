@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { textRender } from '#lib/server/notes/note-html.ts';
 import { noteHref } from '#lib/notes/href.ts';
 import { NOTE_SIZE_COOKIE, noteSize } from '#lib/notes/note-size.ts';
@@ -45,6 +46,7 @@ export const actions: Actions = {
 		try {
 			await restoreVersion(locals.user.id, params.path, form.data.version);
 		} catch (err) {
+			noticeWhenSuspended(err);
 			// A version saved before the note cap existed can be larger than a note may be now.
 			if (err instanceof NoteError && err.code === 'too_large') {
 				return fail(413, { form, tooLarge: true });

@@ -1,6 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { ORIGIN } from '$app/env/private';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { getMilestones } from '#lib/server/onboarding/milestones.ts';
 import { applyTemplate, TEMPLATES, type TemplateName } from '#lib/server/onboarding/templates.ts';
 import { superValidate } from 'sveltekit-superforms/server';
@@ -108,6 +109,7 @@ export const actions: Actions = {
 		try {
 			applied = await applyTemplate(locals.user.id, name as TemplateName, getLocale());
 		} catch (err) {
+			noticeWhenSuspended(err);
 			if (err instanceof NoteError && err.code === 'busy') {
 				return fail(503, { template: 'busy' as const });
 			}

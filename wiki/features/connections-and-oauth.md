@@ -46,7 +46,7 @@ Every authorization creates a new connection, even for a client the person conne
 
 ### The connection record
 
-Table `connection`: name, kind (`oauth` now, `api_token` later), access (`read` or `write`), all folders or the rows of `connection_folder`, status (`pending`, `active`, `revoked`), client id, last use. On every MCP request the server loads the connection and resolves the scope from it, so a revocation or an edit takes effect on the next call, even for an access token that has not expired. A new note, a note move and a folder change read it again before they write, after any wait for another change ([decision 0156](../decisions/0156-one-lock-on-the-folders-of-an-owner.md)). The access token carries only the connection id (`cid`) and the client (`azp`), never the access or the folders. Only a pending connection becomes active on its first request; one revoked meanwhile stays revoked.
+Table `connection`: name, kind (`oauth` now, `api_token` later), access (`read` or `write`), all folders or the rows of `connection_folder`, status (`pending`, `active`, `revoked`), client id, last use. On every MCP request the server loads the connection and resolves the scope from it, so a revocation or an edit takes effect on the next call, even for an access token that has not expired. Every change of a note or a folder decides on the connection as it is after any wait for another change ([decision 0158](../decisions/0158-a-change-reads-the-access-after-its-last-wait.md)). The access token carries only the connection id (`cid`) and the client (`azp`), never the access or the folders. Only a pending connection becomes active on its first request; one revoked meanwhile stays revoked.
 
 ### Enforcement
 

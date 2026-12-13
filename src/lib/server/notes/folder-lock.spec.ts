@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, like, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hold, start, until, waiting } from '../../../../tests/helpers/locks';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
@@ -13,7 +13,8 @@ import {
 	shareDecline,
 	team,
 	teamMember,
-	user
+	user,
+	userSuspension
 } from '#lib/server/db/schema.ts';
 import {
 	createApiToken,
@@ -39,6 +40,7 @@ import {
 	redeleteFromHashes
 } from '../../../../scripts/account-deletion.ts';
 import { siteScope, type Scope } from './scope';
+import { setFolderFlagsById } from './service';
 import { TURN_BUSY_MESSAGE } from './turns';
 import * as ws from './workspace';
 
@@ -60,6 +62,7 @@ async function secondProcess() {
 		lock: await import('#lib/server/sharing/lock.ts'),
 		service: await import('./service'),
 		history: await import('./history'),
+		turns: await import('./turns'),
 		teams: await import('#lib/server/teams/teams.ts'),
 		sharing: await import('#lib/server/sharing/sharing.ts'),
 		config: await import('#lib/server/plans/config.ts')
@@ -407,6 +410,88 @@ describe('a change of a note beside a folder operation', () => {
 		expect(await withoutFolder(p)).toEqual([]);
 	});
 
+	it('moves two notes that link to each other in two processes, and ends in no deadlock', async () => {
+		await ws.writeNote(siteScope(me), 'Obra/Outra.md', '[[Obra/Plano]]');
+		await ws.writeNote(siteScope(me), 'Obra/Plano.md', '[[Obra/Outra]]');
+		const results = await inOrder(
+			() => holdPerson(p),
+			() => ws.moveNote(siteScope(me), 'Obra/Plano.md', 'Obra/Plano 2.md'),
+			() => other.ws.moveNote(siteScope(me), 'Obra/Outra.md', 'Obra/Outra 2.md')
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		const { content } = await ws.readNote(siteScope(me), 'Obra/Plano 2.md');
+		expect(content).toBe('[[Obra/Outra 2]]');
+	});
+
+	it('locks the notes of a move in the order of their ids, whatever the order they were made in', async () => {
+		// Made from the highest id to the lowest, so the order of the table is the opposite one.
+		const ids = Array.from({ length: 12 }, () => crypto.randomUUID()).sort();
+		for (const [i, id] of [...ids].reverse().entries()) {
+			const links = { content: '[[Obra/Plano]]', links: ['Obra/Plano'] };
+			await db.insert(note).values({ id, ownerId: me, path: `Liga ${i}.md`, ...links });
+		}
+		const mine = and(eq(note.ownerId, me), like(note.path, 'Liga %'));
+		const free = () =>
+			db.transaction(async (tx) => {
+				const rows = await tx
+					.select({ id: note.id })
+					.from(note)
+					.where(mine)
+					.for('update', { skipLocked: true });
+				return rows.map((r) => r.id).sort();
+			});
+		const release = await hold((tx) =>
+			tx.select().from(note).where(eq(note.id, ids[6])).for('update')
+		);
+		const move = start(ws.moveNote(siteScope(me), 'Obra/Plano.md', 'Obra/Plano 2.md'));
+		try {
+			await until(async () => (await waiting()) === 1);
+			// It has the rows before the one it waits for, and none after it.
+			expect(await free()).toEqual(ids.slice(7));
+		} finally {
+			await release();
+		}
+		expect(await move.result).toMatchObject({ ok: true, value: { updatedLinks: { length: 12 } } });
+	});
+
+	it('renames a folder without a wait for a note that links to it only by a bare name', async () => {
+		await ws.writeNote(siteScope(me), 'Nome.md', '[[Plano]]');
+		await ws.writeNote(siteScope(me), 'Caminho.md', '[[Obra/Plano]]');
+		const release = await holdNote(p, 'Nome.md');
+		const rename = start(other.ws.renameFolder(siteScope(me), 'Obra', 'Casa'));
+		try {
+			await until(async () => rename.done || (await waiting()) === 1);
+			expect(rename.done).toBe(true);
+		} finally {
+			await release();
+		}
+		expect(await rename.result).toMatchObject({
+			ok: true,
+			value: { updatedLinks: ['Caminho.md'] }
+		});
+		expect((await ws.readNote(siteScope(me), 'Nome.md')).content).toBe('[[Plano]]');
+	});
+
+	it('moves a note in a share without a wait for a note of the owner outside it', async () => {
+		await ws.writeNote(siteScope(me), 'Fora.md', '[[Plano]] e [[Obra/Plano]]');
+		const rui = await createUser('Rui');
+		await shareAccepted({
+			ownerId: me,
+			folderId: await folderId(me, 'Obra'),
+			email: await emailOf(rui),
+			access: 'write'
+		});
+		const release = await holdNote(p, 'Fora.md');
+		const move = start(other.ws.moveNote(siteScope(rui), '@Obra/Plano.md', '@Obra/Plano 2.md'));
+		try {
+			await until(async () => move.done || (await waiting()) === 1);
+			expect(move.done).toBe(true);
+		} finally {
+			await release();
+		}
+		expect(await move.result).toMatchObject({ ok: true, value: { updatedLinks: [] } });
+	});
+
 	it('writes a note again with its folder when a delete takes the note it was changing', async () => {
 		const [deleted, written] = await inOrder(
 			() => holdPerson(p),
@@ -695,11 +780,16 @@ describe('a change by a caller who loses its access while the change waits', () 
 		lose: () => Promise<unknown>;
 	}
 
+	const TEXT = '# Plano\n\nx';
 	const GONE = { code: 'not_found', message: 'No shared folder "@Obra"' };
 	const READ_ONLY = { code: 'read_only', message: 'This connection can only read notes' };
 	const REVOKED = {
 		code: 'forbidden',
 		message: 'This connection was revoked or does not exist'
+	};
+	const SUSPENDED = {
+		code: 'forbidden',
+		message: 'This account is suspended. Its notes cannot be used now.'
 	};
 	/** The folder is not at its path any more for the caller. */
 	const missing = (path: string, kind: 'Note' | 'Folder') => ({
@@ -707,25 +797,30 @@ describe('a change by a caller who loses its access while the change waits', () 
 		message: `${kind} not found: "${path}"`
 	});
 
-	const ops: {
+	interface Op {
 		name: string;
 		run: (c: Case) => Promise<unknown>;
 		missing: (seen: string) => object;
-	}[] = [
+	}
+	/** The operations that put something at a new place. */
+	const creates: Op[] = [
 		{
 			name: 'a new note',
 			run: (c) => other.ws.writeNote(c.scope, `${c.seen}Nova.md`, 'x'),
 			missing: (seen) => missing(`${seen}Nova.md`, 'Note')
 		},
 		{
-			name: 'a note move',
-			run: (c) => other.ws.moveNote(c.scope, `${c.seen}Sub/Solta.md`, `${c.seen}Nova.md`),
-			missing: (seen) => missing(`${seen}Nova.md`, 'Note')
-		},
-		{
 			name: 'a new folder',
 			run: (c) => other.ws.createFolder(c.scope, `${c.seen}Nova`),
 			missing: (seen) => missing(`${seen}Nova`, 'Folder')
+		}
+	];
+	/** The operations that take the note `Sub/Solta.md` to another place, or its folder. */
+	const moves: Op[] = [
+		{
+			name: 'a note move',
+			run: (c) => other.ws.moveNote(c.scope, `${c.seen}Sub/Solta.md`, `${c.seen}Nova.md`),
+			missing: (seen) => missing(`${seen}Nova.md`, 'Note')
 		},
 		{
 			name: 'a folder rename',
@@ -738,11 +833,37 @@ describe('a change by a caller who loses its access while the change waits', () 
 			missing: (seen) => missing(`${seen}Sub`, 'Folder')
 		}
 	];
+	/** The operations that change the note `Sub/Solta.md` in its place. */
+	const changes: Op[] = [
+		{
+			name: 'an edit',
+			run: (c: Case) =>
+				other.ws.editNote(c.scope, `${c.seen}Sub/Solta.md`, { operation: 'append', content: 'y' })
+		},
+		{
+			name: 'an edit of a section',
+			run: (c: Case) =>
+				other.ws.editNote(c.scope, `${c.seen}Sub/Solta.md`, {
+					operation: 'append',
+					content: 'y',
+					section: 'Plano'
+				})
+		},
+		{
+			name: 'a write on the note',
+			run: (c: Case) => other.ws.writeNote(c.scope, `${c.seen}Sub/Solta.md`, 'y')
+		},
+		{
+			name: 'a note delete',
+			run: (c: Case) => other.ws.deleteNote(c.scope, `${c.seen}Sub/Solta.md`)
+		}
+	].map((op) => ({ ...op, missing: (seen) => missing(`${seen}Sub/Solta.md`, 'Note') }));
+	const ops = [...creates, ...moves];
 
 	/** Ana's notebook with `Obra/Sub/Solta.md`. */
 	async function notebook(): Promise<{ ana: string; obra: string }> {
 		const { ownerId: ana } = await ownPlace();
-		await ws.writeNote(siteScope(ana), 'Obra/Sub/Solta.md', 'x');
+		await ws.writeNote(siteScope(ana), 'Obra/Sub/Solta.md', TEXT);
 		return { ana, obra: await folderId(ana, 'Obra') };
 	}
 
@@ -762,7 +883,7 @@ describe('a change by a caller who loses its access while the change waits', () 
 	/** A team space with `Sub/Solta.md`, and Rui as a member of the team. */
 	async function inTeam() {
 		const p = await teamPlace();
-		await ws.writeNote(siteScope(p.personId), `${p.seen}Sub/Solta.md`, 'x');
+		await ws.writeNote(siteScope(p.personId), `${p.seen}Sub/Solta.md`, TEXT);
 		const rui = await createUser('Rui');
 		const [{ id }] = await db.select().from(team).where(eq(team.ownerUserId, p.ownerId));
 		await db
@@ -780,13 +901,17 @@ describe('a change by a caller who loses its access while the change waits', () 
 				.where(and(eq(table.ownerId, ana), sql`starts_with(${table.path}, 'Obra')`));
 		}
 		await db.insert(folder).values(['Obra', 'Obra/Sub'].map((path) => ({ ownerId: ana, path })));
-		await db.insert(note).values({ ownerId: ana, path: 'Obra/Sub/Solta.md', content: 'x' });
+		await db.insert(note).values({ ownerId: ana, path: 'Obra/Sub/Solta.md', content: TEXT });
 	}
+
+	const suspend = (userId: string) => db.insert(userSuspension).values({ userId });
 
 	const losses: {
 		name: string;
 		make: () => Promise<Case>;
-		says: (op: (typeof ops)[number], seen: string) => object;
+		says: (op: Op, seen: string) => object;
+		/** The loss changes the note itself, so it cannot come while the test holds the note's row. */
+		takesNote?: true;
 	}[] = [
 		{
 			name: 'the owner ends the share',
@@ -808,6 +933,7 @@ describe('a change by a caller who loses its access while the change waits', () 
 		},
 		{
 			name: 'another folder takes the path of the shared one',
+			takesNote: true,
 			says: (op, seen) => op.missing(seen),
 			make: async () => {
 				const { ana, rui } = await shared();
@@ -924,14 +1050,78 @@ describe('a change by a caller who loses its access while the change waits', () 
 		},
 		{
 			name: 'another folder takes the path of the one the connection has',
+			takesNote: true,
 			says: (op, seen) => op.missing(seen),
 			make: async () => {
 				const { ana, obra } = await notebook();
 				const { scope } = await tokenFor(ana, [obra]);
 				return { scope, seen: 'Obra/', ownerId: ana, lose: () => replaceObra(ana) };
 			}
+		},
+		{
+			name: 'the folder of the connection is protected',
+			says: () => ({ code: 'read_only', reason: 'protected' }),
+			make: async () => {
+				const { ana, obra } = await notebook();
+				const { scope } = await tokenFor(ana, [obra]);
+				const lose = () => setFolderFlagsById(ana, obra, { isProtected: true });
+				return { scope, seen: 'Obra/', ownerId: ana, lose };
+			}
+		},
+		{
+			name: 'the account of the person is suspended',
+			says: () => SUSPENDED,
+			make: async () => {
+				const { ana } = await notebook();
+				return { scope: siteScope(ana), seen: 'Obra/', ownerId: ana, lose: () => suspend(ana) };
+			}
+		},
+		{
+			name: 'the account the folder is shared with is suspended',
+			says: () => SUSPENDED,
+			make: async () => {
+				const { ana, rui } = await shared();
+				return { scope: siteScope(rui), seen: '@Obra/', ownerId: ana, lose: () => suspend(rui) };
+			}
+		},
+		{
+			name: 'the account of the connection is suspended',
+			says: () => SUSPENDED,
+			make: async () => {
+				const { ana, obra } = await notebook();
+				const { scope } = await tokenFor(ana, [obra]);
+				return { scope, seen: 'Obra/', ownerId: ana, lose: () => suspend(ana) };
+			}
 		}
 	];
+
+	/** Holds the row of a live note of the owner, by the end of its path. */
+	const holdRow = (ownerId: string, end: string) =>
+		hold((tx) =>
+			tx
+				.select()
+				.from(note)
+				.where(and(eq(note.ownerId, ownerId), like(note.path, `%${end}`), isNull(note.deletedAt)))
+				.for('update')
+		);
+
+	/** Holds the turn of the note in the second process, as an earlier change of it there does. */
+	async function holdTurn(ownerId: string, end: string): Promise<() => Promise<void>> {
+		const [{ id }] = await db
+			.select({ id: note.id })
+			.from(note)
+			.where(and(eq(note.ownerId, ownerId), like(note.path, `%${end}`)));
+		let release!: () => void;
+		const released = new Promise<void>((resolve) => (release = resolve));
+		const turn = other.turns.inTurn([other.turns.noteKey(id)], () => released);
+		return () => {
+			release();
+			return turn;
+		};
+	}
+
+	/** The reads of a change before its turn take less; nothing tells when it stands in the line. */
+	const inTheLine = () => new Promise<void>((resolve) => setTimeout(resolve, 100));
 
 	/** Every folder, note and version of the notebook. */
 	async function content(ownerId: string) {
@@ -949,35 +1139,304 @@ describe('a change by a caller who loses its access while the change waits', () 
 		};
 	}
 
-	describe.each(losses)('$name', ({ make, says }) => {
+	/** The wait for the folder lock: of a shared change outside the database, of an exclusive one in it. */
+	const atLock = {
+		hold: (c: Case) => holdFolders(c.ownerId, 'exclusive'),
+		waits: () => until(async () => other.lock.folderWaits() === 1 || (await waiting()) === 1)
+	};
+	const atRow = {
+		hold: (c: Case) => holdRow(c.ownerId, 'Sub/Solta.md'),
+		waits: () => until(async () => (await waiting()) === 1)
+	};
+	const atTurn = {
+		hold: (c: Case) => holdTurn(c.ownerId, 'Sub/Solta.md'),
+		waits: inTheLine
+	};
+
+	/** Runs the change, takes the access away while it waits, and expects that it changes nothing. */
+	async function refused(wait: typeof atLock, c: Case, run: () => Promise<unknown>, error: object) {
+		const release = await wait.hold(c);
+		let before: unknown;
+		const change = start(run());
+		try {
+			await wait.waits();
+			await c.lose();
+			before = await content(c.ownerId);
+		} finally {
+			await release();
+		}
+		expect(await change.result).toMatchObject({ ok: false, error });
+		expect(await content(c.ownerId)).toEqual(before);
+	}
+
+	describe.each(losses)('$name', ({ make, says, takesNote }) => {
 		it.each(ops)('$name is refused and changes nothing', async (op) => {
 			const c = await make();
-			const release = await holdFolders(c.ownerId, 'exclusive');
-			let before: unknown;
-			const change = start(op.run(c));
-			try {
-				// A shared change waits outside the database, an exclusive one in it.
-				await until(async () => other.lock.folderWaits() === 1 || (await waiting()) === 1);
-				await c.lose();
-				before = await content(c.ownerId);
-			} finally {
-				await release();
+			await refused(atLock, c, () => op.run(c), says(op, c.seen));
+		});
+
+		it.each([...changes, ...moves])(
+			'$name that waits for the note is refused and changes nothing',
+			async (op) => {
+				const c = await make();
+				await refused(takesNote ? atTurn : atRow, c, () => op.run(c), says(op, c.seen));
 			}
-			expect(await change.result).toMatchObject({ ok: false, error: says(op, c.seen) });
-			expect(await content(c.ownerId)).toEqual(before);
+		);
+	});
+
+	it.each([...changes, ...moves])('$name reads the access after its turn', async (op) => {
+		const { ana, obra } = await notebook();
+		const { id, scope } = await tokenFor(ana, [obra]);
+		const lose = () => revokeConnection(ana, id);
+		const c = { scope, seen: 'Obra/', ownerId: ana, lose };
+		await refused(atTurn, c, () => op.run(c), REVOKED);
+	});
+
+	it.each(moves.slice(0, 2))(
+		'$name that waits for a note with a link to it is refused and changes nothing',
+		async (op) => {
+			const { ana, obra } = await notebook();
+			await ws.writeNote(siteScope(ana), 'Obra/Liga.md', '[[Obra/Sub/Solta]]');
+			const { id, scope } = await tokenFor(ana, [obra]);
+			const lose = () => revokeConnection(ana, id);
+			const c = { scope, seen: 'Obra/', ownerId: ana, lose };
+			const atLink = { ...atRow, hold: () => holdRow(ana, 'Liga.md') };
+			await refused(atLink, c, () => op.run(c), REVOKED);
+		}
+	);
+
+	it.each(moves.slice(1))(
+		'$name that waits for the row of the folder is refused and changes nothing',
+		async (op) => {
+			const { ana, obra } = await notebook();
+			const { id, scope } = await tokenFor(ana, [obra]);
+			const lose = () => revokeConnection(ana, id);
+			const c = { scope, seen: 'Obra/', ownerId: ana, lose };
+			const p = { ownerId: ana, personId: ana, base: '', seen: '' };
+			const atFolder = { ...atRow, hold: () => holdFolder(p, 'Obra/Sub') };
+			await refused(atFolder, c, () => op.run(c), REVOKED);
+		}
+	);
+
+	it.each([undefined, 'Plano'])(
+		'an edit with a wrong version answers the loss and not the version (section %s)',
+		async (section) => {
+			const { ana, obra } = await notebook();
+			const { id, scope } = await tokenFor(ana, [obra]);
+			const c = { scope, seen: '', ownerId: ana, lose: () => revokeConnection(ana, id) };
+			const edit = { operation: 'append' as const, content: 'y', expectedVersion: 7, section };
+			await refused(atTurn, c, () => other.ws.editNote(scope, 'Obra/Sub/Solta.md', edit), REVOKED);
+		}
+	);
+
+	describe('the links fix', () => {
+		const fix = (c: Case) => () => other.ws.repairMovedLinks(c.scope, `${c.seen}Sub/Solta.md`);
+
+		/** `Sub/Solta.md` gets a link to a note that moved before. */
+		async function withMovedLink(scope: Scope, seen: string): Promise<void> {
+			await ws.writeNote(scope, `${seen}Velha.md`, 'x');
+			await ws.moveNote(scope, `${seen}Velha.md`, `${seen}Nova.md`);
+			await ws.writeNote(scope, `${seen}Sub/Solta.md`, '[[Velha]]');
+		}
+
+		it('is refused when the account is suspended', async () => {
+			const { ana } = await notebook();
+			await withMovedLink(siteScope(ana), 'Obra/');
+			const c = { scope: siteScope(ana), seen: 'Obra/', ownerId: ana, lose: () => suspend(ana) };
+			await refused(atRow, c, fix(c), SUSPENDED);
+		});
+
+		it('is refused when an admin removes the person from the team', async () => {
+			const { p, rui } = await inTeam();
+			await withMovedLink(siteScope(p.personId), p.seen);
+			const lose = () => removeMember(p.personId, rui);
+			const c = { scope: siteScope(rui), seen: p.seen, ownerId: p.ownerId, lose };
+			const error = { message: `No shared folder "${p.seen.slice(0, -1)}"` };
+			await refused(atRow, c, fix(c), error);
+		});
+
+		it('is refused when the plan of the team ends', async () => {
+			const { p, rui, teamId } = await inTeam();
+			await withMovedLink(siteScope(p.personId), p.seen);
+			const lose = () => db.update(team).set({ status: 'lapsed' }).where(eq(team.id, teamId));
+			const c = { scope: siteScope(rui), seen: p.seen, ownerId: p.ownerId, lose };
+			await refused(atRow, c, fix(c), READ_ONLY);
+		});
+
+		it('is made when the person keeps the access', async () => {
+			const { p, rui } = await inTeam();
+			await withMovedLink(siteScope(p.personId), p.seen);
+			const c = { scope: siteScope(rui), seen: p.seen, ownerId: p.ownerId };
+			const release = await holdRow(p.ownerId, 'Sub/Solta.md');
+			const change = start(other.ws.repairMovedLinks(c.scope, `${c.seen}Sub/Solta.md`));
+			await atRow.waits().finally(release);
+			expect(await change.result).toMatchObject({ ok: true, value: { fixed: 1 } });
 		});
 	});
 
-	it.each(ops)('$name is made when the caller keeps its access', async (op) => {
-		const { ana, obra, rui } = await shared();
-		const { scope } = await tokenFor(rui, [obra]);
-		const c = { scope, seen: '@Obra/', ownerId: ana, lose: () => Promise.resolve() };
-		const release = await holdFolders(ana, 'exclusive');
-		const change = start(op.run(c));
-		await until(async () => other.lock.folderWaits() === 1 || (await waiting()) === 1).finally(
-			release
+	/* These have no connection and no mount: only the account of the person can change. */
+	describe('when the account of the person is suspended meanwhile', () => {
+		/** Runs the change while the test holds the row, and expects that it changes nothing. */
+		async function refusedToSuspended(
+			held: () => Promise<() => Promise<void>>,
+			place: Place,
+			run: () => Promise<unknown>
+		) {
+			const lose = () => suspend(place.personId);
+			const c = { scope: siteScope(place.personId), seen: '', ownerId: place.ownerId, lose };
+			await refused({ ...atRow, hold: held }, c, run, SUSPENDED);
+		}
+
+		const restores = [
+			{ name: 'own notebook', place: ownPlace },
+			{ name: 'team space', place: teamPlace }
+		];
+
+		it.each(restores)('no version comes back ($name)', async ({ name, place }) => {
+			const p = await place();
+			const site = siteScope(p.personId);
+			await ws.writeNote(site, `${p.seen}Obra/Plano.md`, 'antes');
+			await ws.writeNote(site, `${p.seen}Obra/Plano.md`, 'depois');
+			await refusedToSuspended(
+				() => holdNote(p, 'Obra/Plano.md'),
+				p,
+				() =>
+					name === 'team space'
+						? other.teams.restoreTeamNoteVersion(p.personId, 'Obra/Plano.md', 1)
+						: other.history.restoreVersion(p.personId, 'Obra/Plano.md', 1)
+			);
+		});
+
+		it.each(restores)(
+			'no note comes back from the recycle bin ($name)',
+			async ({ name, place }) => {
+				const p = await place();
+				const id = await deletedNote(p, 'Obra/Velha.md');
+				await refusedToSuspended(
+					() => hold((tx) => tx.select().from(note).where(eq(note.id, id)).for('update')),
+					p,
+					() =>
+						name === 'team space'
+							? other.teams.restoreTeamTrash(p.personId, id)
+							: other.history.restoreFromTrash(p.personId, id)
+				);
+			}
 		);
-		expect(await change.result).toMatchObject({ ok: true });
+
+		it('no note goes from the recycle bin for good', async () => {
+			const p = await ownPlace();
+			const id = await deletedNote(p, 'Obra/Velha.md');
+			await refusedToSuspended(
+				() => hold((tx) => tx.select().from(note).where(eq(note.id, id)).for('update')),
+				p,
+				() => other.history.purgeFromTrash(p.personId, id)
+			);
+		});
+
+		it('no note gets a mark', async () => {
+			const p = await ownPlace();
+			await ws.writeNote(siteScope(p.personId), 'Obra/Plano.md', 'x');
+			await refusedToSuspended(
+				() => holdNote(p, 'Obra/Plano.md'),
+				p,
+				() => other.service.setNoteProtected(p.personId, 'Obra/Plano.md', true)
+			);
+			expect(
+				await ws.canChangeNote({ ...siteScope(p.personId), agent: true }, 'Obra/Plano.md')
+			).toBe(true);
+		});
+
+		it('no folder gets a mark', async () => {
+			const p = await ownPlace();
+			await ws.createFolder(siteScope(p.personId), 'Obra');
+			const id = await folderId(p.ownerId, 'Obra');
+			await refusedToSuspended(
+				() => holdFolder(p, 'Obra'),
+				p,
+				() => other.service.setFolderFlagsById(p.personId, id, { isPrivate: true })
+			);
+			const [row] = await db.select().from(folder).where(eq(folder.id, id));
+			expect(row.isPrivate).toBe(false);
+		});
+
+		it('no starter note is made', async () => {
+			const p = await ownPlace();
+			await ws.writeNote(siteScope(p.personId), 'Obra/Plano.md', 'x');
+			await refusedToSuspended(
+				() => holdNote(p, 'Obra/Plano.md'),
+				p,
+				() =>
+					other.service.createTemplateNotes(
+						p.personId,
+						['Obra/Plano.md', 'Obra/Nova.md'].map((path) => ({ path, content: 'x' }))
+					)
+			);
+		});
+
+		it('no folder is shared', async () => {
+			const p = await ownPlace();
+			await ws.createFolder(siteScope(p.personId), 'Obra');
+			const input = {
+				ownerId: p.ownerId,
+				folderId: await folderId(p.ownerId, 'Obra'),
+				email: `${crypto.randomUUID()}@example.test`,
+				access: 'read' as const
+			};
+			await refusedToSuspended(
+				() => holdFolders(p.ownerId, 'exclusive'),
+				p,
+				() => other.sharing.createShare(input)
+			);
+			expect(await db.$count(share, eq(share.ownerId, p.ownerId))).toBe(0);
+		});
+	});
+
+	it.each(['a version', 'a note from the recycle bin'])(
+		'%s of a team space does not come back when the trial ends meanwhile',
+		async (what) => {
+			const p = await teamPlace();
+			const id = await deletedNote(p, 'Obra/Velha.md');
+			await ws.writeNote(siteScope(p.personId), `${p.seen}Obra/Plano.md`, 'x');
+			const [{ ends }] = await db
+				.select({ ends: team.trialEndsAt })
+				.from(team)
+				.where(eq(team.ownerUserId, p.ownerId));
+			const held = what === 'a version' ? eq(note.ownerId, p.ownerId) : eq(note.id, id);
+			// The restore holds the team's row, so the clock ends the trial: only the dates, not the timers.
+			const lose = () =>
+				Promise.resolve(vi.useFakeTimers({ toFake: ['Date'], now: ends!.getTime() + 1 }));
+			const c = { scope: siteScope(p.personId), seen: p.seen, ownerId: p.ownerId, lose };
+			await refused(
+				{ ...atRow, hold: () => hold((tx) => tx.select().from(note).where(held).for('update')) },
+				c,
+				() =>
+					what === 'a version'
+						? other.teams.restoreTeamNoteVersion(p.personId, 'Obra/Plano.md', 1)
+						: other.teams.restoreTeamTrash(p.personId, id),
+				{ code: 'ended' }
+			).finally(() => vi.useRealTimers());
+		}
+	);
+
+	describe('a caller that keeps its access', () => {
+		async function keeps(wait: typeof atLock, op: Op) {
+			const { ana, obra, rui } = await shared();
+			const { scope } = await tokenFor(rui, [obra]);
+			const c = { scope, seen: '@Obra/', ownerId: ana, lose: () => Promise.resolve() };
+			const release = await wait.hold(c);
+			const change = start(op.run(c));
+			await wait.waits().finally(release);
+			return change.result;
+		}
+
+		it.each(ops)('makes $name after the wait for the folder lock', async (op) => {
+			expect(await keeps(atLock, op)).toMatchObject({ ok: true });
+		});
+
+		it.each([...changes, ...moves])('makes $name after the wait for the note', async (op) => {
+			expect(await keeps(atRow, op)).toMatchObject({ ok: true });
+			expect(await keeps(atTurn, op)).toMatchObject({ ok: true });
+		});
 	});
 });
 

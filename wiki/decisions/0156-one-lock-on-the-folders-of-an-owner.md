@@ -6,7 +6,7 @@ status: accepted
 
 # 0156 One lock on the folders of an owner
 
-Closes the known limit of [decision 0153](0153-the-connector-deletes-folders.md): a note written into a folder at the moment of its delete.
+Closes the known limit of [decision 0153](0153-the-connector-deletes-folders.md): a note written into a folder at the moment of its delete. [Decision 0158](0158-a-change-reads-the-access-after-its-last-wait.md) gives the rule for the read of the caller's access.
 
 ## Context
 
