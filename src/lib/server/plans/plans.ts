@@ -297,8 +297,8 @@ export async function assertCanShareFolder(
 }
 
 /** The oldest moment version history reaches, or null for all of it. */
-export async function historySince(userId: string): Promise<Date | null> {
-	const plan = await getPlan(userId);
+export async function historySince(userId: string, q: Q = db): Promise<Date | null> {
+	const plan = await getPlan(userId, q);
 	const days = plan?.limits.historyDays ?? null;
 	return days === null ? null : new Date(Date.now() - days * 24 * 3600 * 1000);
 }

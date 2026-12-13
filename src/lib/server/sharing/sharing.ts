@@ -17,7 +17,7 @@ import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/serve
 import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
 import { isTeamOwnerEmail, teamState } from '#lib/server/teams/state.ts';
 import type { TeamRole } from '#lib/teams.ts';
-import { lockOwnerShares } from './lock.ts';
+import { lockOwnerFolders } from './lock.ts';
 
 export type Share = typeof share.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -240,8 +240,8 @@ export async function declinedRecently(
  * it reaches their notebook or their assistant until they accept it. Without an account
  * it also waits for someone to sign up with that email. A folder the person declined can
  * be shared with them again; within the quiet period after the decline `notify` is false
- * and no email goes. It runs under the owner's shares lock, as a folder move does, so the
- * overlap check never misses a move that has not committed yet.
+ * and no email goes. It runs under the exclusive lock on the owner's folders, as a folder move
+ * and a folder delete do, so its checks never miss one that has not committed yet.
  */
 export async function createShare(
 	input: NewShare,
@@ -254,7 +254,7 @@ export async function createShare(
 	}
 	try {
 		return await db.transaction(async (tx) => {
-			await lockOwnerShares(tx, input.ownerId);
+			await lockOwnerFolders(tx, input.ownerId, 'exclusive');
 			return await createShareInTx(tx, input, email, now);
 		});
 	} catch (err) {

@@ -194,6 +194,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0153 The connector deletes folders](decisions/0153-the-connector-deletes-folders.md): `delete_folder` deletes an empty folder, refuses one with content with the counts, and with `recursive: true` does the site's folder delete and lists the notes; one refusal text for every mark or share, and no folder goes by itself.
 - [0154 A search in a mount matches the path the person sees](decisions/0154-a-search-in-a-mount-matches-the-path-the-person-sees.md): in a share and the team space a search matches the path below the mount and the words of the text, in a column of their own (`note.text_words`, set by a trigger and filled by the background job); the own notebook keeps its query, and the measured times.
 - [0155 The development names are Caderno](decisions/0155-the-development-names-are-caderno.md): the development role, the databases and the test emails drop the old working name, and existing installs move once.
+- [0156 One lock on the folders of an owner](decisions/0156-one-lock-on-the-folders-of-an-owner.md): a folder delete, a folder rename and a new share take an advisory lock of the owner in exclusive mode, and each operation that puts a live note or a new folder at a path takes it in shared mode, before any row lock, so no live note stays without its folder rows.
 
 ## Operations
 

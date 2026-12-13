@@ -2598,3 +2598,14 @@ One skill that did not pass the checks of the MCP SDK made `skills/list`, `skill
 `/shared` shows the same raw `SKILL.md`, so the name of a skill is now between quotes there, and a line break in a description shows as `\n`.
 
 Pages: [skills](features/skills.md), [MCP connector](features/mcp-connector.md).
+
+## [2026-12-12] decision | One lock on the folders of an owner
+
+A note written, moved or restored into a folder at the moment of its delete could stay live with no folder row ([#145](https://github.com/Boathouse-Group/caderno/issues/145)). A folder rename had the same gap, and a new sub-folder could stay without its parent.
+
+- The lock that a new share and a folder rename took is now a lock on the folders of the owner, with two modes. A folder delete takes it in exclusive mode too. A new note, a note move, a restore, a team restore, the starter notes and a new folder take it in shared mode, so they still run side by side.
+- What these operations decide on is read after the lock. A new place for a note is refused when the folder that gives the caller access is gone or has a new name by then.
+- A new share of a folder that a delete takes at the same moment answers "Unknown folder" in place of an error of the database. This is one of the two cases of [#59](https://github.com/Boathouse-Group/caderno/issues/59). The other one, a parent folder that becomes private at the same moment, stays open.
+- The read of an earlier version for a restore uses the connection of its transaction for the plan too, so it does not wait for a second one.
+
+Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [decision 0153](decisions/0153-the-connector-deletes-folders.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [index](index.md).

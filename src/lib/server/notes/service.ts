@@ -48,7 +48,7 @@ import {
 } from '#lib/server/render/note-parse.ts';
 import { countCutParse, countsAsTry, parseStored } from './reparse';
 import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from './turns';
-import { lockOwnerShares } from '#lib/server/sharing/lock.ts';
+import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
 import {
 	linkKey,
@@ -531,6 +531,11 @@ async function assertNewPathIn(
 	assertNewPath(path, kind, new Set(rows.map((r) => r.path)));
 }
 
+/**
+ * Creates the folder rows above each path that do not exist. The transaction has held the lock on
+ * the owner's folders (`lockOwnerFolders`) since before its first row lock, so no folder delete
+ * or rename takes a row away between this and the commit.
+ */
 export async function ensureFolders(tx: Tx, userId: string, ...notePaths: string[]): Promise<void> {
 	const paths = [...new Set(notePaths.flatMap(ancestorFolders))];
 	if (paths.length === 0) return;
@@ -538,6 +543,24 @@ export async function ensureFolders(tx: Tx, userId: string, ...notePaths: string
 		.insert(folder)
 		.values(paths.map((path) => ({ ownerId: userId, path })))
 		.onConflictDoNothing();
+}
+
+/**
+ * Refuses a new place for a note when the folder that lets the caller write there is gone. A
+ * scope limited to folders is read before the transaction, and one of them can get a new name or
+ * go while the change waits for the lock on the owner's folders.
+ */
+async function assertScopeFolderStays(tx: Tx, scope: Scope, path: string): Promise<void> {
+	if (scope.folderPaths === null) return;
+	const around = scope.folderPaths.filter((p) => path.startsWith(`${p}/`));
+	const [row] = around.length
+		? await tx
+				.select({ id: folder.id })
+				.from(folder)
+				.where(and(eq(folder.ownerId, scope.userId), inArray(folder.path, around)))
+				.limit(1)
+		: [];
+	if (!row) throw notFound(path);
 }
 
 type VersionKind = 'create' | 'update' | 'move' | 'delete' | 'restore';
@@ -1291,6 +1314,11 @@ export async function writeNote(
 		// commit and the turn, so no database connection waits for a worker and a refused write
 		// parses nothing.
 		const { row, ...result } = await transactionAt(scope.userId, path, async (tx, turn) => {
+			// A new note takes the lock on the owner's folders, before the row lock below. A change of
+			// a note that exists does not; when that note is gone by now, the turn starts again.
+			if (turn.allows(newNoteKey(scope.userId, path))) {
+				await lockOwnerFolders(tx, scope.userId, 'shared');
+			}
 			const flags = await folderFlags(scope.userId, tx);
 			// A path the caller cannot see (a private folder, outside the connection's folders)
 			// answers as a missing note, so a write never tells that the folder exists.
@@ -1312,6 +1340,7 @@ export async function writeNote(
 				opts.expectedId !== undefined
 			)
 				throw notFound(path);
+			await assertScopeFolderStays(tx, scope, path);
 			await assertNewPathIn(tx, scope.userId, path, 'note');
 			const demo = Boolean(opts.demo) && !scope.agent;
 			const template = (Boolean(opts.template) && !scope.agent) || demo;
@@ -1375,6 +1404,7 @@ export async function createTemplateNotes(
 	// Only new notes, so the turns of the paths; a path that has a note keeps it.
 	const keys = () => Promise.resolve(wanted.map((n) => newNoteKey(userId, n.path)));
 	const result = await transactionIn(keys, async (tx) => {
+		await lockOwnerFolders(tx, userId, 'shared');
 		const existing = await tx
 			.select({ path: note.path })
 			.from(note)
@@ -1730,9 +1760,11 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 	try {
 		const keys = () => moveKeys(scope.userId, eq(note.path, from));
 		return await transactionIn(keys, async (tx, turn) => {
+			await lockOwnerFolders(tx, scope.userId, 'shared');
 			const flags = await folderFlags(scope.userId, tx);
 			// A place the caller cannot see answers as missing before its names are judged.
 			if (!canSeePath(scope, flags, to)) throw notFound(to);
+			await assertScopeFolderStays(tx, scope, to);
 			await assertNewPathIn(tx, scope.userId, to, 'note');
 			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn });
 		});
@@ -1747,9 +1779,9 @@ function noteExists(path: string): NoteError {
 }
 
 /**
- * The move itself, inside the caller's transaction, in the `turn` of the notes it changes. With
- * `bareNames` false, links by the bare note name are left alone: the name does not change when
- * its folder is renamed.
+ * The move itself, inside the caller's transaction, which holds the lock on the owner's folders
+ * (`lockOwnerFolders`), in the `turn` of the notes it changes. With `bareNames` false, links by
+ * the bare note name are left alone: the name does not change when its folder is renamed.
  */
 async function moveInTx(
 	tx: Tx,
@@ -1859,8 +1891,10 @@ function requiredFolderPath(raw: string): string {
 export async function createFolder(scope: Scope, rawPath: string): Promise<{ path: string }> {
 	const path = requiredFolderPath(rawPath);
 	return db.transaction(async (tx) => {
+		await lockOwnerFolders(tx, scope.userId, 'shared');
 		const flags = await folderFlags(scope.userId, tx);
 		if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
+		await assertScopeFolderStays(tx, scope, folderProbe(path));
 		await assertNewPathIn(tx, scope.userId, path, 'folder');
 		assertWritable(scope, flags, folderProbe(path));
 		const [existing] = await tx
@@ -2041,8 +2075,9 @@ export interface FolderRenameResult {
  * `move_note` would move it (a version each, links rewritten where the caller may write),
  * and the folder's notes in the recycle bin follow it, so restoring one brings it back
  * inside the renamed folder. All or nothing. A move to another parent keeps the share rules
- * (`assertMoveKeepsShares`), and no path may grow past the cap. A rename in place takes the
- * owner's shares lock too: `createShare` compares folder paths it reads one after the other.
+ * (`assertMoveKeepsShares`), and no path may grow past the cap. It holds the exclusive lock on
+ * the owner's folders, a rename in place too: `createShare` compares folder paths it reads one
+ * after the other, and a new note must not stay at the old path without its folder.
  */
 export async function renameFolder(
 	scope: Scope,
@@ -2059,8 +2094,7 @@ export async function renameFolder(
 	const keys = () => moveKeys(scope.userId, startsWith(`${from}/`));
 	try {
 		return await transactionIn(keys, async (tx, turn) => {
-			// Before any row lock: a new share of the same owner waits, and so does this move.
-			await lockOwnerShares(tx, scope.userId);
+			await lockOwnerFolders(tx, scope.userId, 'exclusive');
 			let flags = await folderFlags(scope.userId, tx);
 			const folders = await lockFolderTree(tx, scope, flags, from);
 			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);
@@ -2123,7 +2157,9 @@ export async function renameFolder(
  * is or holds a private, protected or shared folder, whose marks and shares a restored
  * note could not bring back. With `emptyOnly`, refused too for a folder that holds notes or
  * sub-folders, with their count: by then nothing in the folder is hidden from the caller.
- * Returns the paths of the notes it moved to the recycle bin.
+ * It holds the exclusive lock on the owner's folders, so no note or sub-folder comes into the
+ * folder between its reads and its commit. Returns the paths of the notes it moved to the
+ * recycle bin.
  */
 export async function deleteFolder(
 	scope: Scope,
@@ -2139,6 +2175,7 @@ export async function deleteFolder(
 		return rows.map((r) => noteKey(r.id));
 	};
 	return transactionIn(keys, async (tx, turn) => {
+		await lockOwnerFolders(tx, scope.userId, 'exclusive');
 		const flags = await folderFlags(scope.userId, tx);
 		const folders = await lockFolderTree(tx, scope, flags, path);
 		assertWritable(scope, flags, folderProbe(path));

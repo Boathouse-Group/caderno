@@ -6,7 +6,7 @@ status: accepted
 
 # 0153 The connector deletes folders
 
-Follows [decision 0035](0035-notes-and-folders-on-the-site.md), which set how the site deletes a folder.
+Follows [decision 0035](0035-notes-and-folders-on-the-site.md), which set how the site deletes a folder. [Decision 0156](0156-one-lock-on-the-folders-of-an-owner.md) closes the limit that Consequences names for a note written at the same moment.
 
 ## Context
 

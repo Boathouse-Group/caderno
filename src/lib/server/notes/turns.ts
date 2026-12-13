@@ -82,6 +82,11 @@ export interface NoteTurn {
 	 * that the transaction rolls back and the change takes its turn again with the keys of now.
 	 */
 	hold(key: string): void;
+	/**
+	 * Whether `hold` lets the change go on with `key`. A change asks it before it has read
+	 * anything, to take first what it needs in that case.
+	 */
+	allows(key: string): boolean;
 }
 
 /** Thrown by `NoteTurn.hold` when the turn does not hold a key. */
@@ -104,9 +109,11 @@ export async function inNotesTurn<T>(
 	for (let attempt = 1; ; attempt++) {
 		const keys = new Set(await keysNow());
 		const last = attempt === TURN_ATTEMPTS;
+		const allows = (key: string) => last || keys.has(key);
 		const turn: NoteTurn = {
+			allows,
 			hold(key) {
-				if (!last && !keys.has(key)) throw new OtherNotes('the note is not in this turn');
+				if (!allows(key)) throw new OtherNotes('the note is not in this turn');
 			}
 		};
 		try {

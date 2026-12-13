@@ -59,6 +59,7 @@ import {
 	withStripeLock
 } from '#lib/server/billing/stripe.ts';
 import { logger } from '#lib/server/logger.ts';
+import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
 import {
 	MOUNT_PREFIX,
 	forgetFavouritesIn,
@@ -1281,6 +1282,10 @@ export async function restoreTeamTrash(adminId: string, noteId: string): Promise
 	// The note's turn comes before the transaction (`turns.ts`).
 	return inTurn([noteKey(noteId)], () =>
 		db.transaction(async (tx) => {
+			// The lock on the space's folders comes before the team's row: a folder delete or rename
+			// holds it while its versions and its audit rows wait for that row.
+			const { t } = await adminOf(adminId, tx);
+			await lockOwnerFolders(tx, t.ownerUserId, 'shared');
 			const m = await adminOf(adminId, tx, true);
 			assertCanRestore(m);
 			const { path } = await restoreFromTrash(m.t.ownerUserId, noteId, {

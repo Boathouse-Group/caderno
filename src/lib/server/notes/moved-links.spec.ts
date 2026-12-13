@@ -87,6 +87,7 @@ describe('links left by a limited move', () => {
 	it('shows nothing when the reader cannot open the moved note', async () => {
 		const elsewhere = agentOf(owner, { folderPaths: ['Pessoal'], sharedFolderIds: [] });
 		expect(await notice(elsewhere, 'Pessoal/Diário.md')).toEqual([]);
+		await service.createFolder(siteScope(owner), 'Segredo');
 		await service.moveNote(
 			agentOf(owner, { folderPaths: ['Projetos', 'Segredo'], sharedFolderIds: [] }),
 			'Projetos/Plano final.md',
@@ -309,6 +310,7 @@ describe('a bare name that would open another note', () => {
 			'Pessoal/Ref.md',
 			'[[Old]] and [[Old#Top|the old one]]'
 		);
+		await service.createFolder(siteScope(owner), 'B');
 		await service.moveNote(
 			agentOf(owner, { folderPaths: ['A', 'B'], sharedFolderIds: [] }),
 			'A/Old.md',

@@ -1,0 +1,519 @@
+import { and, eq, isNull } from 'drizzle-orm';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { hold, start, until, waiting } from '../../../../tests/helpers/locks';
+import { shareAccepted } from '../../../../tests/helpers/sharing';
+import { createUser } from '../../../../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { folder, note, share, team, teamMember, user } from '#lib/server/db/schema.ts';
+import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
+import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
+import { createShare } from '#lib/server/sharing/sharing.ts';
+import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
+import { siteScope, type Scope } from './scope';
+import * as ws from './workspace';
+
+/*
+ * A folder operation (delete, rename) beside an operation that puts a live note or a new folder
+ * in that folder. The second operation runs in a second copy of the app's modules, as another
+ * process does: its own database connections and its own note turns (`turns.ts`). Each test
+ * stops the first operation on a row that the test holds, starts the second one, and then lets
+ * the first one go on.
+ */
+
+/** The app's modules as a second process loads them. */
+async function secondProcess() {
+	vi.resetModules();
+	const { db } = await import('#lib/server/db/index.ts');
+	return {
+		db,
+		ws: await import('./workspace'),
+		service: await import('./service'),
+		history: await import('./history'),
+		teams: await import('#lib/server/teams/teams.ts'),
+		sharing: await import('#lib/server/sharing/sharing.ts'),
+		config: await import('#lib/server/plans/config.ts')
+	};
+}
+type Process = Awaited<ReturnType<typeof secondProcess>>;
+
+const plan = {
+	notes: null,
+	notesPerAcceptedInvite: 0,
+	notesMax: null,
+	assistants: null,
+	historyDays: null,
+	sharedFolders: null,
+	warnAtNotes: [],
+	checkout: true
+};
+const config: PlansConfig = {
+	defaultPlan: 'free',
+	plans: { free: plan },
+	teams: {
+		memberPlan: 'free',
+		minSeats: 3,
+		maxSeats: 8,
+		trial: { days: 21, seats: 4 },
+		checkout: true
+	}
+};
+
+let other: Process;
+beforeAll(async () => {
+	other = await secondProcess();
+	other.config.setPlansConfigForTests(config);
+});
+afterAll(() => other.db.$client.end());
+beforeEach(() => setPlansConfigForTests(config));
+afterEach(() => setPlansConfigForTests(undefined));
+
+/** A notebook, its person, and how both the owner and the person write the paths in it. */
+interface Place {
+	ownerId: string;
+	personId: string;
+	/** What the owner's paths start with. */
+	base: string;
+	/** What the person's paths start with. */
+	seen: string;
+}
+
+async function ownPlace(): Promise<Place> {
+	const id = await createUser('Ana');
+	return { ownerId: id, personId: id, base: '', seen: '' };
+}
+
+async function teamPlace(): Promise<Place> {
+	const admin = await createUser('Ana');
+	const name = `Equipa ${Math.random().toString(36).slice(2, 7)}`;
+	await createTeam({ creatorId: admin, name, trial: true });
+	const [row] = await db
+		.select({ ownerId: team.ownerUserId, path: folder.path })
+		.from(teamMember)
+		.innerJoin(team, eq(team.id, teamMember.teamId))
+		.innerJoin(folder, eq(folder.id, team.folderId))
+		.where(eq(teamMember.userId, admin));
+	return {
+		ownerId: row.ownerId,
+		personId: admin,
+		base: `${row.path}/`,
+		seen: `@${(await teamFor(admin))!.mount}/`
+	};
+}
+
+/** The owner's live notes, as paths below the place. */
+async function liveNotes(p: Place): Promise<string[]> {
+	const rows = await db
+		.select({ path: note.path })
+		.from(note)
+		.where(and(eq(note.ownerId, p.ownerId), isNull(note.deletedAt)));
+	return rows.map((r) => r.path.slice(p.base.length)).sort();
+}
+
+async function folderPaths(ownerId: string): Promise<string[]> {
+	const rows = await db
+		.select({ path: folder.path })
+		.from(folder)
+		.where(eq(folder.ownerId, ownerId));
+	return rows.map((r) => r.path).sort();
+}
+
+/** The live notes and the folders of an owner that have no row for a folder above them. */
+async function withoutFolder(p: Place): Promise<string[]> {
+	const folders = await folderPaths(p.ownerId);
+	const notes = (await liveNotes(p)).map((path) => `${p.base}${path}`);
+	const above = (path: string) =>
+		path
+			.split('/')
+			.slice(0, -1)
+			.map((_, i, parts) => parts.slice(0, i + 1).join('/'));
+	return [...notes, ...folders].filter((path) => above(path).some((f) => !folders.includes(f)));
+}
+
+/** Holds the person's row: a new note, a new folder and a new version refer to it. */
+const holdPerson = (p: Place) =>
+	hold((tx) => tx.select().from(user).where(eq(user.id, p.personId)).for('update'));
+
+/** Holds a live note's row. */
+const holdNote = (p: Place, path: string) =>
+	hold((tx) =>
+		tx
+			.select()
+			.from(note)
+			.where(
+				and(eq(note.ownerId, p.ownerId), eq(note.path, `${p.base}${path}`), isNull(note.deletedAt))
+			)
+			.for('update')
+	);
+
+/** Holds a folder's row: a delete or a rename locks it before any note. */
+const holdFolder = (p: Place, path: string) =>
+	hold((tx) =>
+		tx
+			.select()
+			.from(folder)
+			.where(and(eq(folder.ownerId, p.ownerId), eq(folder.path, `${p.base}${path}`)))
+			.for('update')
+	);
+
+/** How an operation ended: `ok`, or the code of its error (`40P01` is a deadlock). */
+function ending(result: { ok: boolean; error?: unknown }): unknown {
+	if (result.ok) return 'ok';
+	const error = result.error as { code?: string; cause?: { code?: string } };
+	return error.cause?.code ?? error.code ?? error;
+}
+
+/** Runs `first` until it waits for the row `held` holds, then `second`, then lets both end. */
+async function inOrder<A, B>(
+	held: () => Promise<() => Promise<void>>,
+	first: () => Promise<A>,
+	second: () => Promise<B>
+) {
+	const release = await held();
+	const a = start(first());
+	try {
+		await until(async () => (await waiting()) === 1);
+		const b = start(second());
+		await until(async () => b.done || (await waiting()) === 2);
+		await release();
+		return [await a.result, await b.result] as const;
+	} finally {
+		await release();
+	}
+}
+
+/** The id of a note of the place in the recycle bin, put there by the person. */
+async function deletedNote(p: Place, path: string): Promise<string> {
+	const scope = siteScope(p.personId);
+	await ws.writeNote(scope, `${p.seen}${path}`, 'x');
+	await ws.deleteNote(scope, `${p.seen}${path}`);
+	const [row] = await db
+		.select({ id: note.id })
+		.from(note)
+		.where(and(eq(note.ownerId, p.ownerId), eq(note.path, `${p.base}${path}`)));
+	return row.id;
+}
+
+const folderOps = {
+	delete: (p: Place) => ws.deleteFolder(siteScope(p.personId), `${p.seen}Obra`),
+	rename: (p: Place) => ws.renameFolder(siteScope(p.personId), `${p.seen}Obra`, `${p.seen}Casa`)
+};
+
+/** The operations that put something in `Obra`, each ready to run in the second process. */
+const puts: {
+	name: string;
+	place: () => Promise<Place>;
+	prepare: (p: Place) => Promise<() => Promise<unknown>>;
+	/** A restore follows the recycle bin, which a rename takes with the folder. */
+	followsRename?: boolean;
+	puts: 'note' | 'folder';
+}[] = [
+	{
+		name: 'a new note',
+		place: ownPlace,
+		puts: 'note',
+		prepare: (p) =>
+			Promise.resolve(() => other.ws.writeNote(siteScope(p.personId), 'Obra/Nova.md', 'x'))
+	},
+	{
+		name: 'a note move',
+		place: ownPlace,
+		puts: 'note',
+		prepare: async (p) => {
+			await ws.writeNote(siteScope(p.personId), 'Solta.md', 'x');
+			return () => other.ws.moveNote(siteScope(p.personId), 'Solta.md', 'Obra/Nova.md');
+		}
+	},
+	{
+		name: 'a restore',
+		place: ownPlace,
+		puts: 'note',
+		followsRename: true,
+		prepare: async (p) => {
+			const id = await deletedNote(p, 'Obra/Nova.md');
+			return () => other.history.restoreFromTrash(p.personId, id);
+		}
+	},
+	{
+		name: 'a team restore',
+		place: teamPlace,
+		puts: 'note',
+		followsRename: true,
+		prepare: async (p) => {
+			const id = await deletedNote(p, 'Obra/Nova.md');
+			return () => other.teams.restoreTeamTrash(p.personId, id);
+		}
+	},
+	{
+		name: 'the starter notes',
+		place: ownPlace,
+		puts: 'note',
+		prepare: (p) =>
+			Promise.resolve(() =>
+				other.service.createTemplateNotes(p.personId, [{ path: 'Obra/Nova.md', content: 'x' }])
+			)
+	},
+	{
+		name: 'a new sub-folder',
+		place: ownPlace,
+		puts: 'folder',
+		prepare: (p) => Promise.resolve(() => other.ws.createFolder(siteScope(p.personId), 'Obra/Nova'))
+	}
+];
+
+describe.each(puts)('$name beside a folder operation, in two processes', (put) => {
+	let p: Place;
+	let run: () => Promise<unknown>;
+	beforeEach(async () => {
+		p = await put.place();
+		await ws.writeNote(siteScope(p.personId), `${p.seen}Obra/Plano.md`, 'x');
+		run = await put.prepare(p);
+	});
+
+	const isNote = put.puts === 'note';
+
+	/** Both ended well, and everything has its folder rows. */
+	async function expectWhole(results: readonly { ok: boolean }[], notes: string[]) {
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await withoutFolder(p)).toEqual([]);
+		expect(await liveNotes(p)).toEqual(notes);
+	}
+
+	it('before the delete: the folder goes with what came in', async () => {
+		await expectWhole(
+			await inOrder(
+				() => holdPerson(p),
+				run,
+				() => folderOps.delete(p)
+			),
+			[]
+		);
+		expect(await folderPaths(p.ownerId)).toEqual(p.base ? [p.base.slice(0, -1)] : []);
+	});
+
+	it('after the delete: the folder comes back with what came in', async () => {
+		await expectWhole(
+			await inOrder(
+				() => holdNote(p, 'Obra/Plano.md'),
+				() => folderOps.delete(p),
+				run
+			),
+			isNote ? ['Obra/Nova.md'] : []
+		);
+		expect(await folderPaths(p.ownerId)).toContain(isNote ? `${p.base}Obra` : 'Obra/Nova');
+	});
+
+	it('before the rename: what came in moves with the folder', async () => {
+		await expectWhole(
+			await inOrder(
+				() => holdPerson(p),
+				run,
+				() => folderOps.rename(p)
+			),
+			isNote ? ['Casa/Nova.md', 'Casa/Plano.md'] : ['Casa/Plano.md']
+		);
+		expect(await folderPaths(p.ownerId)).not.toContain(`${p.base}Obra`);
+	});
+
+	it('after the rename: what came in has its folder', async () => {
+		await expectWhole(
+			await inOrder(
+				() => holdNote(p, 'Obra/Plano.md'),
+				() => folderOps.rename(p),
+				run
+			),
+			!isNote
+				? ['Casa/Plano.md']
+				: put.followsRename
+					? ['Casa/Nova.md', 'Casa/Plano.md']
+					: ['Casa/Plano.md', 'Obra/Nova.md']
+		);
+	});
+});
+
+describe('a change of a note beside a folder operation', () => {
+	let me: string;
+	let p: Place;
+	beforeEach(async () => {
+		p = await ownPlace();
+		me = p.personId;
+		await ws.writeNote(siteScope(me), 'Obra/Plano.md', 'x');
+	});
+
+	it('moves no note out of a folder that is being deleted, and ends in no deadlock', async () => {
+		const [deleted, moved] = await inOrder(
+			() => holdFolder(p, 'Obra'),
+			() => folderOps.delete(p),
+			() => other.ws.moveNote(siteScope(me), 'Obra/Plano.md', 'Fora/Plano.md')
+		);
+		expect([deleted, moved].map(ending)).toEqual(['ok', 'not_found']);
+		expect(await withoutFolder(p)).toEqual([]);
+	});
+
+	it('writes a note again with its folder when a delete takes the note it was changing', async () => {
+		const [deleted, written] = await inOrder(
+			() => holdPerson(p),
+			() => folderOps.delete(p),
+			() => other.ws.writeNote(siteScope(me), 'Obra/Plano.md', 'y')
+		);
+		expect(deleted).toMatchObject({ ok: true });
+		expect(written).toMatchObject({ ok: true, value: { created: true } });
+		expect(await withoutFolder(p)).toEqual([]);
+		expect(await liveNotes(p)).toEqual(['Obra/Plano.md']);
+	});
+
+	it('changes the text of a note without a wait for the folder lock', async () => {
+		const release = await hold((tx) => lockOwnerFolders(tx, me, 'exclusive'));
+		try {
+			const run = start(
+				(async () => {
+					await other.ws.writeNote(siteScope(me), 'Obra/Plano.md', 'y');
+					const edit = { operation: 'append', content: 'z' } as const;
+					await other.ws.editNote(siteScope(me), 'Obra/Plano.md', edit);
+				})()
+			);
+			await until(async () => run.done || (await waiting()) > 0);
+			expect(run.done).toBe(true);
+			expect(await run.result).toMatchObject({ ok: true });
+		} finally {
+			await release();
+		}
+	});
+
+	it('creates, moves and restores notes of one owner side by side', async () => {
+		const id = await deletedNote(p, 'Obra/Velha.md');
+		const release = await hold((tx) => lockOwnerFolders(tx, me, 'shared'));
+		try {
+			const run = start(
+				(async () => {
+					await other.ws.writeNote(siteScope(me), 'Obra/Nova.md', 'x');
+					await other.ws.moveNote(siteScope(me), 'Obra/Nova.md', 'Obra/Outra.md');
+					await other.history.restoreFromTrash(me, id);
+				})()
+			);
+			await until(async () => run.done || (await waiting()) > 0);
+			expect(run.done).toBe(true);
+			expect(await run.result).toMatchObject({ ok: true });
+		} finally {
+			await release();
+		}
+	});
+});
+
+/* What an operation knew before it waited for the folder lock can be old when it goes on. */
+describe('a new place for a note that changes while the operation waits', () => {
+	const agent = (userId: string): Scope => ({ ...siteScope(userId), agent: true });
+
+	it('is refused to an assistant when a private folder takes the path', async () => {
+		const p = await ownPlace();
+		const site = siteScope(p.personId);
+		await ws.writeNote(site, 'Cofre/Plano.md', 'x');
+		await ws.writeNote(site, 'Solta.md', 'x');
+		await db
+			.update(folder)
+			.set({ isPrivate: true })
+			.where(and(eq(folder.ownerId, p.ownerId), eq(folder.path, 'Cofre')));
+		const rename = () => ws.renameFolder(site, 'Cofre', 'Obra');
+		const [renamed, written] = await inOrder(
+			() => holdNote(p, 'Cofre/Plano.md'),
+			rename,
+			() => other.ws.writeNote(agent(p.personId), 'Obra/Nova.md', 'x')
+		);
+		expect(renamed).toMatchObject({ ok: true });
+		expect(written).toMatchObject({ ok: false, error: { code: 'not_found' } });
+		expect(await liveNotes(p)).toEqual(['Obra/Plano.md', 'Solta.md']);
+	});
+
+	it('is refused to a connection limited to the folder when the folder gets a new name', async () => {
+		const p = await ownPlace();
+		await ws.writeNote(siteScope(p.personId), 'Obra/Plano.md', 'x');
+		await ws.writeNote(siteScope(p.personId), 'Fora/Solta.md', 'x');
+		const limited = { ...agent(p.personId), folderPaths: ['Fora', 'Obra'] };
+		const [renamed, moved] = await inOrder(
+			() => holdNote(p, 'Obra/Plano.md'),
+			() => folderOps.rename(p),
+			() => other.ws.moveNote(limited, 'Fora/Solta.md', 'Obra/Nova.md')
+		);
+		expect([renamed, moved].map(ending)).toEqual(['ok', 'not_found']);
+		expect(await folderPaths(p.ownerId)).toEqual(['Casa', 'Fora']);
+		expect(await liveNotes(p)).toEqual(['Casa/Plano.md', 'Fora/Solta.md']);
+	});
+
+	it.each([
+		{
+			name: 'a new note',
+			run: (id: string) => other.ws.writeNote(siteScope(id), '@Obra/Nova.md', 'x')
+		},
+		{
+			name: 'a note move',
+			run: (id: string) => other.ws.moveNote(siteScope(id), '@Obra/Sub/Solta.md', '@Obra/Nova.md')
+		},
+		{
+			name: 'a new folder',
+			run: (id: string) => other.ws.createFolder(siteScope(id), '@Obra/Nova')
+		}
+	])(
+		'is refused to the person a folder is shared with when the owner renames it ($name)',
+		async (put) => {
+			const p = await ownPlace();
+			const site = siteScope(p.personId);
+			await ws.writeNote(site, 'Obra/Plano.md', 'x');
+			await ws.writeNote(site, 'Obra/Sub/Solta.md', 'x');
+			const [shared] = await db
+				.select({ id: folder.id })
+				.from(folder)
+				.where(and(eq(folder.ownerId, p.ownerId), eq(folder.path, 'Obra')));
+			const rui = await createUser('Rui');
+			const [{ email }] = await db.select().from(user).where(eq(user.id, rui));
+			await shareAccepted({ ownerId: p.ownerId, folderId: shared.id, email, access: 'write' });
+
+			const [renamed, refused] = await inOrder(
+				() => holdNote(p, 'Obra/Plano.md'),
+				() => folderOps.rename(p),
+				(): Promise<unknown> => put.run(rui)
+			);
+			expect(renamed).toMatchObject({ ok: true });
+			expect(refused).toMatchObject({ ok: false, error: { code: 'not_found' } });
+			// Nothing of the person's appears in the owner's notebook outside the shared folder.
+			expect(await folderPaths(p.ownerId)).toEqual(['Casa', 'Casa/Sub']);
+			expect(await liveNotes(p)).toEqual(['Casa/Plano.md', 'Casa/Sub/Solta.md']);
+		}
+	);
+});
+
+describe('a new share and a folder delete at the same moment', () => {
+	let p: Place;
+	let email: string;
+	let folderId: string;
+	beforeEach(async () => {
+		p = await ownPlace();
+		await ws.writeNote(siteScope(p.personId), 'Obra/Plano.md', 'x');
+		const [row] = await db.select().from(folder).where(eq(folder.ownerId, p.ownerId));
+		folderId = row.id;
+		email = `${await createUser('Rui')}@example.test`;
+	});
+
+	it('refuses the share of a folder that a delete takes, as an unknown folder', async () => {
+		const [deleted, shared] = await inOrder(
+			() => holdNote(p, 'Obra/Plano.md'),
+			() => folderOps.delete(p),
+			() => other.sharing.createShare({ ownerId: p.ownerId, folderId, email, access: 'read' })
+		);
+		expect(deleted).toMatchObject({ ok: true });
+		expect(shared).toMatchObject({
+			ok: false,
+			error: { code: 'not_found', message: 'Unknown folder' }
+		});
+	});
+
+	it('refuses the delete of a folder that a new share takes', async () => {
+		const [shared, deleted] = await inOrder(
+			() => holdPerson(p),
+			() => createShare({ ownerId: p.ownerId, folderId, email, access: 'read' }),
+			() => other.ws.deleteFolder(siteScope(p.personId), 'Obra')
+		);
+		expect(shared).toMatchObject({ ok: true });
+		expect(deleted).toMatchObject({ ok: false, error: { code: 'forbidden', reason: 'shared' } });
+		expect(await db.select().from(share).where(eq(share.folderId, folderId))).toHaveLength(1);
+		expect(await liveNotes(p)).toEqual(['Obra/Plano.md']);
+	});
+});
