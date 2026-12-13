@@ -2834,3 +2834,20 @@ The owner approved the texts on 2026-12-13, in both languages: the three orders,
 Covered by `tree.spec.ts`, `stamp.spec.ts`, `notebook-order.spec.ts`, `notebook-order.svelte.spec.ts`, the stories of `SortMenu` and `note-tree.e2e.ts`.
 
 Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [export and import](features/export-import.md), [index](index.md).
+
+## [2026-12-14] setup | Release 1.9.0
+
+The minor release 1.9.0 tidies the notes and the sidebar:
+
+- Every skill has the same puzzle-piece icon, built in or not ([#107](https://github.com/Boathouse-Group/caderno/issues/107), [decision 0160](decisions/0160-every-skill-has-the-puzzle-piece-icon.md)).
+- The editor says when a note passes 64 KB, and links to the advice on splitting it ([#99](https://github.com/Boathouse-Group/caderno/issues/99), [decision 0161](decisions/0161-a-notice-when-a-note-passes-64-kb.md)). Nothing stops a save.
+- The sidebar's width can change, notes line up with the folders of their level, and a cut name shows in full on hover. On a phone the open list fits the screen ([#104](https://github.com/Boathouse-Group/caderno/issues/104), [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.md)).
+- The sidebar sorts by name, last change or creation date, with the folders first, last or mixed with the notes. The choices are saved on the account, and folders that a person opened stay open after a refresh ([#100](https://github.com/Boathouse-Group/caderno/issues/100), [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md)).
+
+The privacy policy names the saved order and the cookie of the sidebar's width, and its date is the day of the release.
+
+Migration `0032` adds the table `notebook_preference`. It reads and rewrites no row. Its foreign key locks `user` against writes for milliseconds, with a lock wait of at most 5 s. Migration `0033` adds a column with a default to that table, which is new and empty.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.9.0` on this commit makes CI publish the image `1.9.0`. 1.8.2 runs on its schema ([rollback](operations/rollback.md)).
+
+Pages: [rollback](operations/rollback.md).

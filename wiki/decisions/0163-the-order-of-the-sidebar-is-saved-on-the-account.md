@@ -31,7 +31,7 @@ The owner reviewed a first version with one choice, the order, and its button at
 
 ## Consequences
 
-- In the order by last change, a note that an assistant or another person changes moves up while the person looks at the list, at the next check. With the folders mixed, its folder moves among the notes too. By creation date, only a new note moves anything.
+- In the order by last change, a note that an assistant or another person changes moves up while the person looks at the list, at the next check. With the folders mixed, its folder moves among the notes too. By creation date, an edit moves nothing, and only a note that appears or goes away does.
 - The layout's data grows by the time of each note for the people who choose an order by time. Measured by last change; the creation date is the same one time per note. For 5,000 notes with long paths it goes from 916 to 1,062 KB raw and from 109 to 162 KB with Brotli. By name, nothing is added to each note.
 - The migrations only add a table and a column with a default, so the previous release runs on the new schema and shows the tree by name with the folders first. A row written without the position of the folders reads as folders first. The order by creation date needs no migration: `note_order` is text, and a release that does not know a value reads it as by name.
 - The search row is drawn twice, one for each layout, so the button is too. Only one of the two shows at any width.

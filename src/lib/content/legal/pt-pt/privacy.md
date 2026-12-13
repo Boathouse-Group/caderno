@@ -70,4 +70,4 @@ Podes pedir acesso, retificação, apagamento, portabilidade e limitação do tr
 
 Se mudarmos esta política de forma importante, avisamos por email antes de a mudança valer.
 
-Última atualização: 13 de dezembro de 2026.
+Última atualização: 14 de dezembro de 2026.

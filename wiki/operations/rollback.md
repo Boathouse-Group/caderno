@@ -90,7 +90,7 @@ Whether the previous release runs on each release's schema, as each release's no
 
 | Release | Previous release | Runs on the new schema | Migrations of the release                                                 |
 | ------- | ---------------- | ---------------------- | ------------------------------------------------------------------------- |
-| Next    | 1.8.2            | Yes                    | `0032`, a table that 1.8.2 does not read; `0033`, a column of that table  |
+| 1.9.0   | 1.8.2            | Yes                    | `0032`, a table that 1.8.2 does not read; `0033`, a column of that table  |
 | 1.8.2   | 1.8.1            | Yes                    | None                                                                      |
 | 1.8.1   | 1.8.0            | Yes                    | None                                                                      |
 | 1.8.0   | 1.7.1            | Yes                    | `0031`, a table (`folder_change`) that 1.7.1 does not read                |

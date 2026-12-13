@@ -70,4 +70,4 @@ You can ask for access, rectification, erasure, portability and restriction of p
 
 If we change this policy in an important way, we tell you by email before the change applies.
 
-Last updated: 13 December 2026.
+Last updated: 14 December 2026.
