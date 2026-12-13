@@ -163,6 +163,7 @@
 				{#if data.stays.analytics}<li>{m.delete_stays_analytics()}</li>{/if}
 				{#if data.stays.hosted}
 					<li>{m.delete_stays_email_logs()}</li>
+					<li>{m.delete_stays_server_logs()}</li>
 					<li>{m.delete_stays_backups()}</li>
 					<li>{m.delete_stays_deleted_id()}</li>
 				{/if}

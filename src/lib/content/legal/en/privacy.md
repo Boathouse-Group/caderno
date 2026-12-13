@@ -16,7 +16,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), a company with its registere
 - **Activity:** daily counts of reads and writes per connection, the changes you make to each connection's access, and the folders created, renamed, moved or deleted in your notebook, with who did it, for 30 days, to show you what each assistant did and what changed in your folders.
 - **Emails:** which emails we sent you and when, and your choice about tips and news.
 - **Business enquiries:** the name, email, company and message you send through the form on the business page, which reach us by email.
-- **Technical logs:** the IP address and browser of each signed-in session, and counts of requests per IP address to stop abuse. The server's error logs do not keep your IP address.
+- **Technical logs:** the IP address and browser of each signed-in session, and counts of requests per IP address to stop abuse. The server's error logs do not keep your IP address. We also keep a copy of the server's logs outside the server that runs the app, so that we can find and fix errors. It can contain your account's internal identifier, your name or email, the paths of notes, and the names of folders and connections.
 
 Payments are not live yet, so we collect no billing data. Before we turn them on, we update this policy.
 
@@ -58,8 +58,9 @@ Connections are encrypted (TLS) between you and Cloudflare and between Cloudflar
 - We never delete notes for lack of payment or for inactivity.
 - The IP address and browser of a session are kept while the session is open, and deleted within 7 days after it ends. Request counts per IP address are deleted after one hour.
 - The activity of connections (the daily counts and the changes to access) and the record of changes to folders are deleted after 30 days.
+- The copy of the server's logs is deleted within 15 days.
 - The data at PostHog: events for 1 year and session recordings for 30 days. If you delete your account, this data stays at PostHog under the pseudonymous identifier until that period ends.
-- To delete your account, use "Delete my account" in Settings, under "Your data": the account and everything in it are deleted at once. You can also write to privacy@caderno.io from the account's email address, and we delete them within 30 days of the request. Folders you share go for the people who accepted them too. What stays are the changes you made to other people's notes, without your name; the record of your changes to their folders, also without your name, for up to 30 days; the team's activity log, which keeps your name and email, and that you left, for its admins; and the data at PostHog, until the periods above end. Brevo keeps only the sending logs of the emails we sent you, for 1 month. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that. For 30 days we keep a one-way identifier of the deleted account, only to delete it again if we restore a backup.
+- To delete your account, use "Delete my account" in Settings, under "Your data": the account and everything in it are deleted at once. You can also write to privacy@caderno.io from the account's email address, and we delete them within 30 days of the request. Folders you share go for the people who accepted them too. What stays are the changes you made to other people's notes, without your name; the record of your changes to their folders, also without your name, for up to 30 days; the team's activity log, which keeps your name and email, and that you left, for its admins; and the data at PostHog and in the copy of the server's logs, until the periods above end. Brevo keeps only the sending logs of the emails we sent you, for 1 month. Backups are replaced by newer ones, and what you deleted is gone from them within 30 days after that. For 30 days we keep a one-way identifier of the deleted account, only to delete it again if we restore a backup.
 
 ## Your rights
 

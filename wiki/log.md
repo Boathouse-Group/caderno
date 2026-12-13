@@ -2762,3 +2762,17 @@ The patch release 1.8.1 holds one rule for the changes of notes and folders, and
 It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.8.1` on this commit makes CI publish the image `1.8.1`. 1.8.0 runs on its schema ([rollback](operations/rollback.md)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-13] decision | A copy of the hosted service's logs
+
+Decision 0159: the hosted service keeps a copy of its logs on another of the company's servers for 14 days, without the detail lines of failed queries. The privacy policy, in both languages, says what the copy can contain and that it is deleted within 15 days. The policy and the account deletion page name it among what stays after an account is deleted. The owner approved the sentences. Its date stays 13 December 2026.
+
+Pages: [decision 0159](decisions/0159-the-hosted-service-keeps-a-copy-of-its-logs.md), [hosted service](operations/hosted-service.md), [export and import](features/export-import.md), [index](index.md).
+
+## [2026-12-13] setup | Release 1.8.2
+
+The patch release 1.8.2 holds the sentences of the privacy policy and of the account deletion page about the copy of the logs ([decision 0159](decisions/0159-the-hosted-service-keeps-a-copy-of-its-logs.md)). Only the hosted service shows them, so nothing changes for a self-hosted install.
+
+It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.8.2` on this commit makes CI publish the image `1.8.2`. 1.8.1 runs on its schema ([rollback](operations/rollback.md)).
+
+Pages: [rollback](operations/rollback.md).
