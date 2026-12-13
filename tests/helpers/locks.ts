@@ -9,16 +9,28 @@ type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
  * second one starts.
  */
 
-/** Takes locks in a transaction of its own and keeps them until `release`. */
-export async function hold(lock: (tx: Tx) => Promise<unknown>): Promise<() => Promise<void>> {
+/** The database sessions of the transactions that `hold` keeps open. */
+const holders = new Set<number>();
+
+/**
+ * Takes locks in a transaction of its own and keeps them until `release`. `open` opens the
+ * transaction: one of the app's own functions, to hold what that one takes.
+ */
+export async function hold(
+	lock: (tx: Tx) => Promise<unknown>,
+	open: (change: (tx: Tx) => Promise<void>) => Promise<void> = (change) => db.transaction(change)
+): Promise<() => Promise<void>> {
 	let locked!: () => void;
 	const isLocked = new Promise<void>((resolve) => (locked = resolve));
 	let release!: () => void;
 	const released = new Promise<void>((resolve) => (release = resolve));
-	const holder = db.transaction(async (tx) => {
+	const holder = open(async (tx) => {
+		const [session] = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
 		await lock(tx);
+		holders.add(session.pid);
 		locked();
 		await released;
+		holders.delete(session.pid);
 	});
 	await isLocked;
 	return async () => {
@@ -40,11 +52,19 @@ export function start<T>(run: Promise<T>) {
 	return call;
 }
 
-/** How many sessions of the test database wait for a lock. */
+/** How many sessions wait for a transaction that `hold` keeps open, or for one that waits for it. */
 export async function waiting(): Promise<number> {
-	const [row] = await db.execute<{ n: number }>(
-		sql`select count(*)::int as n from pg_stat_activity where datname = current_database() and wait_event_type = 'Lock'`
-	);
+	const held = JSON.stringify([...holders]);
+	const [row] = await db.execute<{ n: number }>(sql`
+		with recursive
+			waits as (select pid, pg_blocking_pids(pid) as blocked_by from pg_stat_activity
+				where datname = current_database() and wait_event_type = 'Lock'),
+			behind(pid) as (
+				select value::int from jsonb_array_elements_text(${held}::jsonb)
+				union
+				select waits.pid from waits join behind on behind.pid = any(waits.blocked_by)
+			)
+		select count(*)::int as n from behind join waits using (pid)`);
 	return row.n;
 }
 

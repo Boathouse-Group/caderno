@@ -11,7 +11,7 @@ import {
 } from '#lib/server/db/schema.ts';
 import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
-import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
+import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import {
 	ensureFolders,
 	noteColumns,
@@ -277,8 +277,7 @@ export async function listTrash(
 /**
  * Restores a deleted note, in its turn (`turns.ts`). When its path is taken, it comes back as
  * "<name> (restored).md". With `within`, only a note of that folder. A caller that gives its
- * own `tx` takes the shared lock on the owner's folders (`lockOwnerFolders`) before it locks any
- * row; the lock here is then the one it holds.
+ * own `tx` holds the shared lock on the owner's folders there (`inOwnerFolders`) and the turn.
  */
 export async function restoreFromTrash(
 	userId: string,
@@ -286,7 +285,6 @@ export async function restoreFromTrash(
 	opts: RestoreOptions & { within?: string } = {}
 ): Promise<{ path: string }> {
 	const restore = async (tx: Tx) => {
-		await lockOwnerFolders(tx, userId, 'shared');
 		const [row] = await tx
 			.select(noteColumns)
 			.from(note)
@@ -326,7 +324,9 @@ export async function restoreFromTrash(
 		await recordVersion(tx, actorScope(userId, opts.actorId), restored, 'restore', row.path);
 		return { path };
 	};
-	return opts.tx ? restore(opts.tx) : inTurn([noteKey(noteId)], () => db.transaction(restore));
+	return opts.tx
+		? restore(opts.tx)
+		: inTurn([noteKey(noteId)], () => inOwnerFolders(userId, 'shared', restore));
 }
 
 /** Deletes a note from the recycle bin for good, with its history. */

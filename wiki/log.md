@@ -2609,3 +2609,14 @@ A note written, moved or restored into a folder at the moment of its delete coul
 - The read of an earlier version for a restore uses the connection of its transaction for the plan too, so it does not wait for a second one.
 
 Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [decision 0153](decisions/0153-the-connector-deletes-folders.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md), [index](index.md).
+
+## [2026-12-13] fix | A change that waits for the folder lock holds no database connection
+
+The lock on the folders of an owner ([decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md)) was taken inside the transaction, so each change that waited for a folder delete or rename kept a connection of the pool ([#145](https://github.com/Boathouse-Group/caderno/issues/145)). A rename of 1,000 notes with 12 new notes of the same owner stopped the reads of every person for 2.6 seconds, and for 4.8 seconds with links.
+
+- One function now takes the lock and opens the transaction. The changes of an owner stand in a line in the process, and a change that waits holds no connection. An exclusive change waits in PostgreSQL, one per owner and process.
+- The wait ends after 60 seconds with the `busy` answer of the note turns. The sharing form of a folder shows it too.
+- A new folder refused because the folder that gives the access is gone now says "Folder not found", not "Note not found".
+- The wiki now says what happens in a rolling deploy, in the last attempt of a turn, and to a delete of an empty folder when a note comes just before it. It also says that a share that ends or a team left can empty the folders of a connection.
+
+Pages: [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [architecture overview](architecture/overview.md), [notes and folders](features/notes-and-folders.md), [folder sharing](features/folder-sharing.md), [connections and OAuth](features/connections-and-oauth.md).

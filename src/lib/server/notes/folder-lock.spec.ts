@@ -1,4 +1,4 @@
-import { and, eq, isNull } from 'drizzle-orm';
+import { and, eq, isNull, sql } from 'drizzle-orm';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hold, start, until, waiting } from '../../../../tests/helpers/locks';
 import { shareAccepted } from '../../../../tests/helpers/sharing';
@@ -6,10 +6,11 @@ import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { folder, note, share, team, teamMember, user } from '#lib/server/db/schema.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
-import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
+import * as lock from '#lib/server/sharing/lock.ts';
 import { createShare } from '#lib/server/sharing/sharing.ts';
 import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
 import { siteScope, type Scope } from './scope';
+import { TURN_BUSY_MESSAGE } from './turns';
 import * as ws from './workspace';
 
 /*
@@ -27,6 +28,7 @@ async function secondProcess() {
 	return {
 		db,
 		ws: await import('./workspace'),
+		lock: await import('#lib/server/sharing/lock.ts'),
 		service: await import('./service'),
 		history: await import('./history'),
 		teams: await import('#lib/server/teams/teams.ts'),
@@ -155,6 +157,13 @@ const holdFolder = (p: Place, path: string) =>
 			.for('update')
 	);
 
+/** Holds the lock on the owner's folders, in the first process. */
+const holdFolders = (ownerId: string, mode: 'shared' | 'exclusive') =>
+	hold(
+		() => Promise.resolve(),
+		(change) => lock.inOwnerFolders(ownerId, mode, change)
+	);
+
 /** How an operation ended: `ok`, or the code of its error (`40P01` is a deadlock). */
 function ending(result: { ok: boolean; error?: unknown }): unknown {
 	if (result.ok) return 'ok';
@@ -173,7 +182,8 @@ async function inOrder<A, B>(
 	try {
 		await until(async () => (await waiting()) === 1);
 		const b = start(second());
-		await until(async () => b.done || (await waiting()) === 2);
+		// The second one waits in the database for an exclusive lock, and outside it for a shared one.
+		await until(async () => b.done || (await waiting()) === 2 || other.lock.folderWaits() === 1);
 		await release();
 		return [await a.result, await b.result] as const;
 	} finally {
@@ -362,7 +372,7 @@ describe('a change of a note beside a folder operation', () => {
 	});
 
 	it('changes the text of a note without a wait for the folder lock', async () => {
-		const release = await hold((tx) => lockOwnerFolders(tx, me, 'exclusive'));
+		const release = await holdFolders(me, 'exclusive');
 		try {
 			const run = start(
 				(async () => {
@@ -371,7 +381,7 @@ describe('a change of a note beside a folder operation', () => {
 					await other.ws.editNote(siteScope(me), 'Obra/Plano.md', edit);
 				})()
 			);
-			await until(async () => run.done || (await waiting()) > 0);
+			await until(() => Promise.resolve(run.done || other.lock.folderWaits() > 0));
 			expect(run.done).toBe(true);
 			expect(await run.result).toMatchObject({ ok: true });
 		} finally {
@@ -381,7 +391,7 @@ describe('a change of a note beside a folder operation', () => {
 
 	it('creates, moves and restores notes of one owner side by side', async () => {
 		const id = await deletedNote(p, 'Obra/Velha.md');
-		const release = await hold((tx) => lockOwnerFolders(tx, me, 'shared'));
+		const release = await holdFolders(me, 'shared');
 		try {
 			const run = start(
 				(async () => {
@@ -390,13 +400,150 @@ describe('a change of a note beside a folder operation', () => {
 					await other.history.restoreFromTrash(me, id);
 				})()
 			);
-			await until(async () => run.done || (await waiting()) > 0);
+			await until(() => Promise.resolve(run.done || other.lock.folderWaits() > 0));
 			expect(run.done).toBe(true);
 			expect(await run.result).toMatchObject({ ok: true });
 		} finally {
 			await release();
 		}
 	});
+});
+
+describe.each(['the same process', 'another process'])(
+	'a wait for the folder lock in %s',
+	(where) => {
+		/** The process whose changes wait. The lock is held in the first one. */
+		const here = () => (where === 'another process' ? other : { ws, lock });
+		const settle = (condition: () => boolean) => until(() => Promise.resolve(condition()));
+		let me: string;
+		beforeEach(async () => {
+			me = await createUser('Ana');
+		});
+
+		it('holds no connection: another owner reads and writes beside more waits than the pool has', async () => {
+			const { ws, lock } = here();
+			const rui = siteScope(await createUser('Rui'));
+			await ws.writeNote(rui, 'Lida.md', 'x');
+			const release = await holdFolders(me, 'exclusive');
+			const paths = Array.from({ length: 15 }, (_, i) => `Outra/N${10 + i}.md`);
+			const writes = paths.map((path) => start(ws.writeNote(siteScope(me), path, 'x')));
+			try {
+				await settle(() => lock.folderWaits() === paths.length);
+				const beside = start(
+					(async () => {
+						await ws.readNote(rui, 'Lida.md');
+						await ws.writeNote(rui, 'Nova.md', 'x');
+					})()
+				);
+				await settle(() => beside.done);
+				expect(await beside.result).toMatchObject({ ok: true });
+				expect(writes.some((w) => w.done)).toBe(false);
+			} finally {
+				await release();
+			}
+			expect((await Promise.all(writes.map((w) => w.result))).map(ending)).toEqual(
+				paths.map(() => 'ok')
+			);
+			expect(await folderPaths(me)).toEqual(['Outra']);
+			expect(lock.folderWaits()).toBe(0);
+		});
+
+		it('holds at most one connection for the exclusive changes of an owner', async () => {
+			const { ws, lock } = here();
+			const rui = siteScope(await createUser('Rui'));
+			await ws.writeNote(rui, 'Lida.md', 'x');
+			const release = await holdFolders(me, 'shared');
+			const order: number[] = [];
+			const changes = Array.from({ length: 15 }, (_, i) =>
+				start(
+					lock.inOwnerFolders(me, 'exclusive', () => {
+						order.push(i);
+						return Promise.resolve();
+					})
+				)
+			);
+			try {
+				// The first one waits in the database, behind the holder.
+				await until(async () => (await waiting()) === (where === 'another process' ? 1 : 0));
+				await settle(() => lock.folderWaits() === (where === 'another process' ? 14 : 15));
+				const read = start(ws.readNote(rui, 'Lida.md'));
+				await settle(() => read.done);
+				expect(await read.result).toMatchObject({ ok: true });
+			} finally {
+				await release();
+			}
+			expect((await Promise.all(changes.map((c) => c.result))).map(ending)).toEqual(
+				changes.map(() => 'ok')
+			);
+			expect(order).toEqual(changes.map((_, i) => i));
+		});
+
+		it.each(['shared', 'exclusive'] as const)(
+			'ends with busy at its limit, changes nothing and gives its place back (%s)',
+			async (mode) => {
+				const { lock } = here();
+				const change = vi.fn(() => Promise.resolve('changed'));
+				const release = await holdFolders(me, mode === 'shared' ? 'exclusive' : 'shared');
+				try {
+					await expect(lock.inOwnerFolders(me, mode, change, 150)).rejects.toMatchObject({
+						code: 'busy',
+						message: TURN_BUSY_MESSAGE
+					});
+					expect(change).not.toHaveBeenCalled();
+					expect(lock.folderWaits()).toBe(0);
+					if (mode === 'exclusive') {
+						// Nothing waits any more, so a shared change goes in beside the holder.
+						expect(await lock.inOwnerFolders(me, 'shared', change, 150)).toBe('changed');
+					}
+				} finally {
+					await release();
+				}
+				expect(await lock.inOwnerFolders(me, mode, change, 150)).toBe('changed');
+			}
+		);
+
+		it('gives an exclusive change its turn while shared ones keep coming', async () => {
+			const { lock: theirs } = here();
+			let went = 0;
+			let stop = false;
+			/** A shared change that ends only when the next one is in or has to wait. */
+			const relay = async (): Promise<void> => {
+				let next: Promise<void> | undefined;
+				await theirs.inOwnerFolders(me, 'shared', async () => {
+					const mine = ++went;
+					if (stop) return;
+					next = relay();
+					await settle(() => went > mine || theirs.folderWaits() > 0);
+				});
+				await next;
+			};
+			const stream = relay();
+			await settle(() => went > 2);
+			const exclusive = start(
+				lock.inOwnerFolders(me, 'exclusive', () => {
+					stop = true;
+					return Promise.resolve();
+				})
+			);
+			try {
+				await settle(() => exclusive.done);
+				expect(await exclusive.result).toMatchObject({ ok: true });
+			} finally {
+				stop = true;
+				await stream;
+			}
+		});
+	}
+);
+
+it('limits only the wait for the folder lock, not the rest of the transaction', async () => {
+	const me = await createUser('Ana');
+	const [before] = await db.execute(sql`select current_setting('lock_timeout') as t`);
+	const inside = await lock.inOwnerFolders(me, 'exclusive', async (tx) => {
+		const [row] = await tx.execute(sql`select current_setting('lock_timeout') as t`);
+		return row;
+	});
+	expect(inside).toEqual(before);
 });
 
 /* What an operation knew before it waited for the folder lock can be old when it goes on. */
@@ -441,14 +588,17 @@ describe('a new place for a note that changes while the operation waits', () => 
 	it.each([
 		{
 			name: 'a new note',
+			says: 'Note not found: "@Obra/Nova.md"',
 			run: (id: string) => other.ws.writeNote(siteScope(id), '@Obra/Nova.md', 'x')
 		},
 		{
 			name: 'a note move',
+			says: 'Note not found: "@Obra/Nova.md"',
 			run: (id: string) => other.ws.moveNote(siteScope(id), '@Obra/Sub/Solta.md', '@Obra/Nova.md')
 		},
 		{
 			name: 'a new folder',
+			says: 'Folder not found: "@Obra/Nova"',
 			run: (id: string) => other.ws.createFolder(siteScope(id), '@Obra/Nova')
 		}
 	])(
@@ -472,7 +622,10 @@ describe('a new place for a note that changes while the operation waits', () => 
 				(): Promise<unknown> => put.run(rui)
 			);
 			expect(renamed).toMatchObject({ ok: true });
-			expect(refused).toMatchObject({ ok: false, error: { code: 'not_found' } });
+			expect(refused).toMatchObject({
+				ok: false,
+				error: { code: 'not_found', message: put.says }
+			});
 			// Nothing of the person's appears in the owner's notebook outside the shared folder.
 			expect(await folderPaths(p.ownerId)).toEqual(['Casa', 'Casa/Sub']);
 			expect(await liveNotes(p)).toEqual(['Casa/Plano.md', 'Casa/Sub/Solta.md']);

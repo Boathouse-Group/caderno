@@ -9,7 +9,7 @@ import { folder, note, noteVersion, user } from '#lib/server/db/schema.ts';
 import { listTrash } from '#lib/server/notes/history.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
-import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
+import { folderWaits, inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
 import { buildMcpServer, FOLDER_KEPT, MAX_LISTED_NOTES } from './server';
 
@@ -404,13 +404,15 @@ describe('delete_folder without recursive, while a note is created in the folder
 	it('never sends the note to the recycle bin, whatever the order', async () => {
 		// The note is not committed yet when the delete runs: the delete waits for it.
 		await service.createFolder(site, 'A');
-		const commitNote = await hold(async (tx) => {
-			await lockOwnerFolders(tx, me, 'shared');
-			await service.ensureFolders(tx, me, 'A/Nova.md');
-			await tx.insert(note).values({ ownerId: me, path: 'A/Nova.md', content: 'x' });
-		});
+		const commitNote = await hold(
+			async (tx) => {
+				await service.ensureFolders(tx, me, 'A/Nova.md');
+				await tx.insert(note).values({ ownerId: me, path: 'A/Nova.md', content: 'x' });
+			},
+			(change) => inOwnerFolders(me, 'shared', change)
+		);
 		const first = deleteFolder(agent(), { path: 'A' });
-		await until(async () => (await waiting()) === 1);
+		await until(() => Promise.resolve(folderWaits() === 1));
 		await commitNote();
 		expect((await first).text).toMatch('it holds 1 note and 0 sub-folders,');
 
@@ -426,7 +428,7 @@ describe('delete_folder without recursive, while a note is created in the folder
 		const second = deleteFolder(agent(), { path: 'B' });
 		await until(async () => (await waiting()) === 1);
 		const written = service.writeNote(agent(), 'B/Nova.md', 'x');
-		await until(async () => (await waiting()) === 2);
+		await until(() => Promise.resolve(folderWaits() === 1));
 		await releaseFolder();
 		expect((await second).text).toBe('Deleted the folder B.');
 		expect(await written).toMatchObject({ created: true });

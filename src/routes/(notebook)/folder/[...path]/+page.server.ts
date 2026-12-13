@@ -249,6 +249,10 @@ export const actions: Actions = {
 			if (err instanceof LimitError) {
 				return message(form, { kind: 'limit', max: err.max }, { status: 403 });
 			}
+			// Another change of the folders took too long: nothing changed, try again.
+			if (err instanceof NoteError && err.code === 'busy') {
+				return setError(form, 'folderId', 'busy', { status: 503 });
+			}
 			if (err instanceof ShareError) {
 				return setError(
 					form,

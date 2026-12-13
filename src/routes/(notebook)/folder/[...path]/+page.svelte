@@ -112,7 +112,8 @@
 			private: m.sharing_error_private(),
 			overlap: m.sharing_error_overlap(),
 			exists: m.sharing_error_exists(),
-			not_found: m.sharing_error_folder()
+			not_found: m.sharing_error_folder(),
+			busy: m.notes_action_busy()
 		})[code ?? ''] ?? (code ? m.sharing_error_folder() : null);
 
 	/** The form in the page: asked for by `?share`, or after a refusal without scripts. */

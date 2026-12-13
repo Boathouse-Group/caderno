@@ -59,7 +59,7 @@ import {
 	withStripeLock
 } from '#lib/server/billing/stripe.ts';
 import { logger } from '#lib/server/logger.ts';
-import { lockOwnerFolders } from '#lib/server/sharing/lock.ts';
+import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import {
 	MOUNT_PREFIX,
 	forgetFavouritesIn,
@@ -1280,13 +1280,16 @@ export async function listTeamTrash(adminId: string): Promise<TeamTrashItem[]> {
  */
 export async function restoreTeamTrash(adminId: string, noteId: string): Promise<{ path: string }> {
 	// The note's turn comes before the transaction (`turns.ts`).
-	return inTurn([noteKey(noteId)], () =>
-		db.transaction(async (tx) => {
-			// The lock on the space's folders comes before the team's row: a folder delete or rename
-			// holds it while its versions and its audit rows wait for that row.
-			const { t } = await adminOf(adminId, tx);
-			await lockOwnerFolders(tx, t.ownerUserId, 'shared');
+	return inTurn([noteKey(noteId)], async () => {
+		// The lock on the space's folders comes before the team's row: a folder delete or rename
+		// holds it while its versions and its audit rows wait for that row.
+		const space = (await adminOf(adminId)).t.ownerUserId;
+		return inOwnerFolders(space, 'shared', async (tx) => {
 			const m = await adminOf(adminId, tx, true);
+			// The admin went from one team to another meanwhile: the lock is that of the first one.
+			if (m.t.ownerUserId !== space) {
+				throw new TeamError('forbidden', 'Only team admins can do this');
+			}
 			assertCanRestore(m);
 			const { path } = await restoreFromTrash(m.t.ownerUserId, noteId, {
 				actorId: adminId,
@@ -1294,8 +1297,8 @@ export async function restoreTeamTrash(adminId: string, noteId: string): Promise
 				tx
 			});
 			return { path: insideSpace(m, path) };
-		})
-	);
+		});
+	});
 }
 
 export interface TeamVersion extends Omit<VersionSummary, 'actorUserId' | 'connectionName'> {

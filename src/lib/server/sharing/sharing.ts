@@ -17,7 +17,7 @@ import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/serve
 import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
 import { isTeamOwnerEmail, teamState } from '#lib/server/teams/state.ts';
 import type { TeamRole } from '#lib/teams.ts';
-import { lockOwnerFolders } from './lock.ts';
+import { inOwnerFolders } from './lock.ts';
 
 export type Share = typeof share.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -253,10 +253,9 @@ export async function createShare(
 		throw new ShareError('address', 'Nothing can be shared with this address');
 	}
 	try {
-		return await db.transaction(async (tx) => {
-			await lockOwnerFolders(tx, input.ownerId, 'exclusive');
-			return await createShareInTx(tx, input, email, now);
-		});
+		return await inOwnerFolders(input.ownerId, 'exclusive', (tx) =>
+			createShareInTx(tx, input, email, now)
+		);
 	} catch (err) {
 		if (uniqueViolation(err) === 'share_folder_email_idx') {
 			throw new ShareError('exists', 'This folder is already shared with this person');

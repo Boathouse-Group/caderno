@@ -8,6 +8,7 @@ import { folder, note, share, user } from '#lib/server/db/schema.ts';
 import { noteActionMessage } from '#lib/notes/actions.ts';
 import { moveWarningKey } from '#lib/notes/folder-move.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
+import { folderWaits } from '#lib/server/sharing/lock.ts';
 import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';
 import { acceptInvitation, createTeam, inviteMember, teamFor } from '#lib/server/teams/teams.ts';
 import { listTrash } from './history';
@@ -390,7 +391,7 @@ describe('a folder move and a new share at the same moment', () => {
 		const shared = start(
 			createShare({ ownerId: me, folderId: clientes, email: rui, access: 'read' })
 		);
-		await until(async () => shared.done || (await waiting()) === 2);
+		await until(() => Promise.resolve(shared.done || folderWaits() === 1));
 		await release();
 
 		expect(await move.result).toMatchObject({ ok: true });
@@ -413,7 +414,7 @@ describe('a folder move and a new share at the same moment', () => {
 		);
 		await until(async () => (await waiting()) === 1);
 		const move = start(ws.renameFolder(siteScope(me), 'Obra', 'Clientes/Obra'));
-		await until(async () => move.done || (await waiting()) === 2);
+		await until(() => Promise.resolve(move.done || folderWaits() === 1));
 		await release();
 
 		expect(await shared.result).toMatchObject({ ok: true });
