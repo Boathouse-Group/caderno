@@ -2751,3 +2751,14 @@ Pages: [restore](operations/restore.md), [rollback](operations/rollback.md), [Ku
 Decision 0158 states the order of the checks and the locks. A path that the caller cannot see answers before any wait. The notes with a link are found for the access at the start of each turn. A folder rename takes the notes of the recycle bin with the others. The list of waits after the read names the new folder that two changes make in one process, and the rows that go with a deleted folder. The admin page names the answer of the connector, and decision 0156 names what is read for the person in their own notebook.
 
 Pages: [decision 0158](decisions/0158-a-change-reads-the-access-after-its-last-wait.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [admin tab](features/admin.md), [architecture overview](architecture/overview.md).
+
+## [2026-12-13] setup | Release 1.8.1
+
+The patch release 1.8.1 holds one rule for the changes of notes and folders, and the Helm practice:
+
+- Every change of a note or a folder takes its locks first, then reads the access of the caller and decides on it ([decision 0158](decisions/0158-a-change-reads-the-access-after-its-last-wait.md)).
+- The Helm steps of the restore and rollback runbooks are practised, with corrected commands ([#128](https://github.com/Boathouse-Group/caderno/issues/128)). The chart keeps the Secret with the database password when a release is removed.
+
+It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.8.1` on this commit makes CI publish the image `1.8.1`. 1.8.0 runs on its schema ([rollback](operations/rollback.md)).
+
+Pages: [rollback](operations/rollback.md).
