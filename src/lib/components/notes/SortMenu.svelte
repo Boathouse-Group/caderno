@@ -2,10 +2,12 @@
 @component
 The order of the notes sidebar (decision 0163): an icon button that opens a menu with the two
 orders, the one in use checked. A choice posts to the notebook's `order` action, which saves it
-on the account, and the sidebar loads again. The check mark follows the list on screen and never
-the choice, so a save that fails leaves both as they were and sets `failed`, which goes away at
-the next choice and when the order on screen changes. A choice made while a save runs is kept,
-and the last one is saved when that save ends. The menu needs scripts, so without them the
+on the account, and the sidebar loads again. The save is an idempotent upsert and the list on
+screen can be older than the account, so a choice made while no save runs is always posted. The
+check mark follows the list on screen and never the choice, so a save that fails leaves both as
+they were and sets `failed`, which goes away at the next choice and when the order on screen
+changes. A choice made while a save runs is kept, and the last one is posted when that save
+ends, if the save failed or sent another order. The menu needs scripts, so without them the
 button does not show.
 -->
 <script lang="ts">
@@ -20,7 +22,7 @@ button does not show.
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import ArrowDownUp from '@lucide/svelte/icons/arrow-down-up';
 	import Check from '@lucide/svelte/icons/check';
-	import { tick, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { enhance as kitEnhance, type SubmitFunction } from '$app/forms';
 	import { invalidate } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -48,6 +50,8 @@ button does not show.
 	let form = $state<HTMLFormElement>();
 	let input = $state<HTMLInputElement>();
 	let saving = false;
+	/** The order the running save sent. */
+	let sent: FormDataEntryValue | null = null;
 	/** The last choice made while a save runs. */
 	let latest: NoteOrder | undefined;
 	/** Shown by a long press: touch screens have no hover. */
@@ -70,7 +74,7 @@ button does not show.
 		if (!picked) return;
 		failed = false;
 		if (saving) latest = picked;
-		else if (picked !== order) post(picked);
+		else post(picked);
 	}
 
 	// Choosing the order that is checked changes no value, so the group says nothing; the press
@@ -82,23 +86,24 @@ button does not show.
 		if (value === order) choose(value);
 	}
 
-	const save: SubmitFunction = () => {
+	const save: SubmitFunction = ({ formData }) => {
 		saving = true;
 		failed = false;
+		sent = formData.get('order');
 		return async ({ result }) => {
+			const ok = result.type === 'success';
 			let again: NoteOrder | undefined;
 			try {
-				if (result.type === 'success') await invalidate(NOTEBOOK_DEPENDENCY);
+				if (ok) await invalidate(NOTEBOOK_DEPENDENCY);
 				else failed = true;
+			} catch {
+				failed = true;
 			} finally {
 				saving = false;
 				again = latest;
 				latest = undefined;
 			}
-			if (again === undefined) return;
-			await tick();
-			if (again === order) failed = false;
-			else post(again);
+			if (again !== undefined && (!ok || again !== sent)) post(again);
 		};
 	};
 </script>
@@ -126,7 +131,11 @@ button does not show.
 		<TooltipContent side="bottom">{m.notes_sort()}</TooltipContent>
 	</Tooltip>
 	<MenuContent align="end" sideOffset={4} aria-label={m.notes_sort()}>
-		<MenuRadioGroup value={order} onValueChange={choose} aria-label={m.notes_sort()}>
+		<MenuRadioGroup
+			bind:value={() => order, () => {}}
+			onValueChange={choose}
+			aria-label={m.notes_sort()}
+		>
 			{#each choices as choice (choice.value)}
 				<MenuRadioItem value={choice.value} data-value={choice.value} closeOnSelect>
 					{choice.label()}

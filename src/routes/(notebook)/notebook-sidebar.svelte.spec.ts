@@ -156,7 +156,7 @@ describe('the width of the sidebar', () => {
 		expect(localStorage.getItem(KEY)).toBeNull();
 	});
 
-	it('leaves the page to scroll up and down on a touch screen', async () => {
+	it('leaves vertical panning of the handle to the browser', async () => {
 		await render(Layout, props());
 		expect(getComputedStyle(handle()).touchAction).toBe('pan-y');
 	});

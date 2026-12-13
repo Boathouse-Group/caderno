@@ -159,7 +159,10 @@ describe('the line about a large note', () => {
 
 	it('is left out when the language cannot be read: the note is stored', async () => {
 		vi.mocked(accountLocale).mockRejectedValueOnce(new Error('no database'));
-		const r = await call(userId, 'write_note', { path: 'Big.md', content: note(100 * 1024) });
+		const content = note(100 * 1024);
+		const r = await call(userId, 'write_note', { path: 'Big.md', content });
 		expect(r).toMatchObject({ isError: false, text: 'Created Big.md (version 1)' });
+		expect(r.structured.largeNote).toBeNull();
+		expect((await service.readNote(siteScope(userId), 'Big.md')).content).toBe(content);
 	});
 });

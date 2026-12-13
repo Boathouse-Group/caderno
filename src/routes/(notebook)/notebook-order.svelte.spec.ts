@@ -161,14 +161,29 @@ describe('the message of a save that failed', () => {
 		await expect.poll(alert).toBeNull();
 	});
 
-	it('goes away at a choice of the order already in use, which saves nothing', async () => {
+	it('goes away at a choice of the order already in use, which is saved again', async () => {
 		await fail();
 		const posts = answer(saved);
 		await button().click();
 		await choice(m.notes_sort_name()).click();
 		await expect.poll(alert).toBeNull();
-		expect(posts).toHaveLength(0);
-		expect(invalidate).not.toHaveBeenCalled();
+		await expect.poll(() => posts.length).toBe(1);
+		expect(posts[0].order).toBe('name');
+		await expect.poll(() => vi.mocked(invalidate).mock.calls.length).toBe(1);
+	});
+
+	it('goes away at a choice of the order already in use made with the keyboard', async () => {
+		await fail();
+		const posts = answer(saved);
+		(button().element() as HTMLElement).focus();
+		await userEvent.keyboard('{Enter}');
+		await expect.element(choice(m.notes_sort_name())).toBeVisible();
+		await userEvent.keyboard('{Home}');
+		await expect.element(choice(m.notes_sort_name())).toHaveFocus();
+		await userEvent.keyboard('{Enter}');
+		await expect.poll(alert).toBeNull();
+		await expect.poll(() => posts.length).toBe(1);
+		expect(posts[0].order).toBe('name');
 	});
 });
 
@@ -197,7 +212,6 @@ describe('a choice made while a save runs', () => {
 		await button().click();
 		await choice(m.notes_sort_changed()).click();
 		await expect.poll(() => posts.length).toBe(1);
-		// The order on screen is still the first, so choosing it saves nothing by itself.
 		await button().click();
 		await expect.element(choice(m.notes_sort_name())).toHaveAttribute('aria-checked', 'true');
 		await choice(m.notes_sort_name()).click();
@@ -235,7 +249,7 @@ describe('a choice made while a save runs', () => {
 		expect(document.querySelector('[role="alert"]')).toBeNull();
 	});
 
-	it('saves nothing when it is the order on screen and the first one fails', async () => {
+	it('is saved when it is the order on screen and the first one fails', async () => {
 		const screen = await render(Layout, props(byName));
 		const { posts, answerNext } = hold();
 		follow(screen, posts);
@@ -247,10 +261,48 @@ describe('a choice made while a save runs', () => {
 		await choice(m.notes_sort_name()).click();
 
 		answerNext(failure());
+		await expect.poll(() => posts.length).toBe(2);
+		expect(posts.map((post) => post.order)).toEqual(['changed', 'name']);
+		expect(listed()).toEqual(['Ata', 'Zelo']);
+		answerNext(saved());
+		await expect.poll(() => vi.mocked(invalidate).mock.calls.length).toBe(1);
+		expect(document.querySelector('[role="alert"]')).toBeNull();
+	});
+
+	it('is saved when the first one succeeds and the list on screen does not change', async () => {
+		await render(Layout, props(byName));
+		const { posts, answerNext } = hold();
+
+		await button().click();
+		await choice(m.notes_sort_changed()).click();
+		await expect.poll(() => posts.length).toBe(1);
+		await button().click();
+		await choice(m.notes_sort_name()).click();
+
+		// `invalidate` applies no new data, so the list is still by name.
+		answerNext(saved());
+		await expect.poll(() => posts.length).toBe(2);
+		expect(posts.map((post) => post.order)).toEqual(['changed', 'name']);
+		answerNext(saved());
+		await expect.poll(() => vi.mocked(invalidate).mock.calls.length).toBe(2);
+		expect(posts).toHaveLength(2);
+	});
+
+	it('is not saved again when it is what the first one sent and that succeeded', async () => {
+		const screen = await render(Layout, props(byName));
+		const { posts, answerNext } = hold();
+		follow(screen, posts);
+
+		await button().click();
+		await choice(m.notes_sort_changed()).click();
+		await expect.poll(() => posts.length).toBe(1);
+		await button().click();
+		await choice(m.notes_sort_changed()).click();
+
+		answerNext(saved());
+		await expect.poll(listed).toEqual(['Zelo', 'Ata']);
 		await new Promise((done) => setTimeout(done, 200));
 		expect(posts).toHaveLength(1);
-		expect(invalidate).not.toHaveBeenCalled();
-		expect(listed()).toEqual(['Ata', 'Zelo']);
 		expect(document.querySelector('[role="alert"]')).toBeNull();
 	});
 });

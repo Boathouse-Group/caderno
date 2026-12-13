@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Attachment } from 'svelte/attachments';
 	import { resolve } from '$app/paths';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import ChevronRight from '@lucide/svelte/icons/chevron-right';
@@ -37,10 +38,34 @@
 	 * indent of the last, so a deep name keeps its room; the nested lists still carry the level.
 	 */
 	const INDENTED_LEVELS = 4;
+
+	// A refresh can move the row that has the focus, and a moved element loses it.
+	let tree: HTMLElement | undefined;
+	let focused: HTMLElement | null = null;
+	const keepTree: Attachment<HTMLElement> = (node) => {
+		tree = node;
+	};
+
+	$effect.pre(() => {
+		void root;
+		const active = document.activeElement;
+		focused = active instanceof HTMLElement && tree?.contains(active) ? active : null;
+	});
+
+	$effect(() => {
+		void root;
+		if (focused?.isConnected && document.activeElement === document.body)
+			focused.focus({ preventScroll: true });
+		focused = null;
+	});
 </script>
 
 {#snippet list(folder: TreeFolder, level: number)}
-	<ul class="flex flex-col gap-0.5" {@attach level === 0 && fullNames}>
+	<ul
+		class="flex flex-col gap-0.5"
+		{@attach level === 0 && fullNames}
+		{@attach level === 0 && keepTree}
+	>
 		{#each folder.folders as child (child.path)}
 			<li class="relative">
 				<!-- Outside the summary, which only opens and closes the folder. -->

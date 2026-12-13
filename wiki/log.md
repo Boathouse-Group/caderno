@@ -2802,3 +2802,9 @@ Pages: [decision 0162](decisions/0162-the-person-sets-the-width-of-the-sidebar.m
 The owner approved the new texts of [#107](https://github.com/Boathouse-Group/caderno/issues/107), [#99](https://github.com/Boathouse-Group/caderno/issues/99), [#104](https://github.com/Boathouse-Group/caderno/issues/104) and [#100](https://github.com/Boathouse-Group/caderno/issues/100) on 2026-12-13, in both languages: the strings of the site, the line of `note-conventions` and the two changes of the privacy policy.
 
 Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [notes and folders](features/notes-and-folders.md), [home and favourites](features/home-and-favourites.md), [design system](features/design-system.md), [export and import](features/export-import.md), [architecture overview](architecture/overview.md), [hosted service](operations/hosted-service.md), [rollback](operations/rollback.md).
+
+## [2026-12-13] fix | The last order choice is never lost, and the focus stays in the tree
+
+A choice in the sort menu while no save runs is always posted, also when it is the order on screen, because the screen can be older than the account. A choice made while a save runs is posted when that save ends, if the save failed or sent another order. A refresh that moves the row with the keyboard focus no longer drops the focus: `NoteTree` focuses the row again, without scrolling, when the focus went to the body. Decision 0160 states the exception of a folder named `Skills` that is shared by itself. Covered by `notebook-order.svelte.spec.ts`, `notebook-focus.svelte.spec.ts` and the stories of `SortMenu`.
+
+Pages: [decision 0163](decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md), [decision 0160](decisions/0160-every-skill-has-the-puzzle-piece-icon.md), [notes and folders](features/notes-and-folders.md).

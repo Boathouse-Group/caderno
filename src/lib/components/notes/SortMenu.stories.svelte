@@ -80,13 +80,14 @@
 		await expect(posted).toHaveBeenCalledWith({ order: 'changed' });
 		await waitFor(() => expect(button).toHaveFocus());
 
-		// Nothing was saved here, so the mark is still on the order of the list. Choosing the order
-		// in use posts nothing, and Escape closes the menu.
+		// Nothing was saved here, so the mark is still on the order of the list. Choosing that order
+		// posts it too, and Escape closes the menu.
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(choice(m.notes_sort_name())).toBeVisible());
 		await expect(choice(m.notes_sort_name())).toHaveAttribute('aria-checked', 'true');
 		await userEvent.click(choice(m.notes_sort_name()));
-		await expect(posted).toHaveBeenCalledTimes(1);
+		await waitFor(() => expect(posted).toHaveBeenCalledTimes(2));
+		await expect(posted).toHaveBeenLastCalledWith({ order: 'name' });
 		await waitFor(() => expect(button).toHaveFocus());
 		await userEvent.keyboard('{Enter}');
 		await waitFor(() => expect(screen.getByRole('menu')).toBeVisible());
