@@ -3015,3 +3015,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 A connection that was given a shared folder on its own, and not the folder that holds it, got the notes of the share from `list_notes` on the name of that folder, and opened them by a path through it. An unknown folder gave nothing, so the answer told that the folder is there. The place of a share now counts only for a connection that sees the folder. The connector page also says the path in an error as it is, `@<name>/…` at every place.
 
 Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [folder sharing](features/folder-sharing.md), [MCP connector](features/mcp-connector.md).
+
+## [2026-12-14] fix | A move that names many connections can be confirmed
+
+The form of a move or a delete posted its warnings as text, with a limit of 1000 characters. With the names of many connections in them the move was refused each time. The form now posts a hash of them, which the server makes.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).

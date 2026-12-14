@@ -4,12 +4,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConnection } from '../../../../../tests/helpers/notebook';
 import { folderSharedWith, shareAccepted } from '../../../../../tests/helpers/sharing';
 import { createUser } from '../../../../../tests/helpers/users';
-import { heldWarningsKey, moveWarningKey, moveWarningTexts } from '#lib/notes/folder-move.ts';
+import { moveWarningTexts } from '#lib/notes/folder-move.ts';
 import { buildTree, type TreeFolder } from '#lib/notes/tree.ts';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { connectionScope, createApiToken, revokeConnection } from '#lib/server/connections.ts';
 import { db } from '#lib/server/db/index.ts';
-import { note, share, user } from '#lib/server/db/schema.ts';
+import { connection, connectionFolder, note, share, user } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
@@ -444,11 +444,13 @@ describe('the warnings about what assistants see and do', () => {
 		expect(first.status).toBe(409);
 		expect(await rootNow()).toBe('@Obra');
 		const confirm = first.data!.confirm!;
-		expect(confirm).toBe(moveWarningKey((await open('@Obra')).moveWarnings[parent]));
+		expect(confirm).toBe((await open('@Obra')).moveConfirm[parent]);
 		const body = html(await open('@Obra'), first.data);
 		expect(body.split(`data-testid="${testid}"`)[1]).toContain(text);
 		// The confirmation of another place is not one for this.
-		expect((await move('@Obra', { parent, confirm: '[["leavesPrivate",true]]' })).status).toBe(409);
+		const other = (await open('@Obra')).moveConfirm[parent === 'Fixa' ? 'Diário' : 'Fixa'];
+		expect(other).not.toBe('');
+		expect((await move('@Obra', { parent, confirm: other })).status).toBe(409);
 		expect((await move('@Obra', { parent, confirm })).status).toBe(303);
 		expect(await rootNow()).toBe(`${parent}/Obra`);
 
@@ -509,6 +511,34 @@ describe('the warnings about a connection limited to some folders', () => {
 		expect(await named('Diário')).toEqual(none);
 		await ws.placeSharedFolder(site, '@Obra', 'Diário');
 		expect(await named('Projetos')).toEqual(none);
+	});
+
+	it('confirm a move and a delete with a short value, however many connections they name', async () => {
+		const parent = (await service.folderIdsByPath(rui, ['Projetos']))[0];
+		for (let i = 0; i < 25; i++) {
+			const id = await createConnection(rui);
+			await db
+				.update(connection)
+				.set({ name: `${i} ${'nome '.repeat(12)}`, allFolders: false })
+				.where(eq(connection.id, id));
+			await db.insert(connectionFolder).values({ connectionId: id, folderId: parent });
+		}
+		const hidden = (page: string, dialog: string) =>
+			page.split(`data-testid="${dialog}"`)[1].match(/name="confirm" value="([^"]*)"/)?.[1];
+
+		// Without scripts: the first post comes back with the warnings, and its form confirms them.
+		const first = await move('@Obra', { parent: 'Projetos' });
+		expect(first.status).toBe(409);
+		const confirm = hidden(html(await open('@Obra'), first.data), 'move-in-page')!;
+		expect(confirm).toHaveLength(43);
+		expect(await move('@Obra', { parent: 'Projetos', confirm })).toMatchObject({ status: 303 });
+
+		const shown = hidden(html(await open('Projetos', rui, '?delete')), 'delete-in-page')!;
+		expect(shown).toHaveLength(43);
+		expect((await remove('Projetos', { confirm: shown.slice(1) })).status).toBe(409);
+		// A value of any length, as a page from before has, gets the warnings of now again.
+		expect((await remove('Projetos', { confirm: 'x'.repeat(5000) })).status).toBe(409);
+		expect(await remove('Projetos', { confirm: shown })).toMatchObject({ status: 303 });
 	});
 
 	it('stop the move until the person saves again, and the delete of the folder says it too', async () => {
@@ -620,7 +650,7 @@ describe('the folder that holds placed shares', () => {
 				['Horta', ...(around === 'Diário' ? [text] : [])],
 				['Obra', text]
 			]);
-			await deletes(`${around}/Velha`, heldWarningsKey((await open(`${around}/Velha`)).heldShares));
+			await deletes(`${around}/Velha`, (await open(`${around}/Velha`)).deleteConfirm);
 			expect(await allowed(agent)).toBe(true);
 		}
 	);
@@ -628,7 +658,7 @@ describe('the folder that holds placed shares', () => {
 	it('is not deleted before the person saw what assistants get of a share that came after the page', async () => {
 		const agent: Scope = { ...site, agent: true };
 		await ws.createFolder(site, 'Diário/Velha/Dentro');
-		const seen = heldWarningsKey((await open('Diário/Velha')).heldShares);
+		const seen = (await open('Diário/Velha')).deleteConfirm;
 		expect(seen).toBe('');
 		await ws.placeSharedFolder(site, '@Obra', 'Diário/Velha/Dentro');
 		const first = await remove('Diário/Velha', { confirm: seen });
@@ -642,7 +672,7 @@ describe('the folder that holds placed shares', () => {
 		expect(card).toContain('The folder "Obra", shared with you, is kept');
 		expect(card).toContain('This folder leaves a private folder: your assistants will see it.');
 		const confirm = first.data!.confirm!;
-		expect(confirm).toBe(heldWarningsKey((await open('Diário/Velha')).heldShares));
+		expect(confirm).toBe((await open('Diário/Velha')).deleteConfirm);
 
 		// One more share is another warning, and so is the other one under the same warning.
 		await folderSharedWith(rui, 'Horta');
@@ -659,7 +689,7 @@ describe('the folder that holds placed shares', () => {
 	it('asks nothing for a share whose warnings went away, or that had none', async () => {
 		await ws.createFolder(site, 'Diário/Velha');
 		await ws.placeSharedFolder(site, 'Projetos/Casa/Obra', 'Diário/Velha');
-		const seen = heldWarningsKey((await open('Diário/Velha')).heldShares);
+		const seen = (await open('Diário/Velha')).deleteConfirm;
 		expect(seen).not.toBe('');
 		await ws.placeSharedFolder(site, 'Diário/Velha/Obra', 'Projetos/Casa');
 		await deletes('Diário/Velha', seen);
@@ -681,7 +711,7 @@ describe('the folder that holds placed shares', () => {
 		}
 		// A refusal shows in it too.
 		await service.setFolderFlags(rui, 'Projetos/Casa', { isProtected: true });
-		const confirm = heldWarningsKey((await open('Projetos/Casa')).heldShares);
+		const confirm = (await open('Projetos/Casa')).deleteConfirm;
 		const refused = await remove('Projetos/Casa', { confirm });
 		expect(refused.status).toBe(400);
 		expect(

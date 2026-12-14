@@ -2,7 +2,6 @@ import { expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { invalidateAll } from '$app/navigation';
-import { heldWarningsKey, moveWarningKey } from '#lib/notes/folder-move.ts';
 import '../../../layout.css';
 import Page from './+page.svelte';
 import type { PageData, PageProps } from './$types';
@@ -73,6 +72,8 @@ const pageData = (
 		targets: [],
 		moveParents: [],
 		moveWarnings: {},
+		moveConfirm: {},
+		deleteConfirm: '',
 		moveInPage: false,
 		deleteInPage: false,
 		subfolders: [],
@@ -188,8 +189,9 @@ it('says a refused place in the words of a shared folder', async () => {
 });
 
 it('shows the warnings of now in the open dialog when they changed since the page loaded', async () => {
-	const data = (moveWarnings: unknown) =>
+	const data = (moveWarnings: unknown, moveConfirm = {}) =>
 		pageData('@Obra', [], [], {
+			moveConfirm,
 			shared: { ...share('@Obra'), access: 'write' },
 			canPlace: true,
 			moveParents: ['', 'Projetos'],
@@ -199,9 +201,9 @@ it('shows the warnings of now in the open dialog when they changed since the pag
 	const { rerender } = await render(Page, { data: data({}), form: null, params });
 	// `Projetos` became protected and a connection got it, so the server asks for the confirmation.
 	const now = { entersProtected: true, seenBy: ['Claude'] };
-	const confirm = moveWarningKey(now as never);
+	const confirm = 'the-warnings-of-now';
 	vi.mocked(invalidateAll).mockImplementationOnce(async () => {
-		await rerender({ data: data({ Projetos: now }), form: null, params });
+		await rerender({ data: data({ Projetos: now }, { Projetos: confirm }), form: null, params });
 	});
 	server.posted = [];
 	server.answer = {
@@ -284,8 +286,9 @@ it('says in the delete dialog what each shared folder in it gets', async () => {
 });
 
 it('shows in the open delete dialog a share that came after the page, and the next delete confirms it', async () => {
-	const data = (held: unknown[]) =>
+	const data = (held: unknown[], deleteConfirm = '') =>
 		pageData('Casa', [], [], {
+			deleteConfirm,
 			canCreate: true,
 			canChange: true,
 			subfolders: held.length ? [placed('Casa/Obra')] : [],
@@ -294,9 +297,9 @@ it('shows in the open delete dialog a share that came after the page, and the ne
 	const params = { path: 'Casa' };
 	const { rerender } = await render(Page, { data: data([]), form: null, params });
 	const held = [{ name: 'Obra', warnings: { leavesPrivate: true } }];
-	const confirm = heldWarningsKey(held as never);
+	const confirm = 'the-warnings-of-now';
 	vi.mocked(invalidateAll).mockImplementationOnce(async () => {
-		await rerender({ data: data(held), form: null, params });
+		await rerender({ data: data(held, confirm), form: null, params });
 	});
 	server.posted = [];
 	server.answer = { type: 'failure', status: 409, data: { confirm, deleting: true } };

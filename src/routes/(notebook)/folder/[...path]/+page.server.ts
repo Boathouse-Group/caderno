@@ -3,7 +3,8 @@ import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
-import { heldWarningsKey, moveWarningKey, type HeldShare } from '#lib/notes/folder-move.ts';
+import type { HeldShare } from '#lib/notes/folder-move.ts';
+import { heldWarningsKey, moveWarningKey } from '#lib/server/notes/warning-key.ts';
 import { byName } from '#lib/notes/order.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
@@ -203,6 +204,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		: here && places.length > 0
 			? placeWarnings(folders, here, places, limited)
 			: {};
+	const heldHere = heldShares(folders, held, limited);
 	return {
 		/** What the forms of this page change: they post it, and change no other folder at its path. */
 		id: here?.id ?? '',
@@ -261,7 +263,9 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		canPlace: places.length > 0,
 		/** Why a folder shared with the person has no other place to go. */
 		noPlace: whyNoPlace(folders, here),
-		heldShares: heldShares(folders, held, limited),
+		heldShares: heldHere,
+		/** What the delete form posts to confirm what it says about them (`heldWarningsKey`). */
+		deleteConfirm: heldWarningsKey(heldHere),
 		/** Notes are in the folder, at any depth, without those of the shared folders it holds. */
 		hasNotes: folders.some(
 			(f) => isWithin(f.path, path) && f.shared?.root === here?.shared?.root && f.notes > 0
@@ -270,6 +274,10 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		/** Where the folder can move ('' is the top of the notebook), and what each place changes for others. */
 		moveParents,
 		moveWarnings,
+		/** What the move form posts to confirm the warnings of each place (`moveWarningKey`). */
+		moveConfirm: Object.fromEntries(
+			Object.entries(moveWarnings).map(([parent, w]) => [parent, moveWarningKey(w)])
+		),
 		/** `?move` opens the rename or move form in the page, for browsers without scripts. */
 		moveInPage: url.searchParams.has('move'),
 		/** `?delete` does the same for the delete form. */

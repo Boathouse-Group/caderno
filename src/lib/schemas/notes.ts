@@ -56,13 +56,13 @@ export const treeOrderSchema = z.object({
 
 /**
  * A folder's new name and the folder it goes in ('' for the top), with the warnings the
- * person saw for that place (`moveWarningKey`).
+ * person saw for that place (`moveWarningKey`). It is only compared, so it has no limit of its own.
  */
 export const moveFolderSchema = z.object({
 	name: itemName,
 	parent: z.string().max(600).default(''),
 	folderId: shownId,
-	confirm: z.string().max(1000).default('')
+	confirm: z.string().default('')
 });
 
 /** The place of a folder shared with the person: its name belongs to its owner. */

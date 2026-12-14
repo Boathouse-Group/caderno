@@ -6,7 +6,7 @@ import { shareAccepted } from '../../../../tests/helpers/sharing';
 import { db } from '#lib/server/db/index.ts';
 import { folder, note, share, user } from '#lib/server/db/schema.ts';
 import { noteActionMessage } from '#lib/notes/actions.ts';
-import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { moveWarningKey } from './warning-key';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import { folderWaits } from '#lib/server/sharing/lock.ts';
 import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';

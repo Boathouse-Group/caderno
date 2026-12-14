@@ -36,12 +36,7 @@
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
-	import {
-		heldWarningsKey,
-		moveWarningKey,
-		moveWarningTexts,
-		quotedNames
-	} from '#lib/notes/folder-move.ts';
+	import { moveWarningTexts, quotedNames } from '#lib/notes/folder-move.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
@@ -414,7 +409,11 @@
 			<Alert data-testid="move-warning-{warning.id}">{warning.text}</Alert>
 		{/each}
 		<!-- The warnings shown here; the server moves the folder only when they still hold. -->
-		<input type="hidden" name="confirm" value={moveWarningKey(moveWarnings)} />
+		<input
+			type="hidden"
+			name="confirm"
+			value={moveWarnings ? data.moveConfirm[moveParent ?? ''] : ''}
+		/>
 		<div class="flex flex-wrap gap-3">
 			<Button data-variant="primary" type="submit" disabled={moveForm.pending}>
 				{#if moveForm.pending}<Spinner size="sm" decorative />{/if}
@@ -455,7 +454,7 @@
 			<Alert kind="error">{noteActionMessage(deleteForm.error, 'folder')}</Alert>
 		{/if}
 		<!-- The warnings shown here; the server deletes the folder only when they still hold. -->
-		<input type="hidden" name="confirm" value={heldWarningsKey(data.heldShares)} />
+		<input type="hidden" name="confirm" value={data.deleteConfirm} />
 		<div class="flex flex-wrap gap-3">
 			<Button type="submit" data-variant="danger" disabled={deleteForm.pending}>
 				{#if deleteForm.pending}<Spinner size="sm" decorative />{/if}

@@ -30,32 +30,10 @@ export type NoPlace =
 	/** Its name is the one of the folders that hold rules. */
 	| 'named_skills';
 
-/**
- * The warnings as one value: the form posts the value it showed, and the server moves the
- * folder only when it matches the warnings it finds. Empty when there is nothing to say.
- */
-export function moveWarningKey(w: FolderMoveWarnings | undefined): string {
-	const said = Object.entries(w ?? {})
-		.filter(([, value]) => (Array.isArray(value) ? value.length > 0 : value))
-		.sort(([a], [b]) => (a < b ? -1 : 1));
-	return said.length === 0 ? '' : JSON.stringify(said);
-}
-
 /** A folder shared with the person that goes back to the top when the folder around it is deleted. */
 export interface HeldShare {
 	name: string;
 	warnings: FolderMoveWarnings;
-}
-
-/**
- * The warnings of the delete dialog as one value, posted and compared as `moveWarningKey`. A share
- * with nothing to say about assistants is not in it.
- */
-export function heldWarningsKey(held: HeldShare[]): string {
-	const said = held
-		.map(({ name, warnings }) => [name, moveWarningKey(warnings)])
-		.filter(([, key]) => key !== '');
-	return said.length === 0 ? '' : JSON.stringify(said);
 }
 
 /** Names in quotes, as a list in the language of the person. */
