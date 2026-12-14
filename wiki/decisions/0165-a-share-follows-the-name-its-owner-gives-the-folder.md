@@ -25,6 +25,12 @@ The name is a part of every path in the share. Links, saved addresses and the me
 - **Old names belong to the share**, for its recipient only, and end with it. The latest 50 stay, because each read of the recipient loads them and the owner chooses them.
 - **Links by an old path** stay as the person wrote them. When the share then changes place, or the folder that holds it does, they follow as the links by the present path do.
 
+**Decided by the product manager on 2026-12-14**, on three questions that the build raised:
+
+1. A share whose owner renamed the folder before this release keeps its name until the owner renames the folder again. The upgrade does not change it.
+2. When the new name would make the recipient's path too long, the share keeps its old name, and nobody is told.
+3. The recipient can make a folder or a note at an old path of a placed share. The old path then opens the recipient's own item.
+
 **An acceptance of skills stays.** The fingerprint uses the name the share had before its first new name (`share.skills_mount_name`). So a rename turns nothing off and nothing on, and the acceptances from before this decision stay valid. Notes that become skills because the folder is now named `Skills` are a new set, and wait for a yes.
 
 **Two transactions, and a mark between them** (`src/lib/server/sharing/owner-rename.ts`).
@@ -44,6 +50,9 @@ Nothing holds the locks of two people at once, so two people who share with each
 
 ## Alternatives considered
 
+- **Give the new name at the upgrade to the shares renamed before it.** The names would agree at once, but paths would change for many people in one moment, without an action of the owner. Rejected.
+- **Tell the owner when the share keeps its old name.** The message would tell the owner how long the recipient's own folder names are. Rejected.
+- **Refuse a folder or a note at an old path.** The recipient could not use a name in their own notebook because of a name the owner gave up. Rejected.
 - **The recipient keeps the first name.** Nothing to build, and no path ever changes. Rejected by the product owner: the two people name the folder in two ways.
 - **Rewrite the links in the recipient's notes.** The notes would name the new path at once. But a change by one person would write versions into another person's notes. Rejected.
 - **Everything in the owner's transaction.** No mark and no second step. But it needs the locks of the owner and of every recipient together, and two people who share with each other could wait in a circle. Rejected.

@@ -2895,3 +2895,9 @@ Pages: [MCP connector](features/mcp-connector.md), [folder sharing](features/fol
 The fourth piece of [#98](https://github.com/Boathouse-Group/caderno/issues/98). The new tool `move_folder` puts a folder that other people shared in one of the person's own folders, or back at the top of the notebook. It refuses every other folder with the reason. The table of tools in the app's documentation has it in both languages.
 
 Pages: [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [MCP connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md), [owner review](operations/owner-review.md), [index](index.md).
+
+## [2026-12-14] decision | Four rules of the rename and the connector are decided
+
+The product manager decided the four questions that the rename and the `move_folder` tool of [#98](https://github.com/Boathouse-Group/caderno/issues/98) left open. Each answer is what the code does. A share renamed before the release keeps its name until the next rename. A name that makes the path too long is not taken, and nobody is told. The recipient can use an old path for an item of their own. A connection that sees a share only inside the folder that holds it cannot take it out.
+
+Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [folder sharing](features/folder-sharing.md).
