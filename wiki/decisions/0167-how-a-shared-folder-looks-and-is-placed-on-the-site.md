@@ -30,6 +30,12 @@ Issue [#98](https://github.com/Boathouse-Group/caderno/issues/98) asked for an i
 4. **Shared folders and the team space stay in name order among the other folders**, in the tree and in the list of a folder's page.
 5. **The message after an acceptance gives the second name only when it is another one**, such as "Projects (Ana)", and says where the folder is: at the top, or in the folder that it has a place in.
 
+**Three limits that the product manager accepted, 2026-12-14:**
+
+1. **The warning about the protected or the private folder speaks of "your assistants" in all cases.** It also shows when the person has only connections limited to some folders, and none of them sees the new place.
+2. **The delete dialog shows the warnings from the time the page opened.** A delete does not ask again when they changed since then. A move does.
+3. **A connection keeps a shared folder that was chosen for it, also when the folder is now in a private folder.** A folder of the person's own that becomes private leaves the connection at its next edit. The connection sees neither of them while it is private. The shared folder is visible to it again when it leaves the private folder, and the move dialog says so.
+
 **A person never reads the "@".** The site shows the name of a shared folder and of the team space without it, everywhere. The "@" stays where it is an address: in the browser's address bar, in the text of links in notes and for assistants.
 
 - **An icon marks them**: the folder icon with three joined nodes inside, in the style of the puzzle piece of a `Skills` folder. One component draws it (`SharedFolderIcon.svelte`), with the accessible name "Shared with you" or "Team space". Where the text beside it already says whose folder it is, the icon is decorative.

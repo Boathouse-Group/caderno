@@ -2943,3 +2943,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 The rollback page names the required step also for an install that builds its image from source, before the checkout of the older tag, which does not have the step on its page. The hosted service page lists migrations `0034` and `0035` with their locks, and says what a pod of the previous release does with a placed share while a rolling update goes on.
 
 Pages: [rollback](operations/rollback.md), [hosted service](operations/hosted-service.md).
+
+## [2026-12-14] decision | Three limits of the shared folder dialogs are accepted
+
+The product manager accepted three limits: the warnings speak of "your assistants" also when no connection sees the new place, the delete dialog does not ask again when its warnings changed, and a connection keeps a chosen share that is in a private folder. Three answers of the app that were not exact before this work have an issue of their own ([#166](https://github.com/Boathouse-Group/caderno/issues/166)).
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md).

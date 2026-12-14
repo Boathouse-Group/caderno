@@ -87,6 +87,7 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
 
 - Re-sharing: whether it ever arrives and under which rules: [#24](https://github.com/Boathouse-Group/caderno/issues/24).
 - Sharing a single note instead of a folder: whether it is a one-note folder or a new kind of share, and its rules: [#28](https://github.com/Boathouse-Group/caderno/issues/28).
+- A refused change in a folder shared as read-only blames the connection, the busy message always names a note, and links to a note of the person's own get the name of the private folder it goes into: [#166](https://github.com/Boathouse-Group/caderno/issues/166).
 - Decided: shares disappear with the folder or the owner's account (database cascade); the recipient keeps nothing.
 - Decided by the PM (2026-11-26): notes of a shared folder count for the owner.
 
