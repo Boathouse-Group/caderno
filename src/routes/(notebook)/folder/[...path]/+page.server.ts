@@ -6,7 +6,8 @@ import { folderHref, noteHref } from '#lib/notes/href.ts';
 import { moveWarningKey } from '#lib/notes/folder-move.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
-import { moveFolderSchema } from '#lib/schemas/notes.ts';
+import { folderName } from '#lib/notes/mount-path.ts';
+import { moveFolderSchema, placeFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, folderSkillSchema, newShareSchema } from '#lib/schemas/settings.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { skillsFolder, skillTemplate } from '#lib/server/skills/skills.ts';
@@ -17,14 +18,23 @@ import { LimitError } from '#lib/server/plans/plans.ts';
 import { enforce, RateLimitError } from '#lib/server/rate-limit/limiter.ts';
 import { sendSharePendingEmail } from '#lib/server/sharing/emails.ts';
 import { createShare, currentPath, ShareError } from '#lib/server/sharing/sharing.ts';
-import { isWithin, NoteError, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
+import {
+	isWithin,
+	NoteError,
+	parentFolder,
+	siteScope,
+	type Scope
+} from '#lib/server/notes/scope.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
 import {
 	absolute,
 	childPath,
 	creatableChoices,
 	creatableFolders,
+	isShareRoot,
+	placeWarnings,
 	sharedFolder,
+	sharePlaces,
 	siteFailure
 } from '#lib/server/notes/site.ts';
 import {
@@ -34,7 +44,9 @@ import {
 	listFolders,
 	listNotes,
 	mountOf,
-	renameFolder
+	placeSharedFolder,
+	renameFolder,
+	type WorkspaceFolder
 } from '#lib/server/notes/workspace.ts';
 import type { NoteActionError } from '#lib/notes/actions.ts';
 import { appPaths } from '#lib/paths.ts';
@@ -58,6 +70,58 @@ export interface MoveFailure {
 	move: { name: string; parent: string; confirm?: string };
 }
 
+/** The folder an old or other path of a shared folder leads to now. */
+async function nowAt(
+	scope: Scope,
+	folders: WorkspaceFolder[],
+	path: string
+): Promise<WorkspaceFolder | undefined> {
+	const now = await currentPath(scope, path);
+	return folders.find((f) => f.path === now);
+}
+
+/** Opens the folder where it is after a move, with what the page says about it. */
+function openMoved(
+	done: { from: string; to: string; updatedLinks: string[] },
+	notes: number,
+	url: URL
+): never {
+	const query = new URLSearchParams({
+		moved: String(notes),
+		links: String(done.updatedLinks.length)
+	});
+	if (parentFolder(done.from) !== parentFolder(done.to)) query.set('place', '1');
+	redirect(303, `${absolute(folderHref(done.to), url)}?${query}`);
+}
+
+/** Puts a folder shared with the person in the place they chose, '' for the top. */
+async function placeShare(
+	scope: Scope,
+	folders: WorkspaceFolder[],
+	folder: WorkspaceFolder,
+	posted: FormData,
+	url: URL
+) {
+	const form = await superValidate(posted, zod4(placeFolderSchema));
+	const { parent } = form.data;
+	const move = { name: folderName(folder.path), parent };
+	if (!form.valid) {
+		return fail(400, { error: { code: 'not_found' }, move } satisfies MoveFailure);
+	}
+	const confirm = moveWarningKey(placeWarnings(folders, folder, [parent])[parent]);
+	if (confirm !== '' && confirm !== form.data.confirm) {
+		return fail(409, { move: { ...move, confirm } } satisfies MoveFailure);
+	}
+	let placed;
+	try {
+		placed = await placeSharedFolder(scope, folder.path, parent || null);
+	} catch (err) {
+		const failure = siteFailure(err, folder.path, 'placing a shared folder');
+		return fail(failure.status, { ...failure.data, move } satisfies MoveFailure);
+	}
+	openMoved(placed, 0, url);
+}
+
 /** A folder of the workspace: its sub-folders and its notes, newest first. */
 export const load: PageServerLoad = async ({ params, locals, url, depends }) => {
 	if (!locals.user) redirect(303, appPaths.login);
@@ -71,8 +135,8 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	// The root Skills folder is always there, with the built-in skills, before it holds a note.
 	const skillsRoot = path === SKILLS_FOLDER;
 	if (!here && !skillsRoot) {
-		const now = await currentPath(scope, path);
-		if (folders.some((f) => f.path === now)) redirect(303, folderHref(now));
+		const now = await nowAt(scope, folders, path);
+		if (now) redirect(303, folderHref(now.path));
 		error(404, 'not_found');
 	}
 	const notes = here
@@ -86,6 +150,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	// A folder moves inside its own notebook, or inside its mount, and never into itself.
 	const mountRoot = here?.shared?.root ?? null;
 	const sharedFolders = new Set(folders.filter((f) => f.shared).map((f) => f.path));
+	const places = sharePlaces(folders, here);
 	const moveParents = canChange
 		? [
 				...(mountRoot ? [] : ['']),
@@ -93,7 +158,12 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 					(t) => (mountRoot ? isWithin(t, mountRoot) : !sharedFolders.has(t)) && !isWithin(t, path)
 				)
 			]
-		: [];
+		: places;
+	const moveWarnings = canChange
+		? await folderMoveWarnings(scope, path, moveParents)
+		: here && places.length > 0
+			? placeWarnings(folders, here, places)
+			: {};
 	return {
 		path,
 		shared: here?.shared ?? null,
@@ -146,10 +216,22 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		/** Notes and folders can be added here. */
 		canCreate,
 		canChange,
+		/** A folder shared with the person: only its place in their notebook changes, never its name. */
+		canPlace: places.length > 0,
+		/**
+		 * The names of the folders other people shared that the person put in this folder of their
+		 * own, at any depth: a delete of the folder sends them back to the top.
+		 */
+		heldShares:
+			here && !here.shared
+				? folders
+						.filter((f) => isShareRoot(f) && isWithin(f.path, path))
+						.map((f) => folderName(f.path))
+				: [],
 		targets: creatableChoices(folders),
 		/** Where the folder can move ('' is the top of the notebook), and what each place changes for others. */
 		moveParents,
-		moveWarnings: canChange ? await folderMoveWarnings(scope, path, moveParents) : {},
+		moveWarnings,
 		/** `?move` opens the rename or move form in the page, for browsers without scripts. */
 		moveInPage: url.searchParams.has('move'),
 		subfolders: folders
@@ -290,15 +372,20 @@ export const actions: Actions = {
 	/**
 	 * Renames the folder or moves it into another folder. A move that changes who sees the
 	 * folder goes through only once the person confirmed the warnings for that place: the
-	 * form posts the warnings it showed, and a mismatch shows them again.
+	 * form posts the warnings it showed, and a mismatch shows them again. A folder shared with
+	 * the person only changes its place: any name in the form is ignored.
 	 */
 	rename: async ({ request, params, locals, url }) => {
 		if (!locals.user) error(401, 'not_signed_in');
-		const form = await superValidate(request, zod4(moveFolderSchema));
-		const move = { name: form.data.name, parent: form.data.parent };
-		if (!form.valid) return fail(400, { error: { code: 'name' }, move } satisfies MoveFailure);
+		const posted = await request.formData();
 		const scope = siteScope(locals.user.id);
 		const path = folderPath(params.path);
+		const folders = await listFolders(scope);
+		const here = folders.find((f) => f.path === path) ?? (await nowAt(scope, folders, path));
+		if (here && isShareRoot(here)) return placeShare(scope, folders, here, posted, url);
+		const form = await superValidate(posted, zod4(moveFolderSchema));
+		const move = { name: form.data.name, parent: form.data.parent };
+		if (!form.valid) return fail(400, { error: { code: 'name' }, move } satisfies MoveFailure);
 		let renamed;
 		try {
 			const to = childPath(form.data.parent, form.data.name);
@@ -314,12 +401,7 @@ export const actions: Actions = {
 			const failure = siteFailure(err, path, 'moving a folder');
 			return fail(failure.status, { ...failure.data, move } satisfies MoveFailure);
 		}
-		const query = new URLSearchParams({
-			moved: String(renamed.moved),
-			links: String(renamed.updatedLinks.length)
-		});
-		if (parentFolder(renamed.from) !== parentFolder(renamed.to)) query.set('place', '1');
-		redirect(303, `${absolute(folderHref(renamed.to), url)}?${query}`);
+		openMoved(renamed, renamed.moved, url);
 	},
 
 	delete: async ({ params, locals }) => {

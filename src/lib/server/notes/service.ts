@@ -2500,7 +2500,11 @@ export async function deleteFolder(
 
 /** Everything in a Skills folder of one's own is a rule of the person's, so no share goes there. */
 function notAmongSkills(): NoteError {
-	return new NoteError('forbidden', 'A folder other people shared cannot go in a Skills folder');
+	return new NoteError(
+		'forbidden',
+		'A folder other people shared cannot go in a Skills folder',
+		'among_skills'
+	);
 }
 
 export interface PlaceResult {

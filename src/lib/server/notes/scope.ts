@@ -77,6 +77,7 @@ export type NoteErrorReason =
 	| 'hidden'
 	| 'mount_root'
 	| 'across'
+	| 'among_skills'
 	| 'private_share'
 	| 'share_overlap'
 	| 'too_long'

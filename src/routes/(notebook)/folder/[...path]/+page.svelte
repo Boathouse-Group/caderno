@@ -33,6 +33,7 @@
 		DialogTitle
 	} from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
+	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
@@ -140,9 +141,25 @@
 	let deleting = $state(false);
 	const deleteForm = $state<DialogFormState>({ pending: false, error: null });
 	const isEmpty = $derived(data.notes.length === 0 && data.subfolders.length === 0);
+	/** The folder has nothing of the person's: only folders shared with them, if anything. */
+	const holdsOnlyShares = $derived(
+		data.notes.length === 0 && data.subfolders.every((sub) => sub.shared?.root === sub.path)
+	);
+	const heldNames = $derived(
+		new Intl.ListFormat(getLocale()).format(data.heldShares.map((held) => `"${held}"`))
+	);
+	const deleteBody = $derived.by(() => {
+		if (isEmpty) return m.notes_delete_folder_empty({ name });
+		if (data.shared?.kind === 'team') return m.notes_delete_folder_body_team({ name });
+		if (data.shared) return m.notes_delete_folder_body_share({ name });
+		return holdsOnlyShares
+			? m.notes_delete_folder_only_held({ name })
+			: m.notes_delete_folder_body({ name });
+	});
 	/** The root Skills folder always lists the built-in skills the person has no copy of. */
 	const builtIn = $derived(data.skills?.builtIn ?? []);
 
+	const canMove = $derived(data.canChange || data.canPlace);
 	/** A move posted without scripts that came back refused or with warnings to confirm. */
 	const moveFailure = $derived(form && 'move' in form ? (form as MoveFailure) : null);
 	const currentParent = $derived(folderOf(data.path));
@@ -163,8 +180,16 @@
 		(moveParent ?? '') === currentParent ? undefined : data.moveWarnings[moveParent ?? '']
 	);
 	/** The form in the page: asked for by `?move`, or after a refusal or warnings without scripts. */
-	const moveInPage = $derived(
-		data.canChange && (data.moveInPage || (!hydrated && moveFailure !== null))
+	const moveInPage = $derived(canMove && (data.moveInPage || (!hydrated && moveFailure !== null)));
+	/** A folder shared with the person changes only its place, so no text here offers a new name. */
+	const moveTexts = $derived(
+		data.canPlace
+			? { open: m.shared_move(), title: m.shared_move_title(), body: m.shared_move_body() }
+			: {
+					open: m.notes_rename(),
+					title: m.notes_move_folder_title(),
+					body: m.notes_rename_folder_body()
+				}
 	);
 
 	/** Set after a rename or move: notes that moved with the folder, notes whose links changed. */
@@ -327,8 +352,9 @@
 	</form>
 {/snippet}
 
-<!-- Renaming or moving this folder: a name and the folder it goes in. In the dialog the choice
-     is a ui-sdk Select; in the page a native select, so the form posts before scripts load. -->
+<!-- Renaming or moving this folder: a name and the folder it goes in, or only the folder for one
+     shared with the person. In the dialog the choice is a ui-sdk Select; in the page a native
+     select, so the form posts before scripts load. -->
 {#snippet moveFields(inDialog: boolean)}
 	<form
 		method="POST"
@@ -338,26 +364,30 @@
 		data-testid="move-folder-form"
 	>
 		{#if moveForm.error}
-			<Alert kind="error">{noteActionMessage(moveForm.error, 'folder')}</Alert>
+			<Alert kind="error">
+				{noteActionMessage(moveForm.error, data.canPlace ? 'share' : 'folder')}
+			</Alert>
 		{/if}
-		<Field>
-			<FieldLabel>{m.notes_item_name()}</FieldLabel>
-			<FieldDescription>{m.notes_item_name_hint()}</FieldDescription>
-			<Input
-				name="name"
-				required
-				maxlength={200}
-				autocomplete="off"
-				class={inDialog ? undefined : 'max-w-field'}
-				data-autofocus
-				bind:value={moveName}
-			/>
-		</Field>
+		{#if !data.canPlace}
+			<Field>
+				<FieldLabel>{m.notes_item_name()}</FieldLabel>
+				<FieldDescription>{m.notes_item_name_hint()}</FieldDescription>
+				<Input
+					name="name"
+					required
+					maxlength={200}
+					autocomplete="off"
+					class={inDialog ? undefined : 'max-w-field'}
+					data-autofocus
+					bind:value={moveName}
+				/>
+			</Field>
+		{/if}
 		<Field>
 			<FieldLabel>{m.notes_item_parent()}</FieldLabel>
 			{#if inDialog}
 				<Select name="parent" items={moveChoices} bind:value={moveParent}>
-					<SelectTrigger>
+					<SelectTrigger data-autofocus={data.canPlace ? '' : undefined}>
 						<SelectValue />
 						<ChevronDown aria-hidden="true" />
 					</SelectTrigger>
@@ -384,6 +414,15 @@
 		</Field>
 		{#if moveWarnings?.leavesPrivate}
 			<Alert data-testid="move-warning-private">{m.notes_move_folder_leaves_private()}</Alert>
+		{/if}
+		{#if moveWarnings?.entersPrivate}
+			<Alert data-testid="move-warning-hidden">{m.shared_move_enters_private()}</Alert>
+		{/if}
+		{#if moveWarnings?.entersProtected}
+			<Alert data-testid="move-warning-read">{m.shared_move_enters_protected()}</Alert>
+		{/if}
+		{#if moveWarnings?.leavesProtected}
+			<Alert data-testid="move-warning-write">{m.shared_move_leaves_protected()}</Alert>
 		{/if}
 		{#if moveWarnings?.intoShare}
 			<Alert data-testid="move-warning-share">
@@ -458,7 +497,7 @@
 				</Badge>
 			</div>
 		{/if}
-		{#if data.canCreate || data.own}
+		{#if data.canCreate || data.own || data.canPlace}
 			<div class="mt-2 flex flex-wrap gap-3">
 				{#if data.canCreate}
 					<Button
@@ -498,7 +537,7 @@
 						{@render mark(data.own, 'protected')}
 					</div>
 				{/if}
-				{#if data.canChange}
+				{#if canMove}
 					<!-- A link to the form in the page without scripts; with them, a dialog. -->
 					<Button data-variant="ghost" data-testid="folder-rename">
 						{#snippet render({ props })}
@@ -510,11 +549,13 @@
 								onclick={openMove}
 							>
 								<FolderInput aria-hidden="true" class="size-5" />
-								{m.notes_rename()}
+								{moveTexts.open}
 							</a>
 							<!-- eslint-enable svelte/no-navigation-without-resolve -->
 						{/snippet}
 					</Button>
+				{/if}
+				{#if data.canChange}
 					<Button data-variant="ghost" onclick={openDelete} data-testid="folder-delete">
 						<Trash2 aria-hidden="true" class="size-5" />
 						{m.notes_delete_folder()}
@@ -557,9 +598,9 @@
 		<Card padding="lg" class="flex flex-col gap-6" data-testid="move-in-page">
 			<h2 class="flex items-center gap-3 text-2xl">
 				<FolderInput aria-hidden="true" class="size-6 text-navy" />
-				{m.notes_move_folder_title()}
+				{moveTexts.title}
 			</h2>
-			<p class="text-ink-soft">{m.notes_rename_folder_body()}</p>
+			<p class="text-ink-soft">{moveTexts.body}</p>
 			{@render moveFields(false)}
 		</Card>
 	{/if}
@@ -662,32 +703,31 @@
 	</Dialog>
 {/if}
 
-{#if data.canChange}
+{#if canMove}
 	<Dialog bind:open={moving}>
 		<DialogBackdrop />
 		<DialogContent initialFocus="[data-autofocus]" data-testid="rename-folder-dialog">
-			<DialogTitle>{m.notes_move_folder_title()}</DialogTitle>
-			<DialogDescription>{m.notes_rename_folder_body()}</DialogDescription>
+			<DialogTitle>{moveTexts.title}</DialogTitle>
+			<DialogDescription>{moveTexts.body}</DialogDescription>
 			{@render moveFields(true)}
 			<DialogClose data-variant="icon" aria-label={m.common_close()}>
 				<X aria-hidden="true" />
 			</DialogClose>
 		</DialogContent>
 	</Dialog>
+{/if}
 
+{#if data.canChange}
 	<!-- A question that needs an answer: a tap outside leaves it open, Cancel takes the focus. -->
 	<AlertDialog bind:open={deleting}>
 		<AlertDialogBackdrop />
 		<AlertDialogContent data-testid="delete-folder-dialog">
 			<AlertDialogTitle>{m.notes_delete_folder_title()}</AlertDialogTitle>
 			<AlertDialogDescription>
-				{isEmpty
-					? m.notes_delete_folder_empty({ name })
-					: data.shared?.kind === 'team'
-						? m.notes_delete_folder_body_team({ name })
-						: data.shared
-							? m.notes_delete_folder_body_share({ name })
-							: m.notes_delete_folder_body({ name })}
+				{deleteBody}
+				{#if data.heldShares.length > 0}
+					{m.notes_delete_folder_held({ count: data.heldShares.length, names: heldNames })}
+				{/if}
 			</AlertDialogDescription>
 			<form
 				method="POST"

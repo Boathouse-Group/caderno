@@ -2,6 +2,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { and, eq, isNull } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { hold, start, until, waiting } from '../../../tests/helpers/locks';
+import { folderSharedWith } from '../../../tests/helpers/sharing';
 import { createUser } from '../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { folder, note, noteVersion, share, userSuspension } from '#lib/server/db/schema.ts';
@@ -54,6 +55,7 @@ const NOTICE = { status: 303, location: '/suspended' };
 async function notebook() {
 	const ana = await createUser('Ana');
 	const site = siteScope(ana);
+	await folderSharedWith(ana, 'Horta');
 	await createTeam({ creatorId: ana, name: `Equipa ${ana.slice(0, 5)}`, trial: true });
 	const space = `@${(await teamFor(ana))!.mount}`;
 	for (const path of ['Obra/Plano.md', 'Obra/Velha.md', `${space}/Plano.md`, `${space}/Velha.md`]) {
@@ -128,6 +130,10 @@ const forms: [string, (n: Notebook) => Promise<unknown>][] = [
 		'a folder rename',
 		(n) => post(folderPage.rename, n.ana, { name: 'Casa', parent: '' }, { path: 'Obra' })
 	],
+	[
+		'a new place for a shared folder',
+		(n) => post(folderPage.rename, n.ana, { parent: 'Obra' }, { path: '@Horta' })
+	],
 	['a folder delete', (n) => post(folderPage.delete, n.ana, {}, { path: 'Obra' })],
 	[
 		'the copy of a built-in skill',
@@ -148,7 +154,10 @@ const forms: [string, (n: Notebook) => Promise<unknown>][] = [
 	['an import', (n) => post(dataPage.import, n.ana, { archive: archive() })]
 ];
 
-/** What a change could leave: the folders, the notes, how many versions, and the shares. */
+/**
+ * What a change could leave: the folders, the notes, how many versions, the shares, and the
+ * place of the folder shared with the person.
+ */
 async function content(ownerId: string) {
 	return {
 		folders: await db.select().from(folder).where(eq(folder.ownerId, ownerId)).orderBy(folder.path),
@@ -159,7 +168,11 @@ async function content(ownerId: string) {
 			.orderBy(note.path, note.id),
 		marks: await db.$count(note, and(eq(note.ownerId, ownerId), note.isProtected)),
 		versions: await db.$count(noteVersion, eq(noteVersion.actorUserId, ownerId)),
-		shares: await db.$count(share, eq(share.ownerId, ownerId))
+		shares: await db.$count(share, eq(share.ownerId, ownerId)),
+		places: await db
+			.select({ parent: share.parentFolderId })
+			.from(share)
+			.where(eq(share.granteeId, ownerId))
 	};
 }
 

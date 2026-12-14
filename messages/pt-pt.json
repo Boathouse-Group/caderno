@@ -963,7 +963,7 @@
 	"sharing_error_folder": "Escolhe uma das tuas pastas.",
 	"shared_title": "Partilhado comigo",
 	"shared_open_link": "Partilhado comigo",
-	"shared_intro": "Pastas que outras pessoas partilharam contigo. Depois de aceitares uma, aparece no teu caderno, e o teu assistente pode usá-la se a ligação dele a puder ver.",
+	"shared_intro": "Pastas que outras pessoas partilharam contigo. Depois de aceitares uma, aparece no teu caderno, e o teu assistente pode usá-la se a ligação dele a puder ver. Para a pores numa das tuas pastas, abre-a e escolhe \"Mover\".",
 	"shared_pending_title": "À espera da tua resposta",
 	"shared_pending_intro": "Enquanto não aceitares uma pasta, ela não está no teu caderno e o teu assistente não a vê.",
 	"shared_pending_from": "De {owner} ({email})",
@@ -1992,6 +1992,15 @@
 	"notes_rename_folder_body": "As notas e as pastas lá dentro vão com ela, e os links para elas mudam também.",
 	"notes_move_folder_leaves_private": "Esta pasta sai de uma pasta privada: os teus assistentes passam a vê-la.",
 	"notes_move_folder_into_share": "As pessoas com quem partilhas \"{folder}\" passam a ver esta pasta.",
+	"shared_move": "Mover",
+	"shared_move_title": "Mover esta pasta partilhada",
+	"shared_move_body": "Muda só o sítio dela no teu caderno. Os links para ela nas tuas notas mudam também.",
+	"shared_move_enters_private": "Esta pasta vai para uma pasta privada: os teus assistentes deixam de a ver.",
+	"shared_move_enters_protected": "Esta pasta vai para uma pasta protegida: os teus assistentes só a podem ler.",
+	"shared_move_leaves_protected": "Esta pasta sai de uma pasta protegida: os teus assistentes passam a poder mudá-la.",
+	"shared_move_exists": "Essa pasta já tem algo com este nome. Escolhe outra pasta.",
+	"shared_move_same": "Esta pasta já está nesse sítio.",
+	"shared_move_across": "Uma pasta que partilharam contigo só pode ir para uma pasta tua.",
 	"notes_folder_renamed": "Mudaste o nome da pasta.",
 	"notes_folder_moved": "Pasta movida.",
 	"notes_folder_renamed_links": [
@@ -2010,6 +2019,17 @@
 	"notes_delete_folder_body": "Todas as notas de \"{name}\", também as das sub-pastas, vão para a reciclagem. Podes restaurá-las de lá.",
 	"notes_delete_folder_body_share": "Todas as notas de \"{name}\", também as das sub-pastas, vão para a reciclagem de quem é dono da pasta, que as pode restaurar.",
 	"notes_delete_folder_body_team": "Todas as notas de \"{name}\", também as das sub-pastas, vão para a reciclagem da equipa. Os administradores da equipa podem restaurá-las.",
+	"notes_delete_folder_only_held": "A pasta \"{name}\" não tem notas tuas.",
+	"notes_delete_folder_held": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "A pasta {names}, partilhada contigo, mantém-se e volta para o topo do teu caderno.",
+				"countPlural=*": "As pastas {names}, partilhadas contigo, mantêm-se e voltam para o topo do teu caderno."
+			}
+		}
+	],
 	"notes_action_name": "Esse nome não serve. Tira / \\ [ ] | # ^ e não comeces por arroba (@).",
 	"notes_action_name_dot": "Um nome não pode começar por um ponto.",
 	"notes_action_name_invisible": "Esse nome tem caracteres invisíveis ou de controlo. Escreve-o outra vez sem eles.",
@@ -2026,6 +2046,7 @@
 	"notes_action_hidden": "Há partes desta pasta que não podes mudar, por isso ela fica como está.",
 	"notes_action_mount_root": "Esta pasta é de outra pessoa ou da equipa. Não lhe podes mudar o nome nem apagá-la aqui.",
 	"notes_action_across": "Uma nota só muda de pasta dentro do mesmo caderno ou da mesma pasta partilhada.",
+	"notes_action_among_skills": "Uma pasta que partilharam contigo não pode ir para uma pasta Skills.",
 	"notes_action_private_share": "Uma pasta partilhada não pode ir para dentro de uma pasta privada. Deixa primeiro de a partilhar.",
 	"notes_action_share_overlap": "Esta pasta e a pasta que escolheste estão partilhadas com a mesma pessoa. Deixa primeiro de partilhar uma delas.",
 	"notes_action_too_long": "Nesse sítio o caminho fica demasiado longo. Escolhe uma pasta mais acima.",

@@ -55,6 +55,9 @@ export const moveFolderSchema = z.object({
 	confirm: z.string().max(1000).default('')
 });
 
+/** The place of a folder shared with the person: its name belongs to its owner. */
+export const placeFolderSchema = moveFolderSchema.omit({ name: true });
+
 export type NoteSaveMessage =
 	| { kind: 'saved' }
 	| { kind: 'conflict' }

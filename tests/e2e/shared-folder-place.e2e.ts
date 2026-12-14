@@ -1,0 +1,129 @@
+import { expect, test, type Page } from './helpers/test';
+import { axeFindings, describeFindings } from './helpers/axe';
+import { choose, createTokenInUi, deleteDemoFolder, shareFolder, signIn } from './helpers/flows';
+import { connectWithToken } from './helpers/mcp-client';
+import { sql } from './helpers/database';
+
+/**
+ * A folder other people shared moves between the person's own folders from its page: the dialog
+ * has no name to change and warns about what assistants see, the tree follows without a reload,
+ * the delete dialog of the folder that holds it says where it goes, and it all works without
+ * scripts.
+ */
+test('a shared folder gets a place in a folder of the person', async ({ browser, baseURL }) => {
+	test.setTimeout(180_000);
+	const stamp = Date.now();
+	const friendEmail = `e2e-place-friend-${stamp}@example.test`;
+	const ownerPage = await (await browser.newContext()).newPage();
+	const page = await (await browser.newContext()).newPage();
+	const tree = page.getByRole('navigation', { name: 'Notes and folders' });
+	const dialog = page.getByTestId('rename-folder-dialog');
+
+	const write = async (person: Page, notes: [string, string][]) => {
+		const client = await connectWithToken(
+			new URL('/mcp', baseURL),
+			await createTokenInUi(person, 'F')
+		);
+		for (const [path, content] of notes) {
+			await client.callTool({ name: 'write_note', arguments: { path, content } });
+		}
+		await client.close();
+	};
+	/** The names of the folders that lead to the shared folder in the tree, from the top. */
+	const placeInTree = () =>
+		tree
+			.locator('li', { has: page.locator('summary', { hasText: 'Works' }) })
+			.locator(':scope > details > summary')
+			.allInnerTexts()
+			.then((names) => names.map((name) => name.trim()));
+
+	await test.step('the friend accepts a folder and has folders of their own', async () => {
+		await signIn(ownerPage, `e2e-place-owner-${stamp}@example.test`);
+		await write(ownerPage, [['Works/Plan.md', 'The plan']]);
+		await signIn(page, friendEmail);
+		await deleteDemoFolder(page);
+		await write(page, [
+			['Diary/Today.md', 'Today'],
+			['Index.md', 'See [[@Works/Plan]].']
+		]);
+		const [friend] = await sql<{ id: string }>('select id from "user" where email = $1', [
+			friendEmail
+		]);
+		await sql(`update folder set is_private = true where owner_id = $1 and path = 'Diary'`, [
+			friend.id
+		]);
+		await sql(`insert into folder (owner_id, path) values ($1, 'Projects')`, [friend.id]);
+		await shareFolder(ownerPage, 'Works', friendEmail);
+		await page.goto('/shared', { waitUntil: 'networkidle' });
+		await page.getByTestId('accept-share').click();
+		await page.getByTestId('shared-card').getByRole('link', { name: 'Open' }).click();
+		await expect(page).toHaveURL(/\/folder\/(@|%40)Works$/);
+		expect(await placeInTree()).toEqual(['Works']);
+	});
+
+	await test.step('the dialog moves it, and the tree follows without a reload', async () => {
+		await page.evaluate(() => (document.documentElement.dataset.samePage = 'yes'));
+		await page.getByTestId('folder-rename').click();
+		await expect(dialog.getByRole('heading')).toHaveText('Move this shared folder');
+		await expect(dialog.locator('input[name="name"]')).toHaveCount(0);
+		await choose(dialog, 'Inside', 'Projects');
+		await expect(dialog.getByRole('alert')).toHaveCount(0);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page).toHaveURL(/\/folder\/Projects\/Works/);
+		await expect(page.getByTestId('folder-renamed')).toContainText('Folder moved.');
+		await expect(page.getByTestId('folder-renamed')).toContainText('Links updated in 1 note.');
+		await expect.poll(placeInTree).toEqual(['Projects', 'Works']);
+		await expect(page.locator('html')).toHaveAttribute('data-same-page', 'yes');
+	});
+
+	await test.step('the folder lists it, and a delete says where it goes', async () => {
+		await page.goto('/folder/Projects', { waitUntil: 'networkidle' });
+		await expect(page.getByTestId('subfolder-link')).toContainText('Works');
+		await page.getByTestId('folder-delete').click();
+		const confirm = page.getByTestId('delete-folder-dialog');
+		await expect(confirm).toContainText(
+			'The folder "Projects" has no notes of yours. The folder "Works", shared with you, is kept and goes back to the top of your notebook.'
+		);
+		const found = await axeFindings(page, 'delete dialog');
+		expect(found, describeFindings(found)).toEqual([]);
+		await confirm.getByRole('button', { name: 'Delete folder' }).click();
+		await expect(page).toHaveURL(/\/notes$/);
+		await expect.poll(placeInTree).toEqual(['Works']);
+	});
+
+	await test.step('a private folder warns first', async () => {
+		await page.goto('/folder/@Works', { waitUntil: 'networkidle' });
+		await page.getByTestId('folder-rename').click();
+		await choose(dialog, 'Inside', 'Diary');
+		await expect(dialog.getByTestId('move-warning-hidden')).toHaveText(
+			'This folder goes into a private folder: your assistants will no longer see it.'
+		);
+		const found = await axeFindings(page, 'move dialog');
+		expect(found, describeFindings(found)).toEqual([]);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page).toHaveURL(/\/folder\/Diary\/Works/);
+		await expect.poll(placeInTree).toEqual(['Diary', 'Works']);
+	});
+
+	await test.step('it goes back to the top without scripts', async () => {
+		const context = await browser.newContext({
+			javaScriptEnabled: false,
+			ignoreHTTPSErrors: true,
+			baseURL,
+			storageState: await page.context().storageState()
+		});
+		const bare = await context.newPage();
+		const form = bare.getByTestId('move-in-page');
+		await bare.goto('/folder/Diary/Works');
+		await bare.getByRole('link', { name: 'Move', exact: true }).click();
+		await form.locator('select[name="parent"]').selectOption({ label: 'Top of the notebook' });
+		await form.getByRole('button', { name: 'Save' }).click();
+		await expect(form.getByTestId('move-warning-private')).toHaveText(
+			'This folder leaves a private folder: your assistants will see it.'
+		);
+		await form.getByRole('button', { name: 'Save' }).click();
+		await expect(bare).toHaveURL(/\/folder\/(@|%40)Works/);
+		await expect(bare.getByTestId('folder-renamed')).toContainText('Folder moved.');
+		await context.close();
+	});
+});

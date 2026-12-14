@@ -5,12 +5,15 @@
  */
 import { fail, type ActionFailure } from '@sveltejs/kit';
 import type { NoteActionError } from '#lib/notes/actions.ts';
+import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
+import { folderName } from '#lib/notes/mount-path.ts';
 import type { FolderRef, SharedFolder } from '#lib/notes/shared-folder.ts';
+import { isSkillsFolder } from '#lib/notes/skills.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { logger } from '#lib/server/logger.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
-import { NoteError } from './scope';
+import { NoteError, parentFolder } from './scope';
 import type { WorkspaceFolder } from './workspace';
 
 /**
@@ -60,6 +63,60 @@ export function creatableChoices(folders: WorkspaceFolder[]): FolderRef[] {
 	return folders
 		.filter((f) => creatable.has(f.path))
 		.map((f) => ({ path: f.path, shared: sharedFolder(f) }));
+}
+
+/** A folder other people shared with the person, itself: not one inside it, nor the team space. */
+export function isShareRoot(folder: WorkspaceFolder): boolean {
+	return folder.shared?.kind === 'share' && folder.shared.root === folder.path;
+}
+
+/**
+ * Where the person can put a folder shared with them: '' is the default place, then their own
+ * folders. Empty for any other folder, the team space included, and when there is nowhere else
+ * to go. The service checks the place again (`placeShare`).
+ */
+export function sharePlaces(
+	folders: WorkspaceFolder[],
+	folder: WorkspaceFolder | undefined
+): string[] {
+	if (!folder || !isShareRoot(folder)) return [];
+	// A share named "Skills" would be where the rules of the folder around it go.
+	const own = isSkillsFolder(folderName(folder.path))
+		? []
+		: folders.filter((f) => !f.shared && !isInSkillsFolder(`${f.path}/_.md`)).map((f) => f.path);
+	const places = ['', ...own];
+	return places.some((place) => place !== parentFolder(folder.path)) ? places : [];
+}
+
+/**
+ * What each place changes in what the person's assistants see of the shared folder and may do in
+ * it. One the person only reads, or that its owner protects, is never theirs to change, so a
+ * protected place says nothing then.
+ */
+export function placeWarnings(
+	folders: WorkspaceFolder[],
+	folder: WorkspaceFolder,
+	places: string[]
+): Record<string, FolderMoveWarnings> {
+	const marks = new Map(folders.filter((f) => !f.shared).map((f) => [f.path, f]));
+	const open = { isPrivate: false, isProtected: false };
+	const now = marks.get(parentFolder(folder.path)) ?? open;
+	const changes = !folder.isProtected;
+	return Object.fromEntries(
+		places.map((place) => {
+			const then = marks.get(place) ?? open;
+			return [
+				place,
+				{
+					leavesPrivate: now.isPrivate && !then.isPrivate,
+					intoShare: null,
+					entersPrivate: !now.isPrivate && then.isPrivate,
+					entersProtected: changes && !then.isPrivate && then.isProtected && !now.isProtected,
+					leavesProtected: changes && !then.isPrivate && now.isProtected && !then.isProtected
+				}
+			];
+		})
+	);
 }
 
 export function actionError(err: unknown, shared: boolean): NoteActionError | null {

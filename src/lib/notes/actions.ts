@@ -16,6 +16,7 @@ export type NoteActionCode =
 	| 'hidden'
 	| 'mount_root'
 	| 'across'
+	| 'among_skills'
 	| 'private_share'
 	| 'share_overlap'
 	| 'too_long'
@@ -35,8 +36,19 @@ export interface NoteActionError {
 	max?: number;
 }
 
-/** The refusal in plain words, for a note or for a folder. */
-export function noteActionMessage(error: NoteActionError, kind: 'note' | 'folder'): string {
+/**
+ * The refusal in plain words, for a note, for a folder, or for a shared folder, where only the
+ * place can be the cause.
+ */
+export function noteActionMessage(
+	error: NoteActionError,
+	kind: 'note' | 'folder' | 'share'
+): string {
+	if (kind === 'share') {
+		if (error.code === 'exists') return m.shared_move_exists();
+		if (error.code === 'same') return m.shared_move_same();
+		if (error.code === 'across') return m.shared_move_across();
+	}
 	switch (error.code) {
 		case 'name':
 			return m.notes_action_name();
@@ -64,6 +76,8 @@ export function noteActionMessage(error: NoteActionError, kind: 'note' | 'folder
 			return m.notes_action_mount_root();
 		case 'across':
 			return m.notes_action_across();
+		case 'among_skills':
+			return m.notes_action_among_skills();
 		case 'private_share':
 			return m.notes_action_private_share();
 		case 'share_overlap':
