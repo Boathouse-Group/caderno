@@ -2937,3 +2937,9 @@ Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipie
 The product manager gave five answers after the reviews of [#98](https://github.com/Boathouse-Group/caderno/issues/98), and the site has them. "Move" is always on a shared folder, and its dialog explains when no folder can take it. The dialog names the connections limited to some folders that start or stop to see the folder. The person's own folders get no such warning yet ([#165](https://github.com/Boathouse-Group/caderno/issues/165)). Shared folders stay in name order among the others. The message after an acceptance says where the folder is. The reviews also found that the delete of a folder inside a private or protected one took its shared folders to the top without a word about assistants: the dialog now has those warnings. The folder page reads its direct notes only, so a large share in it hides none. An open note follows its share to a new place. The edit of a connection keeps a chosen share that is in a private folder.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md), [connections and OAuth](features/connections-and-oauth.md).
+
+## [2026-12-14] fix | The operations pages for migrations 0034 and 0035
+
+The rollback page names the required step also for an install that builds its image from source, before the checkout of the older tag, which does not have the step on its page. The hosted service page lists migrations `0034` and `0035` with their locks, and says what a pod of the previous release does with a placed share while a rolling update goes on.
+
+Pages: [rollback](operations/rollback.md), [hosted service](operations/hosted-service.md).

@@ -27,7 +27,7 @@ Run next to `compose.yaml`. With the https profile, add `--profile https` to the
 
 4. Check after the start (below).
 
-An install that builds its image from source (`compose.build.yaml`) checks out the previous release's tag (`git checkout vX.Y.Z`) and runs `docker compose up -d --build --wait` instead of step 3.
+An install that builds its image from source (`compose.build.yaml`) checks out the previous release's tag (`git checkout vX.Y.Z`) and runs `docker compose up -d --build --wait` instead of step 3. To 1.9.0 or older, from a later release: do "Required before 1.9.0 or older" below before the checkout, and do not start the app between the two. The older tag does not have this step on its page.
 
 ## Helm
 
