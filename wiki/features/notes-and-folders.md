@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Notes and folders
@@ -55,6 +55,7 @@ The rules are [decision 0035](../decisions/0035-notes-and-folders-on-the-site.md
   - The creation date of a note never changes: an edit, a rename, a move and a restore from the recycle bin keep it. An imported note has the date of the import, and a note the import replaces keeps its own. So a new note goes first, and an edit moves nothing.
   - **Folders first** is the default: the folders of a level come before its notes. **Folders last** puts them after the notes. **Folders mixed with notes** puts both in one list, in any of the orders, and a folder goes before a note of the same name. Shared folders, the team space and the root Skills folder follow the same rule as the others. Home, "Shared with me" and "Recycle bin" stay where they are.
   - The choices are saved on the account, so they are the same on every device, and an open tab follows them at its next check. A save changes only the choice the person made, so it never overwrites the other one, which another device may have changed. A save that fails leaves the list and the check marks as they were, with "Something went wrong. Try again." above the tree, until the next choice, a new order on screen or another page. A choice made while no save runs is always posted, also when it is the one on screen. The choices made while a save runs are kept, the last of each group: when it ends well, those it did not send are posted, and when it fails, all of them are posted, together with the one that failed unless a newer choice of its group replaced it.
+  - A shared folder and the team space sort by the name a person reads, without the "@" ([decision 0167](../decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md)), so at the top they are among the person's own folders.
   - Only the tree changes: favourites, recent notes, the folder page and search keep their orders.
   - Folders the person opened or closed stay so when a refresh or a sort choice loads the tree again. Only the note, the skill or the folder on screen opens its folders.
   - The keyboard focus stays on its row when a refresh moves it: `NoteTree` keeps the focused element if it is inside the tree, and focuses it again, without scrolling, when it is still in the page and the focus went to the body.

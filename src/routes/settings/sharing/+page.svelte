@@ -3,7 +3,6 @@
 	import { resolve } from '$app/paths';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import FolderClosed from '@lucide/svelte/icons/folder-closed';
-	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import {
 		AlertDialog,
 		AlertDialogBackdrop,
@@ -17,6 +16,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { askFirst, type Question } from '#lib/confirm.ts';
 	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { readablePath } from '#lib/notes/mount-path.ts';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import Card from '#lib/components/ui/Card.svelte';
@@ -120,7 +121,7 @@
 					>
 						<div class="flex min-w-0 flex-col gap-2">
 							<span class="flex items-center gap-2 text-xl font-semibold wrap-anywhere">
-								<FolderOpen aria-hidden="true" class="size-5 shrink-0 text-navy" />
+								<SharedFolderIcon kind="share" decorative class="size-5 shrink-0 text-navy" />
 								{p.folderName}
 							</span>
 							<div class="flex flex-wrap gap-2">
@@ -147,8 +148,8 @@
 					>
 						<div class="flex min-w-0 flex-col gap-2">
 							<span class="flex items-center gap-2 text-xl font-semibold wrap-anywhere">
-								<FolderOpen aria-hidden="true" class="size-5 shrink-0 text-navy" />
-								{r.path}
+								<SharedFolderIcon kind="share" decorative class="size-5 shrink-0 text-navy" />
+								{readablePath(r.path)}
 							</span>
 							<div class="flex flex-wrap gap-2">
 								<Badge tone="outline">{m.shared_by({ owner: r.ownerName })}</Badge>

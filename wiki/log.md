@@ -2901,3 +2901,9 @@ Pages: [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [
 The product manager decided the four questions that the rename and the `move_folder` tool of [#98](https://github.com/Boathouse-Group/caderno/issues/98) left open. Each answer is what the code does. A share renamed before the release keeps its name until the next rename. A name that makes the path too long is not taken, and nobody is told. The recipient can use an old path for an item of their own. A connection that sees a share only inside the folder that holds it cannot take it out.
 
 Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [folder sharing](features/folder-sharing.md).
+
+## [2026-12-14] decision | Shared folders have an icon, and no "@" for a person
+
+The first piece of the site for [#98](https://github.com/Boathouse-Group/caderno/issues/98). Shared folders and the team space have the folder icon with three joined nodes, and the site shows their names without the "@". Addresses, the text of links in notes and the connector keep it. Decision 0167 also records how the folder page will place a shared folder: with its present dialog, in place of the drag and drop and the "Move to" menu of the issue.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md), [design system](features/design-system.md), [notes and folders](features/notes-and-folders.md), [connections and OAuth](features/connections-and-oauth.md), [versions and activity](features/versions-and-activity.md), [teams](features/teams.md), [home and favourites](features/home-and-favourites.md), [glossary](product/glossary.md), [architecture overview](architecture/overview.md), [index](index.md).

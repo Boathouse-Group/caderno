@@ -9,9 +9,11 @@
 	import { PUZZLE } from '#lib/components/skills/SkillIcon.svelte';
 	import { fullNames } from '#lib/notes/cut-names.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import { withOwner } from '#lib/notes/shared-folder.ts';
 	import { isSkillsFolder, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 	import { isFolder, type TreeFolder, type TreeItem, type TreeNote } from '#lib/notes/tree.ts';
 	import NoteIcon from './NoteIcon.svelte';
+	import SharedFolderIcon from './SharedFolderIcon.svelte';
 
 	interface Props {
 		root: TreeFolder;
@@ -79,13 +81,14 @@
 				<!-- Through a binding, which writes it only when it changes: an attribute is written again at
 				each refresh, and closes the folders the person opened. -->
 				{@const open = isOpen(item)}
+				{@const openLabel = m.notes_open_folder({ name: withOwner(item.name, item.shared) })}
 				<li class="relative">
 					<!-- Outside the summary, which only opens and closes the folder. -->
 					<a
 						href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(item.path) })}
-						aria-label={m.notes_open_folder({ name: item.name })}
+						aria-label={openLabel}
 						aria-current={item.path === shown ? 'page' : undefined}
-						title={m.notes_open_folder({ name: item.name })}
+						title={openLabel}
 						data-testid="folder-link"
 						class="absolute top-0 right-0 grid size-11 place-items-center rounded-control text-navy hover:bg-wash lg:size-9"
 					>
@@ -104,20 +107,24 @@
 								aria-hidden="true"
 								class="size-3.5 shrink-0 transition-transform [details[open]>summary>&]:rotate-90"
 							/>
-							<Folder aria-hidden="true" class="size-4 shrink-0 text-navy">
-								{#if isSkillsFolder(item.path)}
-									<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 13.55): with its edge
-									it spans 7.9 to 17.2, clear of the folder's top line (7) and bottom line (19). Its
-									edge is the folder's navy stroke, thin enough to leave the knobs open. -->
-									<path
-										d={PUZZLE}
-										transform="translate(12 13.55) scale(0.47) translate(-10 -14)"
-										stroke-width="1.5"
-										class="fill-sky"
-										data-testid="skills-folder-mark"
-									/>
-								{/if}
-							</Folder>
+							{#if item.shared}
+								<SharedFolderIcon kind={item.shared.kind} class="size-4 shrink-0 text-navy" />
+							{:else}
+								<Folder aria-hidden="true" class="size-4 shrink-0 text-navy">
+									{#if isSkillsFolder(item.path)}
+										<!-- The piece's body (3 to 17 by 7 to 21) at 0.47, centred at (12, 13.55): with its edge
+										it spans 7.9 to 17.2, clear of the folder's top line (7) and bottom line (19). Its
+										edge is the folder's navy stroke, thin enough to leave the knobs open. -->
+										<path
+											d={PUZZLE}
+											transform="translate(12 13.55) scale(0.47) translate(-10 -14)"
+											stroke-width="1.5"
+											class="fill-sky"
+											data-testid="skills-folder-mark"
+										/>
+									{/if}
+								</Folder>
+							{/if}
 							<span class="truncate">{item.name}</span>
 							{#if item.isPrivate}
 								<Lock aria-hidden="true" class="size-3.5 shrink-0 text-ink-muted" />

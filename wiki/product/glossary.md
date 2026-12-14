@@ -30,7 +30,7 @@ Terms in alphabetical order. Use them with these meanings everywhere in the wiki
 - **Sign-in email**: the email a person asks for on the sign-in page, with a 6-digit code to type there and a link that signs in on the device that opens it. UI: code / código, link / link. See [sign-in](../features/sign-in.md) and [decision 0085](../decisions/0085-sign-in-by-a-code-in-the-email.md).
 - **Skill**: a note in a reserved folder that gives the assistant instructions for a kind of work. UI: skill / skill. See [skills](../features/skills.md).
 - **Team**: people on the team plan, with admins and members, seats and a team space. See [teams](../features/teams.md).
-- **Team space**: the team's folder, mounted for every member as `@<team>/…`. Its notes belong to the team, and its skills are active for every member. See [decision 0027](../decisions/0027-team-space-owned-by-its-own-account.md).
+- **Team space**: the team's folder, mounted for every member as `@<team>/…`. UI: team space / espaço da equipa, named without the "@". Its notes belong to the team, and its skills are active for every member. See [decision 0027](../decisions/0027-team-space-owned-by-its-own-account.md).
 - **Trial**: the free period of the team plan. UI: trial / experiência.
 - **Version**: a snapshot created by every write, tagged with the connection (or the person) that made it. UI: version / versão, listed under History / Histórico. See [versions and activity](../features/versions-and-activity.md).
 - **Wikilink**: a link between notes written as double square brackets around a note name. `move_note` keeps wikilinks valid.

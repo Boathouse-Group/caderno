@@ -11,6 +11,8 @@
 		group?: string[];
 		label: string;
 		description?: string;
+		/** An icon before the label, part of the accessible name when it has one. */
+		icon?: Snippet;
 		/** Extra content after the label, left out of the accessible name. */
 		aside?: Snippet;
 		disabled?: boolean;
@@ -24,6 +26,7 @@
 		group = $bindable(),
 		label,
 		description,
+		icon,
 		aside,
 		disabled = false,
 		class: className
@@ -94,7 +97,7 @@
 				for="checkbox-{uid}"
 				class="cursor-pointer text-lg font-medium break-words after:absolute after:inset-0 after:rounded-control"
 			>
-				{label}
+				{@render icon?.()}{label}
 			</label>
 			{#if aside}{@render aside()}{/if}
 		</span>

@@ -8,6 +8,7 @@ import {
 	isFreeOldPath,
 	mountAt,
 	mountsWithin,
+	readablePath,
 	shownMountPath
 } from './mount-path';
 
@@ -90,6 +91,14 @@ describe('the path of a mount', () => {
 		expect(mountsWithin(mounts, 'Projetos/Casa')).toEqual([obra]);
 		expect(mountsWithin(mounts, 'Projetos/Cas')).toEqual([]);
 		expect(mountsWithin(mounts, 'Projetos/Casa/Obra')).toEqual([]);
+	});
+
+	it('shows a person a path without the mark of the default place, and only that mark', () => {
+		expect(
+			['@Equipa', '@Equipa/Atas/Maio.md', 'Projetos/Casa/Obra', 'A/@B', 'Nota.md', ''].map(
+				readablePath
+			)
+		).toEqual(['Equipa', 'Equipa/Atas/Maio.md', 'Projetos/Casa/Obra', 'A/@B', 'Nota.md', '']);
 	});
 
 	it('names a folder without the mark of the default place', () => {

@@ -42,6 +42,8 @@
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import CreateDialog from '#lib/components/notes/CreateDialog.svelte';
 	import NoteIcon from '#lib/components/notes/NoteIcon.svelte';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
+	import { folderName, readablePath } from '#lib/notes/mount-path.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -80,7 +82,9 @@
 	import type { MoveFailure, ShareMessage } from './+page.server';
 
 	let { data, form }: PageProps = $props();
-	const name = $derived(data.path.split('/').at(-1) ?? data.path);
+	const name = $derived(folderName(data.path));
+	/** Set on a shared folder itself and on the team space: their folders inside look like any other. */
+	const mountKind = $derived(data.shared?.root === data.path ? data.shared.kind : null);
 
 	let sharing = $state(false);
 	/** Set once scripts run: until then a refused share shows its form in the page. */
@@ -150,7 +154,7 @@
 	});
 	const moveChoices = $derived(
 		folderItems(
-			data.moveParents.filter((p) => p !== ''),
+			data.moveParents.filter((p) => p !== '').map((path) => ({ path })),
 			data.moveParents.includes('')
 		)
 	);
@@ -433,9 +437,14 @@
 
 <div class="flex flex-col gap-8">
 	<header class="flex flex-col gap-3">
-		<p class="text-ink-muted">{data.path}</p>
+		<p class="text-ink-muted" data-testid="folder-path">{readablePath(data.path)}</p>
 		<h1 class="flex items-center gap-3 text-4xl break-words sm:text-5xl">
-			<FolderClosed aria-hidden="true" class="size-10 shrink-0 text-navy" />
+			{#if mountKind}
+				<!-- The badges below say whose folder it is. -->
+				<SharedFolderIcon kind={mountKind} decorative class="size-10 shrink-0 text-navy" />
+			{:else}
+				<FolderClosed aria-hidden="true" class="size-10 shrink-0 text-navy" />
+			{/if}
 			{name}
 		</h1>
 		{#if data.skills || data.newSkill}
@@ -576,14 +585,19 @@
 		</EmptyState>
 	{:else}
 		<ul class="flex flex-col gap-3" data-testid="folder-contents">
-			{#each data.subfolders as sub (sub)}
+			{#each data.subfolders as sub (sub.path)}
 				<li>
 					<a
-						href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(sub) })}
+						href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(sub.path) })}
 						class="flex items-center gap-3 rounded-control border border-line bg-surface p-4 hover:bg-wash sm:p-5"
+						data-testid="subfolder-link"
 					>
-						<FolderClosed aria-hidden="true" class="size-6 text-navy" />
-						<span class="text-xl font-semibold">{sub.split('/').at(-1)}</span>
+						{#if sub.shared?.root === sub.path}
+							<SharedFolderIcon kind={sub.shared.kind} class="size-6 shrink-0 text-navy" />
+						{:else}
+							<FolderClosed aria-hidden="true" class="size-6 shrink-0 text-navy" />
+						{/if}
+						<span class="text-xl font-semibold">{folderName(sub.path)}</span>
 					</a>
 				</li>
 			{/each}

@@ -1,4 +1,6 @@
+import { folderName } from './mount-path';
 import { compareItems, type TreeOrder } from './order';
+import type { SharedFolder } from './shared-folder';
 import { SKILLS_FOLDER } from './skills';
 
 export interface TreeNote {
@@ -16,6 +18,8 @@ export interface TreeFolder {
 	/** The newest time of any note inside it, at any depth, only in an order by time. */
 	time?: number;
 	isPrivate: boolean;
+	/** Whose it is, only on the shared folder or team space itself: what is inside shows no mark. */
+	shared?: SharedFolder;
 	/** The folders and notes inside it, in the order they show. */
 	items: TreeItem[];
 }
@@ -39,23 +43,25 @@ export function folderOf(path: string): string {
  * level is one list, in the person's order.
  */
 export function buildTree(
-	folders: { path: string; isPrivate: boolean }[],
+	folders: { path: string; isPrivate: boolean; shared?: SharedFolder | null }[],
 	notes: { path: string; time?: number }[],
 	builtIn: string[] = [],
 	{ order = 'name', folderPosition = 'first' }: Partial<TreeOrder> = {}
 ): TreeFolder {
 	const root: TreeFolder = { path: '', name: '', isPrivate: false, items: [] };
 	const byPath = new Map<string, TreeFolder>([['', root]]);
-	const flags = new Map(folders.map((f) => [f.path, f.isPrivate]));
+	const rows = new Map(folders.map((f) => [f.path, f]));
 
 	const ensure = (path: string): TreeFolder => {
 		const existing = byPath.get(path);
 		if (existing) return existing;
 		const parent = ensure(folderOf(path));
+		const row = rows.get(path);
 		const node: TreeFolder = {
 			path,
-			name: path.slice(path.lastIndexOf('/') + 1),
-			isPrivate: flags.get(path) ?? false,
+			name: folderName(path),
+			isPrivate: row?.isPrivate ?? false,
+			...(row?.shared?.root === path && { shared: row.shared }),
 			items: []
 		};
 		parent.items.push(node);

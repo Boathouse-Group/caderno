@@ -31,7 +31,7 @@ it('shows a path that a connection made, deleted and made again', async () => {
 			}
 		],
 		folderChanges: [],
-		folderNames: {}
+		folders: {}
 	} as unknown as PageData;
 	await render(Page, { data, form: null, params: {} } as PageProps);
 	const lines = document.querySelectorAll('[data-testid="activity-card"] li');

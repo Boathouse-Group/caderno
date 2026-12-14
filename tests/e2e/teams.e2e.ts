@@ -201,8 +201,7 @@ test('team trial, administration and the end of the trial', async ({ browser, ba
 		await adminPage.locator('form[action="?/rename"] input[name="teamName"]').fill(renamed);
 		await adminPage.getByTestId('team-rename-submit').click();
 		await expect(adminPage.getByTestId('team-renamed')).toBeVisible();
-		await expect(adminPage.getByTestId('team-card')).toContainText(renamed);
-		await expect(adminPage.getByTestId('team-card')).toContainText(`@${renamed}`);
+		await expect(adminPage.getByTestId('team-card')).toContainText(`its name is "${renamed}"`);
 		await expect(adminPage.getByTestId('team-audit')).toContainText('Renamed the team to');
 		await adminPage.goto(`/notes/${encodeURIComponent(`@${renamed}`)}/Plano.md`);
 		await expect(adminPage.getByTestId('note-title')).toBeVisible();

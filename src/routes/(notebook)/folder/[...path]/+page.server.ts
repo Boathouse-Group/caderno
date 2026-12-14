@@ -19,7 +19,14 @@ import { sendSharePendingEmail } from '#lib/server/sharing/emails.ts';
 import { createShare, currentPath, ShareError } from '#lib/server/sharing/sharing.ts';
 import { isWithin, NoteError, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
-import { absolute, childPath, creatableFolders, siteFailure } from '#lib/server/notes/site.ts';
+import {
+	absolute,
+	childPath,
+	creatableChoices,
+	creatableFolders,
+	sharedFolder,
+	siteFailure
+} from '#lib/server/notes/site.ts';
 import {
 	binOf,
 	deleteFolder,
@@ -139,7 +146,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		/** Notes and folders can be added here. */
 		canCreate,
 		canChange,
-		targets,
+		targets: creatableChoices(folders),
 		/** Where the folder can move ('' is the top of the notebook), and what each place changes for others. */
 		moveParents,
 		moveWarnings: canChange ? await folderMoveWarnings(scope, path, moveParents) : {},
@@ -147,7 +154,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		moveInPage: url.searchParams.has('move'),
 		subfolders: folders
 			.filter((f) => f.path.startsWith(`${path}/`) && !f.path.slice(path.length + 1).includes('/'))
-			.map((f) => f.path),
+			.map((f) => ({ path: f.path, shared: sharedFolder(f) })),
 		notes: notes
 			.filter((n) => !n.path.slice(path.length + 1).includes('/'))
 			.map(({ path, updatedAt }) => ({ path, updatedAt }))

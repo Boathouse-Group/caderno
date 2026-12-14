@@ -27,6 +27,7 @@
 	import Plus from '@lucide/svelte/icons/plus';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
 	import ScopeFields from '#lib/components/ScopeFields.svelte';
+	import FolderPath from '#lib/components/notes/FolderPath.svelte';
 	import ConnectionGuide from '#lib/components/guides/ConnectionGuide.svelte';
 	import {
 		GUIDE_CLIENTS,
@@ -175,13 +176,6 @@
 			? m.settings_client_auth_post()
 			: m.settings_client_auth_basic();
 
-	/** The folders badge of a connection: null means all folders, an empty list none. */
-	function folderNames(folders: (string | null)[] | null): string {
-		if (!folders) return m.connect_folders_all();
-		if (folders.length === 0) return m.settings_no_folders();
-		return folders.map((path) => path ?? m.activity_folder_gone()).join(', ');
-	}
-
 	const active = $derived(data.connections.filter((c) => c.status === 'active'));
 	const assistants = $derived(active.filter((c) => c.kind === 'oauth'));
 	const tokens = $derived(active.filter((c) => c.kind === 'api_token'));
@@ -227,8 +221,21 @@
 					<Badge tone={c.access === 'write' ? 'navy' : 'sun'}>
 						{c.access === 'write' ? m.connect_access_write() : m.connect_access_read()}
 					</Badge>
+					<!-- Null means all folders, an empty list none. -->
 					<Badge tone="outline">
-						{folderNames(c.folders)}
+						<span class="min-w-0 wrap-anywhere" data-testid="connection-folders">
+							{#if !c.folders}
+								{m.connect_folders_all()}
+							{:else}
+								{#each c.folders as folder, i (i)}
+									{i > 0 ? ', ' : ''}{#if folder}<FolderPath
+											{...folder}
+										/>{:else}{m.activity_folder_gone()}{/if}
+								{:else}
+									{m.settings_no_folders()}
+								{/each}
+							{/if}
+						</span>
 					</Badge>
 				</div>
 			</div>

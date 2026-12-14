@@ -35,12 +35,12 @@ const KEY = 'notes-sidebar-width';
 
 function props(over: Partial<LayoutData> = {}): LayoutProps {
 	const data = {
-		folders: [{ path: 'Casa', isPrivate: false, isProtected: false, kind: null }],
+		folders: [{ path: 'Casa', isPrivate: false, isProtected: false, shared: null }],
 		order: 'name',
 		folderPosition: 'first',
 		notes: [{ path: 'Casa/Obras.md' }],
 		builtInSkills: [],
-		targets: ['Casa'],
+		targets: [{ path: 'Casa', shared: null }],
 		sidebar: null,
 		sidebarWidth: null,
 		stamp: 's',

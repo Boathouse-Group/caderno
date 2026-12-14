@@ -1,7 +1,7 @@
 import { redirect } from '@sveltejs/kit';
 import { ORDER_TIME, treeOrder } from '#lib/server/notes/order.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
-import { creatableFolders } from '#lib/server/notes/site.ts';
+import { creatableChoices, sharedFolder } from '#lib/server/notes/site.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { skillsFolder } from '#lib/server/skills/skills.ts';
 import { listFolders, listNotePaths } from '#lib/server/notes/workspace.ts';
@@ -31,11 +31,12 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 		skillsFolder(scope)
 	]);
 	return {
-		folders: folders.map(({ path, isPrivate, isProtected, shared }) => ({
-			path,
-			isPrivate,
-			isProtected,
-			kind: shared?.kind ?? null
+		folders: folders.map((folder) => ({
+			path: folder.path,
+			isPrivate: folder.isPrivate,
+			isProtected: folder.isProtected,
+			/** Whose it is, when it is in a shared folder or the team space. */
+			shared: sharedFolder(folder)
 		})),
 		/** The order of the tree and where its folders go, saved on the account. */
 		order,
@@ -45,7 +46,7 @@ export const load: LayoutServerLoad = async ({ locals, cookies, depends }) => {
 		/** The built-in skills the tree shows in the root Skills folder: those without a copy. */
 		builtInSkills: skills.builtIn.map((s) => s.name),
 		/** Folders where new notes and folders can go, besides the top of the notebook. */
-		targets: creatableFolders(folders),
+		targets: creatableChoices(folders),
 		/** The sidebar as the browser last left it, or null when it has no choice stored. */
 		sidebar: sidebarState(cookies.get(SIDEBAR_COOKIE)),
 		/** Its width, the same way. */

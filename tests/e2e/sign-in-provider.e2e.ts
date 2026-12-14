@@ -146,7 +146,7 @@ test('sign up and sign in with the provider, by the same rules as a magic link',
 		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
 		await expect(friendPage.getByTestId('shared-card')).toHaveCount(0);
 		await friendPage.getByTestId('pending-share').getByTestId('accept-share').click();
-		await expect(friendPage.getByTestId('shared-card')).toContainText('@Viagem');
+		await expect(friendPage.getByTestId('shared-card')).toContainText('Viagem');
 	});
 });
 

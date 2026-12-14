@@ -59,9 +59,12 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 		await friendPage.goto('/shared', { waitUntil: 'networkidle' });
 		await expect(friendPage.getByTestId('shared-card')).toHaveCount(0);
 		await friendPage.getByTestId('accept-share').click();
-		await expect(friendPage.getByTestId('share-answered')).toContainText('@Projetos');
+		await expect(friendPage.getByTestId('share-answered')).toContainText(
+			'with the name "Projetos"'
+		);
 		const card = friendPage.getByTestId('shared-card');
-		await expect(card).toContainText('@Projetos');
+		await expect(card).toContainText('Projetos');
+		await expect(card).not.toContainText('@Projetos');
 		await card.getByRole('link', { name: /open/i }).click();
 		await expect(
 			friendPage
@@ -249,7 +252,7 @@ test('a share with an account waits for a yes before it reaches the notebook and
 	await test.step('while it waits, the folder is nowhere for the friend or their assistant', async () => {
 		await friendPage.goto('/notes');
 		await expect(friendPage.getByTestId('pending-shares-notice')).toBeVisible();
-		await expect(friendPage.locator('#notes-sidebar')).not.toContainText('@Viagem');
+		await expect(friendPage.locator('#notes-sidebar')).not.toContainText('Viagem');
 		const friend = await connectWithToken(serverUrl, friendToken);
 		expect(textOf(await friend.callTool({ name: 'list_folders', arguments: {} }))).not.toContain(
 			'@Viagem'
@@ -274,10 +277,13 @@ test('a share with an account waits for a yes before it reaches the notebook and
 		await expect(pending).toContainText(ownerEmail);
 		await pending.getByTestId('accept-share').click();
 		await expect(friendPage.getByTestId('pending-share')).toHaveCount(0);
-		await expect(friendPage.getByTestId('shared-card')).toContainText('@Viagem');
+		await expect(friendPage.getByTestId('shared-card')).toContainText('Viagem');
 		await friendPage.goto('/notes', { waitUntil: 'networkidle' });
 		await expect(friendPage.getByTestId('pending-shares-notice')).toHaveCount(0);
-		await expect(friendPage.locator('#notes-sidebar')).toContainText('@Viagem');
+		const sidebar = friendPage.locator('#notes-sidebar');
+		await expect(sidebar).toContainText('Viagem');
+		await expect(sidebar).not.toContainText('@');
+		await expect(sidebar.getByRole('img', { name: 'Shared with you' })).toBeVisible();
 		const friend = await connectWithToken(serverUrl, friendToken);
 		expect(textOf(await friend.callTool({ name: 'list_folders', arguments: {} }))).toContain(
 			'@Viagem/'
@@ -299,7 +305,8 @@ test('a share with an account waits for a yes before it reaches the notebook and
 		await friendPage.goto('/settings/sharing', { waitUntil: 'networkidle' });
 		await expect(friendPage.getByTestId('received-pending')).toHaveCount(0);
 		const row = friendPage.getByTestId('received-share');
-		await expect(row).toContainText('@Viagem');
+		await expect(row).toContainText('Viagem');
+		await expect(row).not.toContainText('@Viagem');
 		await expect(row).toContainText('Read and write');
 		await expect(row.getByTestId('received-state')).toHaveText('Accepted');
 		// A received folder is never shared on: its page has no Share.

@@ -5,6 +5,7 @@
  */
 import { fail, type ActionFailure } from '@sveltejs/kit';
 import type { NoteActionError } from '#lib/notes/actions.ts';
+import type { FolderRef, SharedFolder } from '#lib/notes/shared-folder.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { logger } from '#lib/server/logger.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
@@ -44,6 +45,21 @@ export function creatableFolders(folders: WorkspaceFolder[]): string[] {
 					!(f.shared.skillsLocked && isInSkillsFolder(`${f.path}/_.md`)))
 		)
 		.map((f) => f.path);
+}
+
+/** Whose a folder is, as the site's lists say it; null for one of the person's own. */
+export function sharedFolder(folder: WorkspaceFolder | undefined): SharedFolder | null {
+	if (!folder?.shared) return null;
+	const { kind, ownerName, root } = folder.shared;
+	return { kind, ownerName, root };
+}
+
+/** The folders for new notes (`creatableFolders`) as the choices of a form. */
+export function creatableChoices(folders: WorkspaceFolder[]): FolderRef[] {
+	const creatable = new Set(creatableFolders(folders));
+	return folders
+		.filter((f) => creatable.has(f.path))
+		.map((f) => ({ path: f.path, shared: sharedFolder(f) }));
 }
 
 export function actionError(err: unknown, shared: boolean): NoteActionError | null {

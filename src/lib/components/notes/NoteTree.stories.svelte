@@ -5,6 +5,27 @@
 	import { buildTree, type TreeFolder } from '#lib/notes/tree.ts';
 	import NoteTree from './NoteTree.svelte';
 
+	const team = { kind: 'team', ownerName: 'Equipa', root: '@Equipa' } as const;
+	const share = (root: string) => ({ kind: 'share', ownerName: 'Ana Reis', root }) as const;
+
+	/** A folder of the person's with the name of one shared with them, and a share in a folder. */
+	const shared = buildTree(
+		[
+			{ path: 'Obra', isPrivate: false },
+			{ path: '@Obra', isPrivate: false, shared: share('@Obra') },
+			{ path: '@Equipa', isPrivate: false, shared: team },
+			{ path: '@Equipa/Skills', isPrivate: false, shared: team },
+			{ path: 'Projetos', isPrivate: false },
+			{ path: 'Projetos/Horta', isPrivate: false, shared: share('Projetos/Horta') },
+			{ path: 'Projetos/Horta/Rega', isPrivate: false, shared: share('Projetos/Horta') }
+		],
+		[
+			{ path: 'Obra/Plano.md' },
+			{ path: '@Obra/Plano da Ana.md' },
+			{ path: 'Projetos/Horta/Rega/Verão.md' }
+		]
+	);
+
 	const notebook = buildTree(
 		[
 			{ path: 'Projetos', isPrivate: false },
@@ -13,8 +34,8 @@
 			{ path: 'Projetos/Restaurante/Skills', isPrivate: false },
 			{ path: 'Pessoal', isPrivate: true },
 			{ path: 'Receitas', isPrivate: false },
-			{ path: '@Equipa', isPrivate: false },
-			{ path: '@Equipa/Skills', isPrivate: false }
+			{ path: '@Equipa', isPrivate: false, shared: team },
+			{ path: '@Equipa/Skills', isPrivate: false, shared: team }
 		],
 		[
 			{ path: 'Plano da semana.md' },
@@ -117,6 +138,39 @@
 	play={async ({ canvas }) => {
 		await expectIcon(canvas.getByRole('link', { name: 'Skill Orçamentos' }), true);
 		await expectIcon(canvas.getByRole('link', { name: 'Skill Revisão' }), true);
+	}}
+/>
+<!-- A shared folder and the team space have the joined nodes, at the top or inside a folder. -->
+<Story
+	name="Shared folders"
+	args={{ root: shared, folder: 'Projetos/Horta/Rega' }}
+	template={sidebar}
+	play={async ({ canvas, canvasElement }) => {
+		await expect(canvasElement).not.toHaveTextContent('@');
+		const marks = [...canvasElement.querySelectorAll('[data-testid="shared-folder-icon"]')];
+		await expect(
+			marks.map((mark) => [
+				mark.getAttribute('aria-label'),
+				mark.closest('summary')!.querySelector('.truncate')!.textContent
+			])
+		).toEqual([
+			[m.team_space_icon(), 'Equipa'],
+			[m.notes_shared_note(), 'Obra'],
+			[m.notes_shared_note(), 'Horta']
+		]);
+		for (const mark of marks) {
+			await expect(mark).toHaveAttribute('role', 'img');
+			await expect(mark).toHaveClass('size-4', 'text-navy');
+		}
+		// The two folders with one name open different pages, and each link says which.
+		const own = canvas.getByRole('link', { name: m.notes_open_folder({ name: 'Obra' }) });
+		const other = canvas.getByRole('link', {
+			name: m.notes_open_folder({
+				name: m.folder_label_share({ folder: 'Obra', owner: 'Ana Reis' })
+			})
+		});
+		await expect(own).toHaveAttribute('href', expect.stringMatching(/\/folder\/Obra$/));
+		await expect(other).toHaveAttribute('href', expect.stringMatching(/\/folder\/(@|%40)Obra$/));
 	}}
 />
 <!-- Every skill has the puzzle piece, built in or not. A note deeper in a Skills folder is no skill. -->

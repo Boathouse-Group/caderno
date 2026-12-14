@@ -3,7 +3,6 @@
 	import type { SubmitFunction } from '$app/forms';
 	import { resolve } from '$app/paths';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import Users from '@lucide/svelte/icons/users';
 	import {
 		AlertDialog,
@@ -17,6 +16,8 @@
 	import type { DialogContentState } from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { folderName, readablePath } from '#lib/notes/mount-path.ts';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
 	import { askFirst, type Question } from '#lib/confirm.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -53,7 +54,7 @@
 	{/if}
 	{#if answered?.kind === 'accepted'}
 		<Alert kind="success" data-testid="share-answered">
-			{m.shared_accepted({ name: answered.name, mount: answered.path })}
+			{m.shared_accepted({ name: answered.name, mount: folderName(answered.path) })}
 		</Alert>
 	{:else if answered?.kind === 'declined'}
 		<Alert kind="success" data-testid="share-answered">
@@ -75,7 +76,7 @@
 					>
 						<div class="flex min-w-0 flex-col gap-2">
 							<h3 class="flex items-center gap-2 text-2xl break-words">
-								<FolderOpen aria-hidden="true" class="size-6 shrink-0 text-navy" />
+								<SharedFolderIcon kind="share" decorative class="size-6 shrink-0 text-navy" />
 								<span class="min-w-0 wrap-anywhere">{p.folderName}</span>
 							</h3>
 							<p class="wrap-anywhere text-ink-soft">
@@ -139,8 +140,8 @@
 					<div class="flex flex-wrap items-start justify-between gap-4">
 						<div class="flex min-w-0 flex-col gap-2">
 							<h2 class="flex items-center gap-2 text-2xl break-words">
-								<FolderOpen aria-hidden="true" class="size-6 text-navy" />
-								{mt.path}
+								<SharedFolderIcon kind="share" decorative class="size-6 shrink-0 text-navy" />
+								<span class="min-w-0 wrap-anywhere">{readablePath(mt.path)}</span>
 							</h2>
 							<div class="flex flex-wrap gap-2">
 								<Badge tone="outline">{m.shared_by({ owner: mt.ownerName })}</Badge>
@@ -233,7 +234,9 @@
 										<details class="rounded-control border border-line bg-surface px-4 py-3">
 											<summary class="cursor-pointer">
 												<span class="font-semibold">{playbook.name}</span>
-												<span class="block wrap-anywhere text-ink-soft">{playbook.path}</span>
+												<span class="block wrap-anywhere text-ink-soft">
+													{readablePath(playbook.path)}
+												</span>
 											</summary>
 											<p class="mt-3 text-ink-soft">{m.shared_skills_source()}</p>
 											<pre

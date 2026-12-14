@@ -5,7 +5,6 @@
 	import { PUBLIC_APP_NAME } from '$app/env/public';
 	import CreditCard from '@lucide/svelte/icons/credit-card';
 	import Download from '@lucide/svelte/icons/download';
-	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import Pencil from '@lucide/svelte/icons/pencil';
 	import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
 	import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -28,7 +27,9 @@
 	import { followToStripe } from '#lib/billing/leave-for-stripe.ts';
 	import { formatDate, formatDateTime } from '#lib/format.ts';
 	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { folderName } from '#lib/notes/mount-path.ts';
 	import { noteName } from '#lib/notes/tree.ts';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -112,7 +113,7 @@
 					{endedText(team.role === 'admin', team.endedBy)}
 				</Alert>
 			{/if}
-			<p class="text-ink-soft">{m.team_space_hint({ mount: team.path })}</p>
+			<p class="text-ink-soft">{m.team_space_hint({ mount: folderName(team.path) })}</p>
 			<div class="flex flex-wrap gap-3">
 				<Button data-variant="secondary">
 					{#snippet render({ props })}
@@ -123,7 +124,7 @@
 								path: encodeNotePath(team.path)
 							})}
 						>
-							<FolderOpen aria-hidden="true" class="size-5" />
+							<SharedFolderIcon kind="team" decorative class="size-5" />
 							{m.team_open_space()}
 						</a>
 					{/snippet}

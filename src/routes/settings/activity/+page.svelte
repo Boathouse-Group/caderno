@@ -4,6 +4,7 @@
 	import Activity from '@lucide/svelte/icons/activity';
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { folderLabel } from '#lib/notes/shared-folder.ts';
 	import { formatRelative } from '#lib/format.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -36,7 +37,9 @@
 	type Change = (typeof data.activity)[number]['changes'][number];
 
 	const folderList = (ids: string[]) =>
-		ids.map((id) => data.folderNames[id] ?? m.activity_folder_gone()).join(', ');
+		ids
+			.map((id) => (data.folders[id] ? folderLabel(data.folders[id]) : m.activity_folder_gone()))
+			.join(', ');
 
 	/** One line per part of a change: the access, the folder choice, and the folders that moved. */
 	function changeParts(change: Change): string[] {

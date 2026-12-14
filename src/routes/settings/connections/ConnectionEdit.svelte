@@ -9,6 +9,7 @@
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Card from '#lib/components/ui/Card.svelte';
 	import ScopeFields from '#lib/components/ScopeFields.svelte';
+	import type { ScopeChoice } from '#lib/notes/shared-folder.ts';
 	import type { ConnectionSummary } from '#lib/server/connections.ts';
 	import type { RecentAnswer } from '#lib/server/admin/recent-sign-in.ts';
 	import RecentSignInSteps from '#lib/components/recent-sign-in/RecentSignInSteps.svelte';
@@ -22,7 +23,7 @@
 	/** The edit of one connection or token: the consent screen's choices, in its card. */
 	interface Props {
 		connection: ConnectionSummary;
-		folderList: { id: string; path: string; notes: number; lastUsed: Date | null }[];
+		folderList: ScopeChoice[];
 		recent: RecentSignIn;
 		freshMinutes: number;
 		email: string;

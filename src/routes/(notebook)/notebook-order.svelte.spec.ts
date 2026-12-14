@@ -49,7 +49,7 @@ const TIMES: Record<string, Record<string, number>> = {
 /** The same notebook in any order, with the time of that order. "Skills" has no note. */
 const props = (order: Partial<TreeOrder> = {}, over: Partial<LayoutData> = {}): LayoutProps => ({
 	data: {
-		folders: [{ path: 'Casa', isPrivate: false, isProtected: false, kind: null }],
+		folders: [{ path: 'Casa', isPrivate: false, isProtected: false, shared: null }],
 		...DEFAULT,
 		...order,
 		notes: ['Ata.md', 'Zelo.md', 'Casa/Obras.md'].map((path) => ({
@@ -193,7 +193,7 @@ describe('the tree on screen', () => {
 	});
 
 	it('draws a folder and a note of the same path', async () => {
-		const folder = { path: 'Ata.md', isPrivate: false, isProtected: false, kind: null };
+		const folder = { path: 'Ata.md', isPrivate: false, isProtected: false, shared: null };
 		await render(Layout, props({ folderPosition: 'mixed' }, { folders: [folder] }));
 		expect(listed()).toEqual(['Ata', 'Ata.md', 'Casa', 'Skills', 'Zelo']);
 	});

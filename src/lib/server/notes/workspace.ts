@@ -22,6 +22,7 @@ import {
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
 import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
+import type { ScopeChoice } from '#lib/notes/shared-folder.ts';
 import { NoteError, isWithin, normalizeFolderPath, parentFolder, type Scope } from './scope';
 import * as service from './service';
 
@@ -737,13 +738,19 @@ export async function notesByIds(
 export function scopeChoices(
 	folders: WorkspaceFolder[],
 	recent: { path: string; updatedAt: Date }[] = []
-): { id: string; path: string; notes: number; lastUsed: Date | null }[] {
+): ScopeChoice[] {
 	const hidden = new Set(folders.filter((f) => !f.shared && f.isPrivate).map((f) => f.path));
 	return folders
 		.filter((f) =>
 			f.shared ? f.path === f.shared.root && !hidden.has(parentFolder(f.path)) : !f.isPrivate
 		)
-		.map(({ id, path, notes }) => ({ id, path, notes, lastUsed: lastChange(recent, path) }));
+		.map(({ id, path, notes, shared }) => ({
+			id,
+			path,
+			notes,
+			lastUsed: lastChange(recent, path),
+			kind: shared?.kind ?? null
+		}));
 }
 
 /** When a note in the folder or its sub-folders last changed, among `notes`. */

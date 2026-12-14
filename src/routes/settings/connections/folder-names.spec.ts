@@ -50,16 +50,24 @@ async function loadPage(userId: string): Promise<PageData> {
 	return (await load({ request, locals } as never)) as PageData;
 }
 
-/** The text of the folders badge, the last one of each card, by the connection's name. */
+const plain = (part: string) =>
+	part
+		.replace(/<[^>]*>/g, '')
+		.replace(/\s+/g, ' ')
+		.trim();
+
+/** The HTML of the first folders badge: its names are text, with an icon before a shared one. */
+const foldersPart = (html: string) =>
+	/data-testid="connection-folders"[^>]*>([\s\S]*?)<\/span>/.exec(html)![1];
+
+/** The text of the folders badge of each card, by the connection's name. */
 function folderBadges(html: string): Record<string, string> {
-	const text = (part: string) => part.replace(/<[^>]*>/g, '').trim();
 	const cards = html.split('data-testid="connection-card"').slice(1);
 	return Object.fromEntries(
-		cards.map((card) => {
-			const name = text(/<h3[^>]*>([\s\S]*?)<\/h3>/.exec(card)![1]);
-			const badges = [...card.matchAll(/<span class="[^"]*rounded-tag[^"]*">([\s\S]*?)<\/span>/g)];
-			return [name, text(badges.at(-1)![1])];
-		})
+		cards.map((card) => [
+			plain(/<h3[^>]*>([\s\S]*?)<\/h3>/.exec(card)![1]),
+			plain(foldersPart(card))
+		])
 	);
 }
 
@@ -79,9 +87,36 @@ it('sends the page each chosen folder as the person sees it', async () => {
 		expect(stringify(data)).not.toMatch(/quimera|zarolho/i);
 		return data.connections.map((c) => c.folders);
 	};
-	expect(await page()).toEqual([['@Obra', 'Casa']]);
+	const casa = { path: 'Casa', kind: null };
+	expect(await page()).toEqual([[{ path: '@Obra', kind: 'share' }, casa]]);
 	await setFolderFlags(ownerId, place, { isPrivate: true });
-	expect(await page()).toEqual([['Casa', null]]);
+	expect(await page()).toEqual([[casa, null]]);
+});
+
+it('names a shared folder on the card and in the choices without "@", with its icon', async () => {
+	const ownerId = await createUser('Ana');
+	const userId = await createUser('Rui');
+	await writeNote(siteScope(ownerId), 'Obra/a.md', 'a');
+	await writeNote(siteScope(userId), 'Obra/b.md', 'b');
+	const [folderId] = await folderIdsByPath(ownerId, ['Obra']);
+	const [own] = await folderIdsByPath(userId, ['Obra']);
+	await shareAccepted({ ownerId, folderId, email: await emailOf(userId), access: 'read' });
+	await createApiToken({ userId, name: 'x', access: 'read', folderIds: [folderId, own] });
+
+	overwriteGetLocale(() => 'en');
+	const data = await loadPage(userId);
+	const { body } = render(Page, { props: { data, form: null, params: {} } });
+	expect(folderBadges(body)).toEqual({ x: 'Obra, Obra' });
+	expect(foldersPart(body).match(/aria-label="[^"]*"/g)).toEqual(['aria-label="Shared with you"']);
+	const choices = body.split('data-testid="folder-choices"')[1].split('</fieldset>')[0];
+	const labels = [...choices.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/g)].map(([, label]) => [
+		/aria-label="([^"]*)"/.exec(label)?.[1] ?? null,
+		plain(label)
+	]);
+	expect(labels).toEqual([
+		[null, 'Obra'],
+		['Shared with you', 'Obra']
+	]);
 });
 
 it('says on the card that a connection has no folder left, in each language', async () => {

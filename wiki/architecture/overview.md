@@ -61,6 +61,7 @@ flowchart LR
 | Private and protected marks: set on the folder and note pages        | `src/routes/(notebook)/folder`, `(notebook)/notes`, `settings/folders` (list)     |
 | Folder shares and mounts                                             | `src/lib/server/sharing/`, `src/lib/server/notes/workspace.ts`                    |
 | The form of a mount's path, the only module that reads the `@`       | `src/lib/notes/mount-path.ts`                                                     |
+| How a shared folder shows: its label in a list of text, its icon     | `src/lib/notes/shared-folder.ts`, `SharedFolderIcon.svelte`, `FolderPath.svelte`  |
 | Sharing on the site: share, list, answer                             | `(notebook)/folder` (`?/share`), `settings/sharing` (list), `(notebook)/shared`   |
 | Favourites and the start page                                        | `src/lib/server/notes/favourites.ts`, `src/routes/(notebook)/notes`               |
 | Skills on the site: the Skills folder, a built-in skill and its copy | `src/lib/server/skills/skills.ts`, `(notebook)/folder`, `(notebook)/skills`       |

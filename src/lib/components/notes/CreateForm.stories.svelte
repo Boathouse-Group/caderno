@@ -4,9 +4,15 @@
 	import { expect, fn, screen, waitFor } from 'storybook/test';
 	import preview from '#storybook/preview.ts';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { FolderRef } from '#lib/notes/shared-folder.ts';
 	import CreateForm from './CreateForm.svelte';
 
-	const FOLDERS = ['Projetos', 'Projetos/Restaurante', 'Receitas'];
+	const FOLDERS: FolderRef[] = [
+		{ path: 'Projetos' },
+		{ path: 'Projetos/Restaurante' },
+		{ path: 'Receitas' }
+	];
+	const LONG = 'Projetos/Restaurante/Fornecedores e contactos de quem nos entrega o peixe';
 
 	const { Story } = preview.meta({
 		component: CreateForm,
@@ -18,7 +24,7 @@
 
 {#snippet inDialog(args: {
 	kind: 'note' | 'folder';
-	folders: string[];
+	folders: FolderRef[];
 	folder: string;
 	close: () => void;
 })}
@@ -80,12 +86,37 @@
 <Story
 	name="Long folder names"
 	args={{
-		folders: [
-			...FOLDERS,
-			'Projetos/Restaurante/Fornecedores e contactos de quem nos entrega o peixe'
-		],
-		folder: 'Projetos/Restaurante/Fornecedores e contactos de quem nos entrega o peixe'
+		folders: [...FOLDERS, { path: LONG }],
+		folder: LONG
 	}}
 	template={inDialog}
+/>
+<!-- A folder of the person's and one shared with them can have the same name. -->
+<Story
+	name="Shared folders"
+	args={{
+		folders: [
+			...FOLDERS,
+			{ path: '@Receitas', shared: { kind: 'share', ownerName: 'Ana Reis', root: '@Receitas' } },
+			{ path: '@Equipa', shared: { kind: 'team', ownerName: 'Equipa', root: '@Equipa' } }
+		],
+		folder: '@Receitas'
+	}}
+	template={inDialog}
+	play={async ({ userEvent }) => {
+		const chosen = await screen.findByRole('combobox', { name: m.notes_item_folder() });
+		const label = m.folder_label_share({ folder: 'Receitas', owner: 'Ana Reis' });
+		await expect(chosen).toHaveTextContent(label);
+		await userEvent.click(chosen);
+		const options = await screen.findAllByRole('option');
+		await expect(options.map((option) => option.textContent?.trim())).toEqual([
+			m.notes_folder_top(),
+			'Projetos',
+			'Projetos/Restaurante',
+			'Receitas',
+			label,
+			m.folder_label_team({ folder: 'Equipa' })
+		]);
+	}}
 />
 <Story name="English" template={inDialog} globals={{ locale: 'en' }} />

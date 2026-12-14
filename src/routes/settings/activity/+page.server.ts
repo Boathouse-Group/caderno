@@ -1,7 +1,9 @@
 import { error } from '@sveltejs/kit';
 import { otherFolderChanges } from '#lib/server/notes/folder-changes.ts';
 import { activitySince, listActivity } from '#lib/server/notes/history.ts';
+import type { FolderRef } from '#lib/notes/shared-folder.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
+import { sharedFolder } from '#lib/server/notes/site.ts';
 import { listFolders } from '#lib/server/notes/workspace.ts';
 import type { PageServerLoad } from './$types';
 
@@ -13,11 +15,11 @@ export const load: PageServerLoad = async ({ locals }) => {
 	const ids = new Set(
 		activity.flatMap((c) => c.changes.flatMap((ch) => [...ch.foldersAdded, ...ch.foldersRemoved]))
 	);
-	const folderNames: Record<string, string> = {};
+	const folders: Record<string, FolderRef> = {};
 	if (ids.size > 0) {
 		for (const f of await listFolders(siteScope(locals.user.id))) {
-			if (ids.has(f.id)) folderNames[f.id] = f.path;
+			if (ids.has(f.id)) folders[f.id] = { path: f.path, shared: sharedFolder(f) };
 		}
 	}
-	return { activity, folderChanges, folderNames };
+	return { activity, folderChanges, folders };
 };

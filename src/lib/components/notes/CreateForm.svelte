@@ -21,11 +21,12 @@
 		SelectValue
 	} from '@ui-sdk/svelte/select';
 	import { folderItems } from '#lib/notes/folder-items.ts';
+	import type { FolderRef } from '#lib/notes/shared-folder.ts';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
 
 	interface Props {
 		kind: 'note' | 'folder';
-		folders: string[];
+		folders: FolderRef[];
 		/** The folder chosen at the start. */
 		folder: string;
 		/** Closes the dialog after a success. */
@@ -36,7 +37,9 @@
 
 	const form = $state<DialogFormState>({ pending: false, error: null });
 	let name = $state('');
-	let chosen = $state<string | null>(untrack(() => (folders.includes(folder) ? folder : '')));
+	let chosen = $state<string | null>(
+		untrack(() => (folders.some((f) => f.path === folder) ? folder : ''))
+	);
 	const choices = $derived(folderItems(folders));
 
 	const action = $derived(

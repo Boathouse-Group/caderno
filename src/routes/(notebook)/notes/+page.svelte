@@ -15,9 +15,14 @@
 	import Card from '#lib/components/ui/Card.svelte';
 	import FavouriteStar from '#lib/components/notes/FavouriteStar.svelte';
 	import NoteIcon from '#lib/components/notes/NoteIcon.svelte';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
+	import { readablePath } from '#lib/notes/mount-path.ts';
 	import type { PageProps } from './$types';
 
 	let { data, form }: PageProps = $props();
+
+	/** Whose each folder is, by its path: a card marks a note of a shared folder. */
+	const kinds = $derived(new Map(data.folders.map((f) => [f.path, f.shared?.kind])));
 
 	/** What the redirect after a delete reported: the note or folder, and whose bin it went to. */
 	let removed = $state<{
@@ -183,7 +188,10 @@
 
 {#snippet card(note: { path: string; updatedAt: Date; favourite: boolean }, testid: string)}
 	{@const folder = folderOf(note.path)}
-	{@const where = folder ? m.notes_in_folder({ folder }) : m.notes_top_level()}
+	{@const where = folder
+		? m.notes_in_folder({ folder: readablePath(folder) })
+		: m.notes_top_level()}
+	{@const kind = kinds.get(folder)}
 	{@const updated = m.notes_updated({ date: formatDateTime(note.updatedAt) })}
 	<li
 		class="relative border-line not-first:border-t first:rounded-t-card last:rounded-b-card sm:rounded-card sm:border sm:bg-surface sm:shadow-card"
@@ -201,7 +209,8 @@
 				>
 					{noteName(note.path)}
 				</span>
-				<span class="flex min-w-0 gap-1.5 text-sm text-ink-muted">
+				<span class="flex min-w-0 items-center gap-1.5 text-sm text-ink-muted">
+					{#if kind}<SharedFolderIcon {kind} class="size-4 shrink-0 text-navy" />{/if}
 					<!-- No white space inside the cut span, or it shows between the ellipsis and the dot. -->
 					<span class="truncate">{where}</span>
 					<span aria-hidden="true">·</span>

@@ -12,6 +12,7 @@ import {
 	team,
 	teamMember
 } from '#lib/server/db/schema.ts';
+import type { SharedKind } from '#lib/notes/shared-folder.ts';
 import type { Scope } from '#lib/server/notes/scope.ts';
 import { assertCanAddAssistant } from '#lib/server/plans/plans.ts';
 import { listMounts, mountPath } from '#lib/server/sharing/sharing.ts';
@@ -457,6 +458,12 @@ export async function editConnection(input: ConnectionEdit): Promise<ScopeChange
 	});
 }
 
+/** A folder a connection is limited to, as its card shows it. `kind` is null for an own folder. */
+export interface ChosenFolder {
+	path: string;
+	kind: SharedKind | null;
+}
+
 export interface ConnectionSummary {
 	id: string;
 	name: string;
@@ -466,9 +473,10 @@ export interface ConnectionSummary {
 	clientName: string | null;
 	/**
 	 * The chosen folders by the paths the person sees (a shared folder at its place, or a team
-	 * space), with one null last when any of them is no longer theirs to see; null with all folders.
+	 * space, each with its kind), with one null last when any of them is no longer theirs to see;
+	 * null with all folders.
 	 */
-	folders: (string | null)[] | null;
+	folders: (ChosenFolder | null)[] | null;
 	/** The chosen folders by id, for the edit form; empty with all folders. */
 	folderIds: string[];
 	/** Team spaces this connection no longer sees, left out of its edit form. */
@@ -506,15 +514,17 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 				.where(inArray(connectionFolder.connectionId, ids))
 		: [];
 	const mounts = folderRows.some((f) => f.ownerId !== userId) ? await listMounts(userId) : [];
-	const nameOf = (f: (typeof folderRows)[number]): string | null => {
-		if (f.ownerId === userId) return f.path;
+	const shownAs = (f: (typeof folderRows)[number]): ChosenFolder | null => {
+		if (f.ownerId === userId) return { path: f.path, kind: null };
 		const mount = mounts.find((m) => m.folderId === f.id);
-		return mount ? mountPath(mount, mount.folderPath) : null;
+		return mount ? { path: mountPath(mount, mount.folderPath), kind: mount.kind } : null;
 	};
-	const namesOf = (connectionId: string): (string | null)[] => {
-		const names = folderRows.filter((f) => f.connectionId === connectionId).map(nameOf);
-		const seen = names.filter((name) => name !== null).sort();
-		return seen.length < names.length ? [...seen, null] : seen;
+	const chosenBy = (connectionId: string): (ChosenFolder | null)[] => {
+		const chosen = folderRows.filter((f) => f.connectionId === connectionId).map(shownAs);
+		const seen = chosen
+			.filter((folder) => folder !== null)
+			.sort((a, b) => (a.path < b.path ? -1 : 1));
+		return seen.length < chosen.length ? [...seen, null] : seen;
 	};
 	const cuts = await db
 		.select({ id: team.folderId, at: teamMember.connectionsRevokedAt })
@@ -528,7 +538,7 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 		status: c.status,
 		access: c.access,
 		clientName,
-		folders: c.allFolders ? null : namesOf(c.id),
+		folders: c.allFolders ? null : chosenBy(c.id),
 		folderIds: c.allFolders
 			? []
 			: folderRows.filter((f) => f.connectionId === c.id).map((f) => f.id),

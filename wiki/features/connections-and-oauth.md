@@ -1,7 +1,7 @@
 ---
 status: done
 phase: v1
-updated: 2026-12-13
+updated: 2026-12-14
 ---
 
 # Connections and OAuth
@@ -54,7 +54,7 @@ The scope applies inside every tool ([MCP connector](mcp-connector.md)). Private
 
 ### Settings
 
-`/settings/connections` opens with the block "Connected assistants" when there is at least one assistant connection: the list of active connections with name, client, access, folders, last use and creation date, and a button to revoke each (with a confirmation). The card names a shared folder as the person sees it, `@<name>`, and the team space too; a chosen folder the person no longer sees reads "a folder no longer available", as in the activity view. A connection or token that has none of its chosen folders left reads "No folders" (pt-PT "Sem pastas"). The list becomes empty when the folders are deleted, when a share ends, and when the person leaves a team or is taken out of it. The connection stays active and reaches no note, until the person edits or revokes it. The block has no connector link and no Copy button, since the guide below holds the link. With no connection the block is absent and the page opens straight on "Connect an assistant". Revoked connections stay visible for 30 days in a collapsed list ("N revoked in the last 30 days") directly under the list of connections, or at the end of the page when there is no active assistant connection. Revoking marks the connection revoked and revokes its refresh tokens in the authorization server; its access tokens are refused at `/mcp` from the next request. Last use is recorded at most once a minute.
+`/settings/connections` opens with the block "Connected assistants" when there is at least one assistant connection: the list of active connections with name, client, access, folders, last use and creation date, and a button to revoke each (with a confirmation). The card names a shared folder and the team space as the person sees them, with the shared folder icon and no "@", and so do the folder choices here and on the connect page ([decision 0167](../decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md)); a chosen folder the person no longer sees reads "a folder no longer available", as in the activity view. A connection or token that has none of its chosen folders left reads "No folders" (pt-PT "Sem pastas"). The list becomes empty when the folders are deleted, when a share ends, and when the person leaves a team or is taken out of it. The connection stays active and reaches no note, until the person edits or revokes it. The block has no connector link and no Copy button, since the guide below holds the link. With no connection the block is absent and the page opens straight on "Connect an assistant". Revoked connections stay visible for 30 days in a collapsed list ("N revoked in the last 30 days") directly under the list of connections, or at the end of the page when there is no active assistant connection. Revoking marks the connection revoked and revokes its refresh tokens in the authorization server; its access tokens are refused at `/mcp` from the next request. Last use is recorded at most once a minute.
 
 ### Editing a connection
 

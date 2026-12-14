@@ -121,7 +121,11 @@
 	let notes = $state('');
 	let folder = $state('Projects');
 	let seats = $state(3);
-	const choices = folderItems(['Projects', 'Projects/Kitchen', 'Diary']);
+	const choices = folderItems([
+		{ path: 'Projects' },
+		{ path: 'Projects/Kitchen' },
+		{ path: 'Diary' }
+	]);
 	let chosen = $state<string | null>('Projects');
 </script>
 

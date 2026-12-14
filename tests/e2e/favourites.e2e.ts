@@ -383,4 +383,4 @@ test('Home shows a short date: the folder is not cut on a phone, the date never 
 });
 
 // Favourites in a shared folder, each person's own and gone with the share:
-// favourites.spec.ts ("favourites in a shared folder"); the card's "In @Folder": tree.spec.ts.
+// favourites.spec.ts ("favourites in a shared folder"); the card's folder: shared-names.spec.ts.

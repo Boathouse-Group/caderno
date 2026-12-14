@@ -5,7 +5,6 @@
 	import { formatDate, formatDateTime } from '#lib/format.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
-	import FolderOpen from '@lucide/svelte/icons/folder-open';
 	import Gift from '@lucide/svelte/icons/gift';
 	import Mail from '@lucide/svelte/icons/mail';
 	import Settings from '@lucide/svelte/icons/settings';
@@ -32,6 +31,8 @@
 	import { askFirst, type Question } from '#lib/confirm.ts';
 	import { followToStripe } from '#lib/billing/leave-for-stripe.ts';
 	import { encodeNotePath } from '#lib/notes/href.ts';
+	import { folderName } from '#lib/notes/mount-path.ts';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
 	import { offerNamesTrialAndPurchase } from '#lib/teams.ts';
 	import Badge from '#lib/components/ui/Badge.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
@@ -127,7 +128,7 @@
 		{#if data.enabled && t.state === 'ended' && t.role !== 'admin'}
 			<Alert kind="info" data-testid="plan-team-ended">{endedText(t.endedBy)}</Alert>
 		{/if}
-		<p class="text-ink-soft">{m.team_space_hint({ mount: t.path })}</p>
+		<p class="text-ink-soft">{m.team_space_hint({ mount: folderName(t.path) })}</p>
 		{#if t.skills.length > 0}
 			<div class="flex flex-col gap-2" data-testid="plan-team-skills">
 				<h4 class="text-xl">{m.team_skills_title()}</h4>
@@ -162,7 +163,7 @@
 							path: encodeNotePath(t.path)
 						})}
 					>
-						<FolderOpen aria-hidden="true" class="size-5" />
+						<SharedFolderIcon kind="team" decorative class="size-5" />
 						{m.team_open_space()}
 					</a>
 				{/snippet}

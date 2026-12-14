@@ -20,6 +20,7 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
 - **Declining** shows the owner "declined". Sharing the same folder with the same person again within 30 days makes the share pending again but sends no email; the owner's page says so. The decline is remembered per folder and address, even if the owner stops the share in between.
 - **Shares made before acceptance existed** that had reached an account stay accepted (migration `0013`); those still waiting for a sign-up wait for an answer too.
 - **Where the recipient sees an accepted share:** in their notebook as `@<name>/…` (the folder name; `<name> (<owner>)` when two shares would clash), in the notes list, in `/shared` ("Shared with me": owner, access, open, remove) and in `/folder/@<name>`.
+- **The name a person reads has no "@"** ([decision 0167](../decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), proved by `src/routes/shared-names.spec.ts`). The site shows `<name>` with the shared folder icon ([design system](design-system.md)): in the tree, above a note, on the folder page, on Home, in the search, in "Shared with me", in the settings and in the choice of folders of a connection. A list with text only has the owner's name after it. The "@" stays in addresses, in the text of links in notes and in everything an assistant reads or writes.
 - **A place in the recipient's folders** ([decision 0164](../decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [#98](https://github.com/Boathouse-Group/caderno/issues/98)). An assistant gives a share a place with `move_folder` ([decision 0166](../decisions/0166-the-connector-places-shared-folders.md)); the site offers no way to do it yet. A share that nobody moved is at the default place, `@<name>/…`. The rules for a share in a folder, proved by `src/lib/server/sharing/place.spec.ts`:
   - Its path is `<folder>/<name>/…`. `@<name>/…` still opens it, and the answers give the path of the place. The place belongs to the recipient, and nobody else sees it.
   - It goes only into a folder of the recipient's own, which can be one they share: those people see nothing of the share inside it. It does not go into a `Skills` folder, another share or the team space, nor where a folder, a note or another placed share has the name.
@@ -84,6 +85,7 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
 - [Decision 0050](../decisions/0050-share-acceptance-as-built.md): how acceptance is built
 - [Decision 0164](../decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md): the place of a share in the recipient's folders
 - [Decision 0165](../decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md): a share follows the name its owner gives the folder
+- [Decision 0167](../decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md): how a shared folder looks and is placed on the site
 - [Decision 0154](../decisions/0154-a-search-in-a-mount-matches-the-path-the-person-sees.md): how a search in a mount matches
 - [Connections and OAuth](connections-and-oauth.md)
 - [Skills](skills.md)

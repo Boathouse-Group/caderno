@@ -4,7 +4,8 @@
 	import Search from '@lucide/svelte/icons/search';
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
-	import { noteName } from '#lib/notes/tree.ts';
+	import { folderOf, noteName } from '#lib/notes/tree.ts';
+	import FolderPath from '#lib/components/notes/FolderPath.svelte';
 	import { Button } from '@ui-sdk/svelte/button';
 	import EmptyState from '#lib/components/ui/EmptyState.svelte';
 	import { Input } from '@ui-sdk/svelte/input';
@@ -14,6 +15,8 @@
 	// A string changes only with a new search, so a refresh of the page data keeps the typed text.
 	const searched = $derived(data.q);
 	let query = $derived(searched);
+	/** Whose each folder is, by its path: the path of a result in a shared folder has its icon. */
+	const kinds = $derived(new Map(data.folders.map((f) => [f.path, f.shared?.kind])));
 </script>
 
 <svelte:head>
@@ -65,7 +68,9 @@
 									{hit.description}
 								</span>
 							{/if}
-							<span class="wrap-anywhere text-ink-muted">{hit.path}</span>
+							<span class="wrap-anywhere text-ink-muted" data-testid="search-path">
+								<FolderPath path={hit.path} kind={kinds.get(folderOf(hit.path))} />
+							</span>
 							<p class="text-lg wrap-anywhere text-ink-soft">
 								{#each hit.parts as part, i (i)}{#if part.match}<mark
 											class="rounded-check bg-sky px-0.5 text-ink"

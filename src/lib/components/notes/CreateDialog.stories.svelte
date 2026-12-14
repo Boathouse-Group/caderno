@@ -6,7 +6,11 @@
 
 	const { Story } = preview.meta({
 		component: CreateDialog,
-		args: { kind: 'note', open: true, folders: ['Projetos', 'Projetos/Restaurante', 'Receitas'] },
+		args: {
+			kind: 'note',
+			open: true,
+			folders: [{ path: 'Projetos' }, { path: 'Projetos/Restaurante' }, { path: 'Receitas' }]
+		},
 		// The dialog is drawn in the top layer, outside the story's root.
 		parameters: { a11y: { context: 'body' } }
 	});

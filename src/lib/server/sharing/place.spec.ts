@@ -683,7 +683,7 @@ describe('the assistants of the person', () => {
 			.from(connection)
 			.where(eq(connection.id, chosen.connectionId!));
 		const shown = (await listConnections(rui)).find((c) => c.id === row.id);
-		expect(shown?.folders).toEqual(['Projetos/Obra']);
+		expect(shown?.folders).toEqual([{ path: 'Projetos/Obra', kind: 'share' }]);
 	});
 });
 

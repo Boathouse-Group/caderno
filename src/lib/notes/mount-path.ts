@@ -132,9 +132,16 @@ export function fixedMountRoot(path: string): string {
 	return fixedMountPath(segmentsOf(path)[0].slice(PREFIX.length).trim());
 }
 
+/**
+ * A path as the site shows it to a person: without the mark of the default place. It opens
+ * nothing: addresses, form values and links keep the path itself. `Team` can then be a mount or a
+ * folder of one's own, so the icon or the owner's name goes with it (`shared-folder.ts`).
+ */
+export function readablePath(path: string): string {
+	return isMountSegment(path) ? path.slice(PREFIX.length) : path;
+}
+
 /** A folder's own name: "Obra" for "Projects/Obra", "Team" for the mount "@Team". */
 export function folderName(path: string): string {
-	const segments = path.split('/');
-	const last = segments[segments.length - 1];
-	return segments.length === 1 && isMountSegment(last) ? last.slice(PREFIX.length) : last;
+	return readablePath(path).split('/').at(-1) ?? '';
 }

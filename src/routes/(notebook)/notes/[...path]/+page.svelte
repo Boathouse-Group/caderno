@@ -31,6 +31,8 @@
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
+	import { folderName, readablePath } from '#lib/notes/mount-path.ts';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
 	import { Field, FieldDescription, FieldLabel } from '@ui-sdk/svelte/field';
 	import { Input } from '@ui-sdk/svelte/input';
 	import {
@@ -72,7 +74,13 @@
 	let { data }: PageProps = $props();
 
 	const note = $derived(data.note);
-	const folders = $derived(note.path.split('/').slice(0, -1));
+	/** The paths of the folders above the note, from the top. */
+	const folders = $derived(
+		note.path
+			.split('/')
+			.slice(0, -1)
+			.map((_, i, names) => names.slice(0, i + 1).join('/'))
+	);
 	const protectedByFolder = $derived(
 		data.folders.some((f) => f.path === folderOf(note.path) && f.isProtected)
 	);
@@ -85,16 +93,20 @@
 
 	// A note inside a mount only moves inside that mount.
 	const mountRoot = $derived(note.mountRoot);
-	const bin = $derived(
-		mountRoot ? (data.folders.find((f) => f.path === mountRoot)?.kind ?? 'share') : 'own'
+	const mountKind = $derived(
+		mountRoot
+			? (data.folders.find((f) => f.path === mountRoot)?.shared?.kind ?? 'share')
+			: undefined
 	);
-	const sharedFolders = $derived(new Set(data.folders.filter((f) => f.kind).map((f) => f.path)));
-	const moveTargets = $derived(
-		data.targets.filter((t) =>
-			mountRoot ? t === mountRoot || t.startsWith(`${mountRoot}/`) : !sharedFolders.has(t)
+	// Every choice is in the note's own notebook or in its mount, so none says whose it is.
+	const moveChoices = $derived(
+		folderItems(
+			data.targets
+				.filter((t) => (mountRoot ? t.shared?.root === mountRoot : !t.shared))
+				.map(({ path }) => ({ path })),
+			!mountRoot
 		)
 	);
-	const moveChoices = $derived(folderItems(moveTargets, !mountRoot));
 	let renaming = $state(false);
 	let deleting = $state(false);
 	const renameForm = $state<DialogFormState>({ pending: false, error: null });
@@ -300,7 +312,7 @@
 		const [moved] = note.movedLinks;
 		const parts = m.notes_link_moved.parts({
 			old: moved.target,
-			new: moved.path.replace(/\.md$/i, '')
+			new: readablePath(moved.path).replace(/\.md$/i, '')
 		});
 		return {
 			runs: linkRuns(parts),
@@ -330,12 +342,13 @@
 						<li class="flex items-center gap-1">
 							{#if i > 0}<ChevronRight aria-hidden="true" class="size-4 shrink-0" />{/if}
 							<a
-								href={resolve('/(notebook)/folder/[...path]', {
-									path: encodeNotePath(folders.slice(0, i + 1).join('/'))
-								})}
-								class="inline-flex min-h-11 items-center rounded-control px-1.5 wrap-anywhere hover:bg-wash hover:text-ink"
+								href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(folder) })}
+								class="inline-flex min-h-11 items-center gap-1.5 rounded-control px-1.5 wrap-anywhere hover:bg-wash hover:text-ink"
 							>
-								{folder}
+								{#if mountKind && folder === mountRoot}
+									<SharedFolderIcon kind={mountKind} class="size-4 shrink-0 text-navy" />
+								{/if}
+								{folderName(folder)}
 							</a>
 						</li>
 					{/each}
@@ -652,9 +665,9 @@
 		<AlertDialogContent data-testid="delete-note-dialog">
 			<AlertDialogTitle>{m.notes_delete_title()}</AlertDialogTitle>
 			<AlertDialogDescription>
-				{bin === 'team'
+				{mountKind === 'team'
 					? m.notes_delete_body_team({ name: noteName(note.path) })
-					: bin === 'share'
+					: mountKind === 'share'
 						? m.notes_delete_body_share({ name: noteName(note.path) })
 						: m.notes_delete_body({ name: noteName(note.path) })}
 			</AlertDialogDescription>

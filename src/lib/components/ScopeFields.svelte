@@ -11,14 +11,16 @@
 	import Checkbox from '#lib/components/ui/Checkbox.svelte';
 	import { FieldDescription, FieldLegend, FieldSet } from '@ui-sdk/svelte/field';
 	import RadioCard from '#lib/components/ui/RadioCard.svelte';
+	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
+	import { readablePath } from '#lib/notes/mount-path.ts';
+	import type { ScopeChoice } from '#lib/notes/shared-folder.ts';
 
 	/** What an assistant may do and see: shared by the connect page and API tokens. */
 	interface Props {
 		access: 'read' | 'write';
 		folders: 'all' | 'some';
 		folderIds: string[];
-		/** `lastUsed`: when a note in the folder last changed. */
-		folderList: { id: string; path: string; notes: number; lastUsed: Date | null }[];
+		folderList: ScopeChoice[];
 		folderError?: boolean;
 	}
 
@@ -170,7 +172,20 @@
 		{/if}
 		<div class="flex flex-col gap-1" data-testid="folder-choices">
 			{#each shown as folder (folder.id)}
-				<Checkbox name="folderIds" value={folder.id} label={folder.path} bind:group={folderIds}>
+				<Checkbox
+					name="folderIds"
+					value={folder.id}
+					label={readablePath(folder.path)}
+					bind:group={folderIds}
+				>
+					{#snippet icon()}
+						{#if folder.kind}
+							<SharedFolderIcon
+								kind={folder.kind}
+								class="mr-1.5 inline-block size-5 align-[-0.2em] text-navy"
+							/>
+						{/if}
+					{/snippet}
 					{#snippet aside()}
 						<span class="text-base text-ink-muted">
 							{m.connect_folder_notes({ count: folder.notes })}

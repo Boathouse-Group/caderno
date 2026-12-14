@@ -12,6 +12,7 @@ vi.mock('$app/env/public', () => ({ PUBLIC_APP_NAME: 'App' }));
 it('shows the skill icon for the skills of Favourites and Recent, and the note icon for the rest', async () => {
 	const note = (path: string) => ({ path, updatedAt: new Date('2026-12-01T10:00:00Z') });
 	const data = {
+		folders: [],
 		pendingShares: 0,
 		connectorUrl: 'http://localhost/mcp',
 		onboarding: {

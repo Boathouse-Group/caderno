@@ -3,6 +3,7 @@ import { strToU8, zipSync } from 'fflate';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { shareAccepted } from '../../../tests/helpers/sharing';
 import { createUser } from '../../../tests/helpers/users';
+import { folderName } from '#lib/notes/mount-path.ts';
 import { buildTree } from '#lib/notes/tree.ts';
 import { FOLDER_POSITIONS, type TreeOrder } from '#lib/notes/order.ts';
 import { db } from '#lib/server/db/index.ts';
@@ -211,9 +212,9 @@ describe('the notes the layout sends', () => {
 		}
 
 		const mount = `@${share.mountName}`;
-		for (const { order, times, names } of [
-			{ order: 'changed', times: [4, 6, 5], names: [mount, team, 'Casa', 'Skills'] },
-			{ order: 'created', times: [3, 1, 2], names: ['Casa', team, mount, 'Skills'] }
+		for (const { order, times, folders } of [
+			{ order: 'changed', times: [4, 6, 5], folders: [mount, team, 'Casa', 'Skills'] },
+			{ order: 'created', times: [3, 1, 2], folders: ['Casa', team, mount, 'Skills'] }
 		] as const) {
 			await setTreeOrder(me, { order });
 			const [own, shared, inTeam] = times.map((n) => day(n).getTime());
@@ -227,7 +228,7 @@ describe('the notes the layout sends', () => {
 				])
 			);
 			// The tree the sidebar draws from it.
-			expect(await drawn(), order).toEqual(names);
+			expect(await drawn(), order).toEqual(folders.map(folderName));
 		}
 	});
 

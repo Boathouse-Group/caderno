@@ -8,13 +8,14 @@
 		DialogTitle
 	} from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { FolderRef } from '#lib/notes/shared-folder.ts';
 	import CreateForm from './CreateForm.svelte';
 
 	interface Props {
 		kind: 'note' | 'folder';
 		open: boolean;
 		/** Folders that accept new notes and folders; the top of the notebook is always offered. */
-		folders: string[];
+		folders: FolderRef[];
 		/** The folder chosen when the dialog opens. */
 		folder?: string;
 	}

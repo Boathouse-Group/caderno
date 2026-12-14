@@ -9,8 +9,7 @@ const names = (folder: TreeFolder) => foldersIn(folder).map((f) => f.name);
 const noteNames = (folder: TreeFolder) => notesIn(folder).map((n) => n.name);
 
 describe('the folder of a note', () => {
-	it('is the path above it, a shared folder by its name with the @, the top level empty', () => {
-		// Home's cards say "In {folder}" with it, for favourites and recent notes alike.
+	it('is the path above it, as it opens, the top level empty', () => {
 		expect(folderOf('Casa/Obras.md')).toBe('Casa');
 		expect(folderOf('@Viagem/Mala.md')).toBe('@Viagem');
 		expect(folderOf('@Viagem/Dias/Lisboa.md')).toBe('@Viagem/Dias');
@@ -97,6 +96,62 @@ describe('the tree by name', () => {
 	});
 });
 
+describe('the shared folders in the tree', () => {
+	const at = (root: string, kind: 'share' | 'team' = 'share') => ({
+		kind,
+		ownerName: 'Ana',
+		root
+	});
+	const row = (path: string, shared?: ReturnType<typeof at>) => ({
+		path,
+		isPrivate: false,
+		shared
+	});
+
+	it('have their name without "@", in the order of the names', () => {
+		const root = buildTree(
+			[row('Zeta'), row('@Obra', at('@Obra')), row('@Equipa', at('@Equipa', 'team')), row('Casa')],
+			[]
+		);
+		expect(names(root)).toEqual(['Casa', 'Equipa', 'Obra', 'Skills', 'Zeta']);
+		expect(foldersIn(root).map((f) => f.path)).toContain('@Obra');
+	});
+
+	it('have a mark, and the folders inside them have none', () => {
+		const root = buildTree(
+			[
+				row('Projetos'),
+				row('Projetos/Obra', at('Projetos/Obra')),
+				row('Projetos/Obra/Atas', at('Projetos/Obra'))
+			],
+			[{ path: 'Projetos/Obra/Atas/Maio.md' }]
+		);
+		const [projects] = foldersIn(root);
+		const [obra] = foldersIn(projects);
+		expect(projects.shared).toBeUndefined();
+		expect(obra).toMatchObject({ name: 'Obra', shared: { kind: 'share', ownerName: 'Ana' } });
+		expect(foldersIn(obra)[0].shared).toBeUndefined();
+	});
+
+	it('stay apart from a folder of the person with the same name', () => {
+		for (const given of [
+			[0, 1],
+			[1, 0]
+		]) {
+			const both = [row('Obra'), row('@Obra', at('@Obra'))];
+			const root = buildTree(
+				given.map((i) => both[i]),
+				[{ path: '@Obra/a.md' }, { path: 'Obra/b.md' }]
+			);
+			expect(foldersIn(root).map((f) => [f.name, f.path, f.shared?.kind])).toEqual([
+				['Obra', '@Obra', 'share'],
+				['Obra', 'Obra', undefined],
+				['Skills', 'Skills', undefined]
+			]);
+		}
+	});
+});
+
 const BY_TIME = NOTE_ORDERS.filter((order) => order !== 'name');
 
 /* The data holds the time the order uses, so both orders follow the same rules. */
@@ -169,7 +224,7 @@ describe.each(BY_TIME)('the tree by a time: %s', (order) => {
 
 	it('mixes the folders shared with the person by the same rule', () => {
 		const root = build([], { '@Viagem/Mala.md': 5, 'Casa/Obras.md': 4, '@Equipa/Ata.md': 3 });
-		expect(names(root)).toEqual(['@Viagem', 'Casa', '@Equipa', 'Skills']);
+		expect(names(root)).toEqual(['Viagem', 'Casa', 'Equipa', 'Skills']);
 	});
 });
 
@@ -206,7 +261,6 @@ describe('where the folders go', () => {
 
 	const expected: Record<string, string[]> = {
 		'name, first': [
-			...viagem,
 			'Mapas/',
 			'Mapas/Aldeia vazia/',
 			...baixa,
@@ -217,13 +271,13 @@ describe('where the folders go', () => {
 			'Skills/tom.md',
 			'Skills/using-the-notebook.md',
 			'Vazia/',
+			...viagem,
 			'Agenda.md',
 			'Zelo.md'
 		],
 		'name, last': [
 			'Agenda.md',
 			'Zelo.md',
-			...viagem,
 			'Mapas/',
 			'Mapas/Aveiro.md',
 			'Mapas/Coimbra.md',
@@ -233,10 +287,10 @@ describe('where the folders go', () => {
 			'Skills/note-conventions.md',
 			'Skills/tom.md',
 			'Skills/using-the-notebook.md',
-			'Vazia/'
+			'Vazia/',
+			...viagem
 		],
 		'name, mixed': [
-			...viagem,
 			'Agenda.md',
 			'Mapas/',
 			'Mapas/Aldeia vazia/',
@@ -248,6 +302,7 @@ describe('where the folders go', () => {
 			'Skills/tom.md',
 			'Skills/using-the-notebook.md',
 			'Vazia/',
+			...viagem,
 			'Zelo.md'
 		],
 		'time, first': [
