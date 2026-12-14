@@ -13,7 +13,7 @@ import { note, share, user } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
-import { revokeShare } from '#lib/server/sharing/sharing.ts';
+import { currentPath, revokeShare } from '#lib/server/sharing/sharing.ts';
 import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
 import { load as layoutLoad } from '../../+layout.server';
 import { actions as notesPage } from '../../notes/+page.server';
@@ -73,6 +73,12 @@ type Answer = {
 	};
 };
 
+/** The id that the page of the folder at `path` posts now. */
+const idAt = async (path: string) => {
+	const now = await currentPath(site, path);
+	return (await ws.listFolders(site)).find((f) => f.path === now)?.id ?? '';
+};
+
 /** Posts the form of a dialog, as a browser without scripts does too. */
 const poster =
 	(action: 'rename' | 'delete') =>
@@ -82,7 +88,7 @@ const poster =
 			request: new Request(`http://localhost/folder/x?/${action}`, {
 				method: 'POST',
 				headers: { 'content-type': 'application/x-www-form-urlencoded' },
-				body: new URLSearchParams(fields)
+				body: new URLSearchParams({ folderId: await idAt(path), ...fields })
 			})
 		};
 		return Promise.resolve(actions[action](post as never)).catch(
@@ -334,14 +340,18 @@ describe('the dialog of a folder shared with the person', () => {
 });
 
 describe('a new note or folder in the place of a share', () => {
-	const create = (action: 'createNote' | 'createFolder', folder: string) =>
+	const create = async (action: 'createNote' | 'createFolder', folder: string, id?: string) =>
 		Promise.resolve(
 			notesPage[action]({
 				...event(''),
 				request: new Request(`http://localhost/notes?/${action}`, {
 					method: 'POST',
 					headers: { 'content-type': 'application/x-www-form-urlencoded' },
-					body: new URLSearchParams({ folder, name: 'Nova' })
+					body: new URLSearchParams({
+						folder,
+						folderId: id ?? (await idAt(folder)),
+						name: 'Nova'
+					})
 				})
 			} as never)
 		).catch((e: Answer) => e) as Promise<Answer>;
@@ -359,11 +369,12 @@ describe('a new note or folder in the place of a share', () => {
 		'makes nothing of the own for a page that is older than the end of the share (%s)',
 		async (action) => {
 			await move('@Obra', { parent: 'Projetos' });
+			const id = await idAt('@Obra');
 			const before = await own();
 			const [made] = await db.select().from(share).where(eq(share.granteeId, rui));
 			await revokeShare(ana, made.id);
 			for (const folder of ['Projetos/Obra', '@Obra']) {
-				expect(await create(action, folder), folder).toMatchObject({
+				expect(await create(action, folder, id), folder).toMatchObject({
 					status: 404,
 					data: { error: { code: 'not_found' } }
 				});

@@ -77,7 +77,16 @@ async function notebook() {
 		.select({ id: folder.id })
 		.from(folder)
 		.where(and(eq(folder.ownerId, ana), eq(folder.path, 'Obra')));
-	return { ana, site, copy, obra: obra.id, binned: binned[0], teamBinned: binned[1] };
+	return {
+		ana,
+		site,
+		copy,
+		obra: obra.id,
+		plano: (await ws.readNote(site, 'Obra/Plano.md')).id,
+		horta: (await ws.listFolders(site)).find((f) => f.path === '@Horta')!.id,
+		binned: binned[0],
+		teamBinned: binned[1]
+	};
 }
 type Notebook = Awaited<ReturnType<typeof notebook>>;
 
@@ -91,15 +100,24 @@ const forms: [string, (n: Notebook) => Promise<unknown>][] = [
 		(n) => post(notePage.save, n.ana, { content: 'novo texto', version: '2' }, note1)
 	],
 	['a note mark', (n) => post(notePage.protect, n.ana, { value: 'true' }, note1)],
-	['a note move', (n) => post(notePage.move, n.ana, { name: 'Outro', folder: 'Obra' }, note1)],
+	[
+		'a note move',
+		(n) => post(notePage.move, n.ana, { name: 'Outro', folder: 'Obra', noteId: n.plano }, note1)
+	],
 	['the links fix', (n) => post(notePage.fixLinks, n.ana, {}, { path: 'Obra/Liga.md' })],
 	[
 		'a return to the default skill',
 		(n) => post(notePage.resetDefault, n.ana, {}, { path: n.copy })
 	],
-	['a note delete', (n) => post(notePage.delete, n.ana, {}, note1)],
-	['a new note', (n) => post(notesPage.createNote, n.ana, { name: 'Nova', folder: 'Obra' })],
-	['a new folder', (n) => post(notesPage.createFolder, n.ana, { name: 'Nova', folder: 'Obra' })],
+	['a note delete', (n) => post(notePage.delete, n.ana, { noteId: n.plano }, note1)],
+	[
+		'a new note',
+		(n) => post(notesPage.createNote, n.ana, { name: 'Nova', folder: 'Obra', folderId: n.obra })
+	],
+	[
+		'a new folder',
+		(n) => post(notesPage.createFolder, n.ana, { name: 'Nova', folder: 'Obra', folderId: n.obra })
+	],
 	['a template', (n) => post(notesPage.template, n.ana, { template: 'llm-wiki' })],
 	[
 		'a skill in a folder',
@@ -128,13 +146,22 @@ const forms: [string, (n: Notebook) => Promise<unknown>][] = [
 	],
 	[
 		'a folder rename',
-		(n) => post(folderPage.rename, n.ana, { name: 'Casa', parent: '' }, { path: 'Obra' })
+		(n) =>
+			post(
+				folderPage.rename,
+				n.ana,
+				{ name: 'Casa', parent: '', folderId: n.obra },
+				{ path: 'Obra' }
+			)
 	],
 	[
 		'a new place for a shared folder',
-		(n) => post(folderPage.rename, n.ana, { parent: 'Obra' }, { path: '@Horta' })
+		(n) => post(folderPage.rename, n.ana, { parent: 'Obra', folderId: n.horta }, { path: '@Horta' })
 	],
-	['a folder delete', (n) => post(folderPage.delete, n.ana, {}, { path: 'Obra' })],
+	[
+		'a folder delete',
+		(n) => post(folderPage.delete, n.ana, { folderId: n.obra }, { path: 'Obra' })
+	],
 	[
 		'the copy of a built-in skill',
 		(n) => post(skillPage.save, n.ana, { content: 'O meu texto' }, { name: 'using-the-notebook' })

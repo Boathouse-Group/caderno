@@ -783,6 +783,31 @@ function checkVersion(row: NoteRow, expected: number | undefined, expectedId?: s
 	}
 }
 
+/**
+ * What a page on the site showed when its form changes it, so that an old page never changes what
+ * came to its path since: another note or folder there answers as one that is gone.
+ */
+export interface Shown {
+	/** The id of the note or folder. */
+	expectedId?: string;
+}
+
+/** The same for what is new in a folder: the id of that folder, none at the top. */
+export interface ShownParent {
+	expectedParentId?: string;
+}
+
+/** Refuses a new note or folder when another folder is above its path now, or none. */
+async function assertParentIn(tx: Tx, ownerId: string, path: string, expectedId?: string) {
+	const parent = parentFolder(path);
+	if (expectedId === undefined || parent === '') return;
+	const [row] = await tx
+		.select({ id: folder.id })
+		.from(folder)
+		.where(and(eq(folder.ownerId, ownerId), eq(folder.path, parent)));
+	if (row?.id !== expectedId) throw folderNotFound(parent);
+}
+
 /** Refuses content above the note cap, on every path that stores a note's text. */
 export function assertNoteSize(content: string): void {
 	const bytes = Buffer.byteLength(content, 'utf8');
@@ -1497,7 +1522,7 @@ export async function writeNote(
 		template?: boolean;
 		/** Site only: a note of the Demo folder, counted like a starter-vault note. */
 		demo?: boolean;
-	} = {}
+	} & ShownParent = {}
 ): Promise<WriteResult> {
 	const path = normalizeNotePath(rawPath);
 	assertNoteSize(content);
@@ -1521,6 +1546,7 @@ export async function writeNote(
 				opts.expectedId !== undefined
 			)
 				throw notFound(path);
+			await assertParentIn(tx, scope.userId, path, opts.expectedParentId);
 			await assertNewPathIn(tx, scope, path, 'note');
 			const demo = Boolean(opts.demo) && !scope.agent;
 			const template = (Boolean(opts.template) && !scope.agent) || demo;
@@ -1821,10 +1847,11 @@ async function storeEdit(
 export async function deleteNote(
 	scope: Scope,
 	rawPath: string,
-	opts: { expectedVersion?: number } = {}
+	opts: { expectedVersion?: number } & Shown = {}
 ): Promise<{ path: string }> {
 	const path = normalizeNotePath(rawPath);
 	return changeNoteAt(scope, path, async (tx, { row, scope }) => {
+		if (opts.expectedId !== undefined && opts.expectedId !== row.id) throw notFound(path);
 		checkVersion(row, opts.expectedVersion);
 		await moveToTrash(tx, scope, row);
 		return { path };
@@ -2024,7 +2051,12 @@ export interface MoveResult {
  * can change. Notes outside the caller's scope, in private folders or protected keep
  * their links untouched: an agent never changes or learns about them.
  */
-export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Promise<MoveResult> {
+export async function moveNote(
+	scope: Scope,
+	rawFrom: string,
+	rawTo: string,
+	{ expectedId }: Shown = {}
+): Promise<MoveResult> {
 	const from = normalizeNotePath(rawFrom);
 	const to = normalizeNotePath(rawTo);
 	if (from === to)
@@ -2039,7 +2071,7 @@ export async function moveNote(scope: Scope, rawFrom: string, rawTo: string): Pr
 			// A place the caller cannot see answers as missing before its names are judged.
 			if (!canSeePath(scope, flags, to)) throw notFound(to);
 			await assertNewPathIn(tx, scope, to, 'note');
-			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn });
+			return moveInTx(tx, scope, flags, from, to, { bareNames: true, turn, expectedId });
 		});
 	} catch (err) {
 		if (isUniqueViolation(err)) throw noteExists(to);
@@ -2062,9 +2094,10 @@ async function moveInTx(
 	flags: FolderFlags,
 	from: string,
 	to: string,
-	opts: { bareNames: boolean; turn: NoteTurn }
+	opts: { bareNames: boolean; turn: NoteTurn } & Shown
 ): Promise<MoveResult> {
 	const row = await loadVisible(scope, flags, from, tx, true);
+	if (opts.expectedId !== undefined && opts.expectedId !== row.id) throw notFound(from);
 	opts.turn.hold(noteKey(row.id));
 	assertWritable(scope, flags, from, row);
 	if (!canSeePath(scope, flags, to)) throw notFound(to);
@@ -2162,11 +2195,16 @@ function requiredFolderPath(raw: string): string {
 }
 
 /** Creates an empty folder and the folders above it. Folders are not notes: no limit applies. */
-export async function createFolder(scope: Scope, rawPath: string): Promise<{ path: string }> {
+export async function createFolder(
+	scope: Scope,
+	rawPath: string,
+	{ expectedParentId }: ShownParent = {}
+): Promise<{ path: string }> {
 	const path = requiredFolderPath(rawPath);
 	return foldersTransaction(scope, 'shared', async (tx, scope) => {
 		const flags = await folderFlags(scope.userId, tx);
 		if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
+		await assertParentIn(tx, scope.userId, path, expectedParentId);
 		await assertNewPathIn(tx, scope, path, 'folder');
 		assertWritable(scope, flags, folderProbe(path));
 		const [existing] = await tx
@@ -2195,11 +2233,18 @@ function lockTree(tx: Tx, ownerId: string, path: string) {
 		.for('update');
 }
 
-/** `lockTree`, or not_found when the caller cannot see the folder. */
-async function lockFolderTree(tx: Tx, scope: Scope, flags: FolderFlags, path: string) {
+/** `lockTree`, or not_found when the caller cannot see the folder, or when it is not `expectedId`. */
+async function lockFolderTree(
+	tx: Tx,
+	scope: Scope,
+	flags: FolderFlags,
+	path: string,
+	{ expectedId }: Shown
+) {
 	if (!canSeePath(scope, flags, folderProbe(path))) throw folderNotFound(path);
 	const rows = await lockTree(tx, scope.userId, path);
-	if (!rows.some((r) => r.path === path)) throw folderNotFound(path);
+	const row = rows.find((r) => r.path === path);
+	if (!row || (expectedId !== undefined && expectedId !== row.id)) throw folderNotFound(path);
 	return rows;
 }
 
@@ -2369,7 +2414,8 @@ export interface FolderRenameResult {
 export async function renameFolder(
 	scope: Scope,
 	rawFrom: string,
-	rawTo: string
+	rawTo: string,
+	shown: Shown = {}
 ): Promise<FolderRenameResult> {
 	const from = requiredFolderPath(rawFrom);
 	const to = requiredFolderPath(rawTo);
@@ -2390,7 +2436,7 @@ export async function renameFolder(
 	try {
 		done = await foldersTransactionIn(scope, 'exclusive', rows, async (tx, scope, turn) => {
 			let flags = await folderFlags(scope.userId, tx);
-			const folders = await lockFolderTree(tx, scope, flags, from);
+			const folders = await lockFolderTree(tx, scope, flags, from, shown);
 			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);
 			await assertNewPathIn(tx, scope, to, 'folder');
 			assertWritable(scope, flags, folderProbe(from));
@@ -2477,7 +2523,7 @@ export interface FolderDeleteResult {
 export async function deleteFolder(
 	scope: Scope,
 	rawPath: string,
-	opts: { emptyOnly?: boolean } = {}
+	opts: { emptyOnly?: boolean } & Shown = {}
 ): Promise<FolderDeleteResult> {
 	const path = requiredFolderPath(rawPath);
 	await refuseHidden(scope, folderProbe(path), folderNotFound(path));
@@ -2488,7 +2534,7 @@ export async function deleteFolder(
 	const rows = { keys, tree: path };
 	return foldersTransactionIn(scope, 'exclusive', rows, async (tx, scope, turn) => {
 		const flags = await folderFlags(scope.userId, tx);
-		const folders = await lockFolderTree(tx, scope, flags, path);
+		const folders = await lockFolderTree(tx, scope, flags, path, opts);
 		assertWritable(scope, flags, folderProbe(path));
 		const notes = await lockNotesWithin(tx, scope.userId, path);
 		for (const n of notes) turn.hold(noteKey(n.id));

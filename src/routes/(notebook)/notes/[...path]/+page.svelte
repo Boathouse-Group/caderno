@@ -613,6 +613,7 @@
 				use:kitEnhance={dialogSubmit(renameForm, () => (renaming = false))}
 				class="flex flex-col gap-5"
 			>
+				<input type="hidden" name="noteId" value={note.id} />
 				{#if renameForm.error}
 					<Alert kind="error">{noteActionMessage(renameForm.error, 'note')}</Alert>
 				{/if}
@@ -677,6 +678,7 @@
 				use:kitEnhance={dialogSubmit(deleteForm, () => (deleting = false))}
 				class="flex flex-col gap-5"
 			>
+				<input type="hidden" name="noteId" value={note.id} />
 				{#if deleteForm.error}
 					<Alert kind="error">{noteActionMessage(deleteForm.error, 'note')}</Alert>
 				{/if}

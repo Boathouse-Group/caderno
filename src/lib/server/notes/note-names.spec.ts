@@ -337,9 +337,10 @@ describe('every operation on the site, for every accepted name', () => {
 
 	/** "New note" on the site: the form post, then the address it redirects to. */
 	async function createOnSite(name: string, folderPath = ''): Promise<string> {
+		const [folderId = ''] = await folderIdsByPath(me, [folderPath]);
 		const request = new Request('http://localhost/notes?/createNote', {
 			method: 'POST',
-			body: new URLSearchParams({ name, folder: folderPath })
+			body: new URLSearchParams({ name, folder: folderPath, folderId })
 		});
 		try {
 			await listActions.createNote({

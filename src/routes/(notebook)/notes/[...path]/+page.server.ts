@@ -37,6 +37,7 @@ import {
 import { siteMountPath } from '#lib/notes/mount-path.ts';
 import { noteRenderInput } from '#lib/server/notes/note-html.ts';
 import {
+	deleteNoteSchema,
 	favouriteSchema,
 	isStaleNoteId,
 	moveNoteSchema,
@@ -205,7 +206,8 @@ export const actions: Actions = {
 			moved = await moveNote(
 				siteScope(locals.user.id),
 				params.path,
-				childPath(form.data.folder, name)
+				childPath(form.data.folder, name),
+				{ expectedId: form.data.noteId }
 			);
 		} catch (err) {
 			return siteFailure(err, params.path, 'moving a note');
@@ -247,7 +249,7 @@ export const actions: Actions = {
 			const copy = frontmatter ? builtInCopyOf(note.path, note.content, frontmatter) : null;
 			if (!copy) error(404, 'not_found');
 			name = copy.name;
-			await deleteNote(scope, note.path);
+			await deleteNote(scope, note.path, { expectedId: note.id });
 		} catch (err) {
 			if (!(err instanceof NoteError)) throw err;
 			return siteFailure(err, params.path, 'returning a skill to its default');
@@ -255,14 +257,15 @@ export const actions: Actions = {
 		redirect(303, `${builtInSkillHref(name)}?reset`);
 	},
 
-	delete: async ({ params, locals }) => {
+	delete: async ({ request, params, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
+		const form = await superValidate(request, zod4(deleteNoteSchema));
 		const scope = siteScope(locals.user.id);
 		let path;
 		let bin: 'own' | 'share' | 'team';
 		try {
 			bin = await binOf(scope, params.path);
-			path = (await deleteNote(scope, params.path)).path;
+			path = (await deleteNote(scope, params.path, { expectedId: form.data.noteId })).path;
 		} catch (err) {
 			return siteFailure(err, params.path, 'deleting a note');
 		}

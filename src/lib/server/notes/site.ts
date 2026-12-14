@@ -63,7 +63,7 @@ export function creatableChoices(folders: WorkspaceFolder[]): FolderRef[] {
 	const creatable = new Set(creatableFolders(folders));
 	return folders
 		.filter((f) => creatable.has(f.path))
-		.map((f) => ({ path: f.path, shared: sharedFolder(f) }));
+		.map((f) => ({ id: f.id, path: f.path, shared: sharedFolder(f) }));
 }
 
 /** A folder other people shared with the person, itself: not one inside it, nor the team space. */

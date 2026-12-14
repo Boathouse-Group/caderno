@@ -136,7 +136,7 @@ export async function writeNote(
 	scope: Scope,
 	path: string,
 	content: string,
-	opts: { expectedVersion?: number; expectedId?: string } = {}
+	opts: { expectedVersion?: number } & service.Shown & service.ShownParent = {}
 ): Promise<service.WriteResult & { own: boolean }> {
 	return inMount<service.WriteResult & { own: boolean }>(
 		scope,
@@ -165,13 +165,17 @@ export async function editNote(
 	);
 }
 
-export async function deleteNote(scope: Scope, path: string): Promise<{ path: string }> {
+export async function deleteNote(
+	scope: Scope,
+	path: string,
+	shown: service.Shown = {}
+): Promise<{ path: string }> {
 	return inMount(
 		scope,
 		path,
-		() => service.deleteNote(scope, path),
+		() => service.deleteNote(scope, path, shown),
 		async (t) => {
-			const r = await service.deleteNote(t.scope, t.ownerPath);
+			const r = await service.deleteNote(t.scope, t.ownerPath, shown);
 			return { path: mountPath(scope, t.mount, r.path) };
 		}
 	);
@@ -180,13 +184,14 @@ export async function deleteNote(scope: Scope, path: string): Promise<{ path: st
 export async function moveNote(
 	scope: Scope,
 	from: string,
-	to: string
+	to: string,
+	shown: service.Shown = {}
 ): Promise<service.MoveResult> {
 	const pair = await samePlace(scope, from, to);
-	if (!pair) return service.moveNote(scope, from, to);
+	if (!pair) return service.moveNote(scope, from, to, shown);
 	const { source, target } = pair;
 	const r = await actInMount(scope, source.mount, (inside) =>
-		service.moveNote(inside, source.ownerPath, target.ownerPath)
+		service.moveNote(inside, source.ownerPath, target.ownerPath, shown)
 	);
 	return {
 		...r,
@@ -247,13 +252,17 @@ export async function canChangeNote(
 	);
 }
 
-export async function createFolder(scope: Scope, path: string): Promise<{ path: string }> {
+export async function createFolder(
+	scope: Scope,
+	path: string,
+	shown: service.ShownParent = {}
+): Promise<{ path: string }> {
 	return inMount(
 		scope,
 		path,
-		() => service.createFolder(scope, path),
+		() => service.createFolder(scope, path, shown),
 		async (t) => {
-			const r = await service.createFolder(t.scope, t.ownerPath);
+			const r = await service.createFolder(t.scope, t.ownerPath, shown);
 			return { path: mountPath(scope, t.mount, r.path) };
 		}
 	);
@@ -262,15 +271,16 @@ export async function createFolder(scope: Scope, path: string): Promise<{ path: 
 export async function renameFolder(
 	scope: Scope,
 	from: string,
-	to: string
+	to: string,
+	shown: service.Shown = {}
 ): Promise<service.FolderRenameResult> {
 	const pair = await samePlace(scope, from, to);
-	if (!pair) return service.renameFolder(scope, from, to);
+	if (!pair) return service.renameFolder(scope, from, to, shown);
 	const { source, target } = pair;
 	assertNotMountRoot(source);
 	assertNotMountRoot(target);
 	const r = await actInMount(scope, source.mount, (inside) =>
-		service.renameFolder(inside, source.ownerPath, target.ownerPath)
+		service.renameFolder(inside, source.ownerPath, target.ownerPath, shown)
 	);
 	return {
 		...r,
@@ -295,14 +305,19 @@ export async function folderMoveWarnings(
 
 /**
  * Puts the shared folder at `path` in the person's own folder `parent`, or back at the default
- * place with null (`service.placeShare`). The team space has no other place.
+ * place with null (`service.placeShare`). The team space has no other place. The change is of the
+ * share found here, so the check of what the page showed holds for it.
  */
 export async function placeSharedFolder(
 	scope: Scope,
 	path: string,
-	parent: string | null
+	parent: string | null,
+	{ expectedId }: service.Shown = {}
 ): Promise<service.PlaceResult> {
 	const target = await resolveMount(scope, await currentPath(scope, path));
+	if (expectedId !== undefined && expectedId !== target?.mount.folderId) {
+		throw new NoteError('not_found', (name) => `Folder not found: "${name(path)}"`);
+	}
 	if (!target || target.ownerPath !== target.mount.folderPath || target.mount.kind !== 'share') {
 		throw new NoteError('invalid_request', 'Only a folder shared with the person can be placed');
 	}
@@ -350,7 +365,7 @@ export async function moveFolder(
 export async function deleteFolder(
 	scope: Scope,
 	path: string,
-	opts: { emptyOnly?: boolean } = {}
+	opts: { emptyOnly?: boolean } & service.Shown = {}
 ): Promise<service.FolderDeleteResult> {
 	return inMount(
 		scope,

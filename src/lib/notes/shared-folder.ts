@@ -13,6 +13,8 @@ export interface SharedFolder {
 
 /** A folder by its path, with whose it is when it is in a shared folder or the team space. */
 export interface FolderRef {
+	/** For a form that adds to the folder: an old page must not add to another one at its path. */
+	id?: string;
 	path: string;
 	shared?: SharedFolder | null;
 }

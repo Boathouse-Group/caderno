@@ -41,6 +41,7 @@
 		untrack(() => (folders.some((f) => f.path === folder) ? folder : ''))
 	);
 	const choices = $derived(folderItems(folders));
+	const chosenId = $derived(folders.find((f) => f.path === chosen)?.id ?? '');
 
 	const action = $derived(
 		`${resolve('/(notebook)/notes')}?/${kind === 'note' ? 'createNote' : 'createFolder'}`
@@ -80,6 +81,7 @@
 			</SelectContent>
 		</Select>
 	</Field>
+	<input type="hidden" name="folderId" value={chosenId} />
 	<div class="flex flex-wrap gap-3">
 		<Button data-variant="primary" type="submit" disabled={form.pending}>
 			{#if form.pending}<Spinner size="sm" decorative />{/if}

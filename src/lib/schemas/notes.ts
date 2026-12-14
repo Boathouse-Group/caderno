@@ -19,16 +19,25 @@ export function isStaleNoteId(data: FormData): boolean {
 	return data.has('noteId') && !noteIdSchema.safeParse(data.get('noteId')).success;
 }
 
+/**
+ * The id of the note or folder a form showed. A different one at its path now, and none from a page
+ * older than the field, are both answered as gone, so any text is valid here.
+ */
+const shownId = z.string().max(100).default('');
+
 const itemName = z.string().trim().min(1).max(200);
 
 /** A new note or folder on the site: its name, and the folder it goes in ('' for the top). */
 export const createItemSchema = z.object({
 	name: itemName,
-	folder: z.string().max(600).default('')
+	folder: z.string().max(600).default(''),
+	folderId: shownId
 });
 
 /** A note's new name and folder. */
-export const moveNoteSchema = createItemSchema;
+export const moveNoteSchema = createItemSchema.omit({ folderId: true }).extend({ noteId: shownId });
+
+export const deleteNoteSchema = z.object({ noteId: shownId });
 
 /** Marks (`true`) or unmarks a note as a favourite; on the note's own page the path is the page's. */
 export const favouriteSchema = z.object({
@@ -52,11 +61,15 @@ export const treeOrderSchema = z.object({
 export const moveFolderSchema = z.object({
 	name: itemName,
 	parent: z.string().max(600).default(''),
+	folderId: shownId,
 	confirm: z.string().max(1000).default('')
 });
 
 /** The place of a folder shared with the person: its name belongs to its owner. */
 export const placeFolderSchema = moveFolderSchema.omit({ name: true });
+
+/** A delete of a folder, with what the person saw that it changes (`heldWarningsKey`). */
+export const deleteFolderSchema = moveFolderSchema.pick({ folderId: true, confirm: true });
 
 export type NoteSaveMessage =
 	| { kind: 'saved' }

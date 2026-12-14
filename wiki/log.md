@@ -2991,3 +2991,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 Another person could share a folder with the name that a shared folder had before. The paths with that name then went to the folder of the other person, for the links of the recipient and for the writes of an assistant. An old name is now taken for every other share and for a team space while it opens its share.
 
 Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md).
+
+## [2026-12-14] fix | An old page changes nothing in the folder that came to its path
+
+A page posted only the path of its note or folder. When the person put a shared folder at that path in another tab, a delete or a move in the old page changed the notes of the other person. The forms now post the id of what the page showed, and the change is refused when another note or folder is there.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [notes and folders](features/notes-and-folders.md).

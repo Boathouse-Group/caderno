@@ -8,7 +8,7 @@ import { byName } from '#lib/notes/order.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 import { folderName } from '#lib/notes/mount-path.ts';
-import { moveFolderSchema, placeFolderSchema } from '#lib/schemas/notes.ts';
+import { deleteFolderSchema, moveFolderSchema, placeFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, folderSkillSchema, newShareSchema } from '#lib/schemas/settings.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
 import { limitedConnections, type LimitedConnection } from '#lib/server/connections.ts';
@@ -148,7 +148,9 @@ async function placeShare(
 	}
 	let placed;
 	try {
-		placed = await placeSharedFolder(scope, folder.path, parent || null);
+		placed = await placeSharedFolder(scope, folder.path, parent || null, {
+			expectedId: form.data.folderId
+		});
 	} catch (err) {
 		const failure = siteFailure(err, folder.path, 'placing a shared folder');
 		return fail(failure.status, { ...failure.data, move } satisfies MoveFailure);
@@ -202,6 +204,8 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 			? placeWarnings(folders, here, places, limited)
 			: {};
 	return {
+		/** What the forms of this page change: they post it, and change no other folder at its path. */
+		id: here?.id ?? '',
 		path,
 		shared: here?.shared ?? null,
 		/** One's own folder: its marks and its sharing are changed here. */
@@ -419,13 +423,16 @@ export const actions: Actions = {
 		const path = folderPath(params.path);
 		const folders = await listFolders(scope);
 		const here = folders.find((f) => f.path === path) ?? (await nowAt(scope, folders, path));
+		const same = here?.id === posted.get('folderId');
 		const shared = !!here && isShareRoot(here);
-		if (here && shared && !posted.has('name')) return placeShare(scope, folders, here, posted, url);
+		if (here && same && shared && !posted.has('name')) {
+			return placeShare(scope, folders, here, posted, url);
+		}
 		const form = await superValidate(posted, zod4(moveFolderSchema));
 		const move = { name: form.data.name, parent: form.data.parent };
-		// No folder is here any more, or the form is not the one of the folder that is here: a form
+		// No folder is here any more, or another one, or the form is not the one of the folder that is here: a form
 		// with no name is the one of a shared folder, and one with a name is the one of an own folder.
-		if (!here || shared || !posted.has('name')) {
+		if (!here || !same || shared || !posted.has('name')) {
 			return fail(404, { error: { code: 'not_found' }, move } satisfies MoveFailure);
 		}
 		if (!form.valid) return fail(400, { error: { code: 'name' }, move } satisfies MoveFailure);
@@ -439,7 +446,7 @@ export const actions: Actions = {
 					return fail(409, { confirm, move } satisfies MoveFailure);
 				}
 			}
-			renamed = await renameFolder(scope, path, to);
+			renamed = await renameFolder(scope, path, to, { expectedId: form.data.folderId });
 		} catch (err) {
 			const failure = siteFailure(err, path, 'moving a folder');
 			return fail(failure.status, { ...failure.data, move } satisfies MoveFailure);
@@ -455,16 +462,16 @@ export const actions: Actions = {
 		if (!locals.user) error(401, 'not_signed_in');
 		const scope = siteScope(locals.user.id);
 		const path = folderPath(params.path);
-		const posted = await request.formData();
+		const form = await superValidate(request, zod4(deleteFolderSchema));
 		const folders = await listFolders(scope);
 		const held = heldIn(
 			folders,
-			folders.find((f) => f.path === path)
+			folders.find((f) => f.path === path && f.id === form.data.folderId)
 		);
 		if (held.length > 0) {
 			const limited = await limitedConnections(scope.userId);
 			const confirm = heldWarningsKey(heldShares(folders, held, limited));
-			if (confirm !== '' && confirm !== posted.get('confirm')) {
+			if (confirm !== '' && confirm !== form.data.confirm) {
 				return fail(409, { confirm, deleting: true } satisfies DeleteFailure);
 			}
 		}
@@ -472,7 +479,7 @@ export const actions: Actions = {
 		let bin: 'own' | 'share' | 'team';
 		try {
 			bin = await binOf(scope, path);
-			deleted = await deleteFolder(scope, path);
+			deleted = await deleteFolder(scope, path, { expectedId: form.data.folderId });
 		} catch (err) {
 			const failure = siteFailure(err, path, 'deleting a folder');
 			return fail(failure.status, { ...failure.data, deleting: true } satisfies DeleteFailure);

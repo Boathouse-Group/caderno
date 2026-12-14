@@ -360,6 +360,7 @@
 		class="flex flex-col gap-5"
 		data-testid="move-folder-form"
 	>
+		<input type="hidden" name="folderId" value={data.id} />
 		{#if moveForm.error}
 			<Alert kind="error">
 				{noteActionMessage(moveForm.error, data.canPlace ? 'share' : 'folder')}
@@ -449,6 +450,7 @@
 		use:enhance={dialogSubmit(deleteForm, () => (deleting = false))}
 		class="flex flex-col gap-5"
 	>
+		<input type="hidden" name="folderId" value={data.id} />
 		{#if deleteForm.error}
 			<Alert kind="error">{noteActionMessage(deleteForm.error, 'folder')}</Alert>
 		{/if}
