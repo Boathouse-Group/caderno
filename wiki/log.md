@@ -2955,3 +2955,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 The rename form of an own folder, opened before that folder went away, no longer places a shared folder that has its path now: a form with a name at the path of a shared folder gets the answer "not found" and changes nothing. The follow of an owner's rename limits the waits for the row of a share, and for later rows, to the wait of the recipient, so a held row no longer keeps the folders of the person closed. A wait that ends this way leaves the share marked and the other shares of that person for the next call.
 
 Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [folder sharing](features/folder-sharing.md).
+
+## [2026-12-14] decision | The texts of the shared folders are approved
+
+The product owner approved all the new and changed texts of [#98](https://github.com/Boathouse-Group/caderno/issues/98): the app in its two languages, the connector and its guide, and the sentence in the privacy policy. The decision page names the commit that has them.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).
