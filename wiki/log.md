@@ -3027,3 +3027,20 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 A connection that has a share and does not see the folder around it could write links with guesses of the path and give the share another place: only the right guess changed. That move now rewrites no link. In the dialog that moves a folder, a chosen folder that is gone since the page loaded could get a question that the page did not show, again at each save. The answer is now that the folder is gone.
 
 Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [folder sharing](features/folder-sharing.md).
+
+## [2026-12-14] setup | Release 1.10.0
+
+The minor release 1.10.0 is about folders that other people share with a person:
+
+- A shared folder has its own icon everywhere on the site ([#98](https://github.com/Boathouse-Group/caderno/issues/98), [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md)).
+- The person can put it in one of their own folders, on the site or with the connector's new tool `move_folder`. In a private folder no assistant sees it, and in a protected folder assistants only read it ([decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [decision 0166](decisions/0166-the-connector-places-shared-folders.md)).
+- It follows the name that its owner gives it, and its old paths go on opening it ([decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md)).
+- A folder that becomes private at the same moment as somebody shares it never ends up both private and shared ([#59](https://github.com/Boathouse-Group/caderno/issues/59)).
+
+The privacy policy names the place of a shared folder, and its date is the day of the release.
+
+Migration `0034` adds a nullable column to `share`, with a foreign key to `folder` and an index. Migration `0035` adds the table `share_former_name` and two columns to `share`. They rewrite no row. They lock `share`, and `0034` locks `folder` against writes too, for milliseconds, with a lock wait of at most 1 s.
+
+`compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.10.0` on this commit makes CI publish the image `1.10.0`. 1.9.0 runs on its schema, but a rollback to it has a required step: without it, assistants can read and change shared folders that people keep in their private and protected folders ([rollback](operations/rollback.md#required-before-190-or-older)).
+
+Pages: [rollback](operations/rollback.md).
