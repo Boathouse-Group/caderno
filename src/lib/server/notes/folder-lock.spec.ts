@@ -1951,6 +1951,31 @@ describe('a folder made private beside a change that puts a share under it', () 
 		expect(await shares()).toEqual([{ path: 'Obra/Jardim', underPrivate: false }]);
 	});
 
+	it('refuses a share of the folder itself when its mark comes first', async () => {
+		const input = await newShare('Obra');
+		const [marked, shared] = await inOrder(
+			() => holdFolder(p, 'Obra'),
+			() => setFolderFlagsById(p.personId, parentId, { isPrivate: true }),
+			() => other.sharing.createShare(input)
+		);
+		expect(marked).toEqual({ ok: true, value: true });
+		expect(shared).toMatchObject({ ok: false, error: { code: 'private' } });
+		expect(await shares()).toEqual([]);
+	});
+
+	it('refuses the mark on a folder that is itself shared first', async () => {
+		const input = await newShare('Obra');
+		const [shared, marked] = await inOrder(
+			() => holdPerson(p),
+			() => createShare(input),
+			() => other.service.setFolderFlagsById(p.personId, parentId, { isPrivate: true })
+		);
+		expect(shared).toMatchObject({ ok: true });
+		expect(marked).toMatchObject(refusal);
+		const [row] = await db.select().from(folder).where(eq(folder.id, parentId));
+		expect(row.isPrivate).toBe(false);
+	});
+
 	it('does not count a share that the person declined', async () => {
 		const { share: made } = await createShare(await newShare('Obra/Casa'));
 		await db.update(share).set({ status: 'declined' }).where(eq(share.id, made.id));

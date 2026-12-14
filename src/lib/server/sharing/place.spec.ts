@@ -12,7 +12,11 @@ import { isFavourite, listFavourites, setFavourite } from '#lib/server/notes/fav
 import { listTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
 import { noteRenderInput } from '#lib/server/notes/note-html.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
-import { createTemplateNotes, setFolderFlagsById } from '#lib/server/notes/service.ts';
+import {
+	createTemplateNotes,
+	setFolderFlags,
+	setFolderFlagsById
+} from '#lib/server/notes/service.ts';
 import { siteFailure } from '#lib/server/notes/site.ts';
 import { notebookStamp } from '#lib/server/notes/stamp.ts';
 import { startSession } from '#lib/server/notes/session.ts';
@@ -409,8 +413,8 @@ describe('no path of the person’s own takes the path of a placed share', () =>
 		expect(await textAt('Projetos/Antiga.md')).toBe('minha');
 	});
 
-	it('also while the owner keeps the shared folder private', async () => {
-		await setFolderFlagsById(ana, await folderId(ana, 'Trabalho/Obra'), { isPrivate: true });
+	it('also while the owner keeps the shared folder private, a mark from before it was refused', async () => {
+		await setFolderFlags(ana, 'Trabalho/Obra', { isPrivate: true });
 		expect(await rootNow()).toBeNull();
 		await expect(ws.writeNote(site, 'Projetos/Obra/x.md', 'x')).rejects.toMatchObject(exists);
 		await setFolderFlagsById(ana, await folderId(ana, 'Trabalho/Obra'), { isPrivate: false });

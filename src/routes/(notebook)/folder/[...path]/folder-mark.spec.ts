@@ -41,10 +41,13 @@ describe('a folder made private from its page', () => {
 			locals: { user: { id: owner, name: 'Ana', email: 'ana@example.test' } }
 		} as never)) as { status?: number; data?: { markError: unknown } };
 
-	it('is refused while a folder inside it is shared', async () => {
+	it.each([
+		['a folder inside it', 'Obra/Casa'],
+		['the folder itself', 'Obra']
+	])('is refused while %s is shared', async (_, path) => {
 		await createShare({
 			ownerId: owner,
-			folderId: (await row('Obra/Casa')).id,
+			folderId: (await row(path)).id,
 			email: 'rui@example.test',
 			access: 'read'
 		});

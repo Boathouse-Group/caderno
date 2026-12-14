@@ -2869,3 +2869,9 @@ Pages: [folder sharing](features/folder-sharing.md), [private folders and protec
 The core of [#98](https://github.com/Boathouse-Group/caderno/issues/98). The record of a share holds the recipient's folder that the share is in, and one function places it under the exclusive lock on the recipient's folders. What is a share now comes from the records in every place that read the `@` of a path, and the form of the path is in one module. The site and the connector offer no way to place a share yet, so nothing a person sees changes.
 
 Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [decision 0021](decisions/0021-shared-folders-as-mounts.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md), [index](index.md).
+
+## [2026-12-14] decision | A shared folder itself cannot become private
+
+The refusal of [#59](https://github.com/Boathouse-Group/caderno/issues/59) now covers the shared folder itself, with the same text. Before, the private mark hid a shared folder from its recipients without a word to them. A folder that is shared and private already keeps its mark.
+
+Pages: [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md).

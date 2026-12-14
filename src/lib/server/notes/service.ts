@@ -2671,7 +2671,7 @@ export async function setFolderFlags(
 /**
  * Site only: marks a folder private or protected. Sub-folders inherit the flag. False when the
  * person has no such folder. A folder becomes private under the exclusive lock on the owner's
- * folders, as a new share and a folder move do, so no shared folder ends up under a private one.
+ * folders, as a new share and a folder move do, so no shared folder is private or under a private one.
  */
 export async function setFolderFlagsById(
 	userId: string,
@@ -2687,7 +2687,7 @@ export async function setFolderFlagsById(
 			.for('no key update');
 		await assertNotSuspended(userId, tx);
 		if (!row) return false;
-		if (flags.isPrivate && !row.isPrivate) await assertHoldsNoShare(tx, userId, row.path);
+		if (flags.isPrivate && !row.isPrivate) await assertNotShared(tx, userId, row.path);
 		await tx
 			.update(folder)
 			.set({ ...flags, updatedAt: new Date() })
@@ -2697,14 +2697,14 @@ export async function setFolderFlagsById(
 	return flags.isPrivate ? inOwnerFolders(userId, 'exclusive', change) : db.transaction(change);
 }
 
-/** Refuses when a folder below `path` is shared. Declined shares give nothing and do not count. */
-async function assertHoldsNoShare(tx: Tx, userId: string, path: string): Promise<void> {
+/** Refuses when the folder or one below it is shared. Declined shares give nothing and do not count. */
+async function assertNotShared(tx: Tx, userId: string, path: string): Promise<void> {
 	const shares = await tx
 		.select({ path: folder.path })
 		.from(share)
 		.innerJoin(folder, eq(folder.id, share.folderId))
 		.where(and(eq(share.ownerId, userId), ne(share.status, 'declined')));
-	if (shares.some((s) => s.path !== path && isWithin(s.path, path))) {
+	if (shares.some((s) => isWithin(s.path, path))) {
 		throw new NoteError(
 			'forbidden',
 			() => 'A shared folder cannot go inside a private folder',
