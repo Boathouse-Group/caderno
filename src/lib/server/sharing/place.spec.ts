@@ -298,17 +298,26 @@ describe('links to a shared folder by full path', () => {
 		expect((await ws.readNote(site, '@Obra/Plano.md')).version).toBe(shared);
 	});
 
-	it('by its place, written in any way that opens, get its name', async () => {
+	it('by the place of another share that stays there do not change', async () => {
+		await ws.writeNote(siteScope(ana), 'Jardim/Rosas.md', 'x');
+		const garden = await shareAlso('Jardim');
 		await place('Projetos');
-		const ways = [
-			'/Projetos/Obra/Plano',
-			'Projetos/ Obra /Plano',
-			' projetos/OBRA/plano.md ',
-			String.raw`Projetos\Obra\Plano`,
-			'Projetos/\u00a0Obra/Plano/'
-		];
-		const text = ways.map((way) => `[[${way}]]`).join(' ');
-		await ws.writeNote(site, 'Nota.md', text);
+		await ws.placeSharedFolder(site, '@Jardim', 'Projetos');
+		await ws.writeNote(site, 'Nota.md', '[[Projetos/Jardim/Rosas]] [[Projetos/Obra/Plano]]');
+		await place(null);
+		expect(await textAt('Nota.md')).toBe('[[Projetos/Jardim/Rosas]] [[@Obra/Plano]]');
+		expect((await listMounts(rui)).find((m) => m.shareId === garden)?.place).toBe('Projetos');
+	});
+
+	it.each([
+		['a slash before it', '/Projetos/Obra/Plano'],
+		['spaces around a name', 'Projetos/ Obra /Plano'],
+		['other letters', ' projetos/OBRA/plano.md '],
+		['backslashes', String.raw`Projetos\Obra\Plano`],
+		['a space that does not break', 'Projetos/\u00a0Obra/Plano/']
+	])('by its place, written with %s, get its name', async (_, way) => {
+		await place('Projetos');
+		await ws.writeNote(site, 'Nota.md', `[[${way}]]`);
 		const opens = async () => {
 			const { links } = await ws.getNoteMetadata(site, 'Nota.md');
 			return [links.resolved, links.unresolved];
