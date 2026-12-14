@@ -32,6 +32,8 @@ import { MAX_NOTE_BYTES, MAX_NOTE_KB } from '#lib/notes/limits.ts';
 import {
 	canBeMounted,
 	fixedMountPath,
+	isFixedMountPath,
+	mountAt,
 	mountKey,
 	mountsWithin,
 	siteMountPath
@@ -67,10 +69,8 @@ import {
 	mountsForScope,
 	namesIn,
 	namesMount,
-	placedOldPaths,
 	placedShares,
 	takenByShare,
-	type Mount,
 	type PlacedShare
 } from '#lib/server/sharing/sharing.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
@@ -160,10 +160,21 @@ function linksAnyIn(wanted: SQL): SQL {
 	return sql`exists (select 1 from unnest(${note.links}) as l(target) where lower(normalize(l.target, NFC)) in (${wanted}))`;
 }
 
-/** Notes with a wikilink to a path under one of the folders `roots`, compared as `linksAnyIn` does. */
+/** Every character that `trim` takes away. The server's \s knows fewer of them. */
+const WHITESPACE =
+	'\t\n\v\f\r \u00a0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000\ufeff';
+
+/**
+ * Notes with a wikilink to a path under one of the places `roots` of shared folders, in every form
+ * `mountAt` reads: with spaces around a name, a slash before the path, or backslashes. It can find a
+ * few more, because it compares without any space. `targetLeaving` then says which links are meant.
+ */
 function linksUnder(roots: string[]): SQL {
-	const under = roots.map((root) => startsWith(`${linkMatchKey(root)}/`, sql`l.key`));
-	return sql`exists (select 1 from (select lower(normalize(t.target, NFC)) as key from unnest(${note.links}) as t(target)) as l where ${or(...under)})`;
+	const under = roots.map((root) =>
+		startsWith(`${linkMatchKey(root).replace(/\s+/g, '')}/`, sql`l.key`)
+	);
+	const key = sql`ltrim(translate(lower(normalize(t.target, NFC)), ${`\\${WHITESPACE}`}, '/'), '/')`;
+	return sql`exists (select 1 from (select ${key} as key from unnest(${note.links}) as t(target)) as l where ${or(...under)})`;
 }
 
 /** Notes whose wikilinks include any of `targets`. */
@@ -1921,89 +1932,103 @@ function movedTarget(oldPath: string, newPath: string, opts: LinkRewrite): Targe
 	};
 }
 
-/** A path of a share that leads to it no longer, and the one its links get. */
-interface RootMove {
-	from: string;
-	to: string;
-}
-
 /** The paths of a placed share in the folder that holds it, by its name and by each earlier one. */
-const placePaths = (s: Pick<PlacedShare, 'mount' | 'place' | 'oldPaths'>): string[] => [
+const placePaths = (s: PlacedShare): string[] => [
 	siteMountPath(s),
-	...s.oldPaths
+	...s.former.map((o) => siteMountPath({ mount: o.name, place: o.place }))
 ];
 
 /**
- * The links by the place that placed shares lose, to the fixed form. No link is ever written with
- * the path of a place: other people who read the note do not have that folder, and its name is not
- * for them.
+ * Gives a link by the place of one of the shares `leaving` the fixed form. No link is ever written
+ * with the path of a place: other people who read the note do not have that folder, and its name is
+ * not for them. A target is read as a click on it is (`resolveLinks`): a path in one of the shares
+ * `placed` first, then a note of the person's own (`opensOwn`), then the share in any case.
  */
-function movedRoots(placed: Pick<PlacedShare, 'mount' | 'place' | 'oldPaths'>[]): RootMove[] {
-	return placed.flatMap((s) => {
-		const to = fixedMountPath(s.mount);
-		return placePaths(s).map((from) => ({ from, to }));
-	});
-}
-
-/** Moves a link target under one of the folders of `moves`; matched like `linkResolver` matches. */
-function targetUnder(moves: RootMove[]): TargetMove {
+function targetLeaving(
+	leaving: PlacedShare[],
+	placed: PlacedShare[],
+	opensOwn: (target: string) => boolean
+): TargetMove {
+	const mounts = placed.map((s) => ({ ...s, old: s.former }));
+	const ids = new Set(leaving.map((s) => s.shareId));
 	return (target) => {
-		const key = linkMatchKey(target.trim());
-		const move = moves.find((m) => key.startsWith(`${linkMatchKey(m.from)}/`));
-		if (!move) return null;
-		const inside = target.trim().split('/').slice(move.from.split('/').length);
-		return [move.to, ...inside].join('/');
+		if (isFixedMountPath(target)) return null;
+		const at =
+			mountAt(mounts, target) ??
+			(opensOwn(target) ? null : mountAt(mounts, target, { anyCase: true }));
+		if (!at?.inside || !ids.has(at.mount.shareId)) return null;
+		return fixedMountPath(at.mount.mount, at.inside);
 	};
 }
 
 /**
- * Writes the links under `moves` with their new root, in the notes of the notebook the caller can
- * change. The notes of the shares themselves stay as they are. The turn holds the notes
- * `linksUnder` finds. Returns the paths of the notes it changed.
+ * Writes the links by the place that the shares `leaving` lose (`targetLeaving`), in the notes of
+ * the notebook the caller can change, before the notes of that notebook move or go. `placed` are all
+ * the shares that had a place. The notes of the shares themselves stay as they are. The turn holds
+ * the notes `linksUnder` finds. Returns the paths of the notes it changed.
+ *
+ * Of the person's own notes only those the caller sees keep a link. An assistant would otherwise
+ * find out from a link that stays that a note it may not see is there.
  */
-async function followRoots(
+async function followLeaving(
 	tx: Tx,
 	scope: Scope,
 	flags: FolderFlags,
 	turn: NoteTurn,
-	moves: RootMove[]
+	leaving: PlacedShare[],
+	placed: PlacedShare[]
 ): Promise<string[]> {
-	if (moves.length === 0) return [];
+	if (leaving.length === 0) return [];
 	const linking = await tx
 		.select(noteColumns)
 		.from(note)
-		.where(and(visibleWhere(scope, flags), linksUnder(moves.map((m) => m.from))))
+		.where(and(visibleWhere(scope, flags), linksUnder(leaving.flatMap(placePaths))))
 		.orderBy(asc(note.id))
 		.for('update');
-	const move = targetUnder(moves);
+	const targets = new Set(linking.flatMap((row) => row.links));
+	for (const row of linking) {
+		rewriteTargets(row.content, (target) => {
+			targets.add(target);
+			return null;
+		});
+	}
+	const move = targetLeaving(leaving, placed, () => false);
+	const own = await resolveLinkTargets(
+		scope,
+		[...targets].filter((t) => move(t) !== null),
+		tx
+	);
+	const moveOthers = targetLeaving(leaving, placed, (t) => Boolean(own.get(t)));
 	const changed: string[] = [];
 	for (const row of linking) {
 		if (!isWritable(scope, flags, row)) continue;
-		const content = rewriteTargets(row.content, move);
+		const content = rewriteTargets(row.content, moveOthers);
 		if (content === row.content) continue;
 		turn.hold(noteKey(row.id));
-		const meta = rewriteMeta(row, content, (links) => [...new Set(links.map((t) => move(t) ?? t))]);
+		const meta = rewriteMeta(row, content, (links) => [
+			...new Set(links.map((t) => moveOthers(t) ?? t))
+		]);
 		await updateContent(tx, scope, row, content, 'update', { meta });
 		changed.push(row.path);
 	}
 	return changed;
 }
 
-/** The keys of the turn of `followRoots`: the notes the caller sees with a link under `roots`. */
-async function keysLinkingUnder(before: Scope, roots: string[]): Promise<string[]> {
-	if (roots.length === 0) return [];
+/** The keys of the turn of `followLeaving`: the notes the caller sees with a link by those places. */
+async function keysLinkingTo(before: Scope, leaving: PlacedShare[]): Promise<string[]> {
+	if (leaving.length === 0) return [];
 	const scope = await scopeNow(db, before);
+	const under = linksUnder(leaving.flatMap(placePaths));
 	const rows = await db
 		.select({ id: note.id })
 		.from(note)
-		.where(and(visibleWhere(scope, await folderFlags(scope.userId)), linksUnder(roots)));
+		.where(and(visibleWhere(scope, await folderFlags(scope.userId)), under));
 	return rows.map((r) => noteKey(r.id));
 }
 
 /** The keys of the turn of a change that takes the shares placed in the folder `path` along. */
 async function keysOfPlacedIn(scope: Scope, path: string): Promise<string[]> {
-	const placed = mountsWithin(await placedShares(scope.userId), path);
-	return keysLinkingUnder(scope, placed.flatMap(placePaths));
+	return keysLinkingTo(scope, mountsWithin(await placedShares(scope.userId), path));
 }
 
 /**
@@ -2447,7 +2472,8 @@ export async function renameFolder(
 				.where(and(eq(folder.ownerId, scope.userId), eq(folder.path, to)));
 			if (clash) throw folderExists(to);
 			const notes = await lockNotesWithin(tx, scope.userId, from);
-			const placed = mountsWithin(await placedShares(scope.userId, tx), from);
+			const everyPlaced = await placedShares(scope.userId, tx);
+			const placed = mountsWithin(everyPlaced, from);
 			assertTreeWritable(scope, flags, folders, notes, placed);
 			await assertFitsPathCap(tx, scope.userId, from, to, folders, notes, placed);
 			if (placed.some((s) => isInSkillsFolder(folderProbe(swap(s.place))))) throw notAmongSkills();
@@ -2455,6 +2481,7 @@ export async function renameFolder(
 				await assertMoveKeepsShares(tx, scope, flags, folders, to);
 			}
 
+			const updated = new Set(await followLeaving(tx, scope, flags, turn, placed, everyPlaced));
 			// Longest paths first, so no row ever takes a path another still holds.
 			for (const f of [...folders].reverse()) {
 				await tx
@@ -2465,7 +2492,6 @@ export async function renameFolder(
 			await ensureFolders(tx, scope.userId, folderProbe(to));
 			flags = await folderFlags(scope.userId, tx);
 
-			const updated = new Set<string>();
 			for (const n of notes) {
 				const r = await moveInTx(tx, scope, flags, n.path, swap(n.path), {
 					bareNames: false,
@@ -2473,9 +2499,6 @@ export async function renameFolder(
 				});
 				r.updatedLinks.forEach((p) => updated.add(p));
 			}
-			// A share's place is the folder itself, so it moved with the folder.
-			const linking = await followRoots(tx, scope, flags, turn, movedRoots(placed));
-			for (const p of linking) updated.add(p);
 			const binned = await tx
 				.update(note)
 				.set({ path: sql`${to} || substr(${note.path}, ${charLength(from) + 1})` })
@@ -2538,7 +2561,8 @@ export async function deleteFolder(
 		assertWritable(scope, flags, folderProbe(path));
 		const notes = await lockNotesWithin(tx, scope.userId, path);
 		for (const n of notes) turn.hold(noteKey(n.id));
-		const placed = mountsWithin(await placedShares(scope.userId, tx), path);
+		const everyPlaced = await placedShares(scope.userId, tx);
+		const placed = mountsWithin(everyPlaced, path);
 		assertTreeWritable(scope, flags, folders, notes, placed);
 		const hidden = (text: ErrorText, reason: 'marked' | 'shared') =>
 			scope.agent
@@ -2582,7 +2606,7 @@ export async function deleteFolder(
 		}
 
 		// Before the notes go to the bin, so a restored one has links that open.
-		const linking = await followRoots(tx, scope, flags, turn, movedRoots(placed));
+		const linking = await followLeaving(tx, scope, flags, turn, placed, everyPlaced);
 		const now = linking.length > 0 ? await lockNotesWithin(tx, scope.userId, path) : notes;
 		for (const n of now) await moveToTrash(tx, scope, n);
 		// The record refers to the person's row, which the deletion of their account holds before it
@@ -2635,14 +2659,8 @@ export async function placeShare(
 	rawParent: string | null
 ): Promise<PlaceResult> {
 	const parent = rawParent === null ? null : requiredFolderPath(rawParent);
-	const mountIn = async (q: Tx | typeof db, scope: Scope) =>
-		(await mountsForScope(scope, q)).find((m) => m.kind === 'share' && m.shareId === shareId);
-	const left = (m: Mount) =>
-		m.place ? [{ mount: m.mount, place: m.place, oldPaths: placedOldPaths(m) }] : [];
-	const keys = async () => {
-		const m = await mountIn(db, await scopeNow(db, before));
-		return m ? keysLinkingUnder(before, left(m).flatMap(placePaths)) : [];
-	};
+	const leaving = (placed: PlacedShare[]) => placed.filter((s) => s.shareId === shareId);
+	const keys = async () => keysLinkingTo(before, leaving(await placedShares(before.userId)));
 	return foldersTransactionIn(before, 'exclusive', { keys }, async (tx, scope, turn) => {
 		// Against an answer, a removal or a deletion of the share at the same moment.
 		await tx
@@ -2650,7 +2668,9 @@ export async function placeShare(
 			.from(share)
 			.where(and(eq(share.id, shareId), eq(share.granteeId, scope.userId)))
 			.for('update');
-		const m = await mountIn(tx, scope);
+		const m = (await mountsForScope(scope, tx)).find(
+			(m) => m.kind === 'share' && m.shareId === shareId
+		);
 		if (!m) throw new NoteError('not_found', 'No such shared folder');
 		const flags = await folderFlags(scope.userId, tx);
 		let parentFolderId: string | null = null;
@@ -2697,8 +2717,16 @@ export async function placeShare(
 					: folderExists(to);
 			}
 		}
+		const everyPlaced = await placedShares(scope.userId, tx);
+		const updatedLinks = await followLeaving(
+			tx,
+			scope,
+			flags,
+			turn,
+			leaving(everyPlaced),
+			everyPlaced
+		);
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
-		const updatedLinks = await followRoots(tx, scope, flags, turn, movedRoots(left(m)));
 		// The person reads the record on the site, also of what an assistant did.
 		await recordFolderChange(tx, scope, 'moved', to, siteMountPath(m));
 		return {

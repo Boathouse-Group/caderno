@@ -2997,3 +2997,9 @@ Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-t
 A page posted only the path of its note or folder. When the person put a shared folder at that path in another tab, a delete or a move in the old page changed the notes of the other person. The forms now post the id of what the page showed, and the change is refused when another note or folder is there.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-14] fix | The rewrite of links reads a link as a click does
+
+When a shared folder left its place, the rewrite took links to a note of the person's own in a folder with the same letters in another case. It also left links with a slash before the path or spaces around a name, which then opened nothing. The wiki now says that markdown links are not rewritten.
+
+Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [folder sharing](features/folder-sharing.md).

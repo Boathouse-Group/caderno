@@ -742,8 +742,11 @@ export interface PlacedShare {
 	mount: string;
 	place: string;
 	parentFolderId: string;
-	/** Its path in that folder under each earlier name that still leads to it. */
-	oldPaths: string[];
+	/**
+	 * Each earlier name that still leads to it in that folder. Not `old`, so that `mountAt` reads only
+	 * the path it has: the person can give a path with one of these names to something else.
+	 */
+	former: OldName[];
 }
 
 /** The shares placed in the folders of `granteeId`: their paths are taken in that notebook. */
@@ -768,15 +771,8 @@ export async function placedShares(granteeId: string, q: Q = db): Promise<Placed
 		mount,
 		place,
 		parentFolderId,
-		oldPaths: placedOldPaths({ old: old.get(shareId)! })
+		former: old.get(shareId)!.filter((o) => o.place !== null)
 	}));
-}
-
-/** The paths of a placed mount under its earlier names. The fixed form of those needs no change. */
-export function placedOldPaths({ old }: Pick<Mount, 'old'>): string[] {
-	return old
-		.filter((o) => o.place !== null)
-		.map((o) => siteMountPath({ mount: o.name, place: o.place }));
 }
 
 /**
@@ -803,15 +799,14 @@ export async function namesIn(
 	const placed = (await placedShares(ownerId, q)).filter(
 		(s) => s.shareId !== exceptShareId && s.place === place
 	);
-	const nameAt = (path: string) => path.slice(place.length + 1);
 	const names = [...folders, ...notes]
-		.map((r) => nameAt(r.path))
+		.map((r) => r.path.slice(place.length + 1))
 		.filter((name) => !name.includes('/'));
 	return new Set(
 		[
 			...names,
 			...names.map((n) => n.replace(/\.md$/i, '')),
-			...placed.flatMap((s) => [s.mount, ...s.oldPaths.map(nameAt)])
+			...placed.flatMap((s) => [s.mount, ...s.former.map((o) => o.name)])
 		].map(mountKey)
 	);
 }

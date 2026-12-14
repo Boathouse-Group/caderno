@@ -298,6 +298,75 @@ describe('links to a shared folder by full path', () => {
 		expect((await ws.readNote(site, '@Obra/Plano.md')).version).toBe(shared);
 	});
 
+	it('by its place, written in any way that opens, get its name', async () => {
+		await place('Projetos');
+		const ways = [
+			'/Projetos/Obra/Plano',
+			'Projetos/ Obra /Plano',
+			' projetos/OBRA/plano.md ',
+			String.raw`Projetos\Obra\Plano`,
+			'Projetos/\u00a0Obra/Plano/'
+		];
+		const text = ways.map((way) => `[[${way}]]`).join(' ');
+		await ws.writeNote(site, 'Nota.md', text);
+		const opens = async () => {
+			const { links } = await ws.getNoteMetadata(site, 'Nota.md');
+			return [links.resolved, links.unresolved];
+		};
+		expect(await opens()).toEqual([['Projetos/Obra/Plano.md'], []]);
+		expect((await place('Projetos/Casa')).updatedLinks).toEqual(['Nota.md']);
+		expect(await opens()).toEqual([['Projetos/Casa/Obra/Plano.md'], []]);
+		expect(await textAt('Nota.md')).not.toMatch(/projetos/i);
+	});
+
+	describe('that open a note of the person in a folder with the same letters', () => {
+		const TEXT = '[[projetos/obra/Plano]] [[projetos/obra/Só da Ana]] [[Projetos/Obra/Plano]]';
+		beforeEach(async () => {
+			await ws.writeNote(siteScope(ana), 'Trabalho/Obra/Só da Ana.md', 'x');
+			await ws.writeNote(site, 'projetos/obra/Plano.md', 'meu');
+			await place('Projetos');
+			await ws.writeNote(site, 'Nota.md', TEXT);
+		});
+
+		it.each([
+			['a new place', () => place('Projetos/Casa')],
+			['the way back to the top', () => place(null)],
+			['a new place by an assistant', () => place('Projetos/Casa', agent())],
+			['a new name of the folder', () => ws.renameFolder(site, 'Projetos', 'Vida')],
+			['a delete of the folder', () => ws.deleteFolder(site, 'Projetos')]
+		])('stay as they are after %s', async (_, change) => {
+			expect((await ws.getNoteMetadata(site, 'Nota.md')).links.resolved).toEqual([
+				'projetos/obra/Plano.md',
+				'Projetos/Obra/Só da Ana.md',
+				'Projetos/Obra/Plano.md'
+			]);
+			await change();
+			expect(await textAt('Nota.md')).toBe(
+				'[[projetos/obra/Plano]] [[@Obra/Só da Ana]] [[@Obra/Plano]]'
+			);
+			const { links } = await ws.getNoteMetadata(site, 'Nota.md');
+			expect(links.resolved[0]).toBe('projetos/obra/Plano.md');
+			expect(links.unresolved).toEqual([]);
+		});
+
+		it('and tell an assistant nothing about a note it may not see', async () => {
+			await mark('projetos', { isPrivate: true });
+			await ws.writeNote(site, 'Sonda.md', '[[projetos/obra/Plano]] [[projetos/obra/Medidas]]');
+			await place('Projetos/Casa', agent());
+			expect(await textAt('Sonda.md', agent())).toBe('[[@Obra/Plano]] [[@Obra/Medidas]]');
+		});
+
+		it('also when both are in the folder that gets a new name', async () => {
+			await ws.deleteNote(site, 'Nota.md');
+			await ws.writeNote(site, 'Tudo/casa/obra/Plano.md', 'meu');
+			await ws.createFolder(site, 'Tudo/Casa');
+			await place('Tudo/Casa');
+			await ws.writeNote(site, 'Nota.md', '[[Tudo/casa/obra/Plano]] [[Tudo/Casa/Obra/Plano]]');
+			await ws.renameFolder(site, 'Tudo', 'Nada');
+			expect(await textAt('Nota.md')).toBe('[[Nada/casa/obra/Plano]] [[@Obra/Plano]]');
+		});
+	});
+
 	it('open for another person with the same share, and tell them no folder of the person', async () => {
 		const eva = await createUser('Eva');
 		const share = async (ownerId: string, path: string) =>
