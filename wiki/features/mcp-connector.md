@@ -10,7 +10,7 @@ updated: 2026-12-14
 
 A remote MCP server, served by the app at `/mcp`, that lets any MCP client read and write the notebook. Tool names and parameters match the ones the owner already uses elsewhere, so existing habits, skills and prompts keep working ([decision 0006](../decisions/0006-keep-existing-tool-names.md)). Reads are economical: an assistant asks for the outline of a long note first, then reads or edits one section.
 
-Built: all fourteen tools below, scope enforcement, connector instructions with the skill index, and the Skills over MCP extension.
+Built: all fifteen tools below, scope enforcement, connector instructions with the skill index, and the Skills over MCP extension.
 
 ## Behaviour
 
@@ -33,6 +33,10 @@ Parameters in `code` are the exact names. Paths are relative to the notebook, us
 
 ### New tools
 
+- `move_folder(folder, into)`: puts a folder that other people shared with the person in one of the person's own folders, or back at the top of the notebook with an empty `into` ([decision 0166](../decisions/0166-the-connector-places-shared-folders.md)), proved by `src/lib/server/mcp/move-folder.spec.ts`.
+  - **The reply** gives the path before, the path now and the notes whose links changed (`from`, `to`, `updatedLinks`), then a line that is the same every time.
+  - **Refusals.** The person's own folders, the team space and a folder inside a share or the team space each get their reason. A folder the connection cannot see answers `not_found`, like one that does not exist. A name that is taken, a protected folder and a `Skills` folder refuse the place. A connection that sees the share only inside the folder that holds it cannot take it out.
+  - The person's own folders come with [#162](https://github.com/Boathouse-Group/caderno/issues/162).
 - `delete_folder(path, recursive?)`: deletes a folder ([decision 0153](../decisions/0153-the-connector-deletes-folders.md)), proved by `src/lib/server/mcp/delete-folder.spec.ts`.
   - **By default** it deletes only a folder with no notes and no sub-folders. Any other folder answers `invalid_request` with the number of notes and of sub-folders, counted at every level, and says that `recursive: true` deletes them too. Nothing changes. Notes of the folder in the recycle bin do not count.
   - **With `recursive: true`** it does what "Delete folder" does on the site: every note in the folder and its sub-folders goes to the recycle bin with a version each, then the folders go. The reply gives the number of notes and lists their paths, fenced as data, at most 500 (`MAX_LISTED_NOTES`).
@@ -46,7 +50,7 @@ Parameters in `code` are the exact names. Paths are relative to the notebook, us
 
 ### Annotations
 
-Every tool declares a title and all four hints explicitly, because some clients (Google's) read a missing `destructiveHint` as true and ChatGPT requires all of them. Read tools: `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Write tools: `readOnlyHint: false`, `destructiveHint: true`, `openWorldHint: false`, and `idempotentHint` true for `write_note`, `delete_note` and `delete_folder`, false for `edit_note` and `move_note`. Proved by `src/lib/server/mcp/server.spec.ts`.
+Every tool declares a title and all four hints explicitly, because some clients (Google's) read a missing `destructiveHint` as true and ChatGPT requires all of them. Read tools: `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`. Write tools: `readOnlyHint: false`, `destructiveHint: true`, `openWorldHint: false`, and `idempotentHint` true for `write_note`, `delete_note` and `delete_folder`, false for `edit_note`, `move_note` and `move_folder`. Proved by `src/lib/server/mcp/server.spec.ts`.
 
 ### Results
 

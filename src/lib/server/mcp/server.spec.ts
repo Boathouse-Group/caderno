@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { callTool } from '../../../../tests/helpers/mcp';
+import { folderSharedWith } from '../../../../tests/helpers/sharing';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { userSuspension } from '#lib/server/db/schema.ts';
@@ -86,12 +87,14 @@ describe('a change of a suspended account', () => {
 		const userId = await createUser();
 		const agent = { ...siteScope(userId), agent: true };
 		await notes.writeNote(siteScope(userId), 'Obra/Plano.md', 'x');
+		await folderSharedWith(userId, 'Jardim');
 		await db.insert(userSuspension).values({ userId });
 		const calls: Record<(typeof WRITE_TOOLS)[number], Record<string, unknown>> = {
 			write_note: { path: 'Obra/Nova.md', content: 'y' },
 			edit_note: { path: 'Obra/Plano.md', operation: 'append', content: 'y' },
 			move_note: { from: 'Obra/Plano.md', to: 'Plano.md' },
 			delete_note: { path: 'Obra/Plano.md' },
+			move_folder: { folder: '@Jardim', into: 'Obra' },
 			delete_folder: { path: 'Obra', recursive: true }
 		};
 		for (const [tool, args] of Object.entries(calls)) {

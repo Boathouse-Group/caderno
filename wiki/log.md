@@ -2889,3 +2889,9 @@ Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-t
 The third piece of [#98](https://github.com/Boathouse-Group/caderno/issues/98). `start_session` on a folder lists the shared folders that are in it, fenced as data, and says that each one has its own rules. The path of a shared folder as the topic starts the session there, whatever other folder has that text in its path.
 
 Pages: [MCP connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md).
+
+## [2026-12-14] decision | The connector places shared folders
+
+The fourth piece of [#98](https://github.com/Boathouse-Group/caderno/issues/98). The new tool `move_folder` puts a folder that other people shared in one of the person's own folders, or back at the top of the notebook. It refuses every other folder with the reason. The table of tools in the app's documentation has it in both languages.
+
+Pages: [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [MCP connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md), [owner review](operations/owner-review.md), [index](index.md).

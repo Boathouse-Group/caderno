@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
+import { folderSharedWith } from '../../../../tests/helpers/sharing';
 import { createUser } from '../../../../tests/helpers/users';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
@@ -109,6 +110,7 @@ describe('structured content holds everything the text result holds', () => {
 	});
 
 	it('repeats the text result in the structured content of every tool', async () => {
+		await folderSharedWith(userId, 'Jardim');
 		const calls: [string, object][] = [
 			['start_session', { topic: 'Obra' }],
 			['list_skills', {}],
@@ -125,6 +127,7 @@ describe('structured content holds everything the text result holds', () => {
 			['edit_note', { path: 'Obra/New.md', content: 'More text.' }],
 			['move_note', { from: 'Obra/New.md', to: 'Obra/Moved.md' }],
 			['delete_note', { path: 'Obra/Moved.md' }],
+			['move_folder', { folder: '@Jardim', into: 'Obra' }],
 			['delete_folder', { path: 'Obra', recursive: true }]
 		];
 		// A new tool must join this list, so its result is checked too.

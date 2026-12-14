@@ -2519,7 +2519,8 @@ export interface PlaceResult {
  * and no place ever take each other's.
  *
  * An agent needs write access, and both the folder the share leaves and the one it enters must be
- * open to its changes: taking a share out of a protected folder would lift what protects it.
+ * open to its changes: taking a share out of a protected folder would lift what protects it. A
+ * connection limited to some folders takes no share out of them that it sees only there.
  */
 export async function placeShare(
 	before: Scope,
@@ -2553,6 +2554,13 @@ export async function placeShare(
 			if (!row) throw folderNotFound(parent);
 			parentFolderId = row.id;
 		}
+		const keepsIt = scope.folderPaths === null || scope.sharedFolderIds?.includes(m.folderId);
+		if (parent === null && !keepsIt) {
+			throw new NoteError(
+				'forbidden',
+				'This connection sees the shared folder only inside the folder that holds it, so it cannot take it out'
+			);
+		}
 		for (const at of [m.place, parent]) {
 			assertWritable(scope, flags, at === null ? '_.md' : folderProbe(at));
 		}
@@ -2570,7 +2578,16 @@ export async function placeShare(
 				throw new NoteError('invalid_path', 'In that place a path gets too long', 'too_long');
 			}
 			const names = await namesIn(tx, scope.userId, parent, shareId);
-			if (names.has(mountKey(m.mount))) throw folderExists(to);
+			if (names.has(mountKey(m.mount))) {
+				// What has the name can be hidden from an agent, so the answer is the same for all.
+				throw scope.agent
+					? new NoteError(
+							'exists',
+							(name) =>
+								`"${name(parent)}" already holds something with the name "${m.mount}". This connection may not see it.`
+						)
+					: folderExists(to);
+			}
 		}
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
 		const roots = [from, ...placedOldPaths(m)].map((p) => ({ from: p, to }));

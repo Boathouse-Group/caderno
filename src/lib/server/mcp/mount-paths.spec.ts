@@ -214,6 +214,12 @@ function refusals(at: string): [Tool, object, string][] {
 			{ from: `${at}/Plano`, to: `${at}/Fechada/Plano` },
 			`read_only: "${at}/Fechada/Plano.md" is in a protected folder: agents can read it but not change it`
 		],
+		...['Nada', 'Privada'].map((name): [Tool, object, string] => [
+			'move_folder',
+			{ folder: `${at}/${name}`, into: '' },
+			`not_found: Folder not found: "${at}/${name}"`
+		]),
+		['move_folder', { folder: `${at}/../x`, into: '' }, `invalid_path: Invalid path: "${at}/../x"`],
 		['delete_folder', { path: `${at}/Nada` }, `not_found: Folder not found: "${at}/Nada"`],
 		['delete_folder', { path: `${at}/../x` }, `invalid_path: Invalid folder path: "${at}/../x"`],
 		['delete_folder', { path: `${at}/Casa` }, `read_only: ${FOLDER_KEPT}`]
@@ -280,7 +286,7 @@ afterEach(() => {
 describe.each([
 	['a shared folder', () => aShare('write')],
 	['a team space', aTeamSpace]
-])('the connector names paths of %s as the caller sees them', (_, make) => {
+])('the connector names paths of %s as the caller sees them', (name, make) => {
 	let ownerId: string;
 	let caller: Scope;
 
@@ -431,10 +437,20 @@ describe.each([
 				{ from: `${MOUNT}/Plano`, to: `${MOUNT}/Casa/Plano` }
 			],
 			delete_note: each((path) => [{ path }]),
+			move_folder: [
+				{ folder: MOUNT, into: 'Minha' },
+				{ folder: MOUNT, into: 'Minha' },
+				{ folder: `Minha/${MOUNT.slice(1)}`, into: '' },
+				...each((path) => [
+					{ folder: path, into: 'Nada' },
+					{ folder: MOUNT, into: path }
+				])
+			],
 			delete_folder: each((path) => [{ path }, { path, recursive: true }])
 		};
 		expect(Object.keys(calls).sort()).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
 
+		await workspace.createFolder(siteScope(caller.userId), 'Minha');
 		await withClient(caller, async (call, client) => {
 			expect(client.getInstructions()).toContain(`"${MOUNT}"`);
 			expect(client.getInstructions()).not.toMatch(OWNER_WORDS);
@@ -459,8 +475,14 @@ describe.each([
 				}
 			}
 			expect(wrong).toEqual([]);
-			// Each tool also answered without an error, so its replies are checked too.
-			expect([...answered].sort()).toEqual(Object.keys(calls).sort());
+			// Each tool also answered without an error, so its replies are checked too. The team space
+			// is the one that `move_folder` never moves.
+			const moves = name === 'a shared folder';
+			expect([...answered].sort()).toEqual(
+				Object.keys(calls)
+					.filter((tool) => moves || tool !== 'move_folder')
+					.sort()
+			);
 		});
 	}, 60_000);
 

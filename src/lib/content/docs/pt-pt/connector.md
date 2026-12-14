@@ -32,6 +32,7 @@ Assistentes que pedem um client ID e um client secret (como o Gemini Enterprise)
 | `edit_note`                | Junta texto no fim ou no início, ou troca um texto, numa secção se for preciso     | Sim         |
 | `move_note`                | Move ou muda o nome a uma nota e atualiza os links para ela                        | Sim         |
 | `delete_note`              | Põe a nota na reciclagem                                                           | Sim         |
+| `move_folder`              | Põe uma pasta que partilharam contigo numa das tuas pastas, ou de volta no topo    | Sim         |
 | `delete_folder`            | Apaga uma pasta vazia ou, se pedires, uma com notas, que vão para a reciclagem     | Sim         |
 
 Cada alteração a uma nota fica guardada como versão, que restauras com um clique, e as notas apagadas esperam na reciclagem.

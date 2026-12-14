@@ -111,6 +111,7 @@ export const WRITE_TOOLS = [
 	'edit_note',
 	'move_note',
 	'delete_note',
+	'move_folder',
 	'delete_folder'
 ] as const;
 
@@ -147,6 +148,20 @@ function folderRefusal(err: unknown, path: string): unknown {
  */
 export const MOVE_LINKS_LEFT =
 	'Links in notes this connection cannot change were left as they were. In a folder others shared with the user (not the team space), links by the note name alone were also left as they were. The person can fix links on the site, except in such a folder or where only team admins may change the note.';
+
+/** Ends every `move_folder` reply, the same every time, for the reason of `MOVE_LINKS_LEFT`. */
+export const FOLDER_LINKS_LEFT =
+	'Links in notes this connection cannot change were left as they were. Links that start with @ and the name of the shared folder open it at every place.';
+
+/** Why `move_folder` refuses a place in a protected folder, or a share that is in one. */
+export const PLACE_PROTECTED =
+	'A protected folder is in the way: this connection cannot put a shared folder in one or take one out. The user can do it on the site.';
+
+/** A refusal of `move_folder` that names the protected folder as a folder, and not as a note in it. */
+function placeRefusal(err: unknown): unknown {
+	const isProtected = err instanceof NoteError && err.reason === 'protected';
+	return isProtected ? new NoteError('read_only', PLACE_PROTECTED, 'protected') : err;
+}
 
 /**
  * Annotations of every read tool. Every hint is explicit: some clients (Google's among them)
@@ -586,6 +601,44 @@ export function buildMcpServer(
 			exec('delete_note', async () => {
 				const r = await notes.deleteNote(scope, path);
 				return text(`Moved ${r.path} to the recycle bin.`, { ...r });
+			})
+	);
+
+	server.registerTool(
+		'move_folder',
+		{
+			title: 'Move a shared folder',
+			description:
+				"Put a folder that other people shared with the user in one of the user's own folders, or back at the top of the notebook. Only the place in the user's notebook changes: the people who share the folder see no difference, and its notes stay as they are. Wikilinks to the shared folder by path are updated in the user's notes that this connection can change. It does not move the user's own folders, the team space, or a folder inside a shared folder.",
+			inputSchema: z.object({
+				folder: z
+					.string()
+					.min(1)
+					.describe(
+						"Path of the shared folder, as list_folders gives it, e.g. '@Garden' or 'projects/Garden'"
+					),
+				into: z
+					.string()
+					.describe(
+						"The user's own folder to put it in, e.g. 'projects'. It must exist. Use an empty string for the top of the notebook."
+					)
+			}),
+			annotations: {
+				readOnlyHint: false,
+				destructiveHint: true,
+				idempotentHint: false,
+				openWorldHint: false
+			}
+		},
+		async ({ folder, into }) =>
+			exec('move_folder', async () => {
+				const r = await notes.moveFolder(scope, folder, into).catch((err: unknown) => {
+					throw placeRefusal(err);
+				});
+				const links = r.updatedLinks.length
+					? ` Links updated in: ${r.updatedLinks.join(', ')}.`
+					: '';
+				return text(`Moved ${r.from} to ${r.to}.${links} ${FOLDER_LINKS_LEFT}`, { ...r });
 			})
 	);
 

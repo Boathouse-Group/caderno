@@ -16,7 +16,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 ## Decision
 
-**What is built here is the core. The site and the connector offer no way to place a share yet.** Until they do, every share stays at the default place and nothing a person sees changes.
+**What is built here is the core.** The connector places a share with `move_folder` ([decision 0166](0166-the-connector-places-shared-folders.md)). The site offers no way to do it yet. A share that nobody moves stays at the default place.
 
 - **The place is in the record of the share.** `share.parent_folder_id` is the recipient's own folder that holds it, or null for the default place. The place belongs to the recipient: the owner and the other people with the share see nothing of it, and a share that the person only reads can have one.
 - **The path.** At the default place a share is `@<name>/…`. In a folder it is `<folder>/<name>/…`, for example `Projects/Garden/…`. Every answer, link and list gives the path of the place.
@@ -64,7 +64,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 - A placement is in the record of folder changes ([decision 0157](0157-folder-changes-are-recorded.md)) as a move.
 - A place ends with the share. A share that ended and is accepted again starts at the default place.
 - `src/lib/server/sharing/place.spec.ts` proves the rules through the workspace functions and the connector, `folder-lock.spec.ts` each pair of operations in both orders, and `mount-path.spec.ts` the form of the path.
-- Still to build in [#98](https://github.com/Boathouse-Group/caderno/issues/98): the way to place a share on the site and through the connector, and shown names without the `@`. A share follows a rename by its owner since [decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md).
+- Still to build in [#98](https://github.com/Boathouse-Group/caderno/issues/98): the way to place a share on the site, and shown names without the `@`. A share follows a rename by its owner since [decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md).
 
 ## Alternatives considered
 

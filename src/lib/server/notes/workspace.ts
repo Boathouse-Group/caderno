@@ -22,7 +22,7 @@ import {
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
 import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
-import { NoteError, isWithin, parentFolder, type Scope } from './scope';
+import { NoteError, isWithin, normalizeFolderPath, parentFolder, type Scope } from './scope';
 import * as service from './service';
 
 export type {
@@ -293,6 +293,36 @@ export async function placeSharedFolder(
 		);
 	}
 	return service.placeShare(scope, target.mount.shareId, parent);
+}
+
+/**
+ * Moves a folder as an assistant asks for it (`move_folder`): a folder other people shared goes in
+ * the person's own folder `into`, or to the default place with an empty `into`. Any other folder is
+ * refused with the reason. A folder the caller cannot see answers as one that does not exist.
+ */
+export async function moveFolder(
+	scope: Scope,
+	folder: string,
+	into: string
+): Promise<service.PlaceResult> {
+	const path = await currentPath(scope, folder);
+	const target = await resolveMount(scope, path);
+	const isRoot = target !== null && target.ownerPath === target.mount.folderPath;
+	if (!isRoot || target.mount.kind === 'team') {
+		const seen = target ? mountPath(target.mount, target.ownerPath) : normalizeFolderPath(path);
+		if (!(await listFolders(scope)).some((f) => f.path === seen)) {
+			throw new NoteError('not_found', (name) => `Folder not found: "${name(folder)}"`);
+		}
+		throw new NoteError(
+			'invalid_request',
+			!target
+				? 'This tool moves only folders other people shared with the user. The user can move their own folders on the site.'
+				: isRoot
+					? 'The team space always stays at the top of the notebook.'
+					: 'A folder inside a shared folder or the team space stays there. This tool moves only the shared folder itself.'
+		);
+	}
+	return placeSharedFolder(scope, path, /^[\s/\\]*$/.test(into) ? null : into);
 }
 
 export async function deleteFolder(
