@@ -1866,6 +1866,105 @@ describe('a new share and a folder delete at the same moment', () => {
 	});
 });
 
+describe('a folder made private beside a change that puts a share under it', () => {
+	const refusal = { ok: false, error: { code: 'forbidden', reason: 'private_share' } };
+	let p: Place;
+	let email: string;
+	let parentId: string;
+	beforeEach(async () => {
+		p = await ownPlace();
+		await ws.createFolder(siteScope(p.personId), 'Obra/Casa');
+		parentId = await folderId(p.ownerId, 'Obra');
+		email = await emailOf(await createUser('Rui'));
+	});
+
+	const newShare = async (path: string) => ({
+		ownerId: p.ownerId,
+		folderId: await folderId(p.ownerId, path),
+		email,
+		access: 'read' as const
+	});
+	/** The folders that are shared, with whether a folder above them is private. */
+	const shares = async () => {
+		const rows = await db
+			.select({ path: folder.path })
+			.from(share)
+			.innerJoin(folder, eq(folder.id, share.folderId))
+			.where(eq(share.ownerId, p.ownerId));
+		const marked = await db
+			.select({ path: folder.path })
+			.from(folder)
+			.where(and(eq(folder.ownerId, p.ownerId), eq(folder.isPrivate, true)));
+		return rows.map(({ path }) => ({
+			path,
+			underPrivate: marked.some((f) => path.startsWith(`${f.path}/`))
+		}));
+	};
+
+	it('refuses the new share when the mark comes first', async () => {
+		const input = await newShare('Obra/Casa');
+		const [marked, shared] = await inOrder(
+			() => holdFolder(p, 'Obra'),
+			() => setFolderFlagsById(p.personId, parentId, { isPrivate: true }),
+			() => other.sharing.createShare(input)
+		);
+		expect(marked).toEqual({ ok: true, value: true });
+		expect(shared).toMatchObject({
+			ok: false,
+			error: { code: 'private', message: 'A private folder cannot be shared' }
+		});
+		expect(await shares()).toEqual([]);
+	});
+
+	it('refuses the mark when the new share comes first', async () => {
+		const input = await newShare('Obra/Casa');
+		const [shared, marked] = await inOrder(
+			() => holdPerson(p),
+			() => createShare(input),
+			() => other.service.setFolderFlagsById(p.personId, parentId, { isPrivate: true })
+		);
+		expect(shared).toMatchObject({ ok: true });
+		expect(marked).toMatchObject(refusal);
+		expect(await shares()).toEqual([{ path: 'Obra/Casa', underPrivate: false }]);
+	});
+
+	it('refuses one of the two when they start together', async () => {
+		const input = await newShare('Obra/Casa');
+		const results = await Promise.all([
+			start(createShare(input)).result,
+			start(other.service.setFolderFlagsById(p.personId, parentId, { isPrivate: true })).result
+		]);
+		expect(results.filter((r) => r.ok)).toHaveLength(1);
+		expect((await shares()).filter((s) => s.underPrivate)).toEqual([]);
+	});
+
+	it('refuses the mark when a shared folder moves in first', async () => {
+		await ws.writeNote(siteScope(p.personId), 'Jardim/Plano.md', 'x');
+		await createShare(await newShare('Jardim'));
+		const [moved, marked] = await inOrder(
+			() => holdNote(p, 'Jardim/Plano.md'),
+			() => ws.renameFolder(siteScope(p.personId), 'Jardim', 'Obra/Jardim'),
+			() => other.service.setFolderFlagsById(p.personId, parentId, { isPrivate: true })
+		);
+		expect(moved).toMatchObject({ ok: true });
+		expect(marked).toMatchObject(refusal);
+		expect(await shares()).toEqual([{ path: 'Obra/Jardim', underPrivate: false }]);
+	});
+
+	it('does not count a share that the person declined', async () => {
+		const { share: made } = await createShare(await newShare('Obra/Casa'));
+		await db.update(share).set({ status: 'declined' }).where(eq(share.id, made.id));
+		expect(await setFolderFlagsById(p.personId, parentId, { isPrivate: true })).toBe(true);
+	});
+
+	it('protects a folder that holds a share, and takes a private mark away', async () => {
+		await createShare(await newShare('Obra/Casa'));
+		await db.update(folder).set({ isPrivate: true }).where(eq(folder.id, parentId));
+		expect(await setFolderFlagsById(p.personId, parentId, { isProtected: true })).toBe(true);
+		expect(await setFolderFlagsById(p.personId, parentId, { isPrivate: false })).toBe(true);
+	});
+});
+
 /* A restore by a team's admin locks the team's row first, and a note change writes an audit row
  * that refers to it last. */
 describe('a team restore and a note change in the space at the same moment', () => {

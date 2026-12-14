@@ -104,8 +104,8 @@ async function tryShared(tx: Tx, key: number): Promise<boolean> {
  * statement to its end. Only the deletion of an account takes the lock in another way, also
  * first (`lockFolders` in scripts/account-deletion.ts), so no caller takes it late.
  *
- * - `exclusive`: a folder rename, move or delete, and a new share. They run one after the other,
- *   and beside no holder of the shared lock.
+ * - `exclusive`: a folder rename, move or delete, a new share, and a folder made private. They run
+ *   one after the other, and beside no holder of the shared lock.
  * - `shared`: every change that puts a live note or a new folder in a folder (a new note, a note
  *   move, a restore, starter notes, a new folder). They run side by side.
  *

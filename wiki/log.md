@@ -2857,3 +2857,9 @@ Pages: [rollback](operations/rollback.md).
 The copy of the logs has run since release 1.8.2 ([decision 0159](decisions/0159-the-hosted-service-keeps-a-copy-of-its-logs.md)), and the two app replicas were in place before it ([#101](https://github.com/Boathouse-Group/caderno/issues/101)). The page and decision 0152 still called them planned. Both also say now that the two replicas do not cover the loss of the node that runs the database. The nodes load `dm_crypt` at boot. No decision changes.
 
 Pages: [hosted service](operations/hosted-service.md), [decision 0152](decisions/0152-the-app-runs-more-than-one-process.md).
+
+## [2026-12-14] fix | A folder that holds a shared folder cannot become private
+
+A folder that becomes private now takes the exclusive lock on the owner's folders and looks for shared folders below it ([#59](https://github.com/Boathouse-Group/caderno/issues/59)). It did not look for shares before, so a share could stay under a private folder, also with no other change at the same moment. The refusal is the one a move gives, and the folder page shows it.
+
+Pages: [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md).

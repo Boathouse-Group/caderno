@@ -185,7 +185,7 @@ export const actions: Actions = {
 	},
 
 	/** Marks one's own folder private or protected, or removes the mark. */
-	flag: async ({ request, locals }) => {
+	flag: async ({ request, params, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
 		const form = await superValidate(request, zod4(folderFlagSchema));
 		if (!form.valid) return fail(400, { form });
@@ -195,8 +195,8 @@ export const actions: Actions = {
 		try {
 			found = await setFolderFlagsById(locals.user.id, folderId, mark);
 		} catch (err) {
-			noticeWhenSuspended(err);
-			throw err;
+			const failure = siteFailure(err, folderPath(params.path), 'marking a folder');
+			return fail(failure.status, { markError: failure.data.error });
 		}
 		if (!found) error(404, 'not_found');
 		return { form };

@@ -2410,7 +2410,8 @@ export async function setFolderFlags(
 
 /**
  * Site only: marks a folder private or protected. Sub-folders inherit the flag. False when the
- * person has no such folder.
+ * person has no such folder. A folder becomes private under the exclusive lock on the owner's
+ * folders, as a new share and a folder move do, so no shared folder ends up under a private one.
  */
 export async function setFolderFlagsById(
 	userId: string,
@@ -2418,16 +2419,38 @@ export async function setFolderFlagsById(
 	flags: { isPrivate?: boolean; isProtected?: boolean }
 ): Promise<boolean> {
 	const own = and(eq(folder.ownerId, userId), eq(folder.id, folderId));
-	return db.transaction(async (tx) => {
-		const [row] = await tx.select({ id: folder.id }).from(folder).where(own).for('no key update');
+	const change = async (tx: Tx) => {
+		const [row] = await tx
+			.select({ path: folder.path, isPrivate: folder.isPrivate })
+			.from(folder)
+			.where(own)
+			.for('no key update');
 		await assertNotSuspended(userId, tx);
 		if (!row) return false;
+		if (flags.isPrivate && !row.isPrivate) await assertHoldsNoShare(tx, userId, row.path);
 		await tx
 			.update(folder)
 			.set({ ...flags, updatedAt: new Date() })
 			.where(own);
 		return true;
-	});
+	};
+	return flags.isPrivate ? inOwnerFolders(userId, 'exclusive', change) : db.transaction(change);
+}
+
+/** Refuses when a folder below `path` is shared. Declined shares give nothing and do not count. */
+async function assertHoldsNoShare(tx: Tx, userId: string, path: string): Promise<void> {
+	const shares = await tx
+		.select({ path: folder.path })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.where(and(eq(share.ownerId, userId), ne(share.status, 'declined')));
+	if (shares.some((s) => s.path !== path && isWithin(s.path, path))) {
+		throw new NoteError(
+			'forbidden',
+			() => 'A shared folder cannot go inside a private folder',
+			'private_share'
+		);
+	}
 }
 
 /** Site only: marks a note protected (agents read it, never change it). */

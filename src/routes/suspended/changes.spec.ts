@@ -111,7 +111,13 @@ const forms: [string, (n: Notebook) => Promise<unknown>][] = [
 	],
 	[
 		'a folder mark',
-		(n) => post(folderPage.flag, n.ana, { folderId: n.obra, flag: 'private', value: 'true' })
+		(n) =>
+			post(
+				folderPage.flag,
+				n.ana,
+				{ folderId: n.obra, flag: 'private', value: 'true' },
+				{ path: 'Obra' }
+			)
 	],
 	[
 		'a new share',

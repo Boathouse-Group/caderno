@@ -212,6 +212,9 @@
 		deleting = true;
 	}
 
+	/** Why a mark was refused: the folder keeps the marks it has. */
+	const markError = $derived(form && 'markError' in form ? form.markError : null);
+
 	type Mark = 'private' | 'protected';
 	type Own = NonNullable<typeof data.own>;
 
@@ -511,6 +514,10 @@
 			</div>
 		{/if}
 	</header>
+
+	{#if markError}
+		<Alert kind="error" data-testid="mark-refused">{noteActionMessage(markError, 'folder')}</Alert>
+	{/if}
 
 	{#if $shareMessage?.kind === 'shared'}
 		<Alert kind="success" data-testid="share-done">

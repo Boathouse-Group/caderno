@@ -22,10 +22,10 @@ The app can run as more than one process ([decision 0152](0152-the-app-runs-more
 
 **One advisory lock per owner, with two modes.** It is a transaction-level PostgreSQL lock with the key 7100403 and a hash of the owner's id. The owner is the owner of the notebook, also when a recipient of a share or a member of a team acts.
 
-| Mode      | Who takes it                                                                                                                                |
-| --------- | ------------------------------------------------------------------------------------------------------------------------------------------- |
-| Exclusive | `renameFolder` (a rename and a move), `deleteFolder`, `createShare`, and the deletion of an account                                         |
-| Shared    | `moveNote`, `createFolder`, `createTemplateNotes`, `restoreFromTrash`, `restoreTeamTrash`, and `writeNote` for a path that has no live note |
+| Mode      | Who takes it                                                                                                                                      |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Exclusive | `renameFolder` (a rename and a move), `deleteFolder`, `createShare`, a folder made private (`setFolderFlagsById`), and the deletion of an account |
+| Shared    | `moveNote`, `createFolder`, `createTemplateNotes`, `restoreFromTrash`, `restoreTeamTrash`, and `writeNote` for a path that has no live note       |
 
 **One function takes it.** `inOwnerFolders(ownerId, mode, change)` in `src/lib/server/sharing/lock.ts` waits for the lock, opens the transaction, takes the lock in its first statement and runs the change. Only the deletion of an account takes the lock in another way (below), also before its row locks.
 
@@ -58,10 +58,10 @@ The app can run as more than one process ([decision 0152](0152-the-app-runs-more
 - Measured on the development server, with a rename of 1,000 notes and 12 new notes in another folder of the same owner, in one process. The longest read by another person was 2.6 s before and 0.07 to 0.14 s after. With a link in every note it was 4.8 s before and 0.03 to 0.06 s after. The median after is 0.7 ms.
 - A note that arrives just before a folder delete goes to the recycle bin with the folder. When the delete is for an empty folder only (`delete_folder` without `recursive`), it is refused, because the folder is not empty. A note that arrives just after the delete makes the folder again, as a new one.
 - A new operation that calls `ensureFolders`, or that takes a folder row away, must run in `inOwnerFolders`.
-- The sharing form of a folder can now answer `busy`, with the text that the other folder forms have.
+- The sharing form of a folder and its private mark can now answer `busy`, with the text that the other folder forms have.
 - The row of a team is locked with `FOR NO KEY UPDATE`, not `FOR UPDATE`. Two administration actions still wait for each other, and the audit row of a note change, which only refers to the team, does not wait. With `FOR UPDATE`, a restore by an admin held that row and waited for a note or a folder row, while the holder of that one waited to write its audit row: PostgreSQL stopped one of the two.
 - The deletion of an account and a change of the text of a note, its delete or the restore of a version by the same person at the same moment can still end in a deadlock, as before: these do not take the lock. The same is true when the person leaves their team, or removes a member from it, while their account is deleted. PostgreSQL stops one of the two, and nothing is half done.
-- A change of a folder's marks (private, protected) does not take the lock. A new share and a change of its parent folder to private at the same moment can still both pass ([#59](https://github.com/Boathouse-Group/caderno/issues/59)).
+- **A folder that becomes private takes the exclusive lock** (added 2026-12-14, [#59](https://github.com/Boathouse-Group/caderno/issues/59)). Under the lock and before the mark, it looks for a shared folder below. So a private folder and a new share inside it, or a shared folder that moves into it, run one after the other, and the second one is refused: the share with "A private folder cannot be shared", and the mark or the move with "A shared folder cannot go inside a private folder". Before this, the mark did not look for shares at all, so it passed also with no race. A private mark taken away and the protected mark do not take the lock, because neither can put a share under a private folder.
 
 ## Alternatives considered
 

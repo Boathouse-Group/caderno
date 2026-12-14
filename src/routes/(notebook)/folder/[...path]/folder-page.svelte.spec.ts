@@ -20,7 +20,12 @@ vi.mock('$app/state', () => ({
 vi.mock('$app/env/public', () => ({ PUBLIC_APP_NAME: 'App' }));
 
 /** A folder's page with these notes, as its load sends it to someone who may only read it. */
-async function show(path: string, notes: string[], builtIn: string[] = []) {
+async function show(
+	path: string,
+	notes: string[],
+	builtIn: string[] = [],
+	form: PageProps['form'] = null
+) {
 	const data = {
 		path,
 		shared: null,
@@ -49,7 +54,7 @@ async function show(path: string, notes: string[], builtIn: string[] = []) {
 		subfolders: [],
 		notes: notes.map((note) => ({ path: note, updatedAt: new Date('2026-12-01T10:00:00Z') }))
 	} as unknown as PageData;
-	await render(Page, { data, form: null, params: { path } } as PageProps);
+	await render(Page, { data, form, params: { path } });
 	return [...document.querySelectorAll('[data-testid="folder-contents"] a')].map((link) => {
 		const icon = link.querySelector('svg')!;
 		expect([...icon.classList]).toEqual(expect.arrayContaining(['size-6', 'text-navy']));
@@ -72,4 +77,11 @@ it('shows the skill icon in the Skills folder of another folder', async () => {
 
 it.each(['Projetos', 'Skills/Antigas'])('keeps the note icon in %s', async (folder) => {
 	expect(await show(folder, [`${folder}/Cartas.md`])).toEqual([['note-link', 'note']]);
+});
+
+it('says why a folder that holds a shared folder does not become private', async () => {
+	await show('Obra', [], [], { markError: { code: 'private_share' } });
+	expect(document.querySelector('[data-testid="mark-refused"]')?.textContent?.trim()).toBe(
+		'A shared folder cannot go inside a private folder. Stop sharing it first.'
+	);
 });
