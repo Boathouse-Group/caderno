@@ -1997,7 +1997,7 @@
 	"notes_move_folder_into_share": "The people you share \"{folder}\" with will see this folder.",
 	"shared_move": "Move",
 	"shared_move_title": "Move this shared folder",
-	"shared_move_body": "Only its place in your notebook changes. Links to it in your notes change too.",
+	"shared_move_body": "Only its place in your notebook changes. Links to it in your notes keep working.",
 	"shared_move_enters_private": "This folder goes into a private folder: your assistants will no longer see it.",
 	"shared_move_enters_protected": "This folder goes into a protected folder: your assistants will only be able to read it.",
 	"shared_move_leaves_protected": "This folder leaves a protected folder: your assistants will be able to change it.",

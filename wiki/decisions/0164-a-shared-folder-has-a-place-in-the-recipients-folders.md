@@ -42,9 +42,13 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 - In a protected folder assistants only read the share.
 - A connection limited to some folders sees a share placed in one of them. A share that was chosen on its own stays in the connection wherever it is.
 
-**Links by full path** in the person's own notes follow a placement, a rename and a delete. Bare names stay as they are, and so do the shared notes. An assistant rewrites only the notes that it can change. The others go on working when they use `@<name>/…`.
+**The app never writes the path of a place into a link.** Each link that it writes to something in a shared folder has the form `@<name>/…`, at every place, because that form opens at every place.
 
-**A link never gets the name of a private folder** because of a placement, or because the folder that holds the share has a new name or place. Other people and assistants can read the note with the link. When the new place is a private folder or is inside one, the link gets the form `@<name>/…`, which opens the same note for the person.
+- A placement changes no link of the form `@<name>/…`, and neither does a new name, a new place or a delete of the folder that holds the share.
+- A link that the person or an assistant wrote with the path of the place, such as `[[Projects/Garden/Plan]]`, opens while the share is there. When the share leaves that place, in any of those ways, the link gets the form `@<name>/…`. Links by an old name of the share in that folder do too ([decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md)).
+- This holds in the person's own notes. Bare names stay as they are, and so do the shared notes. An assistant rewrites only the notes that it can change. Older versions, and notes that were already in the recycle bin, keep a link by the path of a place, and it opens again only when the share is there.
+
+The first build wrote the path of the place into the links. The last review of the work found the defect. Another person who read such a note and had the same share could not open the link. They read in it the name of a folder that nobody shared with them. The link also died when the share ended and started again, and when an older version or a deleted note came back.
 
 **Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the same `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it. `start_session` on a folder names the shares in it, as data, and says that each one has its own rules.
 
@@ -61,7 +65,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 ## Consequences
 
-- Migration `0034` adds a nullable column with a foreign key (set to null when the folder goes) and an index. The previous release runs on the schema and does not read the column: it shows every share at `@<name>`. Links that a placement rewrote open no note there until the next upgrade.
+- Migration `0034` adds a nullable column with a foreign key (set to null when the folder goes) and an index. The previous release runs on the schema and does not read the column: it shows every share at `@<name>`. The links that the app writes open there too. A link by the path of a place opens no note there until the next upgrade.
 - A release that does not know places can let the person make a folder at the path of a placed share. Then the person's folder keeps the path, and the share shows at the default place until that folder is gone.
 - A note page reads the mounts of the reader once, also for a note of their own, because the path alone no longer tells (`PageReads`). A read of one note looks for a note of the person's own first, and reads the mounts only when there is none: no note of their own has a path in a share.
 - The owners choose the names of the shares, and each read of the recipient's compares them with the recipient's folders. One query does it for all the names, so its cost does not grow with the names times the folders.
@@ -73,6 +77,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 ## Alternatives considered
 
 - **Keep the `@` in the name inside a folder** (`Projects/@Garden/…`). Each path would say that it is a share, and the checks could stay as they were. But the person would see a mark in the middle of their own tree, and a check on the form of a path is weaker than one on the record. Rejected.
+- **Links that follow the place**, so that the text of a link is the path that the person sees. The place belongs to one person, and the note can have other readers. Rejected after the review.
 - **A path as text in the share, in place of the folder's id.** Each rename of a folder would have to change it, and a delete would leave it behind. Rejected.
 - **A folder row in the recipient's notebook for the share.** Every query on folders would have to know that this row is not a folder of the person's. Rejected.
 - **Delete of the parent refused while it holds a share.** The person would have to move the share first to delete a folder of their own. Rejected, because the share loses only its place.

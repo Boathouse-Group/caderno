@@ -23,7 +23,7 @@ The name is a part of every path in the share. Links, saved addresses and the me
 - **Old names.** `share_former_name` keeps each name the share had. The paths with one open the share in the form `@<old name>/…`, and in the folder that holds the share now: notes, folders, links, every tool of the connector, and the page of the folder, which sends the browser to the new address. Answers give the new path. A write by an old path goes to the share.
 - **What the person has now comes first.** A share or a team space with the name wins over an old name, also one that the asking assistant cannot see: a write never goes to another person's folder than the one meant. Of two shares that had a name, the one that had it last keeps it. The person can give a folder or a note of their own the old path, and then it opens that one.
 - **Old names belong to the share**, for its recipient only, and end with it. The latest 50 stay, because each read of the recipient loads them and the owner chooses them.
-- **Links by an old path** stay as the person wrote them. When the share then changes place, or the folder that holds it does, they follow as the links by the present path do.
+- **Links by an old path** stay as the person wrote them. When the share then leaves its place, or the folder that holds it gets another path, a link by an old name in that folder gets the form `@<present name>/…`, as a link by the present path does ([decision 0164](0164-a-shared-folder-has-a-place-in-the-recipients-folders.md)). A link of the form `@<old name>/…` stays.
 
 **Decided by the product manager on 2026-12-14**, on three questions that the build raised:
 

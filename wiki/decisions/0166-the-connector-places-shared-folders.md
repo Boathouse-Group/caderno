@@ -15,7 +15,7 @@ A folder that other people shared can have a place in the recipient's folders ([
 **A new tool, `move_folder(folder, into)`, moves only the folders that other people shared with the person.** `folder` is the path of the shared folder. `into` is the person's own folder that gets it, and an empty value is the top of the notebook, which is the default place.
 
 - **The parameters name a folder and where it goes**, so [#162](https://github.com/Boathouse-Group/caderno/issues/162) can give the tool the person's own folders later without a new shape.
-- **The reply** has the shape of the one of `move_note`: the path before, the path now and the notes whose links changed, then one line that is the same every time.
+- **The reply** has the shape of the one of `move_note`: the path before, the path now and the notes whose links changed, then one line that is the same every time. Only links by the place that the folder leaves change, to the form `@<name>/…` ([decision 0164](0164-a-shared-folder-has-a-place-in-the-recipients-folders.md)), so the first move of a folder names no notes.
 - **A folder it does not move gets the reason**: a folder of the person's own, the team space, a folder inside a share or the team space.
 - **What the connection cannot see answers as missing.** This holds for the folder to move and for the one that gets it: private, outside the connection or absent, the words are the same.
 - **A taken name has one text for an assistant**, which says that the connection may not see what has the name. A private folder there gives the same answer as a visible one.

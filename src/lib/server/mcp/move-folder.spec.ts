@@ -82,25 +82,25 @@ beforeEach(async () => {
 
 describe('move_folder on a folder other people shared', () => {
 	it('puts it in a folder and back, with the new path and the notes it changed', async () => {
-		await ws.writeNote(site, 'Nota.md', '[[@Obra/Plano]]');
-		await ws.writeNote(site, 'Outra.md', '[[Plano]]');
-		expect(await move('@Obra', 'Projetos')).toEqual({
-			text: `Moved @Obra to Projetos/Obra. Links updated in: Nota.md. ${FOLDER_LINKS_LEFT}`,
+		await ws.writeNote(site, 'Outra.md', '[[Plano]] [[@Obra/Plano]]');
+		expect((await move('@Obra', 'Projetos')).text).toBe(
+			`Moved @Obra to Projetos/Obra. ${FOLDER_LINKS_LEFT}`
+		);
+		await ws.writeNote(site, 'Nota.md', '[[Projetos/Obra/Plano]]');
+		const text = `Moved Projetos/Obra to Projetos/Casa/Obra. Links updated in: Nota.md. ${FOLDER_LINKS_LEFT}`;
+		expect(await move('Projetos/Obra', 'Projetos/Casa')).toEqual({
+			text,
 			structured: {
-				from: '@Obra',
-				to: 'Projetos/Obra',
+				from: 'Projetos/Obra',
+				to: 'Projetos/Casa/Obra',
 				updatedLinks: ['Nota.md'],
-				text: `Moved @Obra to Projetos/Obra. Links updated in: Nota.md. ${FOLDER_LINKS_LEFT}`
+				text
 			},
 			isError: false
 		});
-		expect((await ws.readNote(site, 'Nota.md')).content).toBe('[[Projetos/Obra/Plano]]');
-		expect((await move('Projetos/Obra', 'Projetos/Casa')).structured).toMatchObject({
-			from: 'Projetos/Obra',
-			to: 'Projetos/Casa/Obra'
-		});
+		expect((await ws.readNote(site, 'Nota.md')).content).toBe('[[@Obra/Plano]]');
 		expect((await move('Projetos/Casa/Obra', '')).text).toBe(
-			`Moved Projetos/Casa/Obra to @Obra. Links updated in: Nota.md. ${FOLDER_LINKS_LEFT}`
+			`Moved Projetos/Casa/Obra to @Obra. ${FOLDER_LINKS_LEFT}`
 		);
 	});
 
@@ -120,10 +120,11 @@ describe('move_folder on a folder other people shared', () => {
 	});
 
 	it('names no note that the assistant cannot change', async () => {
-		await ws.writeNote(site, 'Diário/Hoje.md', '[[@Obra/Plano]]');
+		await move('@Obra', 'Projetos');
+		await ws.writeNote(site, 'Diário/Hoje.md', '[[Projetos/Obra/Plano]]');
 		await mark('Diário', { isPrivate: true });
-		expect((await move('@Obra', 'Projetos')).text).toBe(
-			`Moved @Obra to Projetos/Obra. ${FOLDER_LINKS_LEFT}`
+		expect((await move('Projetos/Obra', 'Projetos/Casa')).text).toBe(
+			`Moved Projetos/Obra to Projetos/Casa/Obra. ${FOLDER_LINKS_LEFT}`
 		);
 	});
 

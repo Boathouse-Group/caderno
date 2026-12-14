@@ -37,7 +37,7 @@ Issue [#98](https://github.com/Boathouse-Group/caderno/issues/98) asked for an i
 1. **The warning about the protected or the private folder speaks of "your assistants" in all cases.** It also shows when the person has only connections limited to some folders, and none of them sees the new place.
 2. **A connection keeps a shared folder that was chosen for it, also when the folder is now in a private folder.** A folder of the person's own that becomes private leaves the connection at its next edit. The connection sees neither of them while it is private. The shared folder is visible to it again when it leaves the private folder, and the move dialog says so.
 
-**The product owner approved the texts on 2026-12-14**, as they are in commit `f89c510`: the app texts in English and Portuguese, the connector guide, the sentence in the privacy policy, and the descriptions, replies and refusals of `move_folder` and `delete_folder`. A text that changes after that commit needs a new approval before the release.
+**The product owner approved the texts on 2026-12-14**, as they are in commit `f89c510`: the app texts in English and Portuguese, the connector guide, the sentence in the privacy policy, and the descriptions, replies and refusals of `move_folder` and `delete_folder`. A text that changes after that commit needs a new approval before the release. One changed: the sentence of the move dialog about links, which now says that they keep working.
 
 **A person never reads the "@".** The site shows the name of a shared folder and of the team space without it, everywhere. The "@" stays where it is an address: in the browser's address bar, in the text of links in notes and for assistants.
 

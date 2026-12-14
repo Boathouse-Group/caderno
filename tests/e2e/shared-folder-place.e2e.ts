@@ -94,9 +94,16 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/folder\/Projects\/Works/);
 		await expect(page.getByTestId('folder-renamed')).toContainText('Folder moved.');
-		await expect(page.getByTestId('folder-renamed')).toContainText('Links updated in 1 note.');
+		await expect(page.getByTestId('folder-renamed')).not.toContainText('Links updated');
 		await expect.poll(placeInTree).toEqual(['Projects', 'Works']);
 		await expect(page.locator('html')).toHaveAttribute('data-same-page', 'yes');
+	});
+
+	await test.step('a link by the name of the folder opens the note at its place', async () => {
+		await page.goto('/notes/Index.md', { waitUntil: 'networkidle' });
+		await page.getByRole('link', { name: '@Works/Plan' }).click();
+		await expect(page).toHaveURL(/\/notes\/Projects\/Works\/Plan/);
+		await expect(page.getByText('The plan')).toBeVisible();
 	});
 
 	await test.step('a note that is open in another tab goes on moving inside the folder', async () => {

@@ -70,6 +70,7 @@ import {
 	placedOldPaths,
 	placedShares,
 	takenByShare,
+	type Mount,
 	type PlacedShare
 } from '#lib/server/sharing/sharing.ts';
 import { recordTeamNoteChange } from '#lib/server/teams/audit.ts';
@@ -1892,27 +1893,28 @@ function movedTarget(oldPath: string, newPath: string, opts: LinkRewrite): Targe
 	};
 }
 
-/** A folder of the notebook, or a placed share, that has another path now. */
+/** A path of a share that leads to it no longer, and the one its links get. */
 interface RootMove {
 	from: string;
 	to: string;
 }
 
-/**
- * The path a link gets for a share with this place: the one the person sees, or the fixed form when
- * the place is in a private folder. Other people and assistants can read the note with the link,
- * and the names of private folders are not for them.
- */
-function linkRoot(flags: FolderFlags, mount: string, place: string | null): string {
-	const hidden = place !== null && flags.privatePaths.some((p) => isWithin(place, p));
-	return hidden ? fixedMountPath(mount) : shownMountPath({ mount, place });
-}
+/** The paths of a placed share in the folder that holds it, by its name and by each earlier one. */
+const placePaths = (s: Pick<PlacedShare, 'mount' | 'place' | 'oldPaths'>): string[] => [
+	shownMountPath(s),
+	...s.oldPaths
+];
 
-/** The moves of placed shares to the path `to` gives each: the links by an earlier name follow too. */
-function movedRoots(placed: PlacedShare[], to: (s: PlacedShare) => string): RootMove[] {
-	return placed.flatMap((s) =>
-		[shownMountPath(s), ...s.oldPaths].map((from) => ({ from, to: to(s) }))
-	);
+/**
+ * The links by the place that placed shares lose, to the fixed form. No link is ever written with
+ * the path of a place: other people who read the note do not have that folder, and its name is not
+ * for them.
+ */
+function movedRoots(placed: Pick<PlacedShare, 'mount' | 'place' | 'oldPaths'>[]): RootMove[] {
+	return placed.flatMap((s) => {
+		const to = fixedMountPath(s.mount);
+		return placePaths(s).map((from) => ({ from, to }));
+	});
 }
 
 /** Moves a link target under one of the folders of `moves`; matched like `linkResolver` matches. */
@@ -1927,9 +1929,9 @@ function targetUnder(moves: RootMove[]): TargetMove {
 }
 
 /**
- * Takes the links by full path along with placed shares that have another path now, in the notes
- * of the notebook the caller can change. The notes of the shares themselves stay as they are. The
- * turn holds the notes `linksUnder` finds. Returns the paths of the notes it changed.
+ * Writes the links under `moves` with their new root, in the notes of the notebook the caller can
+ * change. The notes of the shares themselves stay as they are. The turn holds the notes
+ * `linksUnder` finds. Returns the paths of the notes it changed.
  */
 async function followRoots(
 	tx: Tx,
@@ -1973,10 +1975,7 @@ async function keysLinkingUnder(before: Scope, roots: string[]): Promise<string[
 /** The keys of the turn of a change that takes the shares placed in the folder `path` along. */
 async function keysOfPlacedIn(scope: Scope, path: string): Promise<string[]> {
 	const placed = mountsWithin(await placedShares(scope.userId), path);
-	return keysLinkingUnder(
-		scope,
-		placed.flatMap((s) => [shownMountPath(s), ...s.oldPaths])
-	);
+	return keysLinkingUnder(scope, placed.flatMap(placePaths));
 }
 
 /**
@@ -2427,9 +2426,9 @@ export async function renameFolder(
 				});
 				r.updatedLinks.forEach((p) => updated.add(p));
 			}
-			// A share's place is the folder itself, so it moved with the folder: its links follow.
-			const roots = movedRoots(placed, (s) => linkRoot(flags, s.mount, swap(s.place)));
-			for (const p of await followRoots(tx, scope, flags, turn, roots)) updated.add(p);
+			// A share's place is the folder itself, so it moved with the folder.
+			const linking = await followRoots(tx, scope, flags, turn, movedRoots(placed));
+			for (const p of linking) updated.add(p);
 			const binned = await tx
 				.update(note)
 				.set({ path: sql`${to} || substr(${note.path}, ${charLength(from) + 1})` })
@@ -2467,7 +2466,7 @@ export interface FolderDeleteResult {
  * version each, as `delete_note` does), then the folders go. Refused for a folder that
  * is or holds a private, protected or shared folder, whose marks and shares a restored
  * note could not bring back. A share placed in the folder goes back to the default place, and
- * nothing of it is deleted; links to it by full path follow. With `emptyOnly`, refused too for a
+ * nothing of it is deleted; links to it by its place get the fixed form. With `emptyOnly`, refused too for a
  * folder that holds notes, sub-folders or placed shares, with their count: by then nothing in the
  * folder is hidden from the caller. A connection limited to some folders does not delete one that
  * holds a share it sees only there: the share would leave its reach, as `placeShare` refuses too.
@@ -2535,9 +2534,10 @@ export async function deleteFolder(
 			);
 		}
 
-		for (const n of notes) await moveToTrash(tx, scope, n);
-		const roots = movedRoots(placed, (s) => fixedMountPath(s.mount));
-		await followRoots(tx, scope, flags, turn, roots);
+		// Before the notes go to the bin, so a restored one has links that open.
+		const linking = await followRoots(tx, scope, flags, turn, movedRoots(placed));
+		const now = linking.length > 0 ? await lockNotesWithin(tx, scope.userId, path) : notes;
+		for (const n of now) await moveToTrash(tx, scope, n);
 		// The record refers to the person's row, which the deletion of their account holds before it
 		// takes the shares they declined. These go with the folder, so the record comes first.
 		await recordFolderChange(tx, scope, 'deleted', path);
@@ -2564,7 +2564,7 @@ export interface PlaceResult {
 	/** The path of the shared folder before and after, as the person sees it. */
 	from: string;
 	to: string;
-	/** Notes of the person whose links by full path were rewritten. */
+	/** Notes of the person whose links by the place it left were rewritten. */
 	updatedLinks: string[];
 }
 
@@ -2574,6 +2574,8 @@ export interface PlaceResult {
  * notebook. The place belongs to the person, so a share they only read has one too. It holds the
  * exclusive lock on the person's folders: every new path there holds the shared one, so no path
  * and no place ever take each other's.
+ *
+ * Links in the fixed form open at every place. Links by the place it leaves get that form.
  *
  * An agent needs write access, and both the folder the share leaves and the one it enters must be
  * open to its changes: taking a share out of a protected folder would lift what protects it. A
@@ -2587,9 +2589,11 @@ export async function placeShare(
 	const parent = rawParent === null ? null : requiredFolderPath(rawParent);
 	const mountIn = async (q: Tx | typeof db, scope: Scope) =>
 		(await mountsForScope(scope, q)).find((m) => m.kind === 'share' && m.shareId === shareId);
+	const left = (m: Mount) =>
+		m.place ? [{ mount: m.mount, place: m.place, oldPaths: placedOldPaths(m) }] : [];
 	const keys = async () => {
 		const m = await mountIn(db, await scopeNow(db, before));
-		return m ? keysLinkingUnder(before, [mountPath(m, m.folderPath), ...placedOldPaths(m)]) : [];
+		return m ? keysLinkingUnder(before, left(m).flatMap(placePaths)) : [];
 	};
 	return foldersTransactionIn(before, 'exclusive', { keys }, async (tx, scope, turn) => {
 		// Against an answer, a removal or a deletion of the share at the same moment.
@@ -2646,9 +2650,7 @@ export async function placeShare(
 			}
 		}
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
-		const target = linkRoot(flags, m.mount, parent);
-		const roots = [from, ...placedOldPaths(m)].map((p) => ({ from: p, to: target }));
-		const updatedLinks = await followRoots(tx, scope, flags, turn, roots);
+		const updatedLinks = await followRoots(tx, scope, flags, turn, movedRoots(left(m)));
 		await recordFolderChange(tx, scope, 'moved', to, from);
 		return { from, to, updatedLinks: updatedLinks.sort() };
 	});

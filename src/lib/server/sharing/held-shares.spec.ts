@@ -263,7 +263,7 @@ describe('the links to a share in a private folder', () => {
 
 	it.each(['Cofre', 'Cofre/Fundo'])('do not name the folder after a move to %s', async (to) => {
 		await place('Projetos');
-		expect(await textAt('Projetos/Índice.md')).toBe('Ver [[Projetos/Obra/Plano|o plano]].');
+		await ws.writeNote(site, 'Projetos/Índice.md', 'Ver [[Projetos/Obra/Plano|o plano]].');
 		await place(to, 'Projetos/Obra');
 		for (const text of await links()) expect(text).toBe('Ver [[@Obra/Plano|o plano]].');
 		const open = await ws.resolveLinks(site, 'Projetos/Índice.md', ['@Obra/Plano']);
@@ -274,7 +274,7 @@ describe('the links to a share in a private folder', () => {
 
 	it('do not name it after the folder that holds the share moves there or gets a name', async () => {
 		await place('Projetos/Casa');
-		expect(await textAt('Projetos/Índice.md')).toContain('[[Projetos/Casa/Obra/Plano|');
+		await ws.writeNote(site, 'Projetos/Índice.md', 'Ver [[Projetos/Casa/Obra/Plano|o plano]].');
 		await ws.renameFolder(site, 'Projetos/Casa', 'Cofre/Casa');
 		for (const text of await links()) expect(text).toBe('Ver [[@Obra/Plano|o plano]].');
 
@@ -283,11 +283,11 @@ describe('the links to a share in a private folder', () => {
 		for (const text of await links()) expect(text).toBe('Ver [[@Obra/Plano]].');
 	});
 
-	it('name the place again when it is one that assistants see', async () => {
+	it('name it no longer after the share leaves it', async () => {
 		await place('Cofre');
 		await ws.writeNote(site, 'Projetos/Índice.md', 'Ver [[Cofre/Obra/Plano]].');
 		await place('Projetos', 'Cofre/Obra');
-		for (const text of await links()) expect(text).toBe('Ver [[Projetos/Obra/Plano]].');
+		for (const text of await links()) expect(text).toBe('Ver [[@Obra/Plano]].');
 	});
 });
 

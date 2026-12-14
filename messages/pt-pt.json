@@ -1997,7 +1997,7 @@
 	"notes_move_folder_into_share": "As pessoas com quem partilhas \"{folder}\" passam a ver esta pasta.",
 	"shared_move": "Mover",
 	"shared_move_title": "Mover esta pasta partilhada",
-	"shared_move_body": "Muda só o sítio dela no teu caderno. Os links para ela nas tuas notas mudam também.",
+	"shared_move_body": "Muda só o sítio dela no teu caderno. Os links para ela nas tuas notas continuam a funcionar.",
 	"shared_move_enters_private": "Esta pasta vai para uma pasta privada: os teus assistentes deixam de a ver.",
 	"shared_move_enters_protected": "Esta pasta vai para uma pasta protegida: os teus assistentes só a podem ler.",
 	"shared_move_leaves_protected": "Esta pasta sai de uma pasta protegida: os teus assistentes passam a poder alterá-la.",

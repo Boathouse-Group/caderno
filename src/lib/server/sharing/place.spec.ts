@@ -9,7 +9,7 @@ import { connection, folder, note, share, user, userMilestone } from '#lib/serve
 import { createApiToken, listConnections, scopeForApiToken } from '#lib/server/connections.ts';
 import { connectorInstructions } from '#lib/server/mcp/instructions.ts';
 import { isFavourite, listFavourites, setFavourite } from '#lib/server/notes/favourites.ts';
-import { listTrash, restoreFromTrash } from '#lib/server/notes/history.ts';
+import { listTrash, restoreFromTrash, restoreVersion } from '#lib/server/notes/history.ts';
 import { noteRenderInput } from '#lib/server/notes/note-html.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import {
@@ -25,7 +25,14 @@ import * as ws from '#lib/server/notes/workspace.ts';
 import { getSkill, listSkills, sharedSkills } from '#lib/server/skills/skills.ts';
 import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
 import { contextOptions } from '#lib/markdown/render-data.ts';
-import { acceptShareSkills, createShare, leaveShare, listMounts, mountsForScope } from './sharing';
+import {
+	acceptShareSkills,
+	createShare,
+	leaveShare,
+	listMounts,
+	mountsForScope,
+	revokeShare
+} from './sharing';
 
 /*
  * Ana shares `Trabalho/Obra` with Rui, who puts it in folders of the own notebook. `site` is Rui
@@ -255,22 +262,95 @@ describe('links to a shared folder by full path', () => {
 		...(await ws.resolveLinks(site, path, ['@Obra/Plano', 'Projetos/Obra/Plano', 'Plano']))
 	];
 
-	it('follow the place in the person’s own notes, and only those links', async () => {
+	it('by its name stay as they are and open at every place', async () => {
 		const text =
 			'ver [[@Obra/Plano]], [[@obra/Fotos/Sala.md#Cor|a sala]], [[Plano]] e [[@Obras/x]]';
+		const before = await ws.writeNote(site, 'Nota.md', text);
+		for (const at of ['Projetos', 'Projetos/Casa', null]) {
+			expect((await place(at)).updatedLinks).toEqual([]);
+			const read = await ws.readNote(site, 'Nota.md');
+			expect([read.content, read.version]).toEqual([text, before.version]);
+			const root = at ? `${at}/Obra` : '@Obra';
+			expect((await ws.getNoteMetadata(site, 'Nota.md')).links.resolved).toEqual([
+				`${root}/Plano.md`,
+				`${root}/Fotos/Sala.md`
+			]);
+		}
+	});
+
+	it('by its place get its name when it leaves the place, and only those links', async () => {
+		await place('Projetos');
+		const text =
+			'[[Projetos/Obra/Plano]], [[projetos/obra/Fotos/Sala.md#Cor|a sala]], [[Projetos/Obras/x]] e [[Plano]]';
 		await ws.writeNote(site, 'Nota.md', text);
 		const shared = (await ws.readNote(site, '@Obra/Plano.md')).version;
-		expect((await place('Projetos')).updatedLinks).toEqual(['Nota.md']);
+		const opens = async () =>
+			(await ws.getNoteMetadata(site, 'Nota.md')).links.resolved.map((p) => p.split('/Obra/')[1]);
+		expect(await opens()).toEqual(['Plano.md', 'Fotos/Sala.md']);
+		expect((await place('Projetos/Casa')).updatedLinks).toEqual(['Nota.md']);
 		expect(await textAt('Nota.md')).toBe(
-			'ver [[Projetos/Obra/Plano]], [[Projetos/Obra/Fotos/Sala.md#Cor|a sala]], [[Plano]] e [[@Obras/x]]'
+			'[[@Obra/Plano]], [[@Obra/Fotos/Sala.md#Cor|a sala]], [[Projetos/Obras/x]] e [[Plano]]'
 		);
-		expect((await ws.readNote(site, 'Projetos/Obra/Plano.md')).version).toBe(shared);
-		expect((await ws.getNoteMetadata(site, 'Nota.md')).links.resolved).toEqual([
-			'Projetos/Obra/Plano.md',
-			'Projetos/Obra/Fotos/Sala.md'
-		]);
-		await place(null);
-		expect(await textAt('Nota.md')).toContain('[[@Obra/Plano]]');
+		expect(await opens()).toEqual(['Plano.md', 'Fotos/Sala.md']);
+		expect((await ws.readNote(site, '@Obra/Plano.md')).version).toBe(shared);
+	});
+
+	it('open for another person with the same share, and tell them no folder of the person', async () => {
+		const eva = await createUser('Eva');
+		const share = async (ownerId: string, path: string) =>
+			shareAccepted({
+				ownerId,
+				folderId: await folderId(ownerId, path),
+				email: await emailOf(eva),
+				access: 'write'
+			});
+		await share(ana, 'Trabalho/Obra');
+		await ws.writeNote(site, 'Grupo/Nota.md', '[[@Obra/Plano]]');
+		await share(rui, 'Grupo');
+		const read = async () => {
+			const at = '@Grupo/Nota.md';
+			const { links } = await ws.getNoteMetadata(siteScope(eva), at);
+			return [await textAt(at, siteScope(eva)), links.resolved];
+		};
+		await ws.createFolder(site, 'Arquivo');
+		const steps = [
+			() => place('Projetos'),
+			() => ws.renameFolder(site, 'Projetos', 'Vida'),
+			() => place('Arquivo'),
+			() => ws.deleteFolder(site, 'Arquivo')
+		];
+		for (const step of steps) {
+			await step();
+			expect(await read()).toEqual(['[[@Obra/Plano]]', ['@Obra/Plano.md']]);
+		}
+	});
+
+	it('open in a note that comes back, whichever way they were written', async () => {
+		await ws.writeNote(site, 'Nota.md', '[[@Obra/Plano]]');
+		await ws.writeNote(site, 'Projetos/Nota.md', '[[@Obra/Plano]]');
+		await place('Projetos');
+		await ws.writeNote(site, 'Projetos/Lista.md', '[[Projetos/Obra/Plano]]');
+		// An earlier version, from when the share had another place.
+		const { version } = await ws.writeNote(site, 'Nota.md', '[[@Obra/Plano]] v');
+		await ws.writeNote(site, 'Nota.md', 'outra');
+		await ws.deleteFolder(site, 'Projetos');
+		const binned = await listTrash(rui);
+		for (const path of ['Projetos/Nota.md', 'Projetos/Lista.md']) {
+			await restoreFromTrash(rui, binned.find((n) => n.path === path)!.id);
+		}
+		await restoreVersion(rui, 'Nota.md', version);
+		for (const path of ['Nota.md', 'Projetos/Nota.md', 'Projetos/Lista.md']) {
+			const { links } = await ws.getNoteMetadata(site, path);
+			expect(links.resolved, path).toEqual(['@Obra/Plano.md']);
+		}
+	});
+
+	it('open again when the owner stops the share and shares the folder again', async () => {
+		await ws.writeNote(site, 'Nota.md', '[[@Obra/Plano]]');
+		await place('Projetos');
+		await revokeShare(ana, shareId);
+		await shareAlso('Trabalho/Obra');
+		expect((await ws.getNoteMetadata(site, 'Nota.md')).links.resolved).toEqual(['@Obra/Plano.md']);
 	});
 
 	it('open the share from the person’s notes, in any case, and never a bare name', async () => {
@@ -321,17 +401,17 @@ describe('links to a shared folder by full path', () => {
 	});
 
 	it('are left alone by an assistant in the notes it cannot change', async () => {
-		await ws.writeNote(site, 'Diário/Hoje.md', '[[@Obra/Plano]]');
-		await ws.writeNote(site, 'Fixa/Nota.md', '[[@Obra/Plano]]');
-		await ws.writeNote(site, 'Livre.md', '[[@Obra/Plano]]');
+		await place('Projetos');
+		const link = '[[Projetos/Obra/Plano]]';
+		for (const path of ['Diário/Hoje.md', 'Fixa/Nota.md', 'Livre.md']) {
+			await ws.writeNote(site, path, link);
+		}
 		await mark('Diário', { isPrivate: true });
 		await mark('Fixa', { isProtected: true });
-		expect((await place('Projetos', agent())).updatedLinks).toEqual(['Livre.md']);
-		expect(await textAt('Diário/Hoje.md')).toBe('[[@Obra/Plano]]');
-		expect(await textAt('Fixa/Nota.md')).toBe('[[@Obra/Plano]]');
-		// They still open: the fixed path names the share wherever it is.
-		const found = await ws.resolveLinks(site, 'Diário/Hoje.md', ['@Obra/Plano']);
-		expect(found.get('@Obra/Plano')).toBe('Projetos/Obra/Plano.md');
+		expect((await place('Projetos/Casa', agent())).updatedLinks).toEqual(['Livre.md']);
+		expect(await textAt('Livre.md')).toBe('[[@Obra/Plano]]');
+		expect(await textAt('Diário/Hoje.md')).toBe(link);
+		expect(await textAt('Fixa/Nota.md')).toBe(link);
 	});
 });
 
@@ -431,17 +511,17 @@ describe('no path of the person’s own takes the path of a placed share', () =>
 });
 
 describe('the folder that holds a placed share', () => {
-	it('takes the place and the links along when it is renamed or moved', async () => {
+	it('takes the place along when it is renamed or moved, and links by the old one get the name', async () => {
 		await place('Projetos/Casa');
 		await ws.writeNote(site, 'Nota.md', '[[Projetos/Casa/Obra/Plano]]');
 		await ws.writeNote(site, 'Projetos/Casa/Lista.md', '[[Projetos/Casa/Obra/Medidas|m]]');
 		const r = await ws.renameFolder(site, 'Projetos/Casa', 'Arquivo/Casa');
 		expect(r.updatedLinks).toEqual(['Arquivo/Casa/Lista.md', 'Nota.md']);
 		expect(await rootNow()).toBe('Arquivo/Casa/Obra');
-		expect(await textAt('Nota.md')).toBe('[[Arquivo/Casa/Obra/Plano]]');
-		expect(await textAt('Arquivo/Casa/Lista.md')).toBe('[[Arquivo/Casa/Obra/Medidas|m]]');
+		expect(await textAt('Nota.md')).toBe('[[@Obra/Plano]]');
+		expect(await textAt('Arquivo/Casa/Lista.md')).toBe('[[@Obra/Medidas|m]]');
 		expect(await textAt('Arquivo/Casa/Obra/Medidas.md')).toBe('medidas');
-		await ws.renameFolder(site, 'Arquivo', 'Tudo');
+		expect((await ws.renameFolder(site, 'Arquivo', 'Tudo')).updatedLinks).toEqual([]);
 		expect(await rootNow()).toBe('Tudo/Casa/Obra');
 	});
 

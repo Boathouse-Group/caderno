@@ -147,7 +147,7 @@ it('opens a dialog that only changes the place of a folder shared with the perso
 	await expect
 		.element(dialog)
 		.toHaveAccessibleDescription(
-			'Only its place in your notebook changes. Links to it in your notes change too.'
+			'Only its place in your notebook changes. Links to it in your notes keep working.'
 		);
 	expect(dialog.element().querySelector('input[name="name"]')).toBeNull();
 	const place = dialog.getByRole('combobox');

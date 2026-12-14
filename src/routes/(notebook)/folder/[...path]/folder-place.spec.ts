@@ -209,15 +209,15 @@ describe('the page of a folder shared with the person', () => {
 });
 
 describe('the dialog of a folder shared with the person', () => {
-	it('puts it in a folder and back at the top, and the links follow', async () => {
-		await ws.writeNote(site, 'Índice.md', 'Ver [[@Obra/Plano]].');
+	it('puts it in a folder and back at the top, and the links go on opening', async () => {
+		const text = 'Ver [[@Obra/Plano]].';
+		await ws.writeNote(site, 'Índice.md', text);
 		expect(await move('@Obra', { parent: 'Projetos/Casa' })).toMatchObject({
 			status: 303,
-			location: '/folder/Projetos/Casa/Obra?moved=0&links=1&place=1'
+			location: '/folder/Projetos/Casa/Obra?moved=0&links=0&place=1'
 		});
-		expect((await ws.readNote(site, 'Índice.md')).content).toBe(
-			'Ver [[Projetos/Casa/Obra/Plano]].'
-		);
+		expect((await ws.readNote(site, 'Índice.md')).content).toBe(text);
+		await ws.writeNote(site, 'Índice.md', 'Ver [[Projetos/Casa/Obra/Plano]].');
 		const data = await open('Projetos/Casa/Obra');
 		expect(data).toMatchObject({ canPlace: true, path: 'Projetos/Casa/Obra' });
 		expect(data.moveParents).toContain('Projetos/Casa');
@@ -225,6 +225,7 @@ describe('the dialog of a folder shared with the person', () => {
 			status: 303,
 			location: '/folder/%40Obra?moved=0&links=1&place=1'
 		});
+		expect((await ws.readNote(site, 'Índice.md')).content).toBe(text);
 		expect(await rootNow()).toBe('@Obra');
 		// The owner's folder never moved.
 		expect((await ws.listFolders(siteScope(ana))).map((f) => f.path)).toContain('Obra');

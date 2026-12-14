@@ -1,5 +1,5 @@
 import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { hold, start, until } from '../../../../tests/helpers/locks';
 import { callTool } from '../../../../tests/helpers/mcp';
 import { folderSharedWith, shareAccepted } from '../../../../tests/helpers/sharing';
@@ -7,6 +7,7 @@ import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { folder, note, share, shareFormerName, user } from '#lib/server/db/schema.ts';
 import { runEmailTickLocked } from '#lib/server/emails/engine.ts';
+import { logger } from '#lib/server/logger.ts';
 import { isFavourite, setFavourite } from '#lib/server/notes/favourites.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import { setFolderFlags, setFolderFlagsById } from '#lib/server/notes/service.ts';
@@ -392,19 +393,17 @@ describe('the old names belong to the share', () => {
 		});
 	});
 
-	it('follow the place, and the links by an old name with them', async () => {
+	it('get the present name when the share leaves its place, by an old name too', async () => {
 		await place('Projetos');
 		await rename('Quinta');
 		await ws.writeNote(site, 'Nota.md', '[[Projetos/Obra/Plano]] [[Projetos/Quinta/Plano]]');
 		expect((await place('Projetos/Casa')).updatedLinks).toEqual(['Nota.md']);
-		expect(await textAt('Nota.md')).toBe(
-			'[[Projetos/Casa/Quinta/Plano]] [[Projetos/Casa/Quinta/Plano]]'
-		);
+		expect(await textAt('Nota.md')).toBe('[[@Quinta/Plano]] [[@Quinta/Plano]]');
 		expect(await textAt('Projetos/Casa/Obra/Plano.md')).toBe('plano');
 
 		await ws.writeNote(site, 'Nota.md', '[[Projetos/Casa/Obra/Plano]]');
 		await ws.renameFolder(site, 'Projetos', 'Vida');
-		expect(await textAt('Nota.md')).toBe('[[Vida/Casa/Quinta/Plano]]');
+		expect(await textAt('Nota.md')).toBe('[[@Quinta/Plano]]');
 		await ws.writeNote(site, 'Nota.md', '[[Vida/Casa/Obra/Plano]]');
 		await ws.deleteFolder(site, 'Vida/Casa');
 		expect(await textAt('Nota.md')).toBe('[[@Quinta/Plano]]');
@@ -629,6 +628,26 @@ describe('a share that does not have the name of its folder yet', () => {
 		await followRenames();
 		expect(await row()).toMatchObject({ mountName: 'Quinta', renamePending: false });
 		for (const id of ids) expect((await row(id)).renamePending).toBe(false);
+	}, 15_000);
+
+	it('waits once for a person whose shares are all busy, and not once for each share', async () => {
+		const many = await Promise.all(['Praia', 'Monte'].map((name) => folderSharedWith(rui, name)));
+		const ids = [shareId, ...many.map((m) => m.shareId)];
+		await db.update(share).set({ renamePending: true }).where(inArray(share.id, ids));
+		const warned = vi.spyOn(logger, 'warn').mockImplementation(() => undefined);
+		const release = await hold((tx) =>
+			tx.select().from(share).where(inArray(share.id, ids)).for('update')
+		);
+		try {
+			await followRenames();
+			const tried = warned.mock.calls
+				.map(([about]) => (about as { shareId: string }).shareId)
+				.filter((id) => ids.includes(id));
+			expect(tried).toHaveLength(1);
+		} finally {
+			warned.mockRestore();
+			await release();
+		}
 	}, 15_000);
 
 	it('keeps its name when the owner renamed the folder before there were marks', async () => {

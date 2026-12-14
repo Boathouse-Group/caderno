@@ -2967,3 +2967,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 A last review found that a page older than the place of a shared folder could delete the private folder around it, and the shared folder went to the top, where assistants see it, without a word. The product manager decided that a delete asks again, as a move does. This takes back one of the three accepted limits of the same day. "Delete folder" also works without scripts now, with the form in the page.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md).
+
+## [2026-12-14] fix | Links to a placed shared folder keep the form with the @
+
+The last review found that a placement wrote the path of the place into the links of the person's notes. Other readers with the same share could not open them and read the name of a folder that was not shared with them, and the links died when the share, an older version or a deleted note came back. The app now never writes that path: links of the form `@<name>/…` stay, and a link by a place gets that form when the share leaves the place.
+
+Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md), [rollback](operations/rollback.md).
