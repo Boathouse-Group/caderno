@@ -2958,7 +2958,7 @@ Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-t
 
 ## [2026-12-14] decision | The texts of the shared folders are approved
 
-The product owner approved all the new and changed texts of [#98](https://github.com/Boathouse-Group/caderno/issues/98): the app in its two languages, the connector and its guide, and the sentence in the privacy policy. The decision page names the commit that has them.
+The product owner approved all the new and changed texts of [#98](https://github.com/Boathouse-Group/caderno/issues/98): the app in its two languages, the connector and its guide, and the sentence in the privacy policy.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).
 
@@ -2979,3 +2979,9 @@ Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipie
 The product owner decided that links and assistants always use `@<name>/…` for a folder that other people shared, also when it is in one of the person's own folders, and that the site shows the place. The last review had found that an assistant with the path of a place made notes in the person's own notebook after the share ended or moved, and that its links in shared notes opened for nobody. Every list, reply and refusal of the connector has the path with the `@` now, and `list_folders` says the place as data. The site refuses a new note or folder in a folder that is gone since the page loaded.
 
 Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [decision 0166](decisions/0166-the-connector-places-shared-folders.md), [connector](features/mcp-connector.md), [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md), [overview](architecture/overview.md), [rollback](operations/rollback.md).
+
+## [2026-12-14] decision | The texts that changed after the first approval are approved
+
+The product owner approved the nine texts that changed after the first approval of the same day: one in the move dialog and eight in the connector. All the texts of [#98](https://github.com/Boathouse-Group/caderno/issues/98) are approved now. A text that changes later needs a new approval.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).
