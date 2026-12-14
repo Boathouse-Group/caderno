@@ -60,10 +60,13 @@ import { inNotesTurn, newNoteKey, noteKey, TURN_WAIT_MS, type NoteTurn } from '.
 import { scopeNow } from './scope-now';
 import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
+import { followRenames, markRenamed } from '#lib/server/sharing/owner-rename.ts';
 import {
 	mountPath,
 	mountsForScope,
+	namesIn,
 	namesMount,
+	placedOldPaths,
 	placedShares,
 	takenByShare,
 	type PlacedShare
@@ -1880,6 +1883,13 @@ interface RootMove {
 	to: string;
 }
 
+/** The moves of placed shares to the path `to` gives each: the links by an earlier name follow too. */
+function movedRoots(placed: PlacedShare[], to: (s: PlacedShare) => string): RootMove[] {
+	return placed.flatMap((s) =>
+		[shownMountPath(s), ...s.oldPaths].map((from) => ({ from, to: to(s) }))
+	);
+}
+
 /** Moves a link target under one of the folders of `moves`; matched like `linkResolver` matches. */
 function targetUnder(moves: RootMove[]): TargetMove {
 	return (target) => {
@@ -1940,7 +1950,7 @@ async function keysOfPlacedIn(scope: Scope, path: string): Promise<string[]> {
 	const placed = mountsWithin(await placedShares(scope.userId), path);
 	return keysLinkingUnder(
 		scope,
-		placed.map((s) => shownMountPath(s))
+		placed.flatMap((s) => [shownMountPath(s), ...s.oldPaths])
 	);
 }
 
@@ -2320,6 +2330,9 @@ export interface FolderRenameResult {
  * (`assertMoveKeepsShares`), and no path may grow past the cap. It holds the exclusive lock on
  * the owner's folders, a rename in place too: `createShare` compares folder paths it reads one
  * after the other, and a new note must not stay at the old path without its folder.
+ *
+ * A folder with a new name takes it to the people it is shared with, once the change is made
+ * (`followRenames`).
  */
 export async function renameFolder(
 	scope: Scope,
@@ -2341,8 +2354,9 @@ export async function renameFolder(
 		...(await keysWithin(scope.userId, from, 'bin'))
 	];
 	const rows = { keys, tree: from };
+	let done: { result: FolderRenameResult; renamedId: string | undefined };
 	try {
-		return await foldersTransactionIn(scope, 'exclusive', rows, async (tx, scope, turn) => {
+		done = await foldersTransactionIn(scope, 'exclusive', rows, async (tx, scope, turn) => {
 			let flags = await folderFlags(scope.userId, tx);
 			const folders = await lockFolderTree(tx, scope, flags, from);
 			if (!canSeePath(scope, flags, folderProbe(to))) throw folderNotFound(to);
@@ -2382,7 +2396,7 @@ export async function renameFolder(
 				r.updatedLinks.forEach((p) => updated.add(p));
 			}
 			// A share's place is the folder itself, so it moved with the folder: its links follow.
-			const roots = placed.map((s) => shownMountPath(s)).map((p) => ({ from: p, to: swap(p) }));
+			const roots = movedRoots(placed, (s) => swap(shownMountPath(s)));
 			for (const p of await followRoots(tx, scope, flags, turn, roots)) updated.add(p);
 			const binned = await tx
 				.update(note)
@@ -2393,18 +2407,19 @@ export async function renameFolder(
 				.returning({ id: note.id });
 			for (const n of binned) turn.hold(noteKey(n.id));
 			await recordFolderChange(tx, scope, folderPathChange(from, to), to, from);
-			return {
-				from,
-				to,
-				moved: notes.length,
-				updatedLinks: [...new Set([...updated].map(swap))].sort()
-			};
+			const named = folders.find((f) => f.path === from);
+			const renamedId = from.split('/').at(-1) === to.split('/').at(-1) ? undefined : named?.id;
+			if (renamedId) await markRenamed(tx, renamedId);
+			const updatedLinks = [...new Set([...updated].map(swap))].sort();
+			return { result: { from, to, moved: notes.length, updatedLinks }, renamedId };
 		});
 	} catch (err) {
 		if (isUniqueViolation(err))
 			throw new NoteError('exists', (name) => `A folder or note already exists at "${name(to)}"`);
 		throw err;
 	}
+	if (done.renamedId) await followRenames(done.renamedId);
+	return done.result;
 }
 
 /**
@@ -2472,7 +2487,7 @@ export async function deleteFolder(
 		}
 
 		for (const n of notes) await moveToTrash(tx, scope, n);
-		const roots = placed.map((s) => ({ from: shownMountPath(s), to: fixedMountPath(s.mount) }));
+		const roots = movedRoots(placed, (s) => fixedMountPath(s.mount));
 		await followRoots(tx, scope, flags, turn, roots);
 		// The record refers to the person's row, which the deletion of their account holds before it
 		// takes the shares they declined. These go with the folder, so the record comes first.
@@ -2516,7 +2531,7 @@ export async function placeShare(
 		(await mountsForScope(scope, q)).find((m) => m.kind === 'share' && m.shareId === shareId);
 	const keys = async () => {
 		const m = await mountIn(db, await scopeNow(db, before));
-		return m ? keysLinkingUnder(before, [mountPath(m, m.folderPath)]) : [];
+		return m ? keysLinkingUnder(before, [mountPath(m, m.folderPath), ...placedOldPaths(m)]) : [];
 	};
 	return foldersTransactionIn(before, 'exclusive', { keys }, async (tx, scope, turn) => {
 		// Against an answer, a removal or a deletion of the share at the same moment.
@@ -2554,47 +2569,15 @@ export async function placeShare(
 			if (charLength(to) > MAX_PATH_LENGTH) {
 				throw new NoteError('invalid_path', 'In that place a path gets too long', 'too_long');
 			}
-			if (await nameTaken(tx, scope.userId, parent, m.mount, shareId)) throw folderExists(to);
+			const names = await namesIn(tx, scope.userId, parent, shareId);
+			if (names.has(mountKey(m.mount))) throw folderExists(to);
 		}
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
-		const updatedLinks = await followRoots(tx, scope, flags, turn, [{ from, to }]);
+		const roots = [from, ...placedOldPaths(m)].map((p) => ({ from: p, to }));
+		const updatedLinks = await followRoots(tx, scope, flags, turn, roots);
 		await recordFolderChange(tx, scope, 'moved', to, from);
 		return { from, to, updatedLinks: updatedLinks.sort() };
 	});
-}
-
-/**
- * Whether the folder `parent` holds a folder, a live note or another placed share with the name of
- * a share, compared as the names of mounts are. A note counts with and without its `.md`.
- */
-async function nameTaken(
-	tx: Tx,
-	ownerId: string,
-	parent: string,
-	name: string,
-	shareId: string
-): Promise<boolean> {
-	const inside = (path: AnyColumn) => startsWith(`${parent}/`, path);
-	const folders = await tx
-		.select({ path: folder.path })
-		.from(folder)
-		.where(and(eq(folder.ownerId, ownerId), inside(folder.path)));
-	const notes = await tx
-		.select({ path: note.path })
-		.from(note)
-		.where(and(eq(note.ownerId, ownerId), isNull(note.deletedAt), inside(note.path)));
-	const placed = (await placedShares(ownerId, tx)).filter(
-		(s) => s.shareId !== shareId && s.place === parent
-	);
-	const names = [...folders, ...notes]
-		.filter((r) => parentFolder(r.path) === parent)
-		.map((r) => r.path.slice(parent.length + 1));
-	const taken = [
-		...names,
-		...names.map((n) => n.replace(/\.md$/i, '')),
-		...placed.map((s) => s.mount)
-	];
-	return taken.some((n) => mountKey(n) === mountKey(name));
 }
 
 // ---------------------------------------------------------------- site helpers

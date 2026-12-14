@@ -7,16 +7,25 @@
  *   record tells it from a path of one's own, so reading one needs the person's mounts.
  *
  * `@Name/…` names the mount wherever it is placed (`fixedMountPath`): the links in the text of
- * shared notes, which a place never changes, keep opening.
+ * shared notes, which a place never changes, keep opening. Both forms also take a name the mount
+ * had before (`OldName`).
  */
 
 const PREFIX = '@';
+
+/** A name a mount had before, in the fixed form (`place` null) or in the folder that holds it. */
+export interface OldName {
+	name: string;
+	place: string | null;
+}
 
 /** What the path of a mount needs: its name, and the person's own folder that holds it. */
 export interface PlacedMount {
 	mount: string;
 	/** Path of the person's own folder that holds it; null at the default place. */
 	place?: string | null;
+	/** Earlier names that still lead to it. Nothing else of the person's has one of these paths. */
+	old?: readonly OldName[];
 }
 
 /** How mount names are compared: Unicode NFC, lower case. */
@@ -66,30 +75,48 @@ export function shownMountPath(m: PlacedMount, inside = ''): string {
 /**
  * The mount a path leads to, with the path inside it, or null. The names of mounts are compared
  * by `mountKey`, and the folder that holds one exactly, as folders are. `anyCase` compares that
- * folder by `mountKey` too, as a wikilink does.
+ * folder by `mountKey` too, as a wikilink does. The names the mounts have now come before every
+ * earlier one; a path with an earlier one is marked `old`.
  */
 export function mountAt<M extends PlacedMount>(
 	mounts: readonly M[],
 	path: string,
 	{ anyCase = false } = {}
-): { mount: M; inside: string } | null {
+): { mount: M; inside: string; old?: true } | null {
 	const segments = segmentsOf(path);
-	const named = (name: string) => mounts.find((m) => mountKey(m.mount) === mountKey(name));
-	if (isMountSegment(segments[0])) {
-		const mount = named(segments[0].slice(PREFIX.length).trim());
-		return mount ? { mount, inside: segments.slice(1).join('/') } : null;
-	}
 	const same = anyCase
 		? (a: string, b: string) => mountKey(a) === mountKey(b)
 		: (a: string, b: string) => a === b;
+	/** The path inside the mount `name` at `place`, or null when the path is not in it. */
+	const insideOf = (name: string, place: string | null): string | null => {
+		if (isMountSegment(segments[0]) !== (place === null)) return null;
+		const depth = place === null ? 0 : place.split('/').length;
+		if (segments.length <= depth) return null;
+		const segment = place === null ? segments[0].slice(PREFIX.length).trim() : segments[depth];
+		if (mountKey(segment) !== mountKey(name)) return null;
+		if (place !== null && !same(segments.slice(0, depth).join('/'), place)) return null;
+		return segments.slice(depth + 1).join('/');
+	};
 	for (const mount of mounts) {
-		if (!mount.place) continue;
-		const depth = mount.place.split('/').length;
-		if (segments.length <= depth || mountKey(segments[depth]) !== mountKey(mount.mount)) continue;
-		if (!same(segments.slice(0, depth).join('/'), mount.place)) continue;
-		return { mount, inside: segments.slice(depth + 1).join('/') };
+		const fixed = insideOf(mount.mount, null);
+		const inside = fixed ?? (mount.place ? insideOf(mount.mount, mount.place) : null);
+		if (inside !== null) return { mount, inside };
+	}
+	for (const mount of mounts) {
+		for (const { name, place } of mount.old ?? []) {
+			const inside = insideOf(name, place);
+			if (inside !== null) return { mount, inside, old: true };
+		}
 	}
 	return null;
+}
+
+/**
+ * Whether a path is a mount itself under an earlier name in a folder of one's own. The person can
+ * give that path to a note or a folder, so only what opens a folder takes it for the mount.
+ */
+export function isFreeOldPath(at: { inside: string; old?: true } | null, path: string): boolean {
+	return Boolean(at?.old) && at?.inside === '' && !isFixedMountPath(path);
 }
 
 /** The mounts placed in a folder of one's own, at any depth. */

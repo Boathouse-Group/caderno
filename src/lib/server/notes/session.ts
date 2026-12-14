@@ -11,6 +11,7 @@ import {
 	SKILLS_FOLDER,
 	type Skill
 } from '#lib/server/skills/skills.ts';
+import { currentPath } from '#lib/server/sharing/sharing.ts';
 import { fence } from '#lib/server/mcp/fence.ts';
 import { parentFolder, type Scope } from './scope';
 import { MAX_SEARCH_CHARS } from './service';
@@ -142,7 +143,8 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 	const [folders, shared] = await Promise.all([listFolders(scope), sharedSkills(scope)]);
 	const skills = await listSkills(scope, shared);
 	const general = skills.filter((s) => s.kind !== 'folder');
-	const matched = matchFolder(topic, folders);
+	// A path of a shared folder by an earlier name, or in the form it has at every place.
+	const matched = matchFolder(await currentPath(scope, topic), folders);
 	if (!matched) {
 		const text = [...topic].slice(0, MAX_SEARCH_CHARS).join('');
 		const hits = text.trim() ? await searchNotes(scope, text, 5).catch(() => []) : [];

@@ -334,6 +334,13 @@ export const share = pgTable(
 		parentFolderId: uuid('parent_folder_id').references(() => folder.id, { onDelete: 'set null' }),
 		/** Fingerprint of the folder's skills the recipient accepted; other skills stay inactive. */
 		skillsAcceptedHash: text('skills_accepted_hash'),
+		/**
+		 * The mount name in that fingerprint: the one the share had before its first new name, so
+		 * that a rename by the owner keeps the acceptance. Null while the share never had another.
+		 */
+		skillsMountName: text('skills_mount_name'),
+		/** The owner gave the folder a new name that `mountName` does not follow yet. */
+		renamePending: boolean('rename_pending').notNull().default(false),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
 	},
 	(t) => [
@@ -346,6 +353,20 @@ export const share = pgTable(
 		index('share_parent_folder_idx').on(t.parentFolderId),
 		index('share_email_idx').on(t.granteeEmail)
 	]
+);
+
+/** The mount names a share had before its owner renamed the folder: paths with them still open it. */
+export const shareFormerName = pgTable(
+	'share_former_name',
+	{
+		shareId: uuid('share_id')
+			.notNull()
+			.references(() => share.id, { onDelete: 'cascade' }),
+		name: text('name').notNull(),
+		/** When the share last stopped having the name. Of two shares that had it, the later one keeps it. */
+		replacedAt: timestamp('replaced_at', { withTimezone: true }).notNull()
+	},
+	(t) => [primaryKey({ columns: [t.shareId, t.name] })]
 );
 
 /**

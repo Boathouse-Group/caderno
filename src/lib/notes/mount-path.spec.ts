@@ -5,6 +5,7 @@ import {
 	fixedMountRoot,
 	folderName,
 	isFixedMountPath,
+	isFreeOldPath,
 	mountAt,
 	mountsWithin,
 	shownMountPath
@@ -53,6 +54,27 @@ describe('the path of a mount', () => {
 		const path = 'projetos/CASA/obra/x';
 		expect(mountAt(mounts, path)).toBeNull();
 		expect(mountAt(mounts, path, { anyCase: true })).toEqual({ mount: obra, inside: 'x' });
+	});
+
+	it('takes an earlier name in both forms, after the names the mounts have now', () => {
+		const old = [
+			{ name: 'Equipa', place: null },
+			{ name: 'Casa', place: null },
+			{ name: 'Casa', place: 'Projetos' }
+		];
+		const all = [{ mount: 'Quinta', place: 'Projetos', old }, team];
+		expect(mountAt(all, '@Equipa/x')).toEqual({ mount: team, inside: 'x' });
+		expect(mountAt(all, '@casa/x')).toEqual({ mount: all[0], inside: 'x', old: true });
+		expect(mountAt(all, 'Projetos/Casa')).toEqual({ mount: all[0], inside: '', old: true });
+		expect(mountAt(all, 'projetos/casa/x')).toBeNull();
+		expect(mountAt(all, 'projetos/casa/x', { anyCase: true })?.inside).toBe('x');
+		const free = (path: string) => isFreeOldPath(mountAt(all, path), path);
+		expect(['Projetos/Casa', 'Projetos/Casa/x', '@Casa', 'Projetos/Quinta'].map(free)).toEqual([
+			true,
+			false,
+			false,
+			false
+		]);
 	});
 
 	it('says which paths need the mounts', () => {

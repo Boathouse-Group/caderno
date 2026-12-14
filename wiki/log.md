@@ -2875,3 +2875,11 @@ Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipie
 The refusal of [#59](https://github.com/Boathouse-Group/caderno/issues/59) now covers the shared folder itself, with the same text. Before, the private mark hid a shared folder from its recipients without a word to them. A folder that is shared and private already keeps its mark.
 
 Pages: [folder sharing](features/folder-sharing.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md).
+
+## [2026-12-14] decision | A share follows the name its owner gives the folder
+
+The second piece of [#98](https://github.com/Boathouse-Group/caderno/issues/98). When the owner renames a shared folder, each recipient sees the new name and path. The old path goes on opening, the recipient's notes do not change, and accepted skills stay accepted. Migration `0035` adds the table of old names and two columns.
+
+Decision 0164 also records the six rules of the core that the product owner accepted on 2026-12-14, with two details the page did not say: what the refusal for a folder with a hidden share in it gives away, and that a folder with a placed share cannot move into a `Skills` folder.
+
+Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [decision 0021](decisions/0021-shared-folders-as-mounts.md), [decision 0035](decisions/0035-notes-and-folders-on-the-site.md), [decision 0156](decisions/0156-one-lock-on-the-folders-of-an-owner.md), [folder sharing](features/folder-sharing.md), [architecture overview](architecture/overview.md), [index](index.md).

@@ -1,0 +1,50 @@
+---
+date: 2026-12-14
+origin: product owner (answers to the design of issue #98), details by engineering
+status: accepted
+---
+
+# 0165 A share follows the name its owner gives the folder
+
+Extends [decision 0164](0164-a-shared-folder-has-a-place-in-the-recipients-folders.md) and changes one rule of [decision 0021](0021-shared-folders-as-mounts.md) and [decision 0035](0035-notes-and-folders-on-the-site.md): the recipient's name for a share no longer stays as it was at acceptance.
+
+## Context
+
+A share got its name when the recipient accepted it. When the owner gave the folder another name, the recipient went on with the first one, so the two people spoke of the same folder by two names ([#98](https://github.com/Boathouse-Group/caderno/issues/98)).
+
+The name is a part of every path in the share. Links, saved addresses and the memory of an assistant hold such paths. It is also in the fingerprint of the skills that the recipient accepted.
+
+## Decision
+
+**The name and the path change for each recipient. The old path goes on opening. The recipient's notes do not change.**
+
+- **What counts.** Only another name for the shared folder itself. A move by the owner, or a new name for a folder above it, changes nothing for the recipient.
+- **The new name follows the rules of acceptance** (`freeMountName`): the safe form, free among the person's shares and the team space, else with the owner after it. For a share in one of the person's folders it must also be free there, among folders, notes and other shares, and it is never `Skills`. Where the path would get longer than a path can be, the share keeps its name.
+- **Old names.** `share_former_name` keeps each name the share had. The paths with one open the share in the form `@<old name>/…`, and in the folder that holds the share now: notes, folders, links, every tool of the connector, and the page of the folder, which sends the browser to the new address. Answers give the new path. A write by an old path goes to the share.
+- **What the person has now comes first.** A share or a team space with the name wins over an old name, also one that the asking assistant cannot see: a write never goes to another person's folder than the one meant. Of two shares that had a name, the one that had it last keeps it. The person can give a folder or a note of their own the old path, and then it opens that one.
+- **Old names belong to the share**, for its recipient only, and end with it. The latest 50 stay, because each read of the recipient loads them and the owner chooses them.
+- **Links by an old path** stay as the person wrote them. When the share then changes place, or the folder that holds it does, they follow as the links by the present path do.
+
+**An acceptance of skills stays.** The fingerprint uses the name the share had before its first new name (`share.skills_mount_name`). So a rename turns nothing off and nothing on, and the acceptances from before this decision stay valid. Notes that become skills because the folder is now named `Skills` are a new set, and wait for a yes.
+
+**Two transactions, and a mark between them** (`src/lib/server/sharing/owner-rename.ts`).
+
+1. The rename marks the shares of the folder (`share.rename_pending`) in its own transaction, under the lock on the owner's folders ([decision 0156](0156-one-lock-on-the-folders-of-an-owner.md)).
+2. After the commit, each marked share takes its name in a transaction of its own, under the exclusive lock on the recipient's folders. It reads the name that the folder has then, so the last of several renames wins.
+
+Nothing holds the locks of two people at once, so two people who share with each other and rename at the same moment both end. A rename waits at most 5 seconds in all for the folders of the recipients. What is left keeps its mark: it opens by the name it has, and the tick takes it up, as does the start of the app. An answer to an invitation reads the folder's name with the share's row locked, so it never takes a name that a rename just replaced.
+
+## Consequences
+
+- Migration `0035` adds the table, a nullable column and a column with a constant default. 1.9.0 runs on the schema and reads none of them. There a share shows its present name, and the old names do not open. Accepted skills of a share whose name changed are off there, and an acceptance given there for such a share must be given again after the next upgrade. Nothing turns on by itself.
+- **A share whose owner renamed the folder before this release keeps its name**, until the owner gives the folder another one. Then it follows, and the name it had goes on opening. Nothing changes in bulk at the upgrade.
+- The owner's activity has the rename, as before ([decision 0157](0157-folder-changes-are-recorded.md)). The recipient's has no line, because the change is not in their notebook.
+- The stamp of the recipient's notebook changes with the name, so an open page refreshes ([decision 0118](0118-the-notes-view-refreshes-itself.md)).
+- `src/lib/server/sharing/owner-rename.spec.ts` proves the rules on the site and through the connector, and `folder-lock.spec.ts` the two processes, in both orders.
+
+## Alternatives considered
+
+- **The recipient keeps the first name.** Nothing to build, and no path ever changes. Rejected by the product owner: the two people name the folder in two ways.
+- **Rewrite the links in the recipient's notes.** The notes would name the new path at once. But a change by one person would write versions into another person's notes. Rejected.
+- **Everything in the owner's transaction.** No mark and no second step. But it needs the locks of the owner and of every recipient together, and two people who share with each other could wait in a circle. Rejected.
+- **A new fingerprint at each rename, in place of the first name.** The text of the skills can change between the two steps, so a rename could accept a text that nobody read. Rejected.

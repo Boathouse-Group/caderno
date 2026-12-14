@@ -40,6 +40,7 @@ import {
 } from '#lib/server/admin/suspension.ts';
 import { isRedirect, redirect } from '@sveltejs/kit';
 import { redirectResponse } from '#lib/server/redirect-response.ts';
+import { followRenames } from '#lib/server/sharing/owner-rename.ts';
 import { normalizeStoredMountNames } from '#lib/server/sharing/sharing.ts';
 import { returnUnchangedCopiesOnce } from '#lib/server/skills/copies.ts';
 import {
@@ -70,6 +71,7 @@ export const init: ServerInit = async () => {
 	await registerProcess();
 	const renamed = await normalizeStoredMountNames();
 	if (renamed) logger.info({ renamed }, 'mount names brought to the safe form');
+	await followRenames();
 	const returned = await returnUnchangedCopiesOnce();
 	if (returned) logger.info({ returned }, 'unchanged copies of built-in skills sent to the bin');
 	await ensureReviewAccount();

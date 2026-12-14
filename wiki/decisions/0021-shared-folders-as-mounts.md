@@ -6,7 +6,7 @@ status: accepted
 
 # 0021 Shared folders appear as `@<name>` mounts
 
-[Decision 0164](0164-a-shared-folder-has-a-place-in-the-recipients-folders.md) extends it: the recipient can have a share in one of their own folders, and then its path has no `@`.
+[Decision 0164](0164-a-shared-folder-has-a-place-in-the-recipients-folders.md) extends it: the recipient can have a share in one of their own folders, and then its path has no `@`. Since [decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md) the name follows the one its owner gives the folder.
 
 ## Context
 

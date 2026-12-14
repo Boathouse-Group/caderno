@@ -11,7 +11,8 @@ import { isWithin, NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
 import {
 	actInMount,
-	fixedPath,
+	currentPath,
+	fingerprintPath,
 	mountPath,
 	mountsForScope,
 	skillsFingerprint,
@@ -304,9 +305,9 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 			sourceName: m.ownerName
 		}));
 		const playbooks = found.playbooks.map((p) => ({ ...p, path: mountPath(m, p.path) }));
-		// The set the person accepts is the same wherever they place the folder.
+		// The set the person accepts is the same wherever they place the folder, and under a new name.
 		const fixed = <T extends { path: string | null }>(list: T[]) =>
-			list.map((k) => ({ ...k, path: k.path && fixedPath(m, k.path) }));
+			list.map((k) => ({ ...k, path: k.path && fingerprintPath(m, k.path) }));
 		if (skills.length === 0 && playbooks.length === 0) continue;
 		const fingerprint = skillsFingerprint(fixed(found.skills), fixed(found.playbooks));
 		const accepted = m.kind === 'team' || m.skillsAcceptedHash === fingerprint;
@@ -396,7 +397,8 @@ export async function skillsFolder(
 export async function getSkill(scope: Scope, nameOrPath: string): Promise<Skill> {
 	const wanted = nameOrPath.trim();
 	const skills = await listSkills(scope);
-	const byPath = skills.find((s) => s.path && s.path.toLowerCase() === wanted.toLowerCase());
+	const path = (await currentPath(scope, wanted)).toLowerCase();
+	const byPath = skills.find((s) => s.path?.toLowerCase() === path);
 	if (byPath) return byPath;
 	const slug = skillSlug(wanted);
 	const matches = skills.filter((s) => s.name === slug);

@@ -4,9 +4,16 @@
  * are translated to and from the owner's notebook here, and nowhere else. This module calls the
  * notes service in a mount only through `actInMount`, which does the same for the errors.
  */
-import { canBeMounted, isFixedMountPath, mountAt, mountsWithin } from '#lib/notes/mount-path.ts';
+import {
+	canBeMounted,
+	isFixedMountPath,
+	isFreeOldPath,
+	mountAt,
+	mountsWithin
+} from '#lib/notes/mount-path.ts';
 import {
 	actInMount,
+	currentPath,
 	mountPath,
 	mountsForScope,
 	namesMount,
@@ -274,7 +281,7 @@ export async function placeSharedFolder(
 	path: string,
 	parent: string | null
 ): Promise<service.PlaceResult> {
-	const target = await resolveMount(scope, path);
+	const target = await resolveMount(scope, await currentPath(scope, path));
 	if (!target || target.ownerPath !== target.mount.folderPath || target.mount.kind !== 'share') {
 		throw new NoteError('invalid_request', 'Only a folder shared with the person can be placed');
 	}
@@ -326,7 +333,11 @@ export async function resolveLinks(
 	const resolved = new Map<string, string | null>();
 	const home = await resolveMount(scope, notePath, reads?.mounts);
 	const mounts = targets.some(canBeMounted) ? await (reads?.mounts ?? mountsForScope)(scope) : [];
-	const mounted = targets.filter((t) => isFixedMountPath(t) || (!home && mountAt(mounts, t)));
+	const named = (t: string) => {
+		const at = mountAt(mounts, t);
+		return at !== null && !isFreeOldPath(at, t);
+	};
+	const mounted = targets.filter((t) => isFixedMountPath(t) || (!home && named(t)));
 	const plain = targets.filter((t) => !mounted.includes(t));
 	const lookUp = (s: Scope) => service.resolveLinkTargets(s, plain, undefined, reads);
 	const inNotebook = await (home ? actInMount(scope, home.mount, lookUp) : lookUp(scope));

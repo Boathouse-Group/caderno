@@ -248,7 +248,7 @@ describe('own notebook on the site', () => {
 		expect(await paths(me)).toHaveLength(3);
 		// Renaming keeps marks and shares, so it is allowed.
 		await ws.renameFolder(site, 'Equipa', 'Equipa 2');
-		expect((await ws.listFolders(siteScope(friend))).map((f) => f.path)).toContain('@Equipa');
+		expect((await ws.listFolders(siteScope(friend))).map((f) => f.path)).toContain('@Equipa 2');
 	});
 
 	it('lets the person change a protected note on the site, never an agent', async () => {

@@ -16,7 +16,7 @@ import { setFolderFlagsById, writeNote } from '#lib/server/notes/service.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { enforce, RateLimitError } from '#lib/server/rate-limit/limiter.ts';
 import { sendSharePendingEmail } from '#lib/server/sharing/emails.ts';
-import { createShare, ShareError } from '#lib/server/sharing/sharing.ts';
+import { createShare, currentPath, ShareError } from '#lib/server/sharing/sharing.ts';
 import { isWithin, NoteError, parentFolder, siteScope } from '#lib/server/notes/scope.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { absolute, childPath, creatableFolders, siteFailure } from '#lib/server/notes/site.ts';
@@ -63,7 +63,11 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	const here = folders.find((f) => f.path === path);
 	// The root Skills folder is always there, with the built-in skills, before it holds a note.
 	const skillsRoot = path === SKILLS_FOLDER;
-	if (!here && !skillsRoot) error(404, 'not_found');
+	if (!here && !skillsRoot) {
+		const now = await currentPath(scope, path);
+		if (folders.some((f) => f.path === now)) redirect(303, folderHref(now));
+		error(404, 'not_found');
+	}
 	const notes = here
 		? await listNotes(scope, { folder: path, sortBy: 'modified', limit: 500 })
 		: [];

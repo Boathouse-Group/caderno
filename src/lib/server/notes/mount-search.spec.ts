@@ -116,17 +116,22 @@ async function aShare(root: string, notes = NOTES): Promise<Place> {
 	const callerId = await createUser('Rui');
 	await fill(ownerId, root, notes);
 	const [folderId] = await service.folderIdsByPath(ownerId, [root]);
-	const { share: made } = await shareAccepted({
+	await shareAccepted({
 		ownerId,
 		folderId,
 		email: await emailOf(callerId),
 		access: 'read'
 	});
+	await nameMount(ownerId);
+	return { ownerId, callerId };
+}
+
+/** Gives the share of the owner the same name whatever its folder is named. */
+async function nameMount(ownerId: string): Promise<void> {
 	await db
 		.update(share)
 		.set({ mountName: MOUNT.slice(1) })
-		.where(eq(share.id, made.id));
-	return { ownerId, callerId };
+		.where(eq(share.ownerId, ownerId));
 }
 
 async function aTeamSpace(root: string, notes = NOTES): Promise<Place> {
@@ -273,7 +278,7 @@ describe('a search in a shared folder', () => {
 		await service.moveNote(owner, `${root}/Casa/a.md`, `${root}/Casa/Nova zebra.md`);
 		expect(await paths(place, 'zebra')).toEqual(['Casa/Nova zebra.md']);
 		await service.renameFolder(owner, root, 'Zebra parda');
-		expect(await paths(place, 'zebra')).toEqual(['Casa/Nova zebra.md']);
+		expect(await paths(place, 'zebra')).toEqual(['@Zebra parda/Casa/Nova zebra.md']);
 		expect(await paths(place, 'parda')).toEqual([]);
 	});
 
@@ -294,6 +299,7 @@ describe('a search in a shared folder', () => {
 		await service.moveNote(owner, `${root}/Costa.md`, `${root}/Casa/Mar.md`);
 		const { 'Costa.md': moved, ...rest } = texts;
 		await service.renameFolder(owner, root, 'Velha <b/ΑΣ ασ ia x');
+		await nameMount(place.ownerId);
 		const made = await aShare('X', { ...rest, 'Casa/Mar.md': moved });
 		expect(await byConnector(place.callerId, QUERIES)).toEqual(
 			await byConnector(made.callerId, QUERIES)

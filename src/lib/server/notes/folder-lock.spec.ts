@@ -24,6 +24,7 @@ import {
 } from '#lib/server/connections.ts';
 import { setPlansConfigForTests, type PlansConfig } from '#lib/server/plans/config.ts';
 import * as lock from '#lib/server/sharing/lock.ts';
+import { followRenames } from '#lib/server/sharing/owner-rename.ts';
 import { createShare, revokeShare } from '#lib/server/sharing/sharing.ts';
 import {
 	createTeam,
@@ -65,6 +66,7 @@ async function secondProcess() {
 		turns: await import('./turns'),
 		teams: await import('#lib/server/teams/teams.ts'),
 		sharing: await import('#lib/server/sharing/sharing.ts'),
+		ownerRename: await import('#lib/server/sharing/owner-rename.ts'),
 		config: await import('#lib/server/plans/config.ts')
 	};
 }
@@ -2196,6 +2198,173 @@ describe('a place given to a share beside another change of the person’s folde
 		);
 		expect(results.map(ending)).toEqual(['ok', 'not_found']);
 		expect(await root()).toBe('@Obra');
+	});
+});
+
+describe('the new name of a share beside another change', () => {
+	let p: Place;
+	let site: Scope;
+	let ana: string;
+	let shareId: string;
+	beforeEach(async () => {
+		p = await ownPlace();
+		site = siteScope(p.personId);
+		ana = await createUser('Rui');
+		await ws.writeNote(siteScope(ana), 'Obra/Plano.md', 'da partilha');
+		const made = await shareAccepted({
+			ownerId: ana,
+			folderId: await folderId(ana, 'Obra'),
+			email: await emailOf(p.personId),
+			access: 'write'
+		});
+		shareId = made.share.id;
+		await ws.createFolder(site, 'Projetos');
+	});
+
+	const root = async () => (await ws.listFolders(site)).find((f) => f.shared)?.shared?.root ?? null;
+	const holdShare = (id = shareId) =>
+		hold((tx) => tx.select().from(share).where(eq(share.id, id)).for('update'));
+	/** The owner's rename is made, and the share does not follow it yet. */
+	const renamed = async () => {
+		await db.update(folder).set({ path: 'Quinta' }).where(eq(folder.ownerId, ana));
+		await db.update(share).set({ renamePending: true }).where(eq(share.id, shareId));
+	};
+
+	it('leaves the path to a folder of the recipient that came first', async () => {
+		await ws.placeSharedFolder(site, '@Obra', 'Projetos');
+		await renamed();
+		const results = await inOrder<unknown, unknown>(
+			() => holdPerson(p),
+			() => ws.createFolder(site, 'Projetos/Quinta'),
+			() => other.ownerRename.followRenames()
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await root()).toBe('Projetos/Quinta (Rui)');
+	});
+
+	it('keeps the path from a folder of the recipient that comes second', async () => {
+		await ws.placeSharedFolder(site, '@Obra', 'Projetos');
+		await renamed();
+		const results = await inOrder<unknown, unknown>(
+			holdShare,
+			() => followRenames(),
+			() => other.ws.createFolder(site, 'Projetos/Quinta')
+		);
+		expect(results.map(ending)).toEqual(['ok', 'exists']);
+		expect(await root()).toBe('Projetos/Quinta');
+	});
+
+	it.each(['the place first', 'the name first'])('comes with a new place (%s)', async (order) => {
+		await renamed();
+		const place = (o: Pick<Process, 'ws'>) => () =>
+			o.ws.placeSharedFolder(site, '@Obra', 'Projetos');
+		const results =
+			order === 'the place first'
+				? await inOrder<unknown, unknown>(holdShare, place({ ws }), () =>
+						other.ownerRename.followRenames()
+					)
+				: await inOrder<unknown, unknown>(holdShare, () => followRenames(), place(other));
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await root()).toBe('Projetos/Quinta');
+	});
+
+	it.each(['the answer first', 'the rename first'])(
+		'reaches a share that the recipient accepts meanwhile (%s)',
+		async (order) => {
+			await ws.writeNote(siteScope(ana), 'Jardim/Rosas.md', 'x');
+			const { share: waits } = await createShare({
+				ownerId: ana,
+				folderId: await folderId(ana, 'Jardim'),
+				email: await emailOf(p.personId),
+				access: 'read'
+			});
+			const accept = (o: Pick<Process, 'sharing'>) => () =>
+				o.sharing.acceptShare(p.personId, waits.id);
+			const rename = (o: Pick<Process, 'ws'>) => () =>
+				o.ws.renameFolder(siteScope(ana), 'Jardim', 'Horta');
+			const results =
+				order === 'the answer first'
+					? await inOrder<unknown, unknown>(
+							() => holdShare(waits.id),
+							accept({ sharing: await import('#lib/server/sharing/sharing.ts') }),
+							rename(other)
+						)
+					: await inOrder<unknown, unknown>(
+							() => holdShare(waits.id),
+							rename({ ws }),
+							accept(other)
+						);
+			expect(results.map(ending)).toEqual(['ok', 'ok']);
+			expect((await ws.readNote(site, '@Horta/Rosas.md')).path).toBe('@Horta/Rosas.md');
+			const [row] = await db.select().from(share).where(eq(share.id, waits.id));
+			expect(row).toMatchObject({ mountName: 'Horta', renamePending: false });
+		}
+	);
+
+	it('is the last one of two renames that the recipient is too busy to follow', async () => {
+		const pathNow = async () => (await folderPaths(ana))[0];
+		const release = await holdFolders(p.ownerId, 'shared');
+		try {
+			const first = start(ws.renameFolder(siteScope(ana), 'Obra', 'Quinta'));
+			await until(async () => (await pathNow()) === 'Quinta');
+			const second = start(other.ws.renameFolder(siteScope(ana), 'Quinta', 'Monte'));
+			await until(async () => (await pathNow()) === 'Monte');
+			expect(await root()).toBe('@Obra');
+			await release();
+			expect([await first.result, await second.result].map(ending)).toEqual(['ok', 'ok']);
+		} finally {
+			await release();
+		}
+		expect(await root()).toBe('@Monte');
+		expect((await ws.readNote(site, '@Obra/Plano.md')).path).toBe('@Monte/Plano.md');
+	});
+
+	it('is that of a rename which ends while the share takes the one before it', async () => {
+		await renamed();
+		const results = await inOrder<unknown, unknown>(
+			holdShare,
+			() => ws.renameFolder(siteScope(ana), 'Quinta', 'Monte'),
+			() => other.ownerRename.followRenames()
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await root()).toBe('@Monte');
+	});
+
+	it('comes to both of two people who share with each other and rename at the same moment', async () => {
+		await ws.writeNote(site, 'Barco/Vela.md', 'x');
+		await shareAccepted({
+			ownerId: p.personId,
+			folderId: await folderId(p.personId, 'Barco'),
+			email: await emailOf(ana),
+			access: 'write'
+		});
+		for (const [n, [hers, his]] of [
+			['Obra', 'Barco'],
+			['Obra1', 'Barco1'],
+			['Obra2', 'Barco2']
+		].entries()) {
+			const release = [
+				await hold((tx) =>
+					tx
+						.select()
+						.from(folder)
+						.where(and(eq(folder.ownerId, ana), eq(folder.path, hers)))
+						.for('update')
+				),
+				await holdFolder(p, his)
+			];
+			const changes = [
+				start(ws.renameFolder(siteScope(ana), hers, `Obra${n + 1}`)),
+				start(other.ws.renameFolder(site, his, `Barco${n + 1}`))
+			];
+			await until(async () => (await waiting()) === 2);
+			await Promise.all(release.map((r) => r()));
+			expect((await Promise.all(changes.map((c) => c.result))).map(ending)).toEqual(['ok', 'ok']);
+			expect(await root()).toBe(`@Obra${n + 1}`);
+			expect((await ws.listFolders(siteScope(ana))).find((f) => f.shared)?.path).toBe(
+				`@Barco${n + 1}`
+			);
+		}
 	});
 });
 

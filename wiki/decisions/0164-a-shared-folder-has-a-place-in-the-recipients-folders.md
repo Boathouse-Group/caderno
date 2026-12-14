@@ -26,12 +26,12 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 **Where a share can go** (`placeShare` in the notes service, `placeSharedFolder` in the workspace module):
 
 - Only into a folder of the person's own. Not into another share or the team space. The team space itself does not move.
-- The person can share the folder that holds it. The people who get that folder see nothing of the share inside it: for them its path is a folder they cannot see, and they cannot rename or delete a folder around it.
-- Not into a `Skills` folder or a folder in one, because everything there is a rule of the person's own. A share named `Skills` stays at the default place, and a folder that holds a share cannot get a `Skills` folder above the share by a rename.
-- Not where a folder, a note or another placed share has the name. Case and Unicode form do not count, as for the names of mounts, and a note counts with and without `.md`.
+- The person can share the folder that holds it. The people who get that folder see nothing of the share inside it: for them its path is a folder they cannot see, and they cannot rename or delete a folder around it. The refusal, "Part of this folder cannot be changed", tells them that something hidden is there, and not what it is. A private sub-folder already answers the same.
+- Not into a `Skills` folder or a folder in one, because everything there is a rule of the person's own. A share named `Skills` stays at the default place. A folder that holds a placed share, at any depth, cannot become a `Skills` folder or move into one.
+- Not where a folder, a note or another placed share has the name. Case and Unicode form do not count, as for the names of mounts, and a note counts with and without `.md`: the note `Projects/Garden.md` keeps the share `Garden` out of `Projects`.
 - An assistant needs write access, must see the folder and must be able to change it. It cannot take a share out of a protected folder either, because that would lift the protection.
 
-**The path stays the share's.** No folder or note of the person takes the path of a placed share or a path under it: not a new note or folder, a move, a rename, an import or the starter notes. An import lists such a file with the ones it did not take. A note of the recycle bin whose folder is now the place of a share comes back in the folder that holds the share. The rule holds also while the owner keeps the shared folder private.
+**The path stays the share's.** No folder or note of the person takes the path of a placed share or a path under it: not a new note or folder, a move, a rename, an import or the starter notes. With the share at `Projects/Garden`, a new note `Projects/Garden.md` is refused too. An import lists such a file with the ones it did not take. A note of the recycle bin whose folder is now the place of a share comes back in the folder that holds the share. The rule holds also while the owner keeps the shared folder private.
 
 **The folder that holds it:**
 
@@ -43,7 +43,16 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 **Links by full path** in the person's own notes follow a placement, a rename and a delete. Bare names stay as they are, and so do the shared notes. An assistant rewrites only the notes that it can change. The others go on working when they use `@<name>/…`.
 
-**Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it.
+**Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the same `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it.
+
+**Accepted by the product owner on 2026-12-14.** These six rules came from the build, and the product owner accepted each one as it is:
+
+1. `@<name>/…` also opens a placed share, because the links in the shared notes do not change.
+2. An assistant cannot take a share out of a protected folder.
+3. A share named `Skills` cannot be placed, and a folder that holds a placed share cannot become a `Skills` folder or move into one.
+4. A note with the name of the share blocks the placement, and a placed share blocks a new note with its name.
+5. A restored note whose folder is now the place of a share comes back in the parent folder.
+6. A person who gets the parent folder does not see the placed share, and cannot rename or delete a folder that contains it. The refusal tells them that something hidden is there.
 
 **A placement takes the exclusive lock on the recipient's folders** ([decision 0156](0156-one-lock-on-the-folders-of-an-owner.md)), and reads what it decides on, with the caller's access, after the lock ([decision 0158](0158-a-change-reads-the-access-after-its-last-wait.md)). Every operation that puts something at a new path holds the shared lock and looks for placed shares after it. So the second of the two sees the first one and is refused.
 
@@ -55,7 +64,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 - A placement is in the record of folder changes ([decision 0157](0157-folder-changes-are-recorded.md)) as a move.
 - A place ends with the share. A share that ended and is accepted again starts at the default place.
 - `src/lib/server/sharing/place.spec.ts` proves the rules through the workspace functions and the connector, `folder-lock.spec.ts` each pair of operations in both orders, and `mount-path.spec.ts` the form of the path.
-- Still to build in [#98](https://github.com/Boathouse-Group/caderno/issues/98): the way to place a share on the site and through the connector, shown names without the `@`, and the name of a share that follows a rename by its owner.
+- Still to build in [#98](https://github.com/Boathouse-Group/caderno/issues/98): the way to place a share on the site and through the connector, and shown names without the `@`. A share follows a rename by its owner since [decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md).
 
 ## Alternatives considered
 

@@ -13,6 +13,7 @@ import {
 	TEXT_WORDS_MIN_MS,
 	withReparseLock
 } from '#lib/server/notes/reparse.ts';
+import { followRenames } from '#lib/server/sharing/owner-rename.ts';
 import { pruneExpired } from '#lib/server/retention.ts';
 import { closeEndedTrials } from '#lib/server/teams/trial.ts';
 import { flowSettings, HOUR_MS, type EmailId } from './flows';
@@ -277,7 +278,10 @@ export async function runEmailTickLocked(
 			return runEmailTick(now, opts.userId);
 		});
 		// Only the process whose tick ran, and only in a tick for everyone, as retention.
-		if (sent !== null && !opts.userId) await reparseAfterTick(now);
+		if (sent !== null && !opts.userId) {
+			await step('names of shares', () => followRenames());
+			await reparseAfterTick(now);
+		}
 		return sent;
 	};
 	const first = await attempt();
