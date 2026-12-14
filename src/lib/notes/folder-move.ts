@@ -41,6 +41,23 @@ export function moveWarningKey(w: FolderMoveWarnings | undefined): string {
 	return said.length === 0 ? '' : JSON.stringify(said);
 }
 
+/** A folder shared with the person that goes back to the top when the folder around it is deleted. */
+export interface HeldShare {
+	name: string;
+	warnings: FolderMoveWarnings;
+}
+
+/**
+ * The warnings of the delete dialog as one value, posted and compared as `moveWarningKey`. A share
+ * with nothing to say about assistants is not in it.
+ */
+export function heldWarningsKey(held: HeldShare[]): string {
+	const said = held
+		.map(({ name, warnings }) => [name, moveWarningKey(warnings)])
+		.filter(([, key]) => key !== '');
+	return said.length === 0 ? '' : JSON.stringify(said);
+}
+
 /** Names in quotes, as a list in the language of the person. */
 export function quotedNames(names: string[]): string {
 	return new Intl.ListFormat(getLocale()).format(names.map((name) => `"${name}"`));

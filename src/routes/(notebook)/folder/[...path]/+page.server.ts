@@ -3,7 +3,7 @@ import { message, setError, superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
-import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { heldWarningsKey, moveWarningKey, type HeldShare } from '#lib/notes/folder-move.ts';
 import { byName } from '#lib/notes/order.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
@@ -11,7 +11,7 @@ import { folderName } from '#lib/notes/mount-path.ts';
 import { moveFolderSchema, placeFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, folderSkillSchema, newShareSchema } from '#lib/schemas/settings.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
-import { limitedConnections } from '#lib/server/connections.ts';
+import { limitedConnections, type LimitedConnection } from '#lib/server/connections.ts';
 import { skillsFolder, skillTemplate } from '#lib/server/skills/skills.ts';
 import { sendShareInvitationEmail } from '#lib/server/emails.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -70,7 +70,37 @@ export type ShareMessage =
  */
 export interface MoveFailure {
 	error?: NoteActionError;
-	move: { name: string; parent: string; confirm?: string };
+	confirm?: string;
+	move: { name: string; parent: string };
+}
+
+/** The same for a delete: `confirm` is what it changes for the shares it holds (`heldWarningsKey`). */
+export interface DeleteFailure {
+	error?: NoteActionError;
+	confirm?: string;
+	deleting: true;
+}
+
+/**
+ * The folders other people shared that the person put in `here`, a folder of their own, at any
+ * depth: a delete of `here` sends them back to the top.
+ */
+function heldIn(folders: WorkspaceFolder[], here: WorkspaceFolder | undefined): WorkspaceFolder[] {
+	return here && !here.shared
+		? folders.filter((f) => isShareRoot(f) && isWithin(f.path, here.path))
+		: [];
+}
+
+/** Each of those by name, with what its way back to the top changes for the person's assistants. */
+function heldShares(
+	folders: WorkspaceFolder[],
+	held: WorkspaceFolder[],
+	limited: LimitedConnection[]
+): HeldShare[] {
+	return held.map((f) => ({
+		name: folderName(f.path),
+		warnings: placeWarnings(folders, f, [''], limited)['']
+	}));
 }
 
 /** The folder an old or other path of a shared folder leads to now. */
@@ -114,7 +144,7 @@ async function placeShare(
 	const limited = await limitedConnections(scope.userId);
 	const confirm = moveWarningKey(placeWarnings(folders, folder, [parent], limited)[parent]);
 	if (confirm !== '' && confirm !== form.data.confirm) {
-		return fail(409, { move: { ...move, confirm } } satisfies MoveFailure);
+		return fail(409, { confirm, move } satisfies MoveFailure);
 	}
 	let placed;
 	try {
@@ -155,9 +185,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	const mountRoot = here?.shared?.root ?? null;
 	const sharedFolders = new Set(folders.filter((f) => f.shared).map((f) => f.path));
 	const places = sharePlaces(folders, here);
-	/** The folders other people shared that the person put in this folder of their own, at any depth. */
-	const held =
-		here && !here.shared ? folders.filter((f) => isShareRoot(f) && isWithin(f.path, path)) : [];
+	const held = heldIn(folders, here);
 	const limited =
 		places.length > 0 || held.length > 0 ? await limitedConnections(locals.user.id) : [];
 	const moveParents = canChange
@@ -229,14 +257,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		canPlace: places.length > 0,
 		/** Why a folder shared with the person has no other place to go. */
 		noPlace: whyNoPlace(folders, here),
-		/**
-		 * `held` by name: a delete of the folder sends them back to the top. `warnings` say what that
-		 * changes for the person's assistants.
-		 */
-		heldShares: held.map((f) => ({
-			name: folderName(f.path),
-			warnings: placeWarnings(folders, f, [''], limited)['']
-		})),
+		heldShares: heldShares(folders, held, limited),
 		/** Notes are in the folder, at any depth, without those of the shared folders it holds. */
 		hasNotes: folders.some(
 			(f) => isWithin(f.path, path) && f.shared?.root === here?.shared?.root && f.notes > 0
@@ -247,6 +268,8 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		moveWarnings,
 		/** `?move` opens the rename or move form in the page, for browsers without scripts. */
 		moveInPage: url.searchParams.has('move'),
+		/** `?delete` does the same for the delete form. */
+		deleteInPage: url.searchParams.has('delete'),
 		/** In the order of their names, as in the tree: a shared folder goes among the others. */
 		subfolders: folders
 			.filter((f) => f.path.startsWith(`${path}/`) && !f.path.slice(path.length + 1).includes('/'))
@@ -413,7 +436,7 @@ export const actions: Actions = {
 				const warnings = await folderMoveWarnings(scope, path, [form.data.parent]);
 				const confirm = moveWarningKey(warnings[form.data.parent]);
 				if (confirm !== '' && confirm !== form.data.confirm) {
-					return fail(409, { move: { ...move, confirm } } satisfies MoveFailure);
+					return fail(409, { confirm, move } satisfies MoveFailure);
 				}
 			}
 			renamed = await renameFolder(scope, path, to);
@@ -424,17 +447,35 @@ export const actions: Actions = {
 		openMoved(renamed, renamed.moved, url);
 	},
 
-	delete: async ({ params, locals }) => {
+	/**
+	 * Deletes the folder. The shared folders it holds go back to the top, so it asks like `rename`
+	 * when that changes what assistants can see or do and the form did not post those warnings.
+	 */
+	delete: async ({ request, params, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
 		const scope = siteScope(locals.user.id);
 		const path = folderPath(params.path);
+		const posted = await request.formData();
+		const folders = await listFolders(scope);
+		const held = heldIn(
+			folders,
+			folders.find((f) => f.path === path)
+		);
+		if (held.length > 0) {
+			const limited = await limitedConnections(scope.userId);
+			const confirm = heldWarningsKey(heldShares(folders, held, limited));
+			if (confirm !== '' && confirm !== posted.get('confirm')) {
+				return fail(409, { confirm, deleting: true } satisfies DeleteFailure);
+			}
+		}
 		let deleted;
 		let bin: 'own' | 'share' | 'team';
 		try {
 			bin = await binOf(scope, path);
 			deleted = await deleteFolder(scope, path);
 		} catch (err) {
-			return siteFailure(err, path, 'deleting a folder');
+			const failure = siteFailure(err, path, 'deleting a folder');
+			return fail(failure.status, { ...failure.data, deleting: true } satisfies DeleteFailure);
 		}
 		const query = new URLSearchParams({
 			deletedFolder: deleted.path.split('/').at(-1) ?? deleted.path,

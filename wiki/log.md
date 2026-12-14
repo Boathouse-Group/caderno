@@ -2961,3 +2961,9 @@ Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-t
 The product owner approved all the new and changed texts of [#98](https://github.com/Boathouse-Group/caderno/issues/98): the app in its two languages, the connector and its guide, and the sentence in the privacy policy. The decision page names the commit that has them.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).
+
+## [2026-12-14] decision | A delete of a folder asks again when its warnings changed
+
+A last review found that a page older than the place of a shared folder could delete the private folder around it, and the shared folder went to the top, where assistants see it, without a word. The product manager decided that a delete asks again, as a move does. This takes back one of the three accepted limits of the same day. "Delete folder" also works without scripts now, with the form in the page.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md).

@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { page } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import { invalidateAll } from '$app/navigation';
-import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { heldWarningsKey, moveWarningKey } from '#lib/notes/folder-move.ts';
 import '../../../layout.css';
 import Page from './+page.svelte';
 import type { PageData, PageProps } from './$types';
@@ -74,6 +74,7 @@ const pageData = (
 		moveParents: [],
 		moveWarnings: {},
 		moveInPage: false,
+		deleteInPage: false,
 		subfolders: [],
 		notes: notes.map((note) => ({ path: note, updatedAt: new Date('2026-12-01T10:00:00Z') })),
 		...more
@@ -206,7 +207,7 @@ it('shows the warnings of now in the open dialog when they changed since the pag
 	server.answer = {
 		type: 'failure',
 		status: 409,
-		data: { move: { name: 'Obra', parent: 'Projetos', confirm } }
+		data: { confirm, move: { name: 'Obra', parent: 'Projetos' } }
 	};
 	await page.getByRole('link', { name: 'Move', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Move this shared folder' });
@@ -280,6 +281,38 @@ it('says in the delete dialog what each shared folder in it gets', async () => {
 	await expect
 		.element(dialog)
 		.toHaveAccessibleDescription(/notes of yours\. .*Horta.*will see it\..*no longer see it\.$/);
+});
+
+it('shows in the open delete dialog a share that came after the page, and the next delete confirms it', async () => {
+	const data = (held: unknown[]) =>
+		pageData('Casa', [], [], {
+			canCreate: true,
+			canChange: true,
+			subfolders: held.length ? [placed('Casa/Obra')] : [],
+			heldShares: held
+		} as unknown as Partial<PageData>);
+	const params = { path: 'Casa' };
+	const { rerender } = await render(Page, { data: data([]), form: null, params });
+	const held = [{ name: 'Obra', warnings: { leavesPrivate: true } }];
+	const confirm = heldWarningsKey(held as never);
+	vi.mocked(invalidateAll).mockImplementationOnce(async () => {
+		await rerender({ data: data(held), form: null, params });
+	});
+	server.posted = [];
+	server.answer = { type: 'failure', status: 409, data: { confirm, deleting: true } };
+	await page.getByTestId('folder-delete').click();
+	const dialog = page.getByRole('alertdialog');
+	await expect.element(dialog).toHaveAccessibleDescription('The folder "Casa" is empty.');
+	const submit = dialog.getByRole('button', { name: 'Delete folder' });
+	await submit.click();
+	await expect
+		.element(dialog)
+		.toHaveAccessibleDescription(
+			/"Obra", shared with you, is kept.*Obra.*leaves a private folder: your assistants will see it\.$/
+		);
+	await expect.element(dialog.getByRole('alert')).not.toBeInTheDocument();
+	await submit.click();
+	await expect.poll(() => server.posted).toEqual(['', confirm]);
 });
 
 it.each([

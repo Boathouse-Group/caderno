@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { applyAction, enhance, type SubmitFunction } from '$app/forms';
-	import { afterNavigate, invalidateAll, replaceState } from '$app/navigation';
+	import { enhance } from '$app/forms';
+	import { afterNavigate, replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import { PUBLIC_APP_NAME } from '$app/env/public';
@@ -36,7 +36,12 @@
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
-	import { moveWarningKey, moveWarningTexts, quotedNames } from '#lib/notes/folder-move.ts';
+	import {
+		heldWarningsKey,
+		moveWarningKey,
+		moveWarningTexts,
+		quotedNames
+	} from '#lib/notes/folder-move.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
@@ -79,7 +84,7 @@
 	import { newShareSchema } from '#lib/schemas/settings.ts';
 	import Card from '#lib/components/ui/Card.svelte';
 	import type { PageProps } from './$types';
-	import type { MoveFailure, ShareMessage } from './+page.server';
+	import type { DeleteFailure, MoveFailure, ShareMessage } from './+page.server';
 
 	let { data, form }: PageProps = $props();
 	const name = $derived(folderName(data.path));
@@ -138,7 +143,16 @@
 	let newFolder = $state(false);
 	let moving = $state(false);
 	let deleting = $state(false);
-	const deleteForm = $state<DialogFormState>({ pending: false, error: null });
+	/** A delete posted without scripts that came back refused or with warnings to confirm. */
+	const deleteFailure = $derived(form && 'deleting' in form ? (form as DeleteFailure) : null);
+	const deleteForm = $state<DialogFormState>({
+		pending: false,
+		error: untrack(() => deleteFailure?.error ?? null)
+	});
+	/** The form in the page: asked for by `?delete`, or after such an answer. */
+	const deleteInPage = $derived(
+		data.canChange && (data.deleteInPage || (!hydrated && deleteFailure !== null))
+	);
 	const isEmpty = $derived(data.notes.length === 0 && data.subfolders.length === 0);
 	/** The folder has no note of the person's at any depth, only folders shared with them. */
 	const holdsOnlyShares = $derived(!data.hasNotes && data.heldShares.length > 0);
@@ -218,31 +232,8 @@
 		moving = true;
 	}
 
-	/**
-	 * Posts the move. A refusal stays in the form; warnings that changed since the page loaded
-	 * reload its data, so the form shows them before the person saves again.
-	 */
-	const moveSubmit: SubmitFunction = () => {
-		moveForm.pending = true;
-		moveForm.error = null;
-		return async ({ result }) => {
-			moveForm.pending = false;
-			if (result.type === 'failure') {
-				const failure = result.data as MoveFailure | undefined;
-				if (failure?.move.confirm !== undefined && !failure.error) await invalidateAll();
-				else moveForm.error = failure?.error ?? { code: 'error' };
-				return;
-			}
-			if (result.type === 'error') {
-				moveForm.error = { code: 'error' };
-				return;
-			}
-			moving = false;
-			await applyAction(result);
-		};
-	};
-
-	function openDelete() {
+	function openDelete(event: MouseEvent) {
+		event.preventDefault();
 		deleteForm.error = null;
 		deleting = true;
 	}
@@ -365,7 +356,7 @@
 	<form
 		method="POST"
 		action="?/rename"
-		use:enhance={moveSubmit}
+		use:enhance={dialogSubmit(moveForm, () => (moving = false))}
 		class="flex flex-col gap-5"
 		data-testid="move-folder-form"
 	>
@@ -430,6 +421,47 @@
 			</Button>
 			{#if inDialog}
 				<DialogClose data-variant="secondary">{m.common_cancel()}</DialogClose>
+			{/if}
+		</div>
+	</form>
+{/snippet}
+
+<!-- What a delete of this folder does, with what it changes for each shared folder in it. -->
+{#snippet deleteText()}
+	{deleteBody}
+	{#if data.heldShares.length > 0}
+		{m.notes_delete_folder_held({ count: data.heldShares.length, names: heldNames })}
+	{/if}
+	{#each data.heldShares as held, i (i)}
+		{@const warnings = moveWarningTexts(held.warnings)}
+		{#if warnings.length > 0}
+			<Alert title={held.name} class="mt-4" data-testid="delete-warning">
+				{#each warnings as { id, text } (id)}<p>{text}</p>{/each}
+			</Alert>
+		{/if}
+	{/each}
+{/snippet}
+
+{#snippet deleteFields(inDialog: boolean)}
+	<form
+		method="POST"
+		action="?/delete"
+		use:enhance={dialogSubmit(deleteForm, () => (deleting = false))}
+		class="flex flex-col gap-5"
+	>
+		{#if deleteForm.error}
+			<Alert kind="error">{noteActionMessage(deleteForm.error, 'folder')}</Alert>
+		{/if}
+		<!-- The warnings shown here; the server deletes the folder only when they still hold. -->
+		<input type="hidden" name="confirm" value={heldWarningsKey(data.heldShares)} />
+		<div class="flex flex-wrap gap-3">
+			<Button type="submit" data-variant="danger" disabled={deleteForm.pending}>
+				{#if deleteForm.pending}<Spinner size="sm" decorative />{/if}
+				<Trash2 aria-hidden="true" class="size-5" />
+				{m.notes_delete_folder()}
+			</Button>
+			{#if inDialog}
+				<AlertDialogClose data-variant="secondary">{m.common_cancel()}</AlertDialogClose>
 			{/if}
 		</div>
 	</form>
@@ -548,9 +580,21 @@
 					</Button>
 				{/if}
 				{#if data.canChange}
-					<Button data-variant="ghost" onclick={openDelete} data-testid="folder-delete">
-						<Trash2 aria-hidden="true" class="size-5" />
-						{m.notes_delete_folder()}
+					<!-- A link to the form in the page without scripts; with them, a dialog. -->
+					<Button data-variant="ghost" data-testid="folder-delete">
+						{#snippet render({ props })}
+							<!-- eslint-disable svelte/no-navigation-without-resolve -- built with resolve() -->
+							<a
+								{...props}
+								type={undefined}
+								href={`${resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(data.path) })}?delete`}
+								onclick={openDelete}
+							>
+								<Trash2 aria-hidden="true" class="size-5" />
+								{m.notes_delete_folder()}
+							</a>
+							<!-- eslint-enable svelte/no-navigation-without-resolve -->
+						{/snippet}
 					</Button>
 				{/if}
 			</div>
@@ -594,6 +638,17 @@
 			</h2>
 			<p class="text-ink-soft">{moveTexts.body}</p>
 			{#if data.noPlace === null}{@render moveFields(false)}{/if}
+		</Card>
+	{/if}
+
+	{#if deleteInPage && !deleting}
+		<Card padding="lg" class="flex flex-col gap-6" data-testid="delete-in-page">
+			<h2 class="flex items-center gap-3 text-2xl">
+				<Trash2 aria-hidden="true" class="size-6 text-navy" />
+				{m.notes_delete_folder_title()}
+			</h2>
+			<div class="text-ink-soft">{@render deleteText()}</div>
+			{@render deleteFields(false)}
 		</Card>
 	{/if}
 
@@ -718,40 +773,10 @@
 			<!-- The warnings are in the description, so a screen reader says them as the dialog opens. -->
 			<AlertDialogDescription>
 				{#snippet render({ props })}
-					<div {...props}>
-						{deleteBody}
-						{#if data.heldShares.length > 0}
-							{m.notes_delete_folder_held({ count: data.heldShares.length, names: heldNames })}
-						{/if}
-						{#each data.heldShares as held, i (i)}
-							{@const warnings = moveWarningTexts(held.warnings)}
-							{#if warnings.length > 0}
-								<Alert title={held.name} class="mt-4" data-testid="delete-warning">
-									{#each warnings as { id, text } (id)}<p>{text}</p>{/each}
-								</Alert>
-							{/if}
-						{/each}
-					</div>
+					<div {...props}>{@render deleteText()}</div>
 				{/snippet}
 			</AlertDialogDescription>
-			<form
-				method="POST"
-				action="?/delete"
-				use:enhance={dialogSubmit(deleteForm, () => (deleting = false))}
-				class="flex flex-col gap-5"
-			>
-				{#if deleteForm.error}
-					<Alert kind="error">{noteActionMessage(deleteForm.error, 'folder')}</Alert>
-				{/if}
-				<div class="flex flex-wrap gap-3">
-					<Button type="submit" data-variant="danger" disabled={deleteForm.pending}>
-						{#if deleteForm.pending}<Spinner size="sm" decorative />{/if}
-						<Trash2 aria-hidden="true" class="size-5" />
-						{m.notes_delete_folder()}
-					</Button>
-					<AlertDialogClose data-variant="secondary">{m.common_cancel()}</AlertDialogClose>
-				</div>
-			</form>
+			{@render deleteFields(true)}
 		</AlertDialogContent>
 	</AlertDialog>
 {/if}

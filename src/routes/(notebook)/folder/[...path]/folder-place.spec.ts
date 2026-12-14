@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createConnection } from '../../../../../tests/helpers/notebook';
 import { folderSharedWith, shareAccepted } from '../../../../../tests/helpers/sharing';
 import { createUser } from '../../../../../tests/helpers/users';
-import { moveWarningKey, moveWarningTexts } from '#lib/notes/folder-move.ts';
+import { heldWarningsKey, moveWarningKey, moveWarningTexts } from '#lib/notes/folder-move.ts';
 import { buildTree, type TreeFolder } from '#lib/notes/tree.ts';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
 import { connectionScope, createApiToken, revokeConnection } from '#lib/server/connections.ts';
@@ -64,21 +64,31 @@ const open = async (path: string, userId = rui, query = '') =>
 type Answer = {
 	status: number;
 	location?: string;
-	data?: { error?: { code: string }; move: { name: string; parent: string; confirm?: string } };
+	data?: {
+		error?: { code: string };
+		confirm?: string;
+		move?: { name: string; parent: string };
+	};
 };
 
-/** Posts the form of the dialog, as a browser without scripts does too. */
-async function move(path: string, fields: Record<string, string>): Promise<Answer> {
-	const post = {
-		...event(path),
-		request: new Request('http://localhost/folder/x?/rename', {
-			method: 'POST',
-			headers: { 'content-type': 'application/x-www-form-urlencoded' },
-			body: new URLSearchParams(fields)
-		})
+/** Posts the form of a dialog, as a browser without scripts does too. */
+const poster =
+	(action: 'rename' | 'delete') =>
+	async (path: string, fields: Record<string, string> = {}): Promise<Answer> => {
+		const post = {
+			...event(path),
+			request: new Request(`http://localhost/folder/x?/${action}`, {
+				method: 'POST',
+				headers: { 'content-type': 'application/x-www-form-urlencoded' },
+				body: new URLSearchParams(fields)
+			})
+		};
+		return Promise.resolve(actions[action](post as never)).catch(
+			(e: Answer) => e
+		) as Promise<Answer>;
 	};
-	return Promise.resolve(actions.rename(post as never)).catch((e: Answer) => e) as Promise<Answer>;
-}
+const move = poster('rename');
+const remove = poster('delete');
 
 /** The page's HTML with its data, in English. */
 function html(data: PageData, form: unknown = null): string {
@@ -376,7 +386,7 @@ describe('the warnings about what assistants see and do', () => {
 		const first = await move('@Obra', { parent });
 		expect(first.status).toBe(409);
 		expect(await rootNow()).toBe('@Obra');
-		const confirm = first.data!.move.confirm!;
+		const confirm = first.data!.confirm!;
 		expect(confirm).toBe(moveWarningKey((await open('@Obra')).moveWarnings[parent]));
 		const body = html(await open('@Obra'), first.data);
 		expect(body.split(`data-testid="${testid}"`)[1]).toContain(text);
@@ -392,7 +402,7 @@ describe('the warnings about what assistants see and do', () => {
 				? 'This folder leaves a private folder: your assistants will see it.'
 				: 'This folder leaves a protected folder: your assistants will be able to change it.'
 		);
-		await move(`${parent}/Obra`, { parent: '', confirm: back.data!.move.confirm! });
+		await move(`${parent}/Obra`, { parent: '', confirm: back.data!.confirm! });
 		expect(await rootNow()).toBe('@Obra');
 	});
 });
@@ -452,7 +462,7 @@ describe('the warnings about a connection limited to some folders', () => {
 		expect(html(await open('@Obra'), first.data)).toContain(
 			'This folder goes into a folder that the connections "Agenda" and "Claude" see: they will see it too.'
 		);
-		const confirm = first.data!.move.confirm!;
+		const confirm = first.data!.confirm!;
 		// One more connection that would see it: the person read another warning.
 		const later = await token('Mais uma', ['Projetos']);
 		expect((await move('@Obra', { parent: 'Projetos', confirm })).status).toBe(409);
@@ -512,8 +522,14 @@ describe('the folder that holds placed shares', () => {
 	});
 
 	const held = async (path: string) => (await open(path)).heldShares.map((h) => h.name);
-	const remove = (path: string) =>
-		Promise.resolve(actions.delete(event(path) as never)).catch((e: Answer) => e);
+	/** What the page says about the shares in a folder, each with its name. */
+	const saidIn = async (path: string) =>
+		(await open(path)).heldShares.map(({ name, warnings }) => [
+			name,
+			...moveWarningTexts(warnings).map((w) => w.text)
+		]);
+	const deletes = async (path: string, confirm: string) =>
+		expect(await remove(path, { confirm })).toMatchObject({ status: 303 });
 
 	it.each([
 		[
@@ -543,18 +559,80 @@ describe('the folder that holds placed shares', () => {
 			await ws.placeSharedFolder(site, '@Horta', `${around}/Velha`);
 			await db.update(share).set({ access: 'read' }).where(eq(share.id, shareId));
 			expect(await allowed(agent)).toBe(false);
-			const said = (await open(`${around}/Velha`)).heldShares.map(({ name, warnings }) => [
-				name,
-				...moveWarningTexts(warnings).map((w) => w.text)
-			]);
-			expect(said).toEqual([
+			expect(await saidIn(`${around}/Velha`)).toEqual([
 				['Horta', ...(around === 'Diário' ? [text] : [])],
 				['Obra', text]
 			]);
-			expect(await remove(`${around}/Velha`)).toMatchObject({ status: 303 });
+			await deletes(`${around}/Velha`, heldWarningsKey((await open(`${around}/Velha`)).heldShares));
 			expect(await allowed(agent)).toBe(true);
 		}
 	);
+
+	it('is not deleted before the person saw what assistants get of a share that came after the page', async () => {
+		const agent: Scope = { ...site, agent: true };
+		await ws.createFolder(site, 'Diário/Velha/Dentro');
+		const seen = heldWarningsKey((await open('Diário/Velha')).heldShares);
+		expect(seen).toBe('');
+		await ws.placeSharedFolder(site, '@Obra', 'Diário/Velha/Dentro');
+		const first = await remove('Diário/Velha', { confirm: seen });
+		expect(first.status).toBe(409);
+		expect(await rootNow(agent)).toBeUndefined();
+
+		// Without scripts the page has the form again, with the names and the warnings of now.
+		const card = html(await open('Diário/Velha'), first.data).split(
+			'data-testid="delete-in-page"'
+		)[1];
+		expect(card).toContain('The folder "Obra", shared with you, is kept');
+		expect(card).toContain('This folder leaves a private folder: your assistants will see it.');
+		const confirm = first.data!.confirm!;
+		expect(confirm).toBe(heldWarningsKey((await open('Diário/Velha')).heldShares));
+
+		// One more share is another warning, and so is the other one under the same warning.
+		await folderSharedWith(rui, 'Horta');
+		await ws.placeSharedFolder(site, '@Horta', 'Diário/Velha');
+		const second = await remove('Diário/Velha', { confirm });
+		expect(second.status).toBe(409);
+		await ws.placeSharedFolder(site, 'Diário/Velha/Dentro/Obra', 'Projetos');
+		expect((await remove('Diário/Velha', { confirm })).status).toBe(409);
+		await ws.placeSharedFolder(site, 'Projetos/Obra', 'Diário/Velha/Dentro');
+		await deletes('Diário/Velha', second.data!.confirm!);
+		expect(await rootNow(agent)).toBeDefined();
+	});
+
+	it('asks nothing for a share whose warnings went away, or that had none', async () => {
+		await ws.createFolder(site, 'Diário/Velha');
+		await ws.placeSharedFolder(site, 'Projetos/Casa/Obra', 'Diário/Velha');
+		const seen = heldWarningsKey((await open('Diário/Velha')).heldShares);
+		expect(seen).not.toBe('');
+		await ws.placeSharedFolder(site, 'Diário/Velha/Obra', 'Projetos/Casa');
+		await deletes('Diário/Velha', seen);
+		// `Projetos/Casa` has a share that changes nothing for assistants.
+		await deletes('Projetos/Casa', '');
+		expect(await rootNow()).toBe('@Obra');
+	});
+
+	it('has the form in the page without scripts', async () => {
+		const body = html(await open('Projetos/Casa', rui, '?delete'));
+		expect(body).toMatch(/data-testid="folder-delete"[^>]* href="[^"]*\?delete"/);
+		const card = body.split('data-testid="delete-in-page"')[1].split('</form>')[0];
+		expect(card).toContain('Delete this folder?');
+		expect(card).toContain('action="?/delete"');
+		// Nothing to delete here: no form, whatever the address says.
+		for (const path of ['Projetos/Casa/Obra', 'Projetos']) {
+			const query = path === 'Projetos' ? '' : '?delete';
+			expect(html(await open(path, rui, query))).not.toContain('delete-in-page');
+		}
+		// A refusal shows in it too.
+		await service.setFolderFlags(rui, 'Projetos/Casa', { isProtected: true });
+		const confirm = heldWarningsKey((await open('Projetos/Casa')).heldShares);
+		const refused = await remove('Projetos/Casa', { confirm });
+		expect(refused.status).toBe(400);
+		expect(
+			html(await open('Projetos/Casa'), refused.data)
+				.split('data-testid="delete-in-page"')[1]
+				.split('</form>')[0]
+		).toContain('role="alert"');
+	});
 
 	it('says nothing more when assistants see and do the same after it', async () => {
 		const [{ warnings }] = (await open('Projetos')).heldShares;
@@ -595,7 +673,7 @@ describe('the folder that holds placed shares', () => {
 		expect((await open('Projetos/Casa/Obra')).heldShares).toEqual([]);
 		await ws.createFolder(site, 'Proj');
 		expect((await open('Proj')).heldShares).toEqual([]);
-		await Promise.resolve(actions.delete(event('Projetos/Casa') as never)).catch(() => undefined);
+		await remove('Projetos/Casa');
 		expect(await rootNow()).toBe('@Obra');
 		expect((await ws.readNote(site, '@Obra/Plano.md')).content).toBe('x');
 	});

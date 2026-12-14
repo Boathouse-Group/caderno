@@ -155,15 +155,24 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 			`insert into folder (owner_id, path) select id, 'Diary/Old' from "user" where email = $1`,
 			[friendEmail]
 		);
+		// A tab that has the dialog open from before the shared folder was there.
+		const older = await page.context().newPage();
+		await older.goto('/folder/Diary/Old', { waitUntil: 'networkidle' });
+		await older.getByTestId('folder-delete').click();
+		const asked = older.getByTestId('delete-folder-dialog');
+		await expect(asked).toContainText('The folder "Old" is empty.');
 		await move('Diary/Works', 'Diary/Old');
+		await asked.getByRole('button', { name: 'Delete folder' }).click();
+		const warning = 'This folder leaves a private folder: your assistants will see it.';
+		await expect(asked.getByTestId('delete-warning')).toContainText(warning);
+		const found = await axeFindings(older, 'delete dialog with a warning');
+		expect(found, describeFindings(found)).toEqual([]);
+		await asked.getByRole('button', { name: 'Cancel' }).click();
+		await older.close();
 		await page.goto('/folder/Diary/Old', { waitUntil: 'networkidle' });
 		await page.getByTestId('folder-delete').click();
 		const confirm = page.getByTestId('delete-folder-dialog');
-		await expect(confirm.getByTestId('delete-warning')).toContainText(
-			'This folder leaves a private folder: your assistants will see it.'
-		);
-		const found = await axeFindings(page, 'delete dialog with a warning');
-		expect(found, describeFindings(found)).toEqual([]);
+		await expect(confirm.getByTestId('delete-warning')).toContainText(warning);
 		await confirm.getByRole('button', { name: 'Cancel' }).click();
 		await move('Diary/Old/Works', 'Diary');
 	});
@@ -187,6 +196,10 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 		await form.getByRole('button', { name: 'Save' }).click();
 		await expect(bare).toHaveURL(/\/folder\/(@|%40)Works/);
 		await expect(bare.getByTestId('folder-renamed')).toContainText('Folder moved.');
+		await bare.goto('/folder/Diary/Old');
+		await bare.getByRole('link', { name: 'Delete folder' }).click();
+		await bare.getByTestId('delete-in-page').getByRole('button', { name: 'Delete folder' }).click();
+		await expect(bare).toHaveURL(/\/notes\?deletedFolder=Old/);
 		await context.close();
 	});
 });
