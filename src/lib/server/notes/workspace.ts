@@ -625,7 +625,6 @@ export interface WorkspaceFolder extends service.FolderSummary {
 
 export async function listFolders(scope: Scope): Promise<WorkspaceFolder[]> {
 	const own = await service.listFolders(scope);
-	const seen = new Set(own.map((f) => f.path));
 	const shared = await Promise.all(
 		(await mountsForScope(scope)).map(async (m) => {
 			const { folders, skillsLocked } = await actInMount(scope, m, async (inside) => ({
@@ -644,7 +643,7 @@ export async function listFolders(scope: Scope): Promise<WorkspaceFolder[]> {
 						shareId: m.shareId,
 						kind: m.kind,
 						root: mountPath(scope, m, m.folderPath),
-						place: m.place !== null && seen.has(m.place) ? m.place : null,
+						place: m.place,
 						skillsLocked
 					}
 				}));

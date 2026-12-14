@@ -2689,12 +2689,15 @@ export async function placeShare(
 				'This connection sees the shared folder only inside the folder that holds it, so it cannot take it out'
 			);
 		}
-		for (const at of [m.place, parent]) {
+		// From the share itself: `m` has no place when the connection does not see that folder.
+		const everyPlaced = await placedShares(scope.userId, tx);
+		const from = leaving(everyPlaced)[0]?.place ?? null;
+		for (const at of [from, parent]) {
 			assertWritable(scope, flags, at === null ? '_.md' : folderProbe(at));
 		}
 		const placed = { ...m, place: parent };
 		const to = siteMountPath(placed);
-		if (parent === m.place) {
+		if (parent === from) {
 			throw new NoteError('invalid_request', 'The shared folder is already in that place');
 		}
 		if (parent !== null) {
@@ -2717,7 +2720,6 @@ export async function placeShare(
 					: folderExists(to);
 			}
 		}
-		const everyPlaced = await placedShares(scope.userId, tx);
 		const updatedLinks = await followLeaving(
 			tx,
 			scope,
@@ -2728,7 +2730,7 @@ export async function placeShare(
 		);
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
 		// The person reads the record on the site, also of what an assistant did.
-		await recordFolderChange(tx, scope, 'moved', to, siteMountPath(m));
+		await recordFolderChange(tx, scope, 'moved', to, siteMountPath({ ...m, place: from }));
 		return {
 			path: mountPath(scope, placed, m.folderPath),
 			place: parent,

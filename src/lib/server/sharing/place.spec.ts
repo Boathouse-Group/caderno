@@ -846,6 +846,57 @@ describe('the assistants of the person', () => {
 		const shown = (await listConnections(rui)).find((c) => c.id === row.id);
 		expect(shown?.folders).toEqual([{ path: 'Projetos/Obra', kind: 'share' }]);
 	});
+
+	it('learn nothing about the folder around a share when they do not see it', async () => {
+		await place('Projetos/Casa');
+		const limited = agent({
+			folderPaths: ['Receitas'],
+			sharedFolderIds: [await folderId(ana, 'Trabalho/Obra')]
+		});
+		expect(await textAt('@Obra/Medidas.md', limited)).toBe('medidas');
+		/** The answer of a tool about a folder, with another name in place of the folder's. */
+		const answer = async (folder: string, name: string, args: (at: string) => object) => {
+			const r = await callTool(limited, name, args(folder) as Record<string, unknown>);
+			return JSON.stringify(r.text)
+				.replaceAll(folder, '…')
+				.replace(/[0-9a-f]{8,}/g, 'code');
+		};
+		const calls: [string, (at: string) => object][] = [
+			['list_notes', (folder) => ({ folder })],
+			['list_notes', (name) => ({ name })],
+			['search_notes', (query) => ({ query })],
+			['list_notes', (at) => ({ folder: `${at}/Casa` })],
+			['list_notes', (at) => ({ folder: `${at}/Casa/Obra` })],
+			['start_session', (topic) => ({ topic })],
+			['start_session', (at) => ({ topic: `${at}/Casa/Obra` })],
+			['read_note', (at) => ({ path: `${at}/Casa/Obra/Medidas.md` })],
+			['get_note_metadata', (at) => ({ path: `${at}/Casa/Obra/Medidas.md` })],
+			['write_note', (at) => ({ path: `${at}/Casa/Obra/Nova.md`, content: 'x' })],
+			['write_note', (at) => ({ path: `${at}/Casa/Obra.md`, content: 'x' })],
+			['move_note', (at) => ({ from: '@Obra/Medidas.md', to: `${at}/Casa/Obra/M.md` })],
+			['delete_note', (at) => ({ path: `${at}/Casa/Obra/Medidas.md` })],
+			['delete_folder', (at) => ({ path: `${at}/Casa/Obra` })],
+			['move_folder', (at) => ({ folder: `${at}/Casa/Obra`, into: 'Receitas' })],
+			['move_folder', (at) => ({ folder: '@Obra', into: `${at}/Casa` })],
+			['get_skill', (at) => ({ name: `${at}/Casa/Obra/Skills/regra.md` })]
+		];
+		for (const [name, args] of calls) {
+			expect(await answer('Projetos', name, args), `${name} ${JSON.stringify(args('…'))}`).toBe(
+				await answer('Nada', name, args)
+			);
+		}
+		expect(await ws.listNotes(limited, { folder: 'Projetos' })).toEqual([]);
+		// Nor about an earlier name of the share there.
+		await ws.renameFolder(siteScope(ana), 'Trabalho/Obra', 'Trabalho/Quinta');
+		expect(await textAt('Projetos/Casa/Obra/Medidas.md', agent())).toBe('medidas');
+		expect(await textAt('@Obra/Medidas.md', limited)).toBe('medidas');
+		await expect(textAt('Projetos/Casa/Obra/Medidas.md', limited)).rejects.toMatchObject({
+			code: 'not_found'
+		});
+		// A change of the place still knows where the share was.
+		await ws.placeSharedFolder(limited, '@Quinta', null);
+		expect(await rootNow()).toBe('@Quinta');
+	});
 });
 
 describe('the trust in the text of a placed share', () => {

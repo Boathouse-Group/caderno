@@ -888,7 +888,9 @@ async function teamMounts(userId: string, q: Q): Promise<Mount[]> {
  * The mounts a scope may use: all of them, or for a limited connection those it was given and
  * those placed in a folder it was given. A placed share follows the marks of the folders around
  * it, as a folder of one's own does: an agent sees none in a private folder, and only reads one in
- * a protected folder.
+ * a protected folder. A connection that does not see the folder that holds a share gets the share
+ * without its place, and no path through that folder leads to it: an answer would tell that the
+ * folder is there.
  */
 export async function mountsForScope(scope: Scope, q: Q = db): Promise<Mount[]> {
 	const userId = scope.actorId ?? scope.userId;
@@ -902,13 +904,14 @@ export async function mountsForScope(scope: Scope, q: Q = db): Promise<Mount[]> 
 		const { place } = m;
 		const around = marked.filter((f) => place !== null && isWithin(place, f.path));
 		if (around.some((f) => f.isPrivate)) return [];
-		const given =
-			folderPaths === null ||
-			allowed.has(m.folderId) ||
-			(place !== null && folderPaths.some((p) => isWithin(place, p)));
-		if (!given) return [];
+		const seesPlace =
+			folderPaths === null || (place !== null && folderPaths.some((p) => isWithin(place, p)));
+		if (!seesPlace && !allowed.has(m.folderId)) return [];
+		const seen = seesPlace
+			? m
+			: { ...m, place: null, old: m.old.filter((name) => name.place === null) };
 		const inProtected = around.some((f) => f.isProtected);
-		return [inProtected ? { ...m, access: 'read' as const, inProtected } : m];
+		return [inProtected ? { ...seen, access: 'read' as const, inProtected } : seen];
 	});
 }
 
