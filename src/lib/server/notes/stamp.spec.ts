@@ -339,7 +339,13 @@ describe('the stamp through a share', () => {
 		await share();
 		const rui = siteScope(reader);
 		const plan = await ws.readNote(rui, '@Projetos/Plano.md');
-		const at = (version: number) => ({ id: plan.id, version, isProtected: false, canChange: true });
+		const at = (version: number, path = '@Projetos/Plano.md') => ({
+			id: plan.id,
+			path,
+			version,
+			isProtected: false,
+			canChange: true
+		});
 		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toEqual(at(plan.version));
 		await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'novo');
 		expect(await ws.noteVersionAt(rui, '@Projetos/Plano')).toEqual(at(plan.version + 1));
@@ -349,13 +355,27 @@ describe('the stamp through a share', () => {
 		await ws.moveNote(siteScope(owner), 'Projetos/Plano.md', 'Projetos/Meta.md');
 		expect(await ws.noteVersionAt(rui, '@Projetos/Plano.md')).toBeNull();
 		expect(await ws.noteVersionAt(siteScope(owner), 'Projetos/Meta.md')).toEqual(
-			at(plan.version + 2)
+			at(plan.version + 2, 'Projetos/Meta.md')
 		);
 		// Another note written at the old path is told apart by its id, whatever its version.
 		await ws.writeNote(siteScope(owner), 'Projetos/Plano.md', 'outro');
 		const other = await ws.noteVersionAt(rui, '@Projetos/Plano.md');
 		expect(other?.version).toBe(1);
 		expect(other?.id).not.toBe(plan.id);
+	});
+
+	it('gives the open note’s new path once the share has another place', async () => {
+		await share();
+		const rui = siteScope(reader);
+		const before = await ws.noteVersionAt(rui, '@Projetos/Plano.md');
+		await ws.createFolder(rui, 'Trabalho');
+		expect(await changes(reader, () => ws.placeSharedFolder(rui, '@Projetos', 'Trabalho'))).toBe(
+			true
+		);
+		const after = await ws.noteVersionAt(rui, '@Projetos/Plano.md');
+		expect(after).toEqual({ ...before, path: 'Trabalho/Projetos/Plano.md' });
+		// The note page shows the path of its own load, so the two differ and it loads again.
+		expect((await ws.readNote(rui, '@Projetos/Plano.md')).path).toBe(after!.path);
 	});
 });
 

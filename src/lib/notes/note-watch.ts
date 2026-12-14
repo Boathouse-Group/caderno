@@ -3,7 +3,10 @@ import type { NoteAt } from './refresh';
 
 /** The note on screen, told by the notebook view's checks which note is at its path now. */
 export interface OpenNote {
-	/** The path as the person sees it. */
+	/**
+	 * The path in the page's address. A reload opens this one: `@Name/…` goes on opening a note of
+	 * a shared folder that has a new place, where the path the person saw opens nothing.
+	 */
 	path: string;
 	/** The note at that path now, or null when the person can no longer open one there. */
 	seen(at: NoteAt | null): void;

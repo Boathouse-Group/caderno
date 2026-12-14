@@ -60,7 +60,7 @@ test('share a folder with someone who has no account yet', async ({ browser, bas
 		await expect(friendPage.getByTestId('shared-card')).toHaveCount(0);
 		await friendPage.getByTestId('accept-share').click();
 		await expect(friendPage.getByTestId('share-answered')).toContainText(
-			'with the name "Projetos"'
+			'You accepted "Projetos". It is at the top of your notebook.'
 		);
 		const card = friendPage.getByTestId('shared-card');
 		await expect(card).toContainText('Projetos');

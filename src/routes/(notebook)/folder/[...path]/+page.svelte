@@ -33,11 +33,10 @@
 		DialogTitle
 	} from '@ui-sdk/svelte/dialog';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { noteActionMessage } from '#lib/notes/actions.ts';
 	import { folderItems } from '#lib/notes/folder-items.ts';
-	import { moveWarningKey } from '#lib/notes/folder-move.ts';
+	import { moveWarningKey, moveWarningTexts, quotedNames } from '#lib/notes/folder-move.ts';
 	import { dialogSubmit, type DialogFormState } from '#lib/notes/submit.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import { folderOf, noteName } from '#lib/notes/tree.ts';
@@ -141,13 +140,9 @@
 	let deleting = $state(false);
 	const deleteForm = $state<DialogFormState>({ pending: false, error: null });
 	const isEmpty = $derived(data.notes.length === 0 && data.subfolders.length === 0);
-	/** The folder has nothing of the person's: only folders shared with them, if anything. */
-	const holdsOnlyShares = $derived(
-		data.notes.length === 0 && data.subfolders.every((sub) => sub.shared?.root === sub.path)
-	);
-	const heldNames = $derived(
-		new Intl.ListFormat(getLocale()).format(data.heldShares.map((held) => `"${held}"`))
-	);
+	/** The folder has no note of the person's at any depth, only folders shared with them. */
+	const holdsOnlyShares = $derived(!data.hasNotes && data.heldShares.length > 0);
+	const heldNames = $derived(quotedNames(data.heldShares.map((held) => held.name)));
 	const deleteBody = $derived.by(() => {
 		if (isEmpty) return m.notes_delete_folder_empty({ name });
 		if (data.shared?.kind === 'team') return m.notes_delete_folder_body_team({ name });
@@ -159,7 +154,9 @@
 	/** The root Skills folder always lists the built-in skills the person has no copy of. */
 	const builtIn = $derived(data.skills?.builtIn ?? []);
 
-	const canMove = $derived(data.canChange || data.canPlace);
+	/** A folder shared with the person, with somewhere to go or not. */
+	const isShareRoot = $derived(data.canPlace || data.noPlace !== null);
+	const canMove = $derived(data.canChange || isShareRoot);
 	/** A move posted without scripts that came back refused or with warnings to confirm. */
 	const moveFailure = $derived(form && 'move' in form ? (form as MoveFailure) : null);
 	const currentParent = $derived(folderOf(data.path));
@@ -183,8 +180,17 @@
 	const moveInPage = $derived(canMove && (data.moveInPage || (!hydrated && moveFailure !== null)));
 	/** A folder shared with the person changes only its place, so no text here offers a new name. */
 	const moveTexts = $derived(
-		data.canPlace
-			? { open: m.shared_move(), title: m.shared_move_title(), body: m.shared_move_body() }
+		isShareRoot
+			? {
+					open: m.shared_move(),
+					title: m.shared_move_title(),
+					body:
+						data.noPlace === 'no_folder'
+							? m.shared_move_no_folder()
+							: data.noPlace === 'named_skills'
+								? m.shared_move_named_skills()
+								: m.shared_move_body()
+				}
 			: {
 					open: m.notes_rename(),
 					title: m.notes_move_folder_title(),
@@ -412,23 +418,9 @@
 				</FieldControl>
 			{/if}
 		</Field>
-		{#if moveWarnings?.leavesPrivate}
-			<Alert data-testid="move-warning-private">{m.notes_move_folder_leaves_private()}</Alert>
-		{/if}
-		{#if moveWarnings?.entersPrivate}
-			<Alert data-testid="move-warning-hidden">{m.shared_move_enters_private()}</Alert>
-		{/if}
-		{#if moveWarnings?.entersProtected}
-			<Alert data-testid="move-warning-read">{m.shared_move_enters_protected()}</Alert>
-		{/if}
-		{#if moveWarnings?.leavesProtected}
-			<Alert data-testid="move-warning-write">{m.shared_move_leaves_protected()}</Alert>
-		{/if}
-		{#if moveWarnings?.intoShare}
-			<Alert data-testid="move-warning-share">
-				{m.notes_move_folder_into_share({ folder: moveWarnings.intoShare })}
-			</Alert>
-		{/if}
+		{#each moveWarningTexts(moveWarnings) as warning (warning.id)}
+			<Alert data-testid="move-warning-{warning.id}">{warning.text}</Alert>
+		{/each}
 		<!-- The warnings shown here; the server moves the folder only when they still hold. -->
 		<input type="hidden" name="confirm" value={moveWarningKey(moveWarnings)} />
 		<div class="flex flex-wrap gap-3">
@@ -497,7 +489,7 @@
 				</Badge>
 			</div>
 		{/if}
-		{#if data.canCreate || data.own || data.canPlace}
+		{#if data.canCreate || data.own || canMove}
 			<div class="mt-2 flex flex-wrap gap-3">
 				{#if data.canCreate}
 					<Button
@@ -601,7 +593,7 @@
 				{moveTexts.title}
 			</h2>
 			<p class="text-ink-soft">{moveTexts.body}</p>
-			{@render moveFields(false)}
+			{#if data.noPlace === null}{@render moveFields(false)}{/if}
 		</Card>
 	{/if}
 
@@ -709,7 +701,7 @@
 		<DialogContent initialFocus="[data-autofocus]" data-testid="rename-folder-dialog">
 			<DialogTitle>{moveTexts.title}</DialogTitle>
 			<DialogDescription>{moveTexts.body}</DialogDescription>
-			{@render moveFields(true)}
+			{#if data.noPlace === null}{@render moveFields(true)}{/if}
 			<DialogClose data-variant="icon" aria-label={m.common_close()}>
 				<X aria-hidden="true" />
 			</DialogClose>
@@ -723,11 +715,24 @@
 		<AlertDialogBackdrop />
 		<AlertDialogContent data-testid="delete-folder-dialog">
 			<AlertDialogTitle>{m.notes_delete_folder_title()}</AlertDialogTitle>
+			<!-- The warnings are in the description, so a screen reader says them as the dialog opens. -->
 			<AlertDialogDescription>
-				{deleteBody}
-				{#if data.heldShares.length > 0}
-					{m.notes_delete_folder_held({ count: data.heldShares.length, names: heldNames })}
-				{/if}
+				{#snippet render({ props })}
+					<div {...props}>
+						{deleteBody}
+						{#if data.heldShares.length > 0}
+							{m.notes_delete_folder_held({ count: data.heldShares.length, names: heldNames })}
+						{/if}
+						{#each data.heldShares as held, i (i)}
+							{@const warnings = moveWarningTexts(held.warnings)}
+							{#if warnings.length > 0}
+								<Alert title={held.name} class="mt-4" data-testid="delete-warning">
+									{#each warnings as { id, text } (id)}<p>{text}</p>{/each}
+								</Alert>
+							{/if}
+						{/each}
+					</div>
+				{/snippet}
 			</AlertDialogDescription>
 			<form
 				method="POST"

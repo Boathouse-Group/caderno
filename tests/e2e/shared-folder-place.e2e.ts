@@ -37,6 +37,15 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 			.allInnerTexts()
 			.then((names) => names.map((name) => name.trim()));
 
+	/** Moves the shared folder with the dialog of its page. */
+	const move = async (path: string, place: string) => {
+		await page.goto(`/folder/${path}`, { waitUntil: 'networkidle' });
+		await page.getByTestId('folder-rename').click();
+		await choose(dialog, 'Inside', place);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(page.getByTestId('folder-renamed')).toContainText('Folder moved.');
+	};
+
 	await test.step('the friend accepts a folder and has folders of their own', async () => {
 		await signIn(ownerPage, `e2e-place-owner-${stamp}@example.test`);
 		await write(ownerPage, [['Works/Plan.md', 'The plan']]);
@@ -67,13 +76,49 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 		await expect(dialog.getByRole('heading')).toHaveText('Move this shared folder');
 		await expect(dialog.locator('input[name="name"]')).toHaveCount(0);
 		await choose(dialog, 'Inside', 'Projects');
-		await expect(dialog.getByRole('alert')).toHaveCount(0);
+		await expect(dialog.locator('[data-testid^="move-warning"]')).toHaveCount(0);
+		// `Projects` becomes protected while the dialog is open: the save shows it and moves nothing.
+		const protect = (value: boolean) =>
+			sql(
+				`update folder set is_protected = ${value} where path = 'Projects'
+					and owner_id = (select id from "user" where email = $1)`,
+				[friendEmail]
+			);
+		await protect(true);
+		await dialog.getByRole('button', { name: 'Save' }).click();
+		await expect(dialog.getByTestId('move-warning-read')).toHaveText(
+			'This folder goes into a protected folder: your assistants will only be able to read it.'
+		);
+		expect(await placeInTree()).toEqual(['Works']);
+		await protect(false);
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/folder\/Projects\/Works/);
 		await expect(page.getByTestId('folder-renamed')).toContainText('Folder moved.');
 		await expect(page.getByTestId('folder-renamed')).toContainText('Links updated in 1 note.');
 		await expect.poll(placeInTree).toEqual(['Projects', 'Works']);
 		await expect(page.locator('html')).toHaveAttribute('data-same-page', 'yes');
+	});
+
+	await test.step('a note that is open in another tab goes on moving inside the folder', async () => {
+		await sql(
+			`insert into folder (owner_id, path) select id, 'Works/Old' from "user" where email = $1`,
+			[`e2e-place-owner-${stamp}@example.test`]
+		);
+		const other = await page.context().newPage();
+		await other.goto('/notes/@Works/Plan.md', { waitUntil: 'networkidle' });
+		const trail = other.getByRole('navigation', { name: 'Where this note is' });
+		await expect(trail).toContainText('Projects');
+		await move('Projects/Works', 'Top of the notebook');
+		// The tab comes back. Returns closer than the gap between checks count as one.
+		await expect(async () => {
+			await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+			await expect(trail).not.toContainText('Projects', { timeout: 2_500 });
+		}).toPass({ timeout: 15_000 });
+		await other.getByTestId('note-rename').click();
+		const noteDialog = other.getByTestId('rename-note-dialog');
+		await choose(noteDialog, 'Folder', 'Works/Old');
+		await other.close();
+		await move('@Works', 'Projects');
 	});
 
 	await test.step('the folder lists it, and a delete says where it goes', async () => {
@@ -103,6 +148,24 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 		await dialog.getByRole('button', { name: 'Save' }).click();
 		await expect(page).toHaveURL(/\/folder\/Diary\/Works/);
 		await expect.poll(placeInTree).toEqual(['Diary', 'Works']);
+	});
+
+	await test.step('the delete of a folder in a private one says what assistants will see', async () => {
+		await sql(
+			`insert into folder (owner_id, path) select id, 'Diary/Old' from "user" where email = $1`,
+			[friendEmail]
+		);
+		await move('Diary/Works', 'Diary/Old');
+		await page.goto('/folder/Diary/Old', { waitUntil: 'networkidle' });
+		await page.getByTestId('folder-delete').click();
+		const confirm = page.getByTestId('delete-folder-dialog');
+		await expect(confirm.getByTestId('delete-warning')).toContainText(
+			'This folder leaves a private folder: your assistants will see it.'
+		);
+		const found = await axeFindings(page, 'delete dialog with a warning');
+		expect(found, describeFindings(found)).toEqual([]);
+		await confirm.getByRole('button', { name: 'Cancel' }).click();
+		await move('Diary/Old/Works', 'Diary');
 	});
 
 	await test.step('it goes back to the top without scripts', async () => {

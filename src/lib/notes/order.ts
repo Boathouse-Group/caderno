@@ -36,7 +36,7 @@ const foldersFirst = (a: Ordered, b: Ordered) => Number(!a.items) - Number(!b.it
  * Names the collator holds equal ("2" and "02") go by path, a folder before a note, so the order
  * never depends on the input.
  */
-function byName(a: Ordered, b: Ordered): number {
+export function byName(a: Ordered, b: Ordered): number {
 	return (
 		names.compare(a.name, b.name) ||
 		foldersFirst(a, b) ||

@@ -19,7 +19,12 @@ import { isFreshSignIn } from '#lib/server/instance/fresh-sign-in.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
 import { sendFlowEmail } from '#lib/server/emails/engine.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
-import { listFolders, recentNotes, scopeChoices } from '#lib/server/notes/workspace.ts';
+import {
+	hiddenShareChoices,
+	listFolders,
+	recentNotes,
+	scopeChoices
+} from '#lib/server/notes/workspace.ts';
 import {
 	apiTokenSchema,
 	clientIdSchema,
@@ -87,6 +92,8 @@ export const load: PageServerLoad = async ({ locals, request }) => {
 	return {
 		connections,
 		folders: scopeChoices(folders, recent),
+		/** Offered only to a connection that was given them. */
+		hiddenShares: hiddenShareChoices(folders, recent),
 		tokenForm,
 		clients,
 		clientForm,

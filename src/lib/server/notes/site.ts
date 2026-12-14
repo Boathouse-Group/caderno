@@ -5,15 +5,16 @@
  */
 import { fail, type ActionFailure } from '@sveltejs/kit';
 import type { NoteActionError } from '#lib/notes/actions.ts';
-import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
+import type { FolderMoveWarnings, NoPlace } from '#lib/notes/folder-move.ts';
 import { folderName } from '#lib/notes/mount-path.ts';
 import type { FolderRef, SharedFolder } from '#lib/notes/shared-folder.ts';
 import { isSkillsFolder } from '#lib/notes/skills.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
+import type { LimitedConnection } from '#lib/server/connections.ts';
 import { logger } from '#lib/server/logger.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
-import { NoteError, parentFolder } from './scope';
+import { isWithin, NoteError, parentFolder } from './scope';
 import type { WorkspaceFolder } from './workspace';
 
 /**
@@ -89,22 +90,43 @@ export function sharePlaces(
 }
 
 /**
- * What each place changes in what the person's assistants see of the shared folder and may do in
- * it. One the person only reads, or that its owner protects, is never theirs to change, so a
- * protected place says nothing then.
+ * Why `sharePlaces` has nothing for a folder shared with the person; null when it has, and for any
+ * other folder.
+ */
+export function whyNoPlace(
+	folders: WorkspaceFolder[],
+	folder: WorkspaceFolder | undefined
+): NoPlace | null {
+	if (!folder || !isShareRoot(folder) || sharePlaces(folders, folder).length > 0) return null;
+	return isSkillsFolder(folderName(folder.path)) ? 'named_skills' : 'no_folder';
+}
+
+/**
+ * What each place ('' is the top) changes in what the person's assistants see of the shared folder
+ * and may do in it. One the person only reads, or that its owner protects, is never theirs to
+ * change, so a protected place says nothing then. `limited` are the connections that see only some
+ * folders: each sees the share inside a folder it was given, and everywhere when it was given the
+ * share. A private folder, now or then, is the same for all of them, so it names none.
  */
 export function placeWarnings(
 	folders: WorkspaceFolder[],
 	folder: WorkspaceFolder,
-	places: string[]
+	places: string[],
+	limited: LimitedConnection[]
 ): Record<string, FolderMoveWarnings> {
 	const marks = new Map(folders.filter((f) => !f.shared).map((f) => [f.path, f]));
 	const open = { isPrivate: false, isProtected: false };
-	const now = marks.get(parentFolder(folder.path)) ?? open;
+	const at = parentFolder(folder.path);
+	const now = marks.get(at) ?? open;
 	const changes = !folder.isProtected;
+	const byPlace = limited.filter((c) => !c.sharedFolderIds.includes(folder.id));
+	const sees = (c: LimitedConnection, place: string) =>
+		place !== '' && c.folderPaths.some((given) => isWithin(place, given));
+	const names = (connections: LimitedConnection[]) => connections.map((c) => c.name);
 	return Object.fromEntries(
 		places.map((place) => {
 			const then = marks.get(place) ?? open;
+			const named = now.isPrivate || then.isPrivate ? [] : byPlace;
 			return [
 				place,
 				{
@@ -112,7 +134,9 @@ export function placeWarnings(
 					intoShare: null,
 					entersPrivate: !now.isPrivate && then.isPrivate,
 					entersProtected: changes && !then.isPrivate && then.isProtected && !now.isProtected,
-					leavesProtected: changes && !then.isPrivate && now.isProtected && !then.isProtected
+					leavesProtected: changes && !then.isPrivate && now.isProtected && !then.isProtected,
+					seenBy: names(named.filter((c) => sees(c, place) && !sees(c, at))),
+					lostBy: names(named.filter((c) => sees(c, at) && !sees(c, place)))
 				}
 			];
 		})

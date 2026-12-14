@@ -971,7 +971,10 @@
 	"shared_decline": "Recusar",
 	"shared_decline_confirm_title": "Recusar a pasta?",
 	"shared_decline_confirm_body": "{owner} vai ver que recusaste \"{name}\".",
-	"shared_accepted": "Aceitaste \"{name}\". Está no topo do teu caderno, com o nome \"{mount}\".",
+	"shared_accepted": "Aceitaste \"{name}\". Está no topo do teu caderno.",
+	"shared_accepted_named": "Aceitaste \"{name}\". Está no topo do teu caderno, com o nome \"{mount}\".",
+	"shared_accepted_inside": "Aceitaste \"{name}\". Está na tua pasta \"{folder}\".",
+	"shared_accepted_inside_named": "Aceitaste \"{name}\". Está na tua pasta \"{folder}\", com o nome \"{mount}\".",
 	"shared_declined": "Recusaste \"{name}\".",
 	"shared_accepted_title": "No teu caderno",
 	"shared_pending_notice": [
@@ -1998,6 +2001,28 @@
 	"shared_move_enters_private": "Esta pasta vai para uma pasta privada: os teus assistentes deixam de a ver.",
 	"shared_move_enters_protected": "Esta pasta vai para uma pasta protegida: os teus assistentes só a podem ler.",
 	"shared_move_leaves_protected": "Esta pasta sai de uma pasta protegida: os teus assistentes passam a poder alterá-la.",
+	"shared_move_seen_by": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Esta pasta vai para uma pasta que a ligação {names} vê: a ligação também passa a vê-la.",
+				"countPlural=*": "Esta pasta vai para uma pasta que as ligações {names} veem: elas também passam a vê-la."
+			}
+		}
+	],
+	"shared_move_lost_by": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "Esta pasta sai de uma pasta que a ligação {names} vê: a ligação deixa de a ver.",
+				"countPlural=*": "Esta pasta sai de uma pasta que as ligações {names} veem: elas deixam de a ver."
+			}
+		}
+	],
+	"shared_move_no_folder": "Uma pasta partilhada vai para uma das tuas pastas, e não tens nenhuma que a possa receber. Cria primeiro uma pasta tua e escolhe \"Mover\" outra vez.",
+	"shared_move_named_skills": "Uma pasta com o nome \"Skills\" guarda regras para os teus assistentes, por isso esta pasta partilhada não pode ir para dentro de outra. Fica no topo do teu caderno.",
 	"shared_move_exists": "Essa pasta já tem algo com este nome. Escolhe outra pasta.",
 	"shared_move_same": "Esta pasta já está nesse sítio.",
 	"shared_move_across": "Uma pasta que partilharam contigo só pode ir para uma pasta tua.",

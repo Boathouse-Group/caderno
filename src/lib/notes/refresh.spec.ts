@@ -260,11 +260,12 @@ describe('trackPosts', () => {
 });
 
 describe('noteChanged', () => {
-	const shown = { id: 'a', version: 3, isProtected: false, canChange: true };
+	const shown = { id: 'a', path: '@Obra/a.md', version: 3, isProtected: false, canChange: true };
 
-	it('renders the note again for another note, a new version, or a change of its marks', () => {
+	it('renders the note again for another note, path or version, or a change of its marks', () => {
 		expect(noteChanged({ ...shown }, shown)).toBe(false);
 		expect(noteChanged({ ...shown, id: 'b' }, shown)).toBe(true);
+		expect(noteChanged({ ...shown, path: 'Projetos/Obra/a.md' }, shown)).toBe(true);
 		expect(noteChanged({ ...shown, version: 4 }, shown)).toBe(true);
 		expect(noteChanged({ ...shown, isProtected: true }, shown)).toBe(true);
 		expect(noteChanged({ ...shown, canChange: false }, shown)).toBe(true);

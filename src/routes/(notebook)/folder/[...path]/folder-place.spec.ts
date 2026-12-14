@@ -1,13 +1,15 @@
 import { eq } from 'drizzle-orm';
 import { render } from 'svelte/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createConnection } from '../../../../../tests/helpers/notebook';
 import { folderSharedWith, shareAccepted } from '../../../../../tests/helpers/sharing';
 import { createUser } from '../../../../../tests/helpers/users';
-import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { moveWarningKey, moveWarningTexts } from '#lib/notes/folder-move.ts';
 import { buildTree, type TreeFolder } from '#lib/notes/tree.ts';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
+import { connectionScope, createApiToken, revokeConnection } from '#lib/server/connections.ts';
 import { db } from '#lib/server/db/index.ts';
-import { share, user } from '#lib/server/db/schema.ts';
+import { note, share, user } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
@@ -138,12 +140,17 @@ describe('the page of a folder shared with the person', () => {
 		expect(form).toMatch(/<option value=""[^>]*>Top of the notebook/);
 	});
 
-	it('gives no control to the team space, nor to a share that has nowhere to go', async () => {
+	it('gives no control to the team space', async () => {
 		const name = `Equipa ${rui.slice(0, 5)}`;
 		await createTeam({ creatorId: rui, name, trial: true });
 		const team = `@${(await teamFor(rui))!.mount}`;
 		const data = await open(team);
-		expect(data).toMatchObject({ canPlace: false, canChange: false, moveParents: [] });
+		expect(data).toMatchObject({
+			canPlace: false,
+			noPlace: null,
+			canChange: false,
+			moveParents: []
+		});
 		expect(html(data)).not.toContain('data-testid="folder-rename"');
 		// A folder in the space, and one in the share, still move only inside it.
 		await ws.createFolder(site, `${team}/Atas`);
@@ -156,9 +163,38 @@ describe('the page of a folder shared with the person', () => {
 			data: { error: { code: 'across' } }
 		});
 		expect((await ws.listFolders(site)).map((f) => f.path)).toContain(team);
+	});
 
+	/** What "Move" says without scripts, and the button that opens it. */
+	const moveCard = async (path: string, userId = rui) => {
+		const data = await open(path, userId, '?move');
+		const body = html(data);
+		expect(body).toMatch(/data-testid="folder-rename"[^>]*>[\s\S]*?Move\s*<\/a>/);
+		const card = body
+			.split('data-testid="move-in-page"')[1]
+			.split('data-testid="folder-contents"')[0];
+		return { data, card };
+	};
+
+	it('says that a share named "Skills" stays at the top, with no form', async () => {
 		await folderSharedWith(rui, 'Skills');
-		expect(await open('@Skills')).toMatchObject({ canPlace: false, moveParents: [] });
+		const { data, card } = await moveCard('@Skills');
+		expect(data).toMatchObject({ canPlace: false, noPlace: 'named_skills', moveParents: [] });
+		expect(card).toContain('so this shared folder cannot go into another folder.');
+		expect(card).not.toContain('<form');
+	});
+
+	it('says to create a folder first when none can take the share, with no form', async () => {
+		const bia = await createUser('Bia');
+		await folderSharedWith(bia, 'Obra');
+		// A folder for rules takes no share, so it does not count.
+		await ws.createFolder(siteScope(bia), 'Skills/Textos');
+		const { data, card } = await moveCard('@Obra', bia);
+		expect(data).toMatchObject({ canPlace: false, noPlace: 'no_folder', moveParents: [] });
+		expect(card).toContain('Create a folder of your own first, then choose "Move" again.');
+		expect(card).not.toContain('<form');
+		await ws.createFolder(siteScope(bia), 'Casa');
+		expect(await open('@Obra', bia)).toMatchObject({ canPlace: true, noPlace: null });
 	});
 });
 
@@ -194,6 +230,22 @@ describe('the dialog of a folder shared with the person', () => {
 		await ws.placeSharedFolder(site, '@Obra', 'Projetos');
 		expect(await move('@Obra', { parent: 'Projetos/Casa' })).toMatchObject({ status: 303 });
 		expect(await rootNow()).toBe('Projetos/Casa/Obra');
+	});
+
+	it('says that the folder is gone to a page that is older than the last move', async () => {
+		await ws.placeSharedFolder(site, '@Obra', 'Projetos');
+		await ws.placeSharedFolder(site, '@Obra', 'Fixa');
+		const gone = {
+			status: 404,
+			data: { error: { code: 'not_found' }, move: { name: '', parent: 'Projetos/Casa' } }
+		};
+		expect(await move('Projetos/Obra', { parent: 'Projetos/Casa' })).toMatchObject(gone);
+		// Also when a folder of the person's own is there now: the form asked to move the shared one.
+		await ws.createFolder(site, 'Projetos/Obra');
+		expect(await move('Projetos/Obra', { parent: 'Projetos/Casa' })).toMatchObject(gone);
+		expect((await ws.listFolders(site)).map((f) => f.path)).toEqual(
+			expect.arrayContaining(['Projetos/Obra', 'Fixa/Obra'])
+		);
 	});
 
 	it('leaves a folder of the own with the name a share had before to the rename', async () => {
@@ -259,7 +311,7 @@ describe('the warnings about what assistants see and do', () => {
 		const root = (await rootNow())!;
 		const all = (await open(root)).moveWarnings[parent];
 		return Object.entries(all)
-			.filter(([, value]) => value)
+			.filter(([, value]) => (Array.isArray(value) ? value.length > 0 : value))
 			.map(([name]) => name);
 	};
 	const place = (parent: string | null) =>
@@ -331,6 +383,76 @@ describe('the warnings about what assistants see and do', () => {
 	});
 });
 
+describe('the warnings about a connection limited to some folders', () => {
+	const token = async (name: string, paths: string[], more: string[] = []) => {
+		const folderIds = [...(await service.folderIdsByPath(rui, paths)), ...more];
+		return (await createApiToken({ userId: rui, name, access: 'read', folderIds })).connection.id;
+	};
+	const sharedFolderId = async () =>
+		(await db.select({ id: share.folderId }).from(share).where(eq(share.granteeId, rui)))[0].id;
+	/** Who gains and who loses the share at a place, as its page says it. */
+	const named = async (parent: string) => {
+		const { seenBy, lostBy } = (await open((await rootNow())!)).moveWarnings[parent];
+		return { seenBy, lostBy };
+	};
+	/** The connections that see the share now, through the scope each one has. */
+	const seeing = async (ids: string[]) => {
+		const scopes = await Promise.all(ids.map((id) => connectionScope(id)));
+		return Promise.all(scopes.map(async (scope) => Boolean(await rootNow(scope!))));
+	};
+
+	it('name the ones that see it at the new place, and the ones that no longer do', async () => {
+		await revokeConnection(rui, await token('Revogada', ['Projetos']));
+		const ids = [
+			await token('Casa só', ['Projetos/Casa']),
+			await token('Projetos', ['Projetos', 'Projetos/Casa']),
+			await token('Fixa', ['Fixa']),
+			await token('A pasta', ['Fixa'], [await sharedFolderId()])
+		];
+		// One with all folders sees the share at every place.
+		await createConnection(rui);
+
+		const none = { seenBy: [], lostBy: [] };
+		expect(await named('')).toEqual(none);
+		expect(await named('Projetos')).toEqual({ seenBy: ['Projetos'], lostBy: [] });
+		expect(await named('Projetos/Casa')).toEqual({ seenBy: ['Casa só', 'Projetos'], lostBy: [] });
+		expect(await seeing(ids)).toEqual([false, false, false, true]);
+
+		await ws.placeSharedFolder(site, '@Obra', 'Projetos/Casa');
+		expect(await seeing(ids)).toEqual([true, true, false, true]);
+		expect(await named('Projetos/Casa')).toEqual(none);
+		expect(await named('Projetos')).toEqual({ seenBy: [], lostBy: ['Casa só'] });
+		expect(await named('')).toEqual({ seenBy: [], lostBy: ['Casa só', 'Projetos'] });
+		expect(await named('Fixa')).toEqual({ seenBy: ['Fixa'], lostBy: ['Casa só', 'Projetos'] });
+		// The sentence about a private folder is true for all of them.
+		expect(await named('Diário')).toEqual(none);
+		await ws.placeSharedFolder(site, '@Obra', 'Diário');
+		expect(await named('Projetos')).toEqual(none);
+	});
+
+	it('stop the move until the person saves again, and the delete of the folder says it too', async () => {
+		await token('Claude', ['Projetos']);
+		await token('Agenda', ['Projetos']);
+		const first = await move('@Obra', { parent: 'Projetos' });
+		expect(first.status).toBe(409);
+		expect(html(await open('@Obra'), first.data)).toContain(
+			'This folder goes into a folder that the connections "Agenda" and "Claude" see: they will see it too.'
+		);
+		const confirm = first.data!.move.confirm!;
+		// One more connection that would see it: the person read another warning.
+		const later = await token('Mais uma', ['Projetos']);
+		expect((await move('@Obra', { parent: 'Projetos', confirm })).status).toBe(409);
+		await revokeConnection(rui, later);
+		expect((await move('@Obra', { parent: 'Projetos', confirm })).status).toBe(303);
+
+		const [held] = (await open('Projetos')).heldShares;
+		expect(held).toMatchObject({ name: 'Obra', warnings: { lostBy: ['Agenda', 'Claude'] } });
+		expect(moveWarningTexts(held.warnings).map((w) => w.text)).toEqual([
+			'This folder leaves a folder that the connections "Agenda" and "Claude" see: they will no longer see it.'
+		]);
+	});
+});
+
 describe('where a placed share shows', () => {
 	const tree = async () => {
 		const { folders, notes } = (await layoutLoad(event('') as never)) as LayoutData;
@@ -353,6 +475,21 @@ describe('where a placed share shows', () => {
 			shared: { kind: 'share', ownerName: 'Ana', root: 'Projetos/Obra' }
 		});
 	});
+
+	it('is among the other folders in the order of the names, at the top and in a folder', async () => {
+		await folderSharedWith(rui, 'Horta');
+		const top = () => tree().then((t) => t.items.map((item) => item.name));
+		expect(await top()).toEqual(['Diário', 'Fixa', 'Horta', 'Obra', 'Projetos', 'Skills']);
+		for (const name of ['Árvore', 'Zona']) await ws.createFolder(site, `Projetos/${name}`);
+		await move('@Obra', { parent: 'Projetos' });
+		await move('@Horta', { parent: 'Projetos' });
+		expect(await top()).toEqual(['Diário', 'Fixa', 'Projetos', 'Skills']);
+		const names = ['Árvore', 'Casa', 'Horta', 'Obra', 'Skills', 'Zona'];
+		expect(inside(await tree(), 'Projetos')!.items.map((item) => item.name)).toEqual(names);
+		expect((await open('Projetos')).subfolders.map((f) => f.path)).toEqual(
+			names.map((name) => `Projetos/${name}`)
+		);
+	});
 });
 
 describe('the folder that holds placed shares', () => {
@@ -360,9 +497,85 @@ describe('the folder that holds placed shares', () => {
 		await ws.placeSharedFolder(site, '@Obra', 'Projetos/Casa');
 	});
 
+	const held = async (path: string) => (await open(path)).heldShares.map((h) => h.name);
+	const remove = (path: string) =>
+		Promise.resolve(actions.delete(event(path) as never)).catch((e: Answer) => e);
+
+	it.each([
+		[
+			'private',
+			'Diário',
+			'This folder leaves a private folder: your assistants will see it.',
+			async (agent: Scope) => Boolean(await rootNow(agent))
+		],
+		[
+			'protected',
+			'Fixa',
+			'This folder leaves a protected folder: your assistants will be able to change it.',
+			(agent: Scope) =>
+				ws.writeNote(agent, '@Obra/Plano.md', 'y').then(
+					() => true,
+					() => false
+				)
+		]
+	])(
+		'says what its assistants can do after the delete of a folder in a %s one',
+		async (_, around, text, allowed) => {
+			const agent: Scope = { ...site, agent: true };
+			await ws.createFolder(site, `${around}/Velha/Dentro`);
+			await ws.placeSharedFolder(site, '@Obra', `${around}/Velha/Dentro`);
+			// Another share that the person only reads: a protected folder changes nothing for it.
+			const { shareId } = await folderSharedWith(rui, 'Horta');
+			await ws.placeSharedFolder(site, '@Horta', `${around}/Velha`);
+			await db.update(share).set({ access: 'read' }).where(eq(share.id, shareId));
+			expect(await allowed(agent)).toBe(false);
+			const said = (await open(`${around}/Velha`)).heldShares.map(({ name, warnings }) => [
+				name,
+				...moveWarningTexts(warnings).map((w) => w.text)
+			]);
+			expect(said).toEqual([
+				['Horta', ...(around === 'Diário' ? [text] : [])],
+				['Obra', text]
+			]);
+			expect(await remove(`${around}/Velha`)).toMatchObject({ status: 303 });
+			expect(await allowed(agent)).toBe(true);
+		}
+	);
+
+	it('says nothing more when assistants see and do the same after it', async () => {
+		const [{ warnings }] = (await open('Projetos')).heldShares;
+		expect(moveWarningTexts(warnings)).toEqual([]);
+	});
+
+	it('lists its own notes however many newer ones the share has, and knows of the ones below', async () => {
+		expect(await open('Projetos')).toMatchObject({ hasNotes: false, notes: [] });
+		const at = (n: number) => new Date(Date.UTC(2026, 0, 1, 0, n));
+		await db.insert(note).values([
+			{ ownerId: rui, path: 'Projetos/Minha.md', content: 'x', updatedAt: at(0) },
+			...Array.from({ length: 500 }, (_, n) => ({
+				ownerId: ana,
+				path: `Obra/${n}.md`,
+				content: 'x',
+				updatedAt: at(n + 1)
+			}))
+		]);
+		const data = await open('Projetos');
+		expect(data.notes.map((n) => n.path)).toEqual(['Projetos/Minha.md']);
+		expect(data.hasNotes).toBe(true);
+		// A note only in a sub-folder: the delete sends it to the recycle bin as well.
+		await ws.moveNote(site, 'Projetos/Minha.md', 'Projetos/Casa/Minha.md');
+		expect(await open('Projetos')).toMatchObject({ hasNotes: true, notes: [] });
+		// The notes of the share are no notes of the folder, and they are the ones of the share itself.
+		await ws.deleteNote(site, 'Projetos/Casa/Minha.md');
+		expect(await open('Projetos')).toMatchObject({ hasNotes: false, notes: [] });
+		const inShare = await open('Projetos/Casa/Obra');
+		expect(inShare.hasNotes).toBe(true);
+		expect(inShare.notes).toHaveLength(500);
+	});
+
 	it('names them, at any depth, and a delete sends them back to the top', async () => {
-		expect((await open('Projetos')).heldShares).toEqual(['Obra']);
-		expect((await open('Projetos/Casa')).heldShares).toEqual(['Obra']);
+		expect(await held('Projetos')).toEqual(['Obra']);
+		expect(await held('Projetos/Casa')).toEqual(['Obra']);
 		expect((await open('Diário')).heldShares).toEqual([]);
 		// The shared folder itself has none, and neither has one whose name starts the same.
 		expect((await open('Projetos/Casa/Obra')).heldShares).toEqual([]);

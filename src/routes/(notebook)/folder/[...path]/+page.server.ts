@@ -4,12 +4,14 @@ import { zod4 } from 'sveltekit-superforms/adapters';
 import { ORIGIN } from '$app/env/private';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
 import { moveWarningKey } from '#lib/notes/folder-move.ts';
+import { byName } from '#lib/notes/order.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { isSkillsFolder, NEW_SKILL_FORM, SKILLS_FOLDER } from '#lib/notes/skills.ts';
 import { folderName } from '#lib/notes/mount-path.ts';
 import { moveFolderSchema, placeFolderSchema } from '#lib/schemas/notes.ts';
 import { folderFlagSchema, folderSkillSchema, newShareSchema } from '#lib/schemas/settings.ts';
 import { noticeWhenSuspended } from '#lib/server/admin/suspension.ts';
+import { limitedConnections } from '#lib/server/connections.ts';
 import { skillsFolder, skillTemplate } from '#lib/server/skills/skills.ts';
 import { sendShareInvitationEmail } from '#lib/server/emails.ts';
 import { logger } from '#lib/server/logger.ts';
@@ -35,7 +37,8 @@ import {
 	placeWarnings,
 	sharedFolder,
 	sharePlaces,
-	siteFailure
+	siteFailure,
+	whyNoPlace
 } from '#lib/server/notes/site.ts';
 import {
 	binOf,
@@ -108,7 +111,8 @@ async function placeShare(
 	if (!form.valid) {
 		return fail(400, { error: { code: 'not_found' }, move } satisfies MoveFailure);
 	}
-	const confirm = moveWarningKey(placeWarnings(folders, folder, [parent])[parent]);
+	const limited = await limitedConnections(scope.userId);
+	const confirm = moveWarningKey(placeWarnings(folders, folder, [parent], limited)[parent]);
 	if (confirm !== '' && confirm !== form.data.confirm) {
 		return fail(409, { move: { ...move, confirm } } satisfies MoveFailure);
 	}
@@ -140,7 +144,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		error(404, 'not_found');
 	}
 	const notes = here
-		? await listNotes(scope, { folder: path, sortBy: 'modified', limit: 500 })
+		? await listNotes(scope, { folder: path, direct: true, sortBy: 'modified', limit: 500 })
 		: [];
 	const targets = creatableFolders(folders);
 	const canCreate = targets.includes(path);
@@ -151,6 +155,11 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	const mountRoot = here?.shared?.root ?? null;
 	const sharedFolders = new Set(folders.filter((f) => f.shared).map((f) => f.path));
 	const places = sharePlaces(folders, here);
+	/** The folders other people shared that the person put in this folder of their own, at any depth. */
+	const held =
+		here && !here.shared ? folders.filter((f) => isShareRoot(f) && isWithin(f.path, path)) : [];
+	const limited =
+		places.length > 0 || held.length > 0 ? await limitedConnections(locals.user.id) : [];
 	const moveParents = canChange
 		? [
 				...(mountRoot ? [] : ['']),
@@ -162,7 +171,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	const moveWarnings = canChange
 		? await folderMoveWarnings(scope, path, moveParents)
 		: here && places.length > 0
-			? placeWarnings(folders, here, places)
+			? placeWarnings(folders, here, places, limited)
 			: {};
 	return {
 		path,
@@ -218,28 +227,33 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		canChange,
 		/** A folder shared with the person: only its place in their notebook changes, never its name. */
 		canPlace: places.length > 0,
+		/** Why a folder shared with the person has no other place to go. */
+		noPlace: whyNoPlace(folders, here),
 		/**
-		 * The names of the folders other people shared that the person put in this folder of their
-		 * own, at any depth: a delete of the folder sends them back to the top.
+		 * `held` by name: a delete of the folder sends them back to the top. `warnings` say what that
+		 * changes for the person's assistants.
 		 */
-		heldShares:
-			here && !here.shared
-				? folders
-						.filter((f) => isShareRoot(f) && isWithin(f.path, path))
-						.map((f) => folderName(f.path))
-				: [],
+		heldShares: held.map((f) => ({
+			name: folderName(f.path),
+			warnings: placeWarnings(folders, f, [''], limited)['']
+		})),
+		/** Notes are in the folder, at any depth, without those of the shared folders it holds. */
+		hasNotes: folders.some(
+			(f) => isWithin(f.path, path) && f.shared?.root === here?.shared?.root && f.notes > 0
+		),
 		targets: creatableChoices(folders),
 		/** Where the folder can move ('' is the top of the notebook), and what each place changes for others. */
 		moveParents,
 		moveWarnings,
 		/** `?move` opens the rename or move form in the page, for browsers without scripts. */
 		moveInPage: url.searchParams.has('move'),
+		/** In the order of their names, as in the tree: a shared folder goes among the others. */
 		subfolders: folders
 			.filter((f) => f.path.startsWith(`${path}/`) && !f.path.slice(path.length + 1).includes('/'))
-			.map((f) => ({ path: f.path, shared: sharedFolder(f) })),
-		notes: notes
-			.filter((n) => !n.path.slice(path.length + 1).includes('/'))
-			.map(({ path, updatedAt }) => ({ path, updatedAt }))
+			.map((f) => ({ path: f.path, name: folderName(f.path), shared: sharedFolder(f) }))
+			.sort(byName)
+			.map(({ path, shared }) => ({ path, shared })),
+		notes: notes.map(({ path, updatedAt }) => ({ path, updatedAt }))
 	};
 };
 
@@ -385,6 +399,11 @@ export const actions: Actions = {
 		if (here && isShareRoot(here)) return placeShare(scope, folders, here, posted, url);
 		const form = await superValidate(posted, zod4(moveFolderSchema));
 		const move = { name: form.data.name, parent: form.data.parent };
+		// No folder is here any more, or the form is the one of a shared folder, with no name in it,
+		// and that folder is somewhere else now.
+		if (!here || !posted.has('name')) {
+			return fail(404, { error: { code: 'not_found' }, move } satisfies MoveFailure);
+		}
 		if (!form.valid) return fail(400, { error: { code: 'name' }, move } satisfies MoveFailure);
 		let renamed;
 		try {

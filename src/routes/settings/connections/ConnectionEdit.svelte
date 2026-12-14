@@ -24,6 +24,8 @@
 	interface Props {
 		connection: ConnectionSummary;
 		folderList: ScopeChoice[];
+		/** Shared folders that are in a private folder now: this connection keeps those it was given. */
+		hiddenShares: ScopeChoice[];
 		recent: RecentSignIn;
 		freshMinutes: number;
 		email: string;
@@ -33,19 +35,29 @@
 		recentAnswer: RecentAnswer | null;
 	}
 
-	let { connection, folderList, recent, freshMinutes, email, outcome, recentAnswer }: Props =
-		$props();
+	let {
+		connection,
+		folderList,
+		hiddenShares,
+		recent,
+		freshMinutes,
+		email,
+		outcome,
+		recentAnswer
+	}: Props = $props();
 
 	const initial = untrack(() => connection);
 	let access = $state(initial.access);
 	let folders = $state<'all' | 'some'>(initial.folders ? 'some' : 'all');
+	// A team space whose admin cut this connection off stays out of it.
+	const choices = $derived([
+		...folderList.filter((f) => !connection.hiddenFolderIds.includes(f.id)),
+		...hiddenShares.filter((f) => connection.folderIds.includes(f.id))
+	]);
 	// Only folders still on offer: the others are gone, private now, or no longer shared.
 	let folderIds = $state(
-		initial.folderIds.filter((id) => untrack(() => folderList).some((f) => f.id === id))
+		initial.folderIds.filter((id) => untrack(() => choices).some((f) => f.id === id))
 	);
-
-	// A team space whose admin cut this connection off stays out of it.
-	const choices = $derived(folderList.filter((f) => !connection.hiddenFolderIds.includes(f.id)));
 
 	/** The server decides too; this only opens the window before the post. */
 	function addsAccess(): boolean {

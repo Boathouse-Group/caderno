@@ -217,14 +217,23 @@ describe('the notebook', () => {
 		const path = '@Obra/Playbook.md';
 		const ana = await folderSharedWith(me, 'Horta');
 		await ws.writeNote(siteScope(ana.ownerId), 'Horta/Playbook.md', '# Playbook');
-		const answered = { answered: { kind: 'accepted', name: 'Obra', path: '@Obra' } };
-		const body = await expectNames(Shared, shared.load, '/shared', {
-			form: answered,
-			opens: /\/folder\/@Obra$/
-		});
-		expect(read(body)).toContain('It is at the top of your notebook, with the name "Obra".');
+		const answer = (at: string) =>
+			expectNames(Shared, shared.load, '/shared', {
+				form: { answered: { kind: 'accepted', name: 'Obra', path: at } },
+				opens: /\/folder\/@Obra$/
+			});
+		const body = await answer('@Obra');
+		expect(read(body)).toContain('You accepted "Obra". It is at the top of your notebook.');
 		expect(read(body)).toContain('Horta/Playbook.md');
 		expect(read(body)).not.toContain(path);
+		// The name comes a second time only when it is another one, and the place is the real one.
+		for (const [at, text] of [
+			['@Obra (Ana)', 'It is at the top of your notebook, with the name "Obra (Ana)".'],
+			['Casa/Nova/Obra', 'You accepted "Obra". It is in your folder "Casa/Nova".'],
+			['Casa/Obra (Ana)', 'It is in your folder "Casa", with the name "Obra (Ana)".']
+		]) {
+			expect(read(await answer(at))).toContain(text);
+		}
 	});
 });
 

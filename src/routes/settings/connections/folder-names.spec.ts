@@ -3,14 +3,17 @@ import { stringify } from 'devalue';
 import { render } from 'svelte/server';
 import { afterEach, expect, it, vi } from 'vitest';
 import { sessionHeaders } from '../../../../tests/helpers/auth';
-import { shareAccepted } from '../../../../tests/helpers/sharing';
+import { folderSharedWith, shareAccepted } from '../../../../tests/helpers/sharing';
 import { createUser } from '../../../../tests/helpers/users';
+import { page } from '$app/state';
 import { getLocale, overwriteGetLocale } from '#lib/paraglide/runtime.js';
-import { createApiToken } from '#lib/server/connections.ts';
+import { createApiToken, editConnection } from '#lib/server/connections.ts';
 import { db } from '#lib/server/db/index.ts';
-import { user } from '#lib/server/db/schema.ts';
+import { share, user } from '#lib/server/db/schema.ts';
 import { siteScope } from '#lib/server/notes/scope.ts';
+import { placeSharedFolder } from '#lib/server/notes/workspace.ts';
 import {
+	createFolder,
 	deleteFolder,
 	folderIdsByPath,
 	setFolderFlags,
@@ -116,6 +119,49 @@ it('names a shared folder on the card and in the choices without "@", with its i
 	expect(labels).toEqual([
 		[null, 'Obra'],
 		['Shared with you', 'Obra']
+	]);
+});
+
+it('keeps a shared folder in the edit of the connection that has it, also in a private folder', async () => {
+	const userId = await createUser('Rui');
+	const site = siteScope(userId);
+	const { shareId } = await folderSharedWith(userId, 'Obra');
+	await writeNote(site, 'Casa/b.md', 'b');
+	await createFolder(site, 'Diário');
+	await setFolderFlags(userId, 'Diário', { isPrivate: true });
+	const [{ folderId }] = await db
+		.select({ folderId: share.folderId })
+		.from(share)
+		.where(eq(share.id, shareId));
+	const [casa] = await folderIdsByPath(userId, ['Casa']);
+	const token = async (name: string, folderIds: string[]) =>
+		(await createApiToken({ userId, name, access: 'read', folderIds })).connection.id;
+	const given = await token('given', [folderId]);
+	const other = await token('other', [casa]);
+	await placeSharedFolder(site, '@Obra', 'Diário');
+
+	const data = await loadPage(userId);
+	/** The folders that the edit form of a connection offers, and those it posts as it opens. */
+	const edit = (id: string) => {
+		page.url = new URL(`http://localhost/settings/connections?edit=${id}`);
+		const { body } = render(Page, { props: { data, form: null, params: {} } });
+		const form = body.split('data-testid="connection-edit"')[1].split('</form>')[0];
+		const boxes = [...form.matchAll(/<input[^>]*name="folderIds"[^>]*>/g)].map(([box]) => box);
+		const ids = (list: string[]) => list.map((box) => /value="([^"]*)"/.exec(box)![1]);
+		return { offered: ids(boxes), chosen: ids(boxes.filter((box) => /\schecked/.test(box))) };
+	};
+	expect(edit(given)).toEqual({ offered: [casa, folderId], chosen: [folderId] });
+	expect(edit(other)).toEqual({ offered: [casa], chosen: [casa] });
+	// The server takes the choice as it was, so a save that changes the access does not drop it.
+	await editConnection({
+		userId,
+		connectionId: given,
+		access: 'write',
+		folderIds: edit(given).chosen,
+		recentSignIn: true
+	});
+	expect((await loadPage(userId)).connections.find((c) => c.id === given)?.folders).toEqual([
+		{ path: 'Diário/Obra', kind: 'share' }
 	]);
 });
 

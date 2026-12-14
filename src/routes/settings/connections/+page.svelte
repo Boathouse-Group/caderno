@@ -291,6 +291,7 @@
 			<ConnectionEdit
 				connection={c}
 				folderList={data.folders}
+				hiddenShares={data.hiddenShares}
 				{recent}
 				freshMinutes={data.signIn.freshMinutes}
 				email={data.signIn.email}

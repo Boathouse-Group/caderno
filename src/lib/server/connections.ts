@@ -550,6 +550,48 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 	}));
 }
 
+/** An active connection or token that sees only some folders, and the ones it was given. */
+export interface LimitedConnection {
+	name: string;
+	/** Of the person's own notebook. */
+	folderPaths: string[];
+	/** Shared with the person, or their team space, by the id of the owner's folder. */
+	sharedFolderIds: string[];
+}
+
+/** The person's active connections that are limited to some folders, by name. */
+export async function limitedConnections(userId: string): Promise<LimitedConnection[]> {
+	const rows = await db
+		.select({
+			id: connection.id,
+			name: connection.name,
+			folderId: folder.id,
+			ownerId: folder.ownerId,
+			path: folder.path
+		})
+		.from(connection)
+		.leftJoin(connectionFolder, eq(connectionFolder.connectionId, connection.id))
+		// As in `connectionScope`: a folder made private after the choice is out of it.
+		.leftJoin(folder, and(eq(folder.id, connectionFolder.folderId), eq(folder.isPrivate, false)))
+		.where(
+			and(
+				eq(connection.userId, userId),
+				eq(connection.status, 'active'),
+				eq(connection.allFolders, false)
+			)
+		)
+		.orderBy(asc(connection.name), asc(connection.createdAt), asc(connection.id));
+	const found = new Map<string, LimitedConnection>();
+	for (const row of rows) {
+		const limited = found.get(row.id) ?? { name: row.name, folderPaths: [], sharedFolderIds: [] };
+		found.set(row.id, limited);
+		if (row.folderId === null || row.path === null) continue;
+		if (row.ownerId === userId) limited.folderPaths.push(row.path);
+		else limited.sharedFolderIds.push(row.folderId);
+	}
+	return [...found.values()];
+}
+
 /**
  * Revokes every connection and API token of a person that is not revoked yet, inside the
  * caller's transaction. Returns how many.

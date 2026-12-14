@@ -20,7 +20,15 @@ Issue [#98](https://github.com/Boathouse-Group/caderno/issues/98) asked for an i
 - **The list offers the person's own folders.** Private, protected and shared ones are in it. `Skills` folders, the folders of other shares and the team space are not. The server refuses the rest, and the dialog gives the reason.
 - **The dialog warns before it changes what assistants can see or do**: into or out of a private folder, into or out of a protected one. Without scripts, the first save shows the warning and the second one moves the folder. For a share that the person only reads there is no warning about a protected folder, because assistants could not change it before either.
 - **The team space does not move**, and its page has no control for it.
-- **The dialog that deletes a folder names the shared folders in it**, and says that they go back to the top of the notebook.
+- **The dialog that deletes a folder names the shared folders in it**, and says that they go back to the top of the notebook. A delete takes a share out of the private or the protected folder around it, so the dialog has the same warnings as a move to the top, under the name of each share.
+
+**Five answers of the product manager, 2026-12-14**, after two reviews of this work:
+
+1. **"Move" is always there on a shared folder.** When no folder can take it, the dialog says that the person must create a folder of their own first. For a share with the name "Skills", which stays at the top, it says why. There is nothing to save in either case, so the dialog has no form.
+2. **The move dialog names the connections that start or stop to see the folder.** A connection that is limited to some folders sees a share through the folder that holds it. The dialog uses the names of Settings, Connections, which the person gave or accepted there, and has one sentence for each direction. It does not name a connection that was given the share itself or all folders, because nothing changes for it. When the old or the new place is private, the sentence about the private folder covers every assistant, and the dialog names none. The delete dialog uses the same function, so it has the same sentences. As for the other warnings, the server asks for a confirmation when they are not the ones that the person saw.
+3. **The person's own folders get no warning of this kind yet.** A move of an own folder can also change what a limited connection sees. Issue [#165](https://github.com/Boathouse-Group/caderno/issues/165) has it.
+4. **Shared folders and the team space stay in name order among the other folders**, in the tree and in the list of a folder's page.
+5. **The message after an acceptance gives the second name only when it is another one**, such as "Projects (Ana)", and says where the folder is: at the top, or in the folder that it has a place in.
 
 **A person never reads the "@".** The site shows the name of a shared folder and of the team space without it, everywhere. The "@" stays where it is an address: in the browser's address bar, in the text of links in notes and for assistants.
 
@@ -39,4 +47,5 @@ Issue [#98](https://github.com/Boathouse-Group/caderno/issues/98) asked for an i
 
 - **Drag and drop and a "Move to" menu now**, as #98 asked. Two new ways to move one kind of folder, while the dialog for the other kind is already there with its form for a page without scripts. Left to #163.
 - **Keep the "@" and add the icon.** Two marks for one idea, and the "@" reads as a part of the name. Rejected in #98.
+- **No "Move" when there is no place for the share.** The person read on "Shared with me" that "Move" puts a shared folder in one of theirs, and did not find it. Rejected in answer 1.
 - **The owner's name in the tree.** It takes the width that the names of the folders need. The icon is enough there, and its row has the owner in the link that opens the folder.

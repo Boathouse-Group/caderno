@@ -17,6 +17,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { encodeNotePath } from '#lib/notes/href.ts';
 	import { folderName, readablePath } from '#lib/notes/mount-path.ts';
+	import { folderOf } from '#lib/notes/tree.ts';
 	import SharedFolderIcon from '#lib/components/notes/SharedFolderIcon.svelte';
 	import { askFirst, type Question } from '#lib/confirm.ts';
 	import Alert from '#lib/components/ui/Alert.svelte';
@@ -37,6 +38,20 @@
 			update({ refreshAll: true });
 
 	const answered = $derived(form && 'answered' in form ? form.answered : undefined);
+
+	/** Where an accepted folder is, with the name it has there when that is another one. */
+	function acceptedText(name: string, path: string): string {
+		const mount = folderName(path);
+		const folder = readablePath(folderOf(path));
+		if (folder === '') {
+			return mount === name
+				? m.shared_accepted({ name })
+				: m.shared_accepted_named({ name, mount });
+		}
+		return mount === name
+			? m.shared_accepted_inside({ name, folder })
+			: m.shared_accepted_inside_named({ name, folder, mount });
+	}
 </script>
 
 <svelte:head>
@@ -57,7 +72,7 @@
 	{/if}
 	{#if answered?.kind === 'accepted'}
 		<Alert kind="success" data-testid="share-answered">
-			{m.shared_accepted({ name: answered.name, mount: folderName(answered.path) })}
+			{acceptedText(answered.name, answered.path)}
 		</Alert>
 	{:else if answered?.kind === 'declined'}
 		<Alert kind="success" data-testid="share-answered">

@@ -971,7 +971,10 @@
 	"shared_decline": "Decline",
 	"shared_decline_confirm_title": "Decline this folder?",
 	"shared_decline_confirm_body": "{owner} will see that you declined \"{name}\".",
-	"shared_accepted": "You accepted \"{name}\". It is at the top of your notebook, with the name \"{mount}\".",
+	"shared_accepted": "You accepted \"{name}\". It is at the top of your notebook.",
+	"shared_accepted_named": "You accepted \"{name}\". It is at the top of your notebook, with the name \"{mount}\".",
+	"shared_accepted_inside": "You accepted \"{name}\". It is in your folder \"{folder}\".",
+	"shared_accepted_inside_named": "You accepted \"{name}\". It is in your folder \"{folder}\", with the name \"{mount}\".",
 	"shared_declined": "You declined \"{name}\".",
 	"shared_accepted_title": "In your notebook",
 	"shared_pending_notice": [
@@ -1998,6 +2001,28 @@
 	"shared_move_enters_private": "This folder goes into a private folder: your assistants will no longer see it.",
 	"shared_move_enters_protected": "This folder goes into a protected folder: your assistants will only be able to read it.",
 	"shared_move_leaves_protected": "This folder leaves a protected folder: your assistants will be able to change it.",
+	"shared_move_seen_by": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This folder goes into a folder that the connection {names} sees: the connection will see it too.",
+				"countPlural=*": "This folder goes into a folder that the connections {names} see: they will see it too."
+			}
+		}
+	],
+	"shared_move_lost_by": [
+		{
+			"declarations": ["input count", "input names", "local countPlural = count: plural"],
+			"selectors": ["countPlural"],
+			"match": {
+				"countPlural=one": "This folder leaves a folder that the connection {names} sees: the connection will no longer see it.",
+				"countPlural=*": "This folder leaves a folder that the connections {names} see: they will no longer see it."
+			}
+		}
+	],
+	"shared_move_no_folder": "A shared folder goes into one of your own folders, and you have none that can take it. Create a folder of your own first, then choose \"Move\" again.",
+	"shared_move_named_skills": "A folder with the name \"Skills\" holds rules for your assistants, so this shared folder cannot go into another folder. It stays at the top of your notebook.",
 	"shared_move_exists": "That folder already has something with this name. Choose another folder.",
 	"shared_move_same": "This folder is already in that place.",
 	"shared_move_across": "A folder shared with you can only go in a folder of your own.",

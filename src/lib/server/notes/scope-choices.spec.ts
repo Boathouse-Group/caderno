@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scopeChoices, type WorkspaceFolder } from './workspace.ts';
+import { hiddenShareChoices, scopeChoices, type WorkspaceFolder } from './workspace.ts';
 
 const folder = (path: string, extra: Partial<WorkspaceFolder> = {}): WorkspaceFolder => ({
 	id: path,
@@ -32,7 +32,7 @@ describe('scopeChoices', () => {
 		});
 	});
 
-	it('leaves out private folders and sub-folders of shared ones', () => {
+	it('leaves out private folders and sub-folders of shared ones, and gives the shares hidden in them apart', () => {
 		const shared = (root: string) =>
 			({
 				ownerName: 'Ana',
@@ -42,16 +42,19 @@ describe('scopeChoices', () => {
 				root,
 				skillsLocked: false
 			}) as const;
-		const choices = scopeChoices([
+		const all = [
 			folder('Diário', { isPrivate: true }),
 			folder('@Ana', { shared: shared('@Ana') }),
 			folder('@Ana/Dentro', { shared: shared('@Ana') }),
 			folder('Casa'),
 			folder('Casa/Obra', { shared: shared('Casa/Obra') }),
 			folder('Casa/Obra/Dentro', { shared: shared('Casa/Obra') }),
-			folder('Diário/Obra', { shared: shared('Diário/Obra') })
-		]);
+			folder('Diário/Obra', { shared: shared('Diário/Obra') }),
+			folder('Diário/Obra/Dentro', { shared: shared('Diário/Obra') })
+		];
+		const choices = scopeChoices(all);
 		expect(choices.map((c) => c.path)).toEqual(['@Ana', 'Casa', 'Casa/Obra']);
+		expect(hiddenShareChoices(all).map((c) => c.path)).toEqual(['Diário/Obra']);
 		expect(choices[0].lastUsed).toBeNull();
 	});
 });

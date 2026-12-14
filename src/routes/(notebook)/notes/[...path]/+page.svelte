@@ -71,7 +71,7 @@
 	import BuiltInCopy from '#lib/components/skills/BuiltInCopy.svelte';
 	import type { PageProps } from './$types';
 
-	let { data }: PageProps = $props();
+	let { data, params }: PageProps = $props();
 
 	const note = $derived(data.note);
 	/** The paths of the folders above the note, from the top. */
@@ -287,7 +287,7 @@
 	}
 
 	const watch = useNoteWatch();
-	$effect(() => watch?.watch({ path: note.path, seen }));
+	$effect(() => watch?.watch({ path: params.path, seen }));
 
 	/** The result of the "fix the links" form, from `page.form`. */
 	const fixResult = $derived(

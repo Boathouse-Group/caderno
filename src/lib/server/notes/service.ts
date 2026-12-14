@@ -937,6 +937,8 @@ function sectionOrThrow(headings: Heading[], heading: string): Heading {
 
 export interface ListFilters {
 	folder?: string;
+	/** Only the notes in `folder` itself, and none of its sub-folders. */
+	direct?: boolean;
 	name?: string;
 	tag?: string;
 	modifiedAfter?: Date;
@@ -958,7 +960,7 @@ export async function listNotes(scope: Scope, filters: ListFilters = {}): Promis
 	const conds: SQL[] = [visibleWhere(scope, flags)];
 	if (filters.folder) {
 		const f = normalizeFolderPath(filters.folder);
-		if (f) conds.push(startsWith(`${f}/`));
+		if (f) conds.push(filters.direct ? directlyIn(f) : startsWith(`${f}/`));
 	}
 	if (filters.name) conds.push(sql`${shownPath(scope)} ilike ${`%${escapeLike(filters.name)}%`}`);
 	if (filters.tag) conds.push(sql`${filters.tag.replace(/^#/, '')} = any(${note.tags})`);
@@ -1073,14 +1075,16 @@ export async function notesDirectlyIn(scope: Scope, rawFolder: string): Promise<
 			tags: note.tags
 		})
 		.from(note)
-		.where(
-			and(
-				visibleWhere(scope, flags),
-				startsWith(`${f}/`),
-				sql`strpos(substr(${note.path}, ${charLength(f) + 2}), '/') = 0`
-			)
-		)
+		.where(and(visibleWhere(scope, flags), directlyIn(f)))
 		.orderBy(asc(note.path));
+}
+
+/** The notes in a folder and not in its sub-folders. */
+function directlyIn(folder: string): SQL {
+	return and(
+		startsWith(`${folder}/`),
+		sql`strpos(substr(${note.path}, ${charLength(folder) + 2}), '/') = 0`
+	)!;
 }
 
 function escapeLike(value: string): string {
@@ -2669,6 +2673,8 @@ export async function noteIdAt(scope: Scope, rawPath: string): Promise<string> {
  */
 export interface NoteAt {
 	id: string;
+	/** The path the caller sees, which is another one than it asked for when a share has a new place. */
+	path: string;
 	version: number;
 	/** The note's own mark (a protected folder does not set it). */
 	isProtected: boolean;
@@ -2687,7 +2693,8 @@ export async function noteVersionAt(scope: Scope, rawPath: string): Promise<Note
 		.where(and(eq(note.ownerId, scope.userId), eq(note.path, path), isNull(note.deletedAt)))
 		.limit(1);
 	if (!row) return null;
-	return { ...row, canChange: isWritable(scope, flags, { path, isProtected: row.isProtected }) };
+	const canChange = isWritable(scope, flags, { path, isProtected: row.isProtected });
+	return { ...row, path, canChange };
 }
 
 /** The live notes among `ids` that the scope can see, under the same rules as a listing. */

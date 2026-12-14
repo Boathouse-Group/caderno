@@ -547,8 +547,10 @@ export async function listNotes(
 ): Promise<service.NoteSummary[]> {
 	const covered = await coveredBy(scope, filters.folder);
 	const own = covered.own ? await service.listNotes(scope, filters) : [];
+	// A share placed in the folder has its notes a level below.
+	const mounts = covered.own && filters.direct ? [] : covered.mounts;
 	const shared = await Promise.all(
-		covered.mounts.map(async ({ mount, folder }) =>
+		mounts.map(async ({ mount, folder }) =>
 			(
 				await actInMount(scope, mount, (inside) =>
 					service.listNotes(inside, { ...filters, folder })
@@ -699,7 +701,10 @@ export async function noteVersionAt(scope: Scope, path: string): Promise<service
 			scope,
 			path,
 			() => service.noteVersionAt(scope, path),
-			(t) => service.noteVersionAt(t.scope, t.ownerPath)
+			async (t) => {
+				const at = await service.noteVersionAt(t.scope, t.ownerPath);
+				return at && { ...at, path: mountPath(t.mount, at.path) };
+			}
 		);
 	} catch (err) {
 		if (err instanceof NoteError && (err.code === 'not_found' || err.code === 'invalid_path')) {
@@ -734,25 +739,42 @@ export async function notesByIds(
 /**
  * Folders a connection or token can be limited to: own folders that are not private, and the root
  * of each folder shared with the person (by its owner's folder id), unless it is placed in a
- * private folder, where no assistant sees it. `recent` are
+ * private folder, where no assistant sees it (`hiddenShareChoices`). `recent` are
  * the notes changed last (`recentNotes`): each choice says when one of its notes last changed.
  */
 export function scopeChoices(
 	folders: WorkspaceFolder[],
 	recent: { path: string; updatedAt: Date }[] = []
 ): ScopeChoice[] {
-	const hidden = new Set(folders.filter((f) => !f.shared && f.isPrivate).map((f) => f.path));
+	const hidden = sharesInPrivate(folders);
 	return folders
-		.filter((f) =>
-			f.shared ? f.path === f.shared.root && !hidden.has(parentFolder(f.path)) : !f.isPrivate
-		)
-		.map(({ id, path, notes, shared }) => ({
-			id,
-			path,
-			notes,
-			lastUsed: lastChange(recent, path),
-			kind: shared?.kind ?? null
-		}));
+		.filter((f) => (f.shared ? f.path === f.shared.root && !hidden.has(f) : !f.isPrivate))
+		.map((f) => asChoice(f, recent));
+}
+
+/**
+ * The shared folders placed in a private folder. No connection sees them now, but one that was
+ * given the folder itself sees it again at another place, so its edit form keeps that choice.
+ */
+export function hiddenShareChoices(
+	folders: WorkspaceFolder[],
+	recent: { path: string; updatedAt: Date }[] = []
+): ScopeChoice[] {
+	return [...sharesInPrivate(folders)].map((f) => asChoice(f, recent));
+}
+
+function sharesInPrivate(folders: WorkspaceFolder[]): Set<WorkspaceFolder> {
+	const hidden = new Set(folders.filter((f) => !f.shared && f.isPrivate).map((f) => f.path));
+	return new Set(
+		folders.filter((f) => f.path === f.shared?.root && hidden.has(parentFolder(f.path)))
+	);
+}
+
+function asChoice(
+	{ id, path, notes, shared }: WorkspaceFolder,
+	recent: { path: string; updatedAt: Date }[]
+): ScopeChoice {
+	return { id, path, notes, lastUsed: lastChange(recent, path), kind: shared?.kind ?? null };
 }
 
 /** When a note in the folder or its sub-folders last changed, among `notes`. */

@@ -30,10 +30,13 @@ export interface NotebookStamp {
 
 /**
  * Which note is at a path, its version, and what its marks allow: another id at the same path
- * is another note, and protecting a note changes neither its id nor its version.
+ * is another note, and protecting a note changes neither its id nor its version. `path` is the one
+ * the person sees now: the address of a note in a shared folder goes on opening it after the folder
+ * has a new place or a new name.
  */
 export interface NoteAt {
 	id: string;
+	path: string;
 	version: number;
 	isProtected: boolean;
 	canChange: boolean;
@@ -43,6 +46,7 @@ export interface NoteAt {
 export function noteChanged(at: NoteAt, shown: NoteAt): boolean {
 	return (
 		at.id !== shown.id ||
+		at.path !== shown.path ||
 		at.version !== shown.version ||
 		at.isProtected !== shown.isProtected ||
 		at.canChange !== shown.canChange
