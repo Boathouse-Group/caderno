@@ -54,9 +54,16 @@
 	const tree = $derived(buildTree(data.folders, data.notes, data.builtInSkills, data));
 	let orderFailed = $state(false);
 	// The note on screen, the built-in skill on screen or the folder on screen: the tree opens
-	// its folders and marks it.
+	// its folders and marks it. The address can have another path than the tree: `@Name/…` opens a
+	// shared folder at every place. So the path is the one the page loaded, or the one where the
+	// last check found that note: the page does not load again while the person edits.
+	const loaded = $derived((page.data as { note?: { id: string; path: string } }).note);
+	let found = $state.raw<{ of: typeof loaded; path: string } | null>(null);
+	const onNote = $derived(page.route.id === '/(notebook)/notes/[...path]');
 	const note = $derived(
-		page.route.id === '/(notebook)/notes/[...path]' ? page.params.path : undefined
+		onNote
+			? ((found?.of === loaded ? found?.path : undefined) ?? loaded?.path ?? page.params.path)
+			: undefined
 	);
 	const skill = $derived(
 		page.route.id?.startsWith('/(notebook)/skills/') ? page.params.name : undefined
@@ -94,10 +101,14 @@
 		const query = open ? `?${new URLSearchParams({ note: open.path })}` : '';
 		const response = await fetch(`${resolve('/notes-stamp')}${query}`, { cache: 'no-store' });
 		if (!response.ok) return;
-		const found = (await response.json()) as NotebookStamp;
+		const now = (await response.json()) as NotebookStamp;
 		// Started in the same tick, both reloads go to the server as one request.
-		const reload = found.stamp === data.stamp ? null : invalidate(NOTEBOOK_DEPENDENCY);
-		if (open && found.note && noteWatch.current === open) open.seen(found.note.at);
+		const reload = now.stamp === data.stamp ? null : invalidate(NOTEBOOK_DEPENDENCY);
+		if (open && now.note && noteWatch.current === open) {
+			const { at } = now.note;
+			if (at && at.id === loaded?.id) found = { of: loaded, path: at.path };
+			open.seen(at);
+		}
 		await reload;
 	}
 
@@ -459,8 +470,10 @@
 
 	<!-- Moving inside the view, only this column rises into place (layout.css); the sidebar stays. -->
 	<div bind:this={column} class="min-w-0" data-page-transition-inner>
-		<!-- A fresh page per note and per folder, so edit state and form messages never leak. -->
-		{#key note ?? skill ?? folder}
+		<!-- A fresh page per note and per folder, so edit state and form messages never leak. By the
+		     address: a new place of the shared folder gives `note` another path, and the text that
+		     the person edits must stay. -->
+		{#key (onNote ? page.params.path : undefined) ?? skill ?? folder}
 			{@render children()}
 		{/key}
 	</div>

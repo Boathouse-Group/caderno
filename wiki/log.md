@@ -3003,3 +3003,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 When a shared folder left its place, the rewrite took links to a note of the person's own in a folder with the same letters in another case. It also left links with a slash before the path or spaces around a name, which then opened nothing. The wiki now says that markdown links are not rewritten.
 
 Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [folder sharing](features/folder-sharing.md).
+
+## [2026-12-14] fix | The sidebar knows the place of a note opened by its address with the @
+
+A note of a placed shared folder that was opened by `/notes/@<name>/…` had no mark in the tree, and "New note" and "New folder" started at the top of the notebook. The sidebar now uses the path that the page loaded, and follows a new place while the person edits.
+
+Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md), [folder sharing](features/folder-sharing.md).

@@ -128,6 +128,41 @@ test('a shared folder gets a place in a folder of the person', async ({ browser,
 		await move('@Works', 'Projects');
 	});
 
+	await test.step('a move while the person edits keeps the text, and the sidebar follows', async () => {
+		const other = await page.context().newPage();
+		await other.goto('/notes/@Works/Plan.md', { waitUntil: 'networkidle' });
+		const marked = other
+			.getByTestId('notes-aside')
+			.locator('[data-testid="note-link"][aria-current="page"]');
+		const newNote = other.getByTestId('create-note-dialog');
+		const folder = newNote.getByRole('combobox');
+		const startsIn = async (name: RegExp) => {
+			await other.getByRole('button', { name: 'New note' }).first().click();
+			await expect(folder).toHaveText(name, { timeout: 2_500 });
+			await newNote.getByRole('button', { name: 'Cancel' }).click();
+		};
+		await expect(marked).toHaveText('Plan');
+		await startsIn(/^\s*Projects\/Works/);
+		await other.getByTestId('note-edit').click();
+		const editor = other.getByRole('textbox', { name: 'Note text' });
+		await editor.click();
+		await other.keyboard.type('Unsaved. ');
+		await move('Projects/Works', 'Top of the notebook');
+		await expect(async () => {
+			await other.evaluate(() => window.dispatchEvent(new Event('focus')));
+			await expect(marked).toBeVisible({ timeout: 2_500 });
+			await expect(
+				other.getByTestId('notes-aside').locator('summary', { hasText: 'Projects' })
+			).toHaveCount(1);
+			await startsIn(/^\s*Works/);
+		}).toPass({ timeout: 20_000 });
+		await expect(editor).toContainText('Unsaved.');
+		await other.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(other.getByText('Unsaved.')).toBeVisible();
+		await other.close();
+		await move('@Works', 'Projects');
+	});
+
 	await test.step('the folder lists it, and a delete says where it goes', async () => {
 		await page.goto('/folder/Projects', { waitUntil: 'networkidle' });
 		await expect(page.getByTestId('subfolder-link')).toContainText('Works');
