@@ -16,7 +16,9 @@ A person can put a folder that other people shared in a private folder, where as
 
 - **Which shares.** Those whose folder is private or protected, by its own mark or by one of a folder above it. All other shares stay accepted.
 - **What the invitation loses.** The name in the recipient's notebook, the date of the answer and the acceptance of the skills. The older release gives the first two again when the person accepts.
-- **What it keeps.** The place. The older release does not read it, and after the next upgrade an accepted share is in the same private or protected folder again, so the person's links to it work and assistants do not see more than before.
+- **What it keeps.** The place. The older release does not read it. After the next upgrade an accepted share is in the same private or protected folder again, and the person's links to it work. There is one exception: when the person accepted the share on the older release, and one of their own folders now has its path, the share is at the top of the notebook until that folder has another name or is gone. Assistants see it there.
+- **An acceptance on the newer release keeps the place.** It takes the lock on the person's folders and chooses the name as a placement does: one that no folder, no note and no other share has in that folder, and never `Skills`. Where the share cannot be in that folder any more, because the path is too long or the folder is now in a `Skills` folder, it is at the top. The answer on "Shared with me" names the place that the share got.
+- **A decline ends the place**, with the old names of the share. So does a new share after a decline, also after one on the older release.
 - **No notes change**, and nothing changes for the owner except that the share waits for an answer.
 - **It is one statement of SQL on the page**, for `psql` in the database's container. It needs no image of either release.
 
@@ -24,7 +26,7 @@ A person can put a folder that other people shared in a private folder, where as
 
 - The older release cannot hide the share after the person accepts the invitation there. The page tells the operator to say so to the people concerned.
 - The app is down between the command and the start of the older release. A rolling update would let the newer processes take one more placement after the command.
-- `src/lib/server/sharing/rollback-step.spec.ts` reads the command from the page and proves it, so the page and the test cannot differ.
+- `src/lib/server/sharing/rollback-step.spec.ts` reads the command from the page and proves it, so the page and the test cannot differ. `accepted-place.spec.ts` proves the acceptance after it, with each thing that can have the name.
 - The other limits of a rollback are on the page and have no step.
 
 ## Alternatives considered

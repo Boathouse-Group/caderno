@@ -17,8 +17,9 @@ import { isWithin, parentFolder, type Scope } from './scope';
 import { MAX_SEARCH_CHARS } from './service';
 import {
 	listFolders,
+	listNotes,
 	notesDirectlyIn,
-	notesWithContent,
+	readNote,
 	searchNotes,
 	type SearchHit,
 	type WorkspaceFolder
@@ -165,11 +166,14 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 		};
 	}
 	const folder = matched.path;
-	const notes = await notesWithContent(scope, { folder, limit: 300 });
-	const index = pickIndexNote(folder, notes) ?? null;
+	const notes = await listNotes(scope, { folder, sortBy: 'modified', limit: 300 });
+	// From all the notes directly in the folder: those below it can be many and newer.
+	const direct = await notesDirectlyIn(scope, folder);
+	const newest = [...direct].sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime());
+	const index = pickIndexNote(folder, newest) ?? null;
 	const found = pickPlaybook(
 		folder,
-		(await notesDirectlyIn(scope, folder)).filter((n) => n.path !== index?.path)
+		direct.filter((n) => n.path !== index?.path)
 	);
 	// Only the owner or a team admin writes a playbook in a mount, and a shared folder's is
 	// named, like its skills, once the person accepted it.
@@ -184,7 +188,7 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 	return {
 		topic,
 		folder,
-		index,
+		index: index && (await readNote(scope, index.path)),
 		playbook: named,
 		rules: skillsForFolder(skills, folder, matched.shared?.root),
 		recent,

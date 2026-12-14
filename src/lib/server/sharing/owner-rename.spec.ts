@@ -1,8 +1,8 @@
-import { and, eq, isNull, max, sql } from 'drizzle-orm';
+import { and, eq, inArray, isNull, max, sql } from 'drizzle-orm';
 import { beforeEach, describe, expect, it } from 'vitest';
 import { hold, start, until } from '../../../../tests/helpers/locks';
 import { callTool } from '../../../../tests/helpers/mcp';
-import { shareAccepted } from '../../../../tests/helpers/sharing';
+import { folderSharedWith, shareAccepted } from '../../../../tests/helpers/sharing';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
 import { folder, note, share, shareFormerName, user } from '#lib/server/db/schema.ts';
@@ -554,6 +554,53 @@ describe('a share that does not have the name of its folder yet', () => {
 		expect(await rootOf()).toBe('@Quinta');
 	}, 15_000);
 
+	it('does not keep the others, nor the owner, waiting for a recipient whose folders are busy', async () => {
+		const others = [await createUser('Eva'), await createUser('Gil'), await createUser('Lia')];
+		const shares = await Promise.all(
+			others.map(async (id) => shareAlso('Trabalho/Obra', ana, await emailOf(id)))
+		);
+		const from = Date.now();
+		const { renamed, release } = await renameWhileBusy('Quinta');
+		try {
+			expect(await renamed.result).toMatchObject({ ok: true });
+			expect(Date.now() - from).toBeLessThan(3000);
+			expect(await rootOf()).toBe('@Obra');
+			for (const id of shares) expect((await row(id)).mountName).toBe('Quinta');
+		} finally {
+			await release();
+		}
+	}, 15_000);
+
+	it('and waits only once for the folders of one person, whatever the shares there', async () => {
+		const eva = await createUser('Eva');
+		await shareAlso('Trabalho/Obra', ana, await emailOf(eva));
+		const many = await Promise.all(
+			['Praia', 'Monte', 'Rio', 'Serra', 'Lago'].map((name) => folderSharedWith(rui, name))
+		);
+		await db
+			.update(share)
+			.set({ renamePending: true })
+			.where(
+				inArray(
+					share.id,
+					many.map((m) => m.shareId)
+				)
+			);
+		await db.update(share).set({ renamePending: true }).where(eq(share.granteeId, eva));
+		await renameOnly('Quinta');
+		const release = await hold(
+			() => Promise.resolve(),
+			(change) => inOwnerFolders(rui, 'exclusive', change)
+		);
+		try {
+			await followRenames(undefined, 1500);
+		} finally {
+			await release();
+		}
+		expect((await listMounts(eva)).map((m) => m.mount)).toEqual(['Quinta']);
+		expect((await row(many[0].shareId)).renamePending).toBe(true);
+	}, 15_000);
+
 	it('keeps its name when the owner renamed the folder before there were marks', async () => {
 		await renameOnly('Antiga');
 		await followRenames();
@@ -572,7 +619,7 @@ describe('a share that does not have the name of its folder yet', () => {
 			access: 'read'
 		});
 		await rename('Quinta');
-		expect(await acceptShare(eva, waits.id)).toBe('Quinta');
+		expect(await acceptShare(eva, waits.id)).toEqual({ mount: 'Quinta', path: '@Quinta' });
 		expect((await row(waits.id)).renamePending).toBe(false);
 	});
 

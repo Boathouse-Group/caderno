@@ -38,7 +38,7 @@ The name is a part of every path in the share. Links, saved addresses and the me
 1. The rename marks the shares of the folder (`share.rename_pending`) in its own transaction, under the lock on the owner's folders ([decision 0156](0156-one-lock-on-the-folders-of-an-owner.md)).
 2. After the commit, each marked share takes its name in a transaction of its own, under the exclusive lock on the recipient's folders. It reads the name that the folder has then, so the last of several renames wins.
 
-Nothing holds the locks of two people at once, so two people who share with each other and rename at the same moment both end. A rename waits at most 5 seconds in all for the folders of the recipients. What is left keeps its mark: it opens by the name it has, and the tick takes it up, as does the start of the app. An answer to an invitation reads the folder's name with the share's row locked, so it never takes a name that a rename just replaced.
+Nothing holds the locks of two people at once, so two people who share with each other and rename at the same moment both end. A rename waits at most 5 seconds in all for the folders of the recipients, and at most half a second for those of one person. The order is random, so a person whose folders are always busy does not stop the others. What is left keeps its mark: it opens by the name it has, and the tick takes it up, as does the start of the app. An answer to an invitation reads the folder's name with the share's row locked, so it never takes a name that a rename just replaced.
 
 ## Consequences
 

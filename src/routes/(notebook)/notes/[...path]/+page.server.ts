@@ -28,6 +28,7 @@ import {
 	mountOf,
 	moveNote,
 	movedLinks,
+	PageReads,
 	readNote,
 	repairMovedLinks,
 	resolveLinks,
@@ -42,7 +43,7 @@ import {
 	noteEditSchema,
 	type NoteSaveMessage
 } from '#lib/schemas/notes.ts';
-import { isFavourite, setFavourite } from '#lib/server/notes/favourites.ts';
+import { isFavouriteId, setFavourite } from '#lib/server/notes/favourites.ts';
 import { noteName } from '#lib/notes/tree.ts';
 import { noteProtectSchema } from '#lib/schemas/settings.ts';
 import { markActivatedIfAgentNote } from '#lib/server/onboarding/milestones.ts';
@@ -59,10 +60,11 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	if (!locals.user) redirect(303, appPaths.login);
 	depends(NOTE_DEPENDENCY);
 	const scope = siteScope(locals.user.id);
+	const reads = new PageReads();
 
 	let note;
 	try {
-		note = await readNote(scope, params.path, { pageMeta: true });
+		note = await readNote(scope, params.path, { pageMeta: true, reads });
 	} catch (err) {
 		if (err instanceof NoteError && (err.code === 'not_found' || err.code === 'invalid_path')) {
 			error(404, 'not_found');
@@ -70,7 +72,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 		throw err;
 	}
 
-	const mount = await mountOf(scope, note.path);
+	const mount = await mountOf(scope, note.path, reads);
 	if (!mount) await markActivatedIfAgentNote(locals.user.id, note.path);
 	// What the last parse of this text stored (decision 0146). A pending note, or one stored
 	// before the page metadata, is parsed in a parse worker (decision 0138), without the targets,
@@ -103,20 +105,23 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 	// The browser renders the note from this (decision 0150); null shows it as plain text.
 	const { render, resolved } =
 		meta && parsed
-			? await noteRenderInput(scope, { ...note, stored: meta }, wikilinks, {
-					missingLabel: m.notes_missing_link(),
-					title
-				})
+			? await noteRenderInput(
+					scope,
+					{ ...note, stored: meta },
+					wikilinks,
+					{ missingLabel: m.notes_missing_link(), title },
+					reads
+				)
 			: {
 					render: null,
 					resolved: wikilinks.length
-						? await resolveLinks(scope, note.path, wikilinks)
+						? await resolveLinks(scope, note.path, wikilinks, reads)
 						: new Map<string, string | null>()
 				};
 	// The note's wikilinks, the ones a move can leave behind.
 	const links = new Map(wikilinks.map((target) => [target, resolved.get(target) ?? null]));
 	// Links to notes that moved, among the ones that open nothing: free when there are none.
-	const moved = await movedLinks(scope, note.path, links);
+	const moved = await movedLinks(scope, note.path, links, reads);
 	const frontmatter = meta?.frontmatter ?? {};
 
 	const form = await superValidate(
@@ -135,9 +140,9 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			shared: mount !== null,
 			/** The path of the shared folder or team space the note is in. */
 			mountRoot: mount && mountPath(mount, mount.folderPath),
-			favourite: await isFavourite(locals.user.id, note.path),
+			favourite: await isFavouriteId(locals.user.id, note.id),
 			/** The person may edit, rename, move and delete it. */
-			canChange: await canChangeNote(scope, note.path),
+			canChange: await canChangeNote(scope, note.path, reads),
 			/** For an admin looking at a team note: where its versions can be restored. */
 			teamHistoryPath: mount ? await teamNoteHistoryPath(locals.user.id, note.path) : null,
 			title,

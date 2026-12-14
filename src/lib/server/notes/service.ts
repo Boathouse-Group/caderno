@@ -62,6 +62,7 @@ import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import { followRenames, markRenamed } from '#lib/server/sharing/owner-rename.ts';
 import {
+	hasEverywhere,
 	mountPath,
 	mountsForScope,
 	namesIn,
@@ -266,8 +267,17 @@ function assertWritable(
 	path: string,
 	row?: Pick<NoteRow, 'isProtected'>
 ): void {
-	if (!scope.canWrite)
+	const inProtected = () =>
+		new NoteError(
+			'read_only',
+			(name) => `"${name(path)}" is in a protected folder: agents can read it but not change it`,
+			'protected'
+		);
+	if (!scope.canWrite) {
+		const through = scope.through;
+		if (through?.caller.canWrite && through.mount.inProtected) throw inProtected();
 		throw new NoteError('read_only', 'This connection can only read notes', 'access');
+	}
 	if (scope.skillsLocked && isLockedPath(path)) {
 		throw scope.skillsLocked === 'team'
 			? new NoteError(
@@ -288,13 +298,7 @@ function assertWritable(
 			(name) => `"${name(path)}" is protected: agents can read it but not change it`,
 			'protected'
 		);
-	if (flags.protectedPaths.some((p) => isWithin(path, p))) {
-		throw new NoteError(
-			'read_only',
-			(name) => `"${name(path)}" is in a protected folder: agents can read it but not change it`,
-			'protected'
-		);
-	}
+	if (flags.protectedPaths.some((p) => isWithin(path, p))) throw inProtected();
 }
 
 /** A folder is changed under the same rules as a note written inside it. */
@@ -694,7 +698,8 @@ async function assertNewPathIn(
 /**
  * Refuses a new path of the notebook that a placed share has taken (`takenByShare`). Under the
  * shared lock on the owner's folders no share gets a place before the commit. Someone else who
- * acts in the notebook learns nothing of the share: the path answers as a private folder does.
+ * acts in the notebook gets the answer of a private folder. A person who has the folder around the
+ * share can find out from it that something hidden is at that path, and not what it is.
  */
 async function assertNotPlaced(
 	tx: Pick<Tx, 'select'>,
@@ -1052,16 +1057,21 @@ export async function notesWithContent(
 	return filter.playbooks ? rows.filter((r) => isPlaybookPath(r.path)) : rows;
 }
 
-/** The paths of the visible notes directly inside a folder (not its sub-folders). */
-export async function notesDirectlyIn(
-	scope: Scope,
-	rawFolder: string
-): Promise<{ path: string }[]> {
+/** A note directly in a folder, with the front matter and tags the last write stored. */
+export type DirectNote = Pick<NoteWithContent, 'path' | 'updatedAt' | 'frontmatter' | 'tags'>;
+
+/** All the visible notes directly inside a folder (not its sub-folders), by path. */
+export async function notesDirectlyIn(scope: Scope, rawFolder: string): Promise<DirectNote[]> {
 	const f = normalizeFolderPath(rawFolder);
 	if (!f) return [];
 	const flags = await folderFlags(scope.userId);
 	return db
-		.select({ path: note.path })
+		.select({
+			path: note.path,
+			updatedAt: note.updatedAt,
+			frontmatter: note.frontmatter,
+			tags: note.tags
+		})
 		.from(note)
 		.where(
 			and(
@@ -1245,12 +1255,13 @@ function hasMovedLinkNotices(scope: Scope): boolean {
 export async function movedLinkTargets(
 	scope: Scope,
 	targets: string[],
-	q: Tx | typeof db = db
+	q: Tx | typeof db = db,
+	source?: FlagSource
 ): Promise<MovedTarget[]> {
 	const wanted = [...new Set(targets)].filter((t) => linkKey(t));
 	if (wanted.length === 0 || !hasMovedLinkNotices(scope)) return [];
 	const keys = [...new Set(wanted.map(linkKey))];
-	const flags = await folderFlags(scope.userId, q);
+	const flags = await (source?.folderFlags(scope.userId) ?? folderFlags(scope.userId, q));
 	const rows = await q
 		.select({ from: noteVersion.path, to: note.path })
 		.from(noteVersion)
@@ -1883,6 +1894,16 @@ interface RootMove {
 	to: string;
 }
 
+/**
+ * The path a link gets for a share with this place: the one the person sees, or the fixed form when
+ * the place is in a private folder. Other people and assistants can read the note with the link,
+ * and the names of private folders are not for them.
+ */
+function linkRoot(flags: FolderFlags, mount: string, place: string | null): string {
+	const hidden = place !== null && flags.privatePaths.some((p) => isWithin(place, p));
+	return hidden ? fixedMountPath(mount) : shownMountPath({ mount, place });
+}
+
 /** The moves of placed shares to the path `to` gives each: the links by an earlier name follow too. */
 function movedRoots(placed: PlacedShare[], to: (s: PlacedShare) => string): RootMove[] {
 	return placed.flatMap((s) =>
@@ -2112,9 +2133,13 @@ async function moveInTx(
 // ---------------------------------------------------------------- folders
 
 /** Whether the caller may change, move or delete this note. */
-export async function canChangeNote(scope: Scope, rawPath: string): Promise<boolean> {
+export async function canChangeNote(
+	scope: Scope,
+	rawPath: string,
+	source?: FlagSource
+): Promise<boolean> {
 	const path = normalizeNotePath(rawPath);
-	const flags = await folderFlags(scope.userId);
+	const flags = await (source?.folderFlags(scope.userId) ?? folderFlags(scope.userId));
 	return isWritable(scope, flags, await loadVisible(scope, flags, path));
 }
 
@@ -2216,7 +2241,8 @@ async function assertFitsPathCap(
 	from: string,
 	to: string,
 	folders: (typeof folder.$inferSelect)[],
-	notes: NoteRow[]
+	notes: NoteRow[],
+	placed: PlacedShare[]
 ): Promise<void> {
 	const [binned] = await tx
 		.select({ longest: sql<number | null>`max(char_length(${note.path}))`.mapWith(Number) })
@@ -2226,6 +2252,8 @@ async function assertFitsPathCap(
 	const longest = Math.max(
 		...folders.map((f) => charLength(f.path)),
 		...notes.map((n) => charLength(n.path) - 3),
+		// The shared folder itself, as `placeShare` counts it: what is in it is its owner's.
+		...placed.map((s) => charLength(shownMountPath(s))),
 		(binned?.longest ?? 0) - 3
 	);
 	if (charLength(to) - charLength(from) + longest > MAX_PATH_LENGTH) {
@@ -2371,7 +2399,7 @@ export async function renameFolder(
 			const notes = await lockNotesWithin(tx, scope.userId, from);
 			const placed = mountsWithin(await placedShares(scope.userId, tx), from);
 			assertTreeWritable(scope, flags, folders, notes, placed);
-			await assertFitsPathCap(tx, scope.userId, from, to, folders, notes);
+			await assertFitsPathCap(tx, scope.userId, from, to, folders, notes, placed);
 			if (placed.some((s) => isInSkillsFolder(folderProbe(swap(s.place))))) throw notAmongSkills();
 			if (parentFolder(from) !== parentFolder(to)) {
 				await assertMoveKeepsShares(tx, scope, flags, folders, to);
@@ -2396,7 +2424,7 @@ export async function renameFolder(
 				r.updatedLinks.forEach((p) => updated.add(p));
 			}
 			// A share's place is the folder itself, so it moved with the folder: its links follow.
-			const roots = movedRoots(placed, (s) => swap(shownMountPath(s)));
+			const roots = movedRoots(placed, (s) => linkRoot(flags, s.mount, swap(s.place)));
 			for (const p of await followRoots(tx, scope, flags, turn, roots)) updated.add(p);
 			const binned = await tx
 				.update(note)
@@ -2422,6 +2450,14 @@ export async function renameFolder(
 	return done.result;
 }
 
+export interface FolderDeleteResult {
+	path: string;
+	/** The paths of the notes that went to the recycle bin. */
+	deleted: string[];
+	/** The paths now of the shares placed in the folder that the caller sees, at the default place. */
+	returned: string[];
+}
+
 /**
  * Deletes a folder: every note in it and its sub-folders goes to the recycle bin (a
  * version each, as `delete_note` does), then the folders go. Refused for a folder that
@@ -2429,16 +2465,16 @@ export async function renameFolder(
  * note could not bring back. A share placed in the folder goes back to the default place, and
  * nothing of it is deleted; links to it by full path follow. With `emptyOnly`, refused too for a
  * folder that holds notes, sub-folders or placed shares, with their count: by then nothing in the
- * folder is hidden from the caller.
+ * folder is hidden from the caller. A connection limited to some folders does not delete one that
+ * holds a share it sees only there: the share would leave its reach, as `placeShare` refuses too.
  * It holds the exclusive lock on the owner's folders, so no note or sub-folder comes into the
- * folder between its reads and its commit. Returns the paths of the notes it moved to the
- * recycle bin.
+ * folder between its reads and its commit.
  */
 export async function deleteFolder(
 	scope: Scope,
 	rawPath: string,
 	opts: { emptyOnly?: boolean } = {}
-): Promise<{ path: string; deleted: string[] }> {
+): Promise<FolderDeleteResult> {
 	const path = requiredFolderPath(rawPath);
 	await refuseHidden(scope, folderProbe(path), folderNotFound(path));
 	const keys = async () => [
@@ -2468,8 +2504,17 @@ export async function deleteFolder(
 			.where(inArray(share.folderId, ids))
 			.limit(1);
 		if (shared) throw hidden(() => 'This folder is or holds a shared folder', 'shared');
+		const held = placed.length > 0 ? mountsWithin(await mountsForScope(scope, tx), path) : [];
+		const only = held.find((m) => !hasEverywhere(scope, m));
+		if (only) {
+			throw new NoteError(
+				'forbidden',
+				(name) =>
+					`"${name(path)}" holds "${mountPath(only, only.folderPath)}", a folder other people shared with the user. This connection sees that folder only there, so it cannot delete the folder around it. Nothing was changed. The user can do it on the site.`
+			);
+		}
 		const subfolders = folders.length - 1;
-		const shownShares = placed.filter((s) => s.shown).length;
+		const shownShares = held.length;
 		if (opts.emptyOnly && (notes.length > 0 || subfolders > 0 || shownShares > 0)) {
 			const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 			const own = `${count(notes.length, 'note')} and ${count(subfolders, 'sub-folder')}`;
@@ -2494,7 +2539,11 @@ export async function deleteFolder(
 		await recordFolderChange(tx, scope, 'deleted', path);
 		// The shares placed in these folders lose their place with the rows (`share.parentFolderId`).
 		await tx.delete(folder).where(inArray(folder.id, ids));
-		return { path, deleted: notes.map((n) => n.path) };
+		return {
+			path,
+			deleted: notes.map((n) => n.path),
+			returned: held.map((m) => fixedMountPath(m.mount))
+		};
 	});
 }
 
@@ -2558,8 +2607,7 @@ export async function placeShare(
 			if (!row) throw folderNotFound(parent);
 			parentFolderId = row.id;
 		}
-		const keepsIt = scope.folderPaths === null || scope.sharedFolderIds?.includes(m.folderId);
-		if (parent === null && !keepsIt) {
+		if (parent === null && !hasEverywhere(scope, m)) {
 			throw new NoteError(
 				'forbidden',
 				'This connection sees the shared folder only inside the folder that holds it, so it cannot take it out'
@@ -2594,7 +2642,8 @@ export async function placeShare(
 			}
 		}
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
-		const roots = [from, ...placedOldPaths(m)].map((p) => ({ from: p, to }));
+		const target = linkRoot(flags, m.mount, parent);
+		const roots = [from, ...placedOldPaths(m)].map((p) => ({ from: p, to: target }));
 		const updatedLinks = await followRoots(tx, scope, flags, turn, roots);
 		await recordFolderChange(tx, scope, 'moved', to, from);
 		return { from, to, updatedLinks: updatedLinks.sort() };

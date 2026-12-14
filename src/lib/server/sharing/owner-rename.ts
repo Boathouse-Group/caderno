@@ -6,15 +6,14 @@
  * mark that stays, because the process stopped or the person's folders were busy, is taken up at
  * the next start and by the tick.
  */
-import { and, desc, eq, inArray, notInArray } from 'drizzle-orm';
-import { mountKey, shownMountPath } from '#lib/notes/mount-path.ts';
-import { SKILLS_FOLDER } from '#lib/notes/skills.ts';
+import { and, desc, eq, inArray, notInArray, sql } from 'drizzle-orm';
+import { mountKey } from '#lib/notes/mount-path.ts';
 import { db } from '#lib/server/db/index.ts';
-import { folder, share, shareFormerName, user } from '#lib/server/db/schema.ts';
+import { folder, share, shareFormerName } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
-import { charLength, MAX_PATH_LENGTH } from '#lib/server/notes/scope.ts';
+import { NoteError } from '#lib/server/notes/scope.ts';
 import { inOwnerFolders } from './lock.ts';
-import { displayName, freeMountName, namesIn, retryOnMountClash } from './sharing.ts';
+import { nameOfShare, retryOnMountClash } from './sharing.ts';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
 
@@ -23,6 +22,9 @@ export const FORMER_NAMES_MAX = 50;
 
 /** How long a rename waits in all for the folders of the recipients. The tick takes up the rest. */
 const FOLLOW_BUDGET_MS = 5000;
+
+/** How long it waits for the folders of one recipient, so that a busy one leaves time for the rest. */
+const RECIPIENT_WAIT_MS = 500;
 
 /** Marks the shares of a folder that got a new name, also those that wait for an answer. */
 export async function markRenamed(tx: Tx, folderId: string): Promise<void> {
@@ -34,7 +36,9 @@ export async function markRenamed(tx: Tx, folderId: string): Promise<void> {
 
 /**
  * Gives every marked share the name its folder has now, or only those of one folder. Returns how
- * many it took up. It never throws: a share it could not take up keeps its mark.
+ * many it took up. It never throws: a share it could not take up keeps its mark. A recipient whose
+ * folders are busy is left for the next call, with all the shares of that person. The order is
+ * random, so when the busy ones use all the time, the others still get their turn in a later call.
  */
 export async function followRenames(
 	folderId?: string,
@@ -52,17 +56,20 @@ export async function followRenames(
 					eq(share.status, 'accepted'),
 					folderId === undefined ? undefined : eq(share.folderId, folderId)
 				)
-			);
+			)
+			.orderBy(sql`random()`);
+		const busy = new Set<string>();
 		for (const { id, granteeId } of marked) {
-			const left = deadline - Date.now();
-			if (left <= 0) break;
-			if (granteeId === null) continue;
+			const wait = Math.min(deadline - Date.now(), RECIPIENT_WAIT_MS);
+			if (wait <= 0) break;
+			if (granteeId === null || busy.has(granteeId)) continue;
 			try {
 				await retryOnMountClash(() =>
-					inOwnerFolders(granteeId, 'exclusive', (tx) => takeName(tx, granteeId, id), left)
+					inOwnerFolders(granteeId, 'exclusive', (tx) => takeName(tx, granteeId, id), wait)
 				);
 				done++;
 			} catch (err) {
+				if (err instanceof NoteError && err.code === 'busy') busy.add(granteeId);
 				logger.warn({ err, shareId: id }, 'a share does not follow the name of its folder yet');
 			}
 		}
@@ -85,30 +92,10 @@ async function takeName(tx: Tx, granteeId: string, shareId: string): Promise<voi
 		.for('update');
 	if (!held?.mount) return;
 	const { mount } = held;
-	const [source] = await tx
-		.select({ path: folder.path, ownerName: user.name, ownerEmail: user.email })
-		.from(share)
-		.innerJoin(folder, eq(folder.id, share.folderId))
-		.innerJoin(user, eq(user.id, share.ownerId))
-		.where(eq(share.id, shareId));
 	const [holder] = held.in
 		? await tx.select({ path: folder.path }).from(folder).where(eq(folder.id, held.in))
 		: [];
-	// In a folder of the person's the name must be free there too, and never that of their rules.
-	const taken = holder
-		? [...(await namesIn(tx, granteeId, holder.path, shareId)), mountKey(SKILLS_FOLDER)]
-		: [];
-	const name = await freeMountName(
-		granteeId,
-		source.path.split('/').at(-1) ?? source.path,
-		displayName(source.ownerName, source.ownerEmail),
-		undefined,
-		shareId,
-		tx,
-		taken
-	);
-	const fits =
-		!holder || charLength(shownMountPath({ mount: name, place: holder.path })) <= MAX_PATH_LENGTH;
+	const { name, fits } = await nameOfShare(tx, granteeId, shareId, holder?.path ?? null);
 	if (!fits || name === mount) {
 		await tx.update(share).set({ renamePending: false }).where(eq(share.id, shareId));
 		return;

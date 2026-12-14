@@ -505,10 +505,10 @@ export function buildMcpServer(
 			return exec(
 				'write_note',
 				async () => {
-					const { bytes, ...r } = await notes.writeNote(scope, path, content, {
+					const { bytes, own, ...r } = await notes.writeNote(scope, path, content, {
 						expectedVersion: expected_version
 					});
-					if (r.created && !(await notes.mountOf(scope, r.path))) created = r.path;
+					if (r.created && own) created = r.path;
 					// A factual line once the notebook nears its plan limit (own notes only).
 					const usage = created === null ? null : await noteUsageLine(scope.userId);
 					const largeNote = await largeNoteLine(scope, bytes);
@@ -647,7 +647,7 @@ export function buildMcpServer(
 		{
 			title: 'Delete a folder',
 			description:
-				'Delete a folder. By default it deletes only an empty folder: when the folder holds notes or sub-folders, nothing changes and the error says how many. With recursive=true, every note in the folder and its sub-folders goes to the recycle bin, then the folders are deleted, and the reply lists the notes. Use recursive only when the user asked to delete the content. The notes can be restored from the site. A folder stays when its last note is moved or deleted, until it is deleted with this tool or on the site.',
+				'Delete a folder. By default it deletes only an empty folder: when the folder holds notes or sub-folders, nothing changes and the error says how many. With recursive=true, every note in the folder and its sub-folders goes to the recycle bin, then the folders are deleted, and the reply lists the notes. Use recursive only when the user asked to delete the content. The notes can be restored from the site. A folder that other people shared with the user is never deleted: when it is in the deleted folder, it goes back to the top of the notebook, and the reply names it. When this connection sees a shared folder only in the folder to delete, nothing changes. A folder stays when its last note is moved or deleted, until it is deleted with this tool or on the site.',
 			inputSchema: z.object({
 				path: z
 					.string()
@@ -676,15 +676,26 @@ export function buildMcpServer(
 					});
 				const total = r.deleted.length;
 				const listed = r.deleted.slice(0, MAX_LISTED_NOTES);
-				const structured = { path: r.path, deleted: total, notes: listed };
-				if (total === 0) return text(`Deleted the folder ${r.path}.`, structured);
-				const moved = `Moved ${total} ${total === 1 ? 'note' : 'notes'} to the recycle bin`;
-				const heading =
-					total > listed.length ? `${moved}. The first ${listed.length}:` : `${moved}:`;
-				return text(
-					`Deleted the folder ${r.path}. ${heading}\n${fence('note list', listed.map((p) => `- ${p}`).join('\n'))}`,
-					structured
-				);
+				const { returned } = r;
+				const structured = {
+					path: r.path,
+					deleted: total,
+					notes: listed,
+					...(returned.length > 0 && { returned })
+				};
+				const list = (what: string, paths: string[]) =>
+					fence(what, paths.map((p) => `- ${p}`).join('\n'));
+				let reply = `Deleted the folder ${r.path}.`;
+				if (total > 0) {
+					const moved = `Moved ${total} ${total === 1 ? 'note' : 'notes'} to the recycle bin`;
+					const heading =
+						total > listed.length ? `${moved}. The first ${listed.length}:` : `${moved}:`;
+					reply += ` ${heading}\n${list('note list', listed)}`;
+				}
+				if (returned.length > 0) {
+					reply += `\nShared folders that were in it and are at the top of the notebook now:\n${list('folder list', returned)}`;
+				}
+				return text(reply, structured);
 			})
 	);
 

@@ -16,7 +16,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 ## Decision
 
-**What is built here is the core.** The connector places a share with `move_folder` ([decision 0166](0166-the-connector-places-shared-folders.md)). The site offers no way to do it yet. A share that nobody moves stays at the default place.
+**What is built here is the core.** The connector places a share with `move_folder` ([decision 0166](0166-the-connector-places-shared-folders.md)), and the site with the dialog of the folder's page ([decision 0167](0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md)). A share that nobody moves stays at the default place.
 
 - **The place is in the record of the share.** `share.parent_folder_id` is the recipient's own folder that holds it, or null for the default place. The place belongs to the recipient: the owner and the other people with the share see nothing of it, and a share that the person only reads can have one.
 - **The path.** At the default place a share is `@<name>/…`. In a folder it is `<folder>/<name>/…`, for example `Projects/Garden/…`. Every answer, link and list gives the path of the place.
@@ -35,13 +35,16 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 **The folder that holds it:**
 
-- A rename or a move takes the share along.
-- A delete sends the share back to the default place, and nothing of it is deleted. `delete_folder` without `recursive` refuses a folder that holds a share, because it is not empty.
+- A rename or a move takes the share along. It is refused when the path of the share gets too long, as a placement is.
+- A delete sends the share back to the default place, and nothing of it is deleted. `delete_folder` without `recursive` refuses a folder that holds a share, because it is not empty. The reply names the shares that went back to the top.
+- A connection that sees the share only in that folder cannot delete the folder, because the share would leave its reach. `move_folder` refuses the same change ([decision 0166](0166-the-connector-places-shared-folders.md)).
 - A private folder, by its own mark or one above, hides the share from every assistant: notes, search, lists, skills, playbooks and the instructions of the connector.
 - In a protected folder assistants only read the share.
 - A connection limited to some folders sees a share placed in one of them. A share that was chosen on its own stays in the connection wherever it is.
 
 **Links by full path** in the person's own notes follow a placement, a rename and a delete. Bare names stay as they are, and so do the shared notes. An assistant rewrites only the notes that it can change. The others go on working when they use `@<name>/…`.
+
+**A link never gets the name of a private folder** because of a placement, or because the folder that holds the share has a new name or place. Other people and assistants can read the note with the link. When the new place is a private folder or is inside one, the link gets the form `@<name>/…`, which opens the same note for the person.
 
 **Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the same `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it. `start_session` on a folder names the shares in it, as data, and says that each one has its own rules.
 
@@ -60,11 +63,12 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 - Migration `0034` adds a nullable column with a foreign key (set to null when the folder goes) and an index. The previous release runs on the schema and does not read the column: it shows every share at `@<name>`. Links that a placement rewrote open no note there until the next upgrade.
 - A release that does not know places can let the person make a folder at the path of a placed share. Then the person's folder keeps the path, and the share shows at the default place until that folder is gone.
-- A note page reads the mounts of the reader once, also for a note of their own, because the path alone no longer tells.
+- A note page reads the mounts of the reader once, also for a note of their own, because the path alone no longer tells (`PageReads`). A read of one note looks for a note of the person's own first, and reads the mounts only when there is none: no note of their own has a path in a share.
+- The owners choose the names of the shares, and each read of the recipient's compares them with the recipient's folders. One query does it for all the names, so its cost does not grow with the names times the folders.
 - A placement is in the record of folder changes ([decision 0157](0157-folder-changes-are-recorded.md)) as a move.
-- A place ends with the share. A share that ended and is accepted again starts at the default place.
-- `src/lib/server/sharing/place.spec.ts` proves the rules through the workspace functions and the connector, `folder-lock.spec.ts` each pair of operations in both orders, and `mount-path.spec.ts` the form of the path.
-- Still to build in [#98](https://github.com/Boathouse-Group/caderno/issues/98): the way to place a share on the site, and shown names without the `@`. A share follows a rename by its owner since [decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md).
+- A place ends with the share, also with a declined one. A share that ended and is accepted again starts at the default place. The one exception is the invitation that a rollback makes ([decision 0168](0168-a-rollback-turns-hidden-shares-into-invitations.md)).
+- `src/lib/server/sharing/place.spec.ts` and `held-shares.spec.ts` prove the rules through the workspace functions and the connector, `folder-lock.spec.ts` each pair of operations in both orders, and `mount-path.spec.ts` the form of the path.
+- The site shows names without the `@` ([decision 0167](0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md)). A share follows a rename by its owner since [decision 0165](0165-a-share-follows-the-name-its-owner-gives-the-folder.md).
 
 ## Alternatives considered
 

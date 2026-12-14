@@ -20,7 +20,7 @@ A folder that other people shared can have a place in the recipient's folders ([
 - **What the connection cannot see answers as missing.** This holds for the folder to move and for the one that gets it: private, outside the connection or absent, the words are the same.
 - **A taken name has one text for an assistant**, which says that the connection may not see what has the name. A private folder there gives the same answer as a visible one.
 - **A protected folder keeps what it holds.** An assistant puts no share in one and takes none out.
-- **A connection limited to some folders takes no share out of them when it sees the share only there.** It would lose the share with its own change, and the person would find it outside the folders they gave. A connection that was given the share itself can do it. Decided by the product manager on 2026-12-14.
+- **A connection limited to some folders takes no share out of them when it sees the share only there.** It would lose the share with its own change, and the person would find it outside the folders they gave. A connection that was given the share itself can do it. Decided by the product manager on 2026-12-14. `delete_folder` refuses the folder around such a share for the same reason.
 - **A read-only connection does not get the tool.** A connection that writes can place a share that the person only reads, because nothing in the share changes.
 
 ## Consequences

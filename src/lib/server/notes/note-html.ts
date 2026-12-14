@@ -216,16 +216,16 @@ export function textRender(): NoteRender {
  * notes without them a `targets` job runs, as before. When that job runs out of time or fails,
  * `render` is null: the page shows the note as plain text, and its `targets` are resolved
  * without it. Such a job holds at most one worker for the reader, and a time-out in a job that
- * reads the note alone is remembered for the reader (`RenderBudget`, decision 0145). The folder
- * flags and mounts it reads are those of the moment it starts.
+ * reads the note alone is remembered for the reader (`RenderBudget`, decision 0145). `reads` are
+ * the folder flags and mounts of the page.
  */
 export async function noteRenderInput(
 	scope: Scope,
 	note: { id: string; path: string; content: string; stored?: NoteMeta | null },
 	targets: string[],
-	words: Omit<RenderWords, 'words'>
+	words: Omit<RenderWords, 'words'>,
+	reads = new PageReads()
 ): Promise<{ render: NoteRender | null; resolved: Map<string, string | null> }> {
-	const reads = new PageReads();
 	const person = personOf(scope);
 	const budget = new RenderBudget(undefined, { person, note: note.id });
 	const pageWords = { ...words, words: rendererWords(getLocale()) };

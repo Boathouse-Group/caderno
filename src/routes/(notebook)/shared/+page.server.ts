@@ -1,7 +1,7 @@
 import { error, fail, redirect } from '@sveltejs/kit';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
-import { siteScope } from '#lib/server/notes/scope.ts';
+import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
 import {
 	acceptShare,
 	acceptShareSkills,
@@ -12,7 +12,6 @@ import {
 	mountPath,
 	ShareError
 } from '#lib/server/sharing/sharing.ts';
-import { fixedMountPath } from '#lib/notes/mount-path.ts';
 import { noteNameFromPath } from '#lib/markdown/extract.ts';
 import { sharedSkills, skillMarkdown } from '#lib/server/skills/skills.ts';
 import { acceptSkillsSchema, shareIdSchema } from '#lib/schemas/settings.ts';
@@ -82,12 +81,11 @@ export const actions: Actions = {
 			(p) => p.id === form.data.id
 		)?.folderName;
 		try {
-			const mount = await acceptShare(locals.user.id, form.data.id);
-			// A share starts at the default place.
-			const path = fixedMountPath(mount);
+			const { mount, path } = await acceptShare(locals.user.id, form.data.id);
 			return { form, answered: { kind: 'accepted' as const, name: name ?? mount, path } };
 		} catch (err) {
 			if (err instanceof ShareError) error(404, 'not_found');
+			if (err instanceof NoteError && err.code === 'busy') return fail(503, { form, busy: true });
 			throw err;
 		}
 	},

@@ -52,6 +52,9 @@
 	{#if form && 'changed' in form && form.changed}
 		<Alert kind="error">{m.shared_skills_changed()}</Alert>
 	{/if}
+	{#if form && 'busy' in form && form.busy}
+		<Alert kind="error" data-testid="share-busy">{m.notes_action_busy()}</Alert>
+	{/if}
 	{#if answered?.kind === 'accepted'}
 		<Alert kind="success" data-testid="share-answered">
 			{m.shared_accepted({ name: answered.name, mount: folderName(answered.path) })}

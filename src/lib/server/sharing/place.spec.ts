@@ -467,7 +467,10 @@ describe('the folder that holds a placed share', () => {
 			path: 'Projetos/Casa',
 			recursive: true
 		});
-		expect(all).toEqual({ text: 'Deleted the folder Projetos/Casa.', isError: false });
+		expect(all.isError).toBe(false);
+		expect(all.text).toMatch(
+			/^Deleted the folder Projetos\/Casa\.\nShared folders that were in it/
+		);
 		expect(await rootNow()).toBe('@Obra');
 	});
 

@@ -52,6 +52,11 @@ export async function isFavourite(userId: string, path: string): Promise<boolean
 		if (err instanceof NoteError) return false;
 		throw err;
 	}
+	return isFavouriteId(userId, noteId);
+}
+
+/** `isFavourite` for the id of a note the caller read for the person. */
+export async function isFavouriteId(userId: string, noteId: string): Promise<boolean> {
 	const [row] = await db
 		.select({ noteId: favourite.noteId })
 		.from(favourite)

@@ -105,10 +105,23 @@ export async function readNote(
 ): Promise<service.ReadResult> {
 	const { reads, ...read } = opts;
 	const serviceOpts = { ...read, flags: reads };
+	const own = () => service.readNote(scope, path, serviceOpts);
+	// No note of one's own has a path in a shared folder, so one that is there needs no look at the
+	// mounts. Any other answer waits for them.
+	let missed: NoteError | undefined;
+	if (!isFixedMountPath(path)) {
+		try {
+			return await own();
+		} catch (err) {
+			if (!(err instanceof NoteError && ['not_found', 'invalid_path'].includes(err.code)))
+				throw err;
+			missed = err;
+		}
+	}
 	return inMount(
 		scope,
 		path,
-		() => service.readNote(scope, path, serviceOpts),
+		() => (missed ? Promise.reject(missed) : own()),
 		async (t) => {
 			const r = await service.readNote(t.scope, t.ownerPath, serviceOpts);
 			return { ...r, path: mountPath(t.mount, r.path) };
@@ -117,19 +130,20 @@ export async function readNote(
 	);
 }
 
+/** `own` says that the note is in the caller's own notebook, and not in a mount. */
 export async function writeNote(
 	scope: Scope,
 	path: string,
 	content: string,
 	opts: { expectedVersion?: number; expectedId?: string } = {}
-): Promise<service.WriteResult> {
-	return inMount(
+): Promise<service.WriteResult & { own: boolean }> {
+	return inMount<service.WriteResult & { own: boolean }>(
 		scope,
 		path,
-		() => service.writeNote(scope, path, content, opts),
+		async () => ({ ...(await service.writeNote(scope, path, content, opts)), own: true }),
 		async (t) => {
 			const r = await service.writeNote(t.scope, t.ownerPath, content, opts);
-			return { ...r, path: mountPath(t.mount, r.path) };
+			return { ...r, path: mountPath(t.mount, r.path), own: false };
 		}
 	);
 }
@@ -218,12 +232,17 @@ export async function binOf(scope: Scope, path: string): Promise<'own' | 'share'
 	return (await resolveMount(scope, path))?.mount.kind ?? 'own';
 }
 
-export async function canChangeNote(scope: Scope, path: string): Promise<boolean> {
+export async function canChangeNote(
+	scope: Scope,
+	path: string,
+	reads?: PageReads
+): Promise<boolean> {
 	return inMount(
 		scope,
 		path,
-		() => service.canChangeNote(scope, path),
-		(t) => service.canChangeNote(t.scope, t.ownerPath)
+		() => service.canChangeNote(scope, path, reads),
+		(t) => service.canChangeNote(t.scope, t.ownerPath, reads),
+		reads
 	);
 }
 
@@ -330,7 +349,7 @@ export async function deleteFolder(
 	scope: Scope,
 	path: string,
 	opts: { emptyOnly?: boolean } = {}
-): Promise<{ path: string; deleted: string[] }> {
+): Promise<service.FolderDeleteResult> {
 	return inMount(
 		scope,
 		path,
@@ -340,7 +359,9 @@ export async function deleteFolder(
 			const r = await service.deleteFolder(t.scope, t.ownerPath, opts);
 			return {
 				path: mountPath(t.mount, r.path),
-				deleted: r.deleted.map((p) => mountPath(t.mount, p))
+				deleted: r.deleted.map((p) => mountPath(t.mount, p)),
+				// No share of the person is in someone else's folder.
+				returned: []
 			};
 		}
 	);
@@ -421,16 +442,17 @@ export interface MovedLink {
 export async function movedLinks(
 	scope: Scope,
 	notePath: string,
-	resolved: Map<string, string | null>
+	resolved: Map<string, string | null>,
+	reads: PageReads = new PageReads()
 ): Promise<MovedLink[]> {
 	const missing = [...resolved].filter(([, path]) => path === null).map(([target]) => target);
 	if (missing.length === 0) return [];
-	const home = await resolveMount(scope, notePath);
+	const home = await resolveMount(scope, notePath, reads.mounts);
 	if (home && home.mount.kind !== 'team') return [];
-	const mounts = home || !missing.some(canBeMounted) ? [] : await mountsForScope(scope);
+	const mounts = home || !missing.some(canBeMounted) ? [] : await reads.mounts(scope);
 	const broken = missing.filter((target) => !namesMount(mounts, target));
 	if (broken.length === 0) return [];
-	const lookUp = (s: Scope) => service.movedLinkTargets(s, broken);
+	const lookUp = (s: Scope) => service.movedLinkTargets(s, broken, undefined, reads);
 	const moved = await (home ? actInMount(scope, home.mount, lookUp) : lookUp(scope));
 	return moved.map((m) => ({
 		target: m.target,
@@ -641,28 +663,8 @@ export async function searchNotes(
 	return merged;
 }
 
-export async function notesWithContent(
-	scope: Scope,
-	filter: { folder?: string; folderNamed?: string; limit?: number } = {}
-): Promise<service.NoteWithContent[]> {
-	const covered = await coveredBy(scope, filter.folder);
-	const own = covered.own ? await service.notesWithContent(scope, filter) : [];
-	const shared = await Promise.all(
-		covered.mounts.map(async ({ mount, folder }) =>
-			(
-				await actInMount(scope, mount, (inside) =>
-					service.notesWithContent(inside, { ...filter, folder })
-				)
-			).map((n) => ({ ...n, path: mountPath(mount, n.path) }))
-		)
-	);
-	return [...own, ...shared.flat()]
-		.sort((a, b) => b.updatedAt.getTime() - a.updatedAt.getTime())
-		.slice(0, filter.limit ?? 200);
-}
-
 /** The notes directly inside a folder, own or shared, with paths as the person sees them. */
-export async function notesDirectlyIn(scope: Scope, folder: string): Promise<{ path: string }[]> {
+export async function notesDirectlyIn(scope: Scope, folder: string): Promise<service.DirectNote[]> {
 	const covered = await coveredBy(scope, folder);
 	// A share placed in the folder has its notes a level below.
 	if (covered.own) return service.notesDirectlyIn(scope, folder);

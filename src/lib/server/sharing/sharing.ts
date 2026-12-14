@@ -27,8 +27,16 @@ import {
 	type OldName
 } from '#lib/notes/mount-path.ts';
 import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
-import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/server/notes/scope.ts';
+import {
+	charLength,
+	isWithin,
+	MAX_PATH_LENGTH,
+	normalizeFolderPath,
+	NoteError,
+	type Scope
+} from '#lib/server/notes/scope.ts';
 import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
+import { isInSkillsFolder, SKILLS_FOLDER } from '#lib/server/skills/constants.ts';
 import { isTeamOwnerEmail, teamState } from '#lib/server/teams/state.ts';
 import type { TeamRole } from '#lib/teams.ts';
 import { inOwnerFolders } from './lock.ts';
@@ -58,6 +66,8 @@ export interface Mount {
 	/** The folder's path in the owner's notebook. */
 	folderPath: string;
 	access: 'read' | 'write';
+	/** An agent only reads it because a folder of the person's around it is protected (`mountsForScope`). */
+	inProtected?: true;
 	skillsAcceptedHash: string | null;
 	/** The mount name in the fingerprint of the skills (`share.skillsMountName`), or `mount`. */
 	skillsMount: string;
@@ -347,12 +357,14 @@ async function createShareInTx(
 				respondedAt: null,
 				mountName: null,
 				skillsAcceptedHash: null,
+				...NO_PLACE,
 				granteeId: grantee?.id ?? null,
 				createdAt: now
 			})
 			.where(and(eq(share.id, same.id), eq(share.status, 'declined')))
 			.returning();
 		if (!row) throw new ShareError('exists', 'This folder is already shared with this person');
+		await forgetNames(tx, same.id);
 		return { share: row, granteeExists: Boolean(grantee), notify };
 	}
 	// A pending share has no mount name yet, so no name can clash.
@@ -386,48 +398,103 @@ export async function attachPendingShares(userId: string, email: string): Promis
 	return [...new Set(pending.map((p) => p.ownerId))];
 }
 
+/** What a share loses when it ends, with its earlier names (`forgetNames`): the place is of one share. */
+const NO_PLACE = { parentFolderId: null, skillsMountName: null, renamePending: false };
+
+async function forgetNames(tx: Tx, shareId: string): Promise<void> {
+	await tx.delete(shareFormerName).where(eq(shareFormerName.shareId, shareId));
+}
+
+/**
+ * The name a share gets with the name its folder has now: one that is free among the mounts of the
+ * recipient. In `holder`, a folder of the recipient's own, it is free there too, and never the one
+ * of the folder of their rules. `fits` says whether the path of the share is short enough there.
+ */
+export async function nameOfShare(
+	tx: Tx,
+	granteeId: string,
+	shareId: string,
+	holder: string | null
+): Promise<{ name: string; fits: boolean }> {
+	const [source] = await tx
+		.select({ path: folder.path, ownerName: user.name, ownerEmail: user.email })
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.innerJoin(user, eq(user.id, share.ownerId))
+		.where(eq(share.id, shareId));
+	const name = await freeMountName(
+		granteeId,
+		source.path.split('/').at(-1) ?? source.path,
+		displayName(source.ownerName, source.ownerEmail),
+		undefined,
+		shareId,
+		tx,
+		holder === null
+			? []
+			: [...(await namesIn(tx, granteeId, holder, shareId)), mountKey(SKILLS_FOLDER)]
+	);
+	const path = shownMountPath({ mount: name, place: holder });
+	return { name, fits: holder === null || charLength(path) <= MAX_PATH_LENGTH };
+}
+
 /**
  * The recipient accepts a pending share: it gets its mount name and appears in their
  * notebook, and for their assistants within each connection's folders. Its skills still
- * wait for their own acceptance. Returns the mount name.
+ * wait for their own acceptance. Returns its mount name and the path it has.
+ *
+ * An invitation has a place when the required step of a rollback made it from a placed share
+ * (decision 0168). The share is there again, as a placement would let it: under the exclusive lock
+ * on the recipient's folders, or at the default place when it cannot be there any more.
  */
 export async function acceptShare(
 	granteeId: string,
 	shareId: string,
 	now = new Date()
-): Promise<string> {
+): Promise<{ mount: string; path: string }> {
+	const [invitation] = await db
+		.select({ in: share.parentFolderId })
+		.from(share)
+		.where(and(eq(share.id, shareId), eq(share.granteeId, granteeId)));
 	const accept = async (tx: Tx) => {
 		// Before the folder's name is read: a rename by the owner marks this row, so it is either read
 		// here or it finds the share accepted (`owner-rename.ts`).
 		const [held] = await tx
-			.select({ id: share.id })
+			.select({ in: share.parentFolderId })
 			.from(share)
 			.where(
 				and(eq(share.id, shareId), eq(share.granteeId, granteeId), eq(share.status, 'pending'))
 			)
 			.for('update');
 		if (!held) throw new ShareError('not_found', 'Unknown share');
-		const [row] = await tx
-			.select({ path: folder.path, ownerName: user.name, ownerEmail: user.email })
-			.from(share)
-			.innerJoin(folder, eq(folder.id, share.folderId))
-			.innerJoin(user, eq(user.id, share.ownerId))
-			.where(eq(share.id, shareId));
-		const mountName = await freeMountName(
-			granteeId,
-			row.path.split('/').at(-1) ?? row.path,
-			displayName(row.ownerName, row.ownerEmail),
-			undefined,
-			undefined,
-			tx
-		);
+		const [holder] = held.in
+			? await tx
+					.select({ path: folder.path })
+					.from(folder)
+					.where(and(eq(folder.id, held.in), eq(folder.ownerId, granteeId)))
+			: [];
+		let place = holder && !isInSkillsFolder(`${holder.path}/_.md`) ? holder.path : null;
+		let named = await nameOfShare(tx, granteeId, shareId, place);
+		if (!named.fits) {
+			place = null;
+			named = await nameOfShare(tx, granteeId, shareId, place);
+		}
+		const mount = named.name;
 		await tx
 			.update(share)
-			.set({ status: 'accepted', respondedAt: now, mountName, renamePending: false })
+			.set({
+				status: 'accepted',
+				respondedAt: now,
+				mountName: mount,
+				parentFolderId: place === null ? null : held.in,
+				renamePending: false
+			})
 			.where(eq(share.id, shareId));
-		return mountName;
+		return { mount, path: shownMountPath({ mount, place }) };
 	};
-	return retryOnMountClash(() => db.transaction(accept));
+	// An invitation gets no place, so one that has none needs no lock.
+	return retryOnMountClash(() =>
+		invitation?.in ? inOwnerFolders(granteeId, 'exclusive', accept) : db.transaction(accept)
+	);
 }
 
 /**
@@ -443,12 +510,19 @@ export async function declineShare(
 	await db.transaction(async (tx) => {
 		const [row] = await tx
 			.update(share)
-			.set({ status: 'declined', respondedAt: now, mountName: null, skillsAcceptedHash: null })
+			.set({
+				status: 'declined',
+				respondedAt: now,
+				mountName: null,
+				skillsAcceptedHash: null,
+				...NO_PLACE
+			})
 			.where(
 				and(eq(share.id, shareId), eq(share.granteeId, granteeId), eq(share.status, 'pending'))
 			)
 			.returning({ folderId: share.folderId, email: share.granteeEmail });
 		if (!row) throw new ShareError('not_found', 'Unknown share');
+		await forgetNames(tx, shareId);
 		await tx
 			.insert(shareDecline)
 			.values({ folderId: row.folderId, granteeEmail: row.email, declinedAt: now })
@@ -533,39 +607,77 @@ export async function listSharesByOwner(ownerId: string): Promise<OwnShare[]> {
 /** The recipient's own folder that holds a share. */
 const parent = alias(folder, 'parent');
 
-/**
- * Joins `parent` to a share of `granteeId`. No folder of one's own can be at the path of a placed
- * share. A release before the places can make one, after a rollback: the share then shows at the
- * default place, so that it does not hide that folder.
- */
-function heldBy(granteeId: string): SQL {
-	return and(
-		eq(parent.id, share.parentFolderId),
-		eq(parent.ownerId, granteeId),
-		sql`not exists (select 1 from ${folder} as taken where taken.owner_id = ${granteeId}
-			and starts_with(taken.path, ${parent.path} || '/')
-			and lower(substr(taken.path, char_length(${parent.path}) + 2)) = lower(${share.mountName}))`
-	)!;
+/** Joins `parent` to a share of `granteeId`. `placesOf` then says which of them hold their share. */
+function parentOf(granteeId: string): SQL {
+	return and(eq(parent.id, share.parentFolderId), eq(parent.ownerId, granteeId))!;
 }
 
-/** An earlier name of a share, as `formerNames` reads it. */
+/** An earlier name of a share. */
 interface FormerName {
 	name: string;
 	/** When the share stopped having it, in seconds. */
 	at: number;
-	/** A folder of the person's own is at this name in the folder that holds the share. */
-	taken: boolean;
 }
 
-/** The earlier names of a share, in a query that joins `parent` by `heldBy`. */
-function formerNames(granteeId: string) {
-	return sql<FormerName[]>`(select coalesce(jsonb_agg(jsonb_build_object(
-			'name', old.name,
-			'at', extract(epoch from old.replaced_at),
-			'taken', exists (select 1 from ${folder} as own where own.owner_id = ${granteeId}
-				and lower(own.path) = lower(${parent.path} || '/' || old.name))
-		)), '[]'::jsonb)
-		from ${shareFormerName} as old where old.share_id = ${share.id})`;
+/** The earlier names of a share, for a query on shares. */
+const formerNames = sql<FormerName[]>`(select coalesce(jsonb_agg(jsonb_build_object(
+		'name', old.name,
+		'at', extract(epoch from old.replaced_at)
+	)), '[]'::jsonb)
+	from ${shareFormerName} as old where old.share_id = ${share.id})`;
+
+interface HeldName {
+	mount: string | null;
+	/** The path of `parent`. */
+	place: string | null;
+	former: FormerName[];
+}
+
+/**
+ * The place each share has, and which of its earlier names a folder of the person's own has there.
+ * No folder of one's own can be at the path of a placed share. A release before the places can make
+ * one, after a rollback: the share then shows at the default place, so that it does not hide that
+ * folder. One query reads the person's folders for all the shares: the owners choose how many
+ * names there are, and the person pays for each read.
+ */
+async function placesOf<T extends HeldName>(
+	granteeId: string,
+	shares: T[],
+	q: Q
+): Promise<(Omit<T, 'former'> & { former: (FormerName & { taken: boolean })[] })[]> {
+	const placed = shares.flatMap(({ mount, place, former }) =>
+		mount && place !== null
+			? [mount, ...former.map((f) => f.name)].map((name) => shownMountPath({ mount: name, place }))
+			: []
+	);
+	const own = new Map<string, string[]>();
+	if (placed.length > 0) {
+		// `offset 0` makes each side one scan with its keys computed once, whatever the join.
+		const rows = await q
+			.select({ wanted: sql<string>`wanted.path`, path: sql<string>`own.path` })
+			.from(
+				sql`(select path, lower(path) as key from ${folder}
+					where ${folder.ownerId} = ${granteeId} offset 0) as own`
+			)
+			.innerJoin(
+				sql`(select path, lower(path) as key
+					from jsonb_array_elements_text(${JSON.stringify(placed)}::jsonb) as names(path) offset 0) as wanted`,
+				sql`own.key = wanted.key`
+			);
+		for (const r of rows) own.set(r.wanted, [...(own.get(r.wanted) ?? []), r.path]);
+	}
+	return shares.map((s) => {
+		const at = (name: string, place: string) =>
+			own.get(shownMountPath({ mount: name, place })) ?? [];
+		const hides =
+			s.mount && s.place !== null && at(s.mount, s.place).some((p) => p.startsWith(`${s.place}/`));
+		const place = hides ? null : s.place;
+		const former = s.former.map((f) => ({
+			...f,
+			taken: place !== null && at(f.name, place).length > 0
+		}));
+		return { ...s, place, former };
+	});
 }
 
 /**
@@ -574,7 +686,12 @@ function formerNames(granteeId: string) {
  * `taken` are the names of other mounts.
  */
 function oldNames(
-	shares: { id: string; mount: string; place: string | null; former: FormerName[] }[],
+	shares: {
+		id: string;
+		mount: string;
+		place: string | null;
+		former: (FormerName & { taken: boolean })[];
+	}[],
 	taken: string[] = []
 ): Map<string, OldName[]> {
 	const keyOf = (name: string, place: string | null) =>
@@ -607,8 +724,6 @@ export interface PlacedShare {
 	parentFolderId: string;
 	/** Its path in that folder under each earlier name that still leads to it. */
 	oldPaths: string[];
-	/** The person sees it now. */
-	shown: boolean;
 }
 
 /** The shares placed in the folders of `granteeId`: their paths are taken in that notebook. */
@@ -619,22 +734,21 @@ export async function placedShares(granteeId: string, q: Q = db): Promise<Placed
 			mount: share.mountName,
 			place: parent.path,
 			parentFolderId: parent.id,
-			isPrivate: folder.isPrivate,
-			former: formerNames(granteeId)
+			former: formerNames
 		})
 		.from(share)
-		.innerJoin(folder, eq(folder.id, share.folderId))
-		.innerJoin(parent, heldBy(granteeId))
+		.innerJoin(parent, parentOf(granteeId))
 		.where(and(eq(share.granteeId, granteeId), eq(share.status, 'accepted')));
-	const placed = rows.flatMap(({ mount, ...r }) => (mount ? [{ ...r, id: r.shareId, mount }] : []));
+	const placed = (await placesOf(granteeId, rows, q)).flatMap(({ mount, place, ...r }) =>
+		mount && place !== null ? [{ ...r, id: r.shareId, mount, place }] : []
+	);
 	const old = oldNames(placed);
-	return placed.map(({ shareId, mount, place, parentFolderId, isPrivate }) => ({
+	return placed.map(({ shareId, mount, place, parentFolderId }) => ({
 		shareId,
 		mount,
 		place,
 		parentFolderId,
-		oldPaths: placedOldPaths({ old: old.get(shareId)! }),
-		shown: !isPrivate
+		oldPaths: placedOldPaths({ old: old.get(shareId)! })
 	}));
 }
 
@@ -680,28 +794,30 @@ export async function namesIn(
 
 /** Every folder shared with the user and accepted by them, whatever the caller's scope. */
 export async function listMounts(granteeId: string, q: Q = db): Promise<Mount[]> {
-	const rows = await q
+	const found = await q
 		.select({
 			s: share,
+			mount: share.mountName,
 			path: folder.path,
 			ownerName: user.name,
 			ownerEmail: user.email,
 			isPrivate: folder.isPrivate,
 			place: parent.path,
-			former: formerNames(granteeId)
+			former: formerNames
 		})
 		.from(share)
 		.innerJoin(folder, eq(folder.id, share.folderId))
 		.innerJoin(user, eq(user.id, share.ownerId))
-		.leftJoin(parent, heldBy(granteeId))
+		.leftJoin(parent, parentOf(granteeId))
 		// Pending and declined shares never reach the notebook, a connection or an assistant.
 		.where(and(eq(share.granteeId, granteeId), eq(share.status, 'accepted')))
 		.orderBy(asc(share.mountName));
+	const rows = await placesOf(granteeId, found, q);
 	const teams = await teamMounts(granteeId, q);
 	// Also of the shares that are not shown: a path that names one of them opens no other.
 	const old = oldNames(
-		rows.flatMap(({ s, place, former }) =>
-			s.mountName ? [{ id: s.id, mount: s.mountName, place, former }] : []
+		rows.flatMap(({ s, mount, place, former }) =>
+			mount ? [{ id: s.id, mount, place, former }] : []
 		),
 		teams.map((t) => t.mount)
 	);
@@ -772,8 +888,17 @@ export async function mountsForScope(scope: Scope, q: Q = db): Promise<Mount[]> 
 			allowed.has(m.folderId) ||
 			(place !== null && folderPaths.some((p) => isWithin(place, p)));
 		if (!given) return [];
-		return [around.some((f) => f.isProtected) ? { ...m, access: 'read' as const } : m];
+		const inProtected = around.some((f) => f.isProtected);
+		return [inProtected ? { ...m, access: 'read' as const, inProtected } : m];
 	});
+}
+
+/**
+ * Whether a scope has a mount it sees wherever the mount is placed. A limited connection that was
+ * not given the mount itself has it only inside the folder that holds it.
+ */
+export function hasEverywhere(scope: Scope, m: Pick<Mount, 'folderId'>): boolean {
+	return scope.folderPaths === null || Boolean(scope.sharedFolderIds?.includes(m.folderId));
 }
 
 /** The person's own folders that have a private or protected mark. */

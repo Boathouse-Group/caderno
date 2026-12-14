@@ -1,4 +1,9 @@
+import { eq } from 'drizzle-orm';
 import { expect, it, vi } from 'vitest';
+import { folderSharedWith } from '../tests/helpers/sharing';
+import { createUser } from '../tests/helpers/users';
+import { db } from '#lib/server/db/index.ts';
+import { folder, share } from '#lib/server/db/schema.ts';
 import type { ShutdownSteps } from '#lib/server/shutdown.ts';
 
 const calls = vi.hoisted(() => ({
@@ -55,6 +60,21 @@ it(
 		calls.order = [];
 		await calls.steps!.closeDatabase();
 		expect(calls.order).toEqual(['forget', 'forgotten', 'close the pools']);
+	}
+);
+
+it(
+	'gives a share the new name of its folder that a stopped process left',
+	{ timeout: 30_000 },
+	async () => {
+		const rui = await createUser('Rui');
+		const { ownerId, shareId } = await folderSharedWith(rui, 'Obra');
+		await db.update(folder).set({ path: 'Quinta' }).where(eq(folder.ownerId, ownerId));
+		await db.update(share).set({ renamePending: true }).where(eq(share.id, shareId));
+		const { init } = await import('./hooks.server');
+		await init();
+		const [row] = await db.select().from(share).where(eq(share.id, shareId));
+		expect(row).toMatchObject({ mountName: 'Quinta', renamePending: false });
 	}
 );
 

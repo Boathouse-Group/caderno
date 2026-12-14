@@ -185,7 +185,7 @@ describe('sharing a folder', () => {
 		expect(await listMounts(later)).toEqual([]);
 		const [waiting] = await listPendingShares(later);
 		expect(waiting).toMatchObject({ folderName: 'Projetos', ownerName: 'Ana', access: 'read' });
-		expect(await acceptShare(later, waiting.id)).toBe('Projetos');
+		expect((await acceptShare(later, waiting.id)).path).toBe('@Projetos');
 		expect((await listMounts(later)).map((m) => m.mount)).toEqual(['Projetos']);
 
 		const other = await createUser('Bea');
@@ -696,7 +696,7 @@ describe('a share waits for the recipient’s answer (decision 0049)', () => {
 		expect(await listPendingShares(friend)).toEqual([
 			expect.objectContaining({ id: s.id, folderName: 'Projetos', ownerName: 'Ana' })
 		]);
-		expect(await acceptShare(friend, s.id)).toBe('Projetos');
+		expect((await acceptShare(friend, s.id)).path).toBe('@Projetos');
 		expect(await stateOf(s.id)).toBe('accepted');
 		expect(await listPendingShares(friend)).toEqual([]);
 		expect((await ws.listFolders(site)).map((f) => f.path)).toContain('@Projetos');

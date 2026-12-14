@@ -10,7 +10,7 @@ import { createUser } from './users';
 export async function shareAccepted(input: NewShare): ReturnType<typeof createShare> {
 	const created = await createShare(input);
 	if (created.share.granteeId) {
-		const mountName = await acceptShare(created.share.granteeId, created.share.id);
+		const { mount: mountName } = await acceptShare(created.share.granteeId, created.share.id);
 		return {
 			...created,
 			share: { ...created.share, status: 'accepted', mountName }
