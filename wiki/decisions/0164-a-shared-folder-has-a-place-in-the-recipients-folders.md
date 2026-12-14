@@ -1,0 +1,65 @@
+---
+date: 2026-12-14
+origin: product owner (answers to the design of issue #98), details by engineering
+status: accepted
+---
+
+# 0164 A shared folder has a place in the recipient's folders
+
+Extends [decision 0021](0021-shared-folders-as-mounts.md).
+
+## Context
+
+Every shared folder was at the top of the recipient's notebook, as `@<name>/…`. A person who keeps a project in `Projects` could not put the folder someone shared for it there ([#98](https://github.com/Boathouse-Group/caderno/issues/98)).
+
+Many parts of the app read the `@` at the start of a path to know that a note was someone else's. Some of them were checks of access or trust. A share inside one of the person's own folders has a path without `@`, so each of these must ask the record of the share.
+
+## Decision
+
+**What is built here is the core. The site and the connector offer no way to place a share yet.** Until they do, every share stays at the default place and nothing a person sees changes.
+
+- **The place is in the record of the share.** `share.parent_folder_id` is the recipient's own folder that holds it, or null for the default place. The place belongs to the recipient: the owner and the other people with the share see nothing of it, and a share that the person only reads can have one.
+- **The path.** At the default place a share is `@<name>/…`. In a folder it is `<folder>/<name>/…`, for example `Projects/Garden/…`. Every answer, link and list gives the path of the place.
+- **`@<name>/…` also names the share when it is in a folder.** The notes of the share never change because someone placed it, and a link there by that path goes on working.
+- **The form of the path is in one module**, `src/lib/notes/mount-path.ts`. No other module reads or writes the `@`. What is a share, and whose it is, comes from the records (`listMounts`, `mountsForScope`, `mountOf`). The browser gets it in the data of the page.
+
+**Where a share can go** (`placeShare` in the notes service, `placeSharedFolder` in the workspace module):
+
+- Only into a folder of the person's own. Not into another share or the team space. The team space itself does not move.
+- The person can share the folder that holds it. The people who get that folder see nothing of the share inside it: for them its path is a folder they cannot see, and they cannot rename or delete a folder around it.
+- Not into a `Skills` folder or a folder in one, because everything there is a rule of the person's own. A share named `Skills` stays at the default place, and a folder that holds a share cannot get a `Skills` folder above the share by a rename.
+- Not where a folder, a note or another placed share has the name. Case and Unicode form do not count, as for the names of mounts, and a note counts with and without `.md`.
+- An assistant needs write access, must see the folder and must be able to change it. It cannot take a share out of a protected folder either, because that would lift the protection.
+
+**The path stays the share's.** No folder or note of the person takes the path of a placed share or a path under it: not a new note or folder, a move, a rename, an import or the starter notes. An import lists such a file with the ones it did not take. A note of the recycle bin whose folder is now the place of a share comes back in the folder that holds the share. The rule holds also while the owner keeps the shared folder private.
+
+**The folder that holds it:**
+
+- A rename or a move takes the share along.
+- A delete sends the share back to the default place, and nothing of it is deleted. `delete_folder` without `recursive` refuses a folder that holds a share, because it is not empty.
+- A private folder, by its own mark or one above, hides the share from every assistant: notes, search, lists, skills, playbooks and the instructions of the connector.
+- In a protected folder assistants only read the share.
+- A connection limited to some folders sees a share placed in one of them. A share that was chosen on its own stays in the connection wherever it is.
+
+**Links by full path** in the person's own notes follow a placement, a rename and a delete. Bare names stay as they are, and so do the shared notes. An assistant rewrites only the notes that it can change. The others go on working when they use `@<name>/…`.
+
+**Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it.
+
+**A placement takes the exclusive lock on the recipient's folders** ([decision 0156](0156-one-lock-on-the-folders-of-an-owner.md)), and reads what it decides on, with the caller's access, after the lock ([decision 0158](0158-a-change-reads-the-access-after-its-last-wait.md)). Every operation that puts something at a new path holds the shared lock and looks for placed shares after it. So the second of the two sees the first one and is refused.
+
+## Consequences
+
+- Migration `0034` adds a nullable column with a foreign key (set to null when the folder goes) and an index. The previous release runs on the schema and does not read the column: it shows every share at `@<name>`. Links that a placement rewrote open no note there until the next upgrade.
+- A release that does not know places can let the person make a folder at the path of a placed share. Then the person's folder keeps the path, and the share shows at the default place until that folder is gone.
+- A note page reads the mounts of the reader once, also for a note of their own, because the path alone no longer tells.
+- A placement is in the record of folder changes ([decision 0157](0157-folder-changes-are-recorded.md)) as a move.
+- A place ends with the share. A share that ended and is accepted again starts at the default place.
+- `src/lib/server/sharing/place.spec.ts` proves the rules through the workspace functions and the connector, `folder-lock.spec.ts` each pair of operations in both orders, and `mount-path.spec.ts` the form of the path.
+- Still to build in [#98](https://github.com/Boathouse-Group/caderno/issues/98): the way to place a share on the site and through the connector, shown names without the `@`, and the name of a share that follows a rename by its owner.
+
+## Alternatives considered
+
+- **Keep the `@` in the name inside a folder** (`Projects/@Garden/…`). Each path would say that it is a share, and the checks could stay as they were. But the person would see a mark in the middle of their own tree, and a check on the form of a path is weaker than one on the record. Rejected.
+- **A path as text in the share, in place of the folder's id.** Each rename of a folder would have to change it, and a delete would leave it behind. Rejected.
+- **A folder row in the recipient's notebook for the share.** Every query on folders would have to know that this row is not a folder of the person's. Rejected.
+- **Delete of the parent refused while it holds a share.** The person would have to move the share first to delete a folder of their own. Rejected, because the share loses only its place.

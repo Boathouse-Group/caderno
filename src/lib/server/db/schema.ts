@@ -306,8 +306,8 @@ export const shareStatus = pgEnum('share_status', ['pending', 'accepted', 'decli
 
 /**
  * A folder shared by its owner with another person (option A: the folder keeps its
- * owner). Once the recipient accepts it, they see it as `@<mountName>/…`. Until the
- * invited email has an account, `granteeId` is null.
+ * owner). Once the recipient accepts it, they see it at the place `lib/notes/mount-path.ts`
+ * gives it. Until the invited email has an account, `granteeId` is null.
  */
 export const share = pgTable(
 	'share',
@@ -327,6 +327,11 @@ export const share = pgTable(
 		respondedAt: timestamp('responded_at', { withTimezone: true }),
 		/** Set when the share is accepted; null while it is pending or declined. */
 		mountName: text('mount_name'),
+		/**
+		 * The recipient's own folder that holds the share in their notebook (decision 0164). Null is
+		 * the default place, where the share goes back when that folder is deleted.
+		 */
+		parentFolderId: uuid('parent_folder_id').references(() => folder.id, { onDelete: 'set null' }),
 		/** Fingerprint of the folder's skills the recipient accepted; other skills stay inactive. */
 		skillsAcceptedHash: text('skills_accepted_hash'),
 		createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow()
@@ -337,6 +342,8 @@ export const share = pgTable(
 			.on(t.granteeId, sql`lower(${t.mountName})`)
 			.where(sql`${t.granteeId} is not null`),
 		index('share_grantee_idx').on(t.granteeId),
+		// The delete of a folder looks up the shares it holds.
+		index('share_parent_folder_idx').on(t.parentFolderId),
 		index('share_email_idx').on(t.granteeEmail)
 	]
 );

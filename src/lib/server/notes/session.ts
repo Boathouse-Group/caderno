@@ -1,4 +1,5 @@
 import { noteNameFromPath } from '#lib/markdown/extract.ts';
+import { folderName } from '#lib/notes/mount-path.ts';
 import { skillFolderOf } from '#lib/notes/skills.ts';
 import { fold, isPlaybookPath } from '#lib/server/skills/constants.ts';
 import {
@@ -11,15 +12,15 @@ import {
 	type Skill
 } from '#lib/server/skills/skills.ts';
 import { fence } from '#lib/server/mcp/fence.ts';
-import type { Scope } from './scope';
+import { parentFolder, type Scope } from './scope';
 import { MAX_SEARCH_CHARS } from './service';
 import {
-	isSharedPath,
 	listFolders,
 	notesDirectlyIn,
 	notesWithContent,
 	searchNotes,
-	type SearchHit
+	type SearchHit,
+	type WorkspaceFolder
 } from './workspace';
 
 const INDEX_NAMES = ['index', 'readme', 'moc', 'home', 'inicio', 'indice'];
@@ -31,23 +32,25 @@ interface IndexCandidate {
 	frontmatter: Record<string, unknown>;
 }
 
-/** A folder's own name: "Restaurante" for "Projetos/Restaurante", "Equipa" for the mount "@Equipa". */
-function lastSegment(path: string): string {
-	const last = path.split('/').at(-1) ?? '';
-	return path.includes('/') ? last : last.replace(/^@/, '');
-}
-
 /**
  * Best folder for a topic: exact name, then a name that starts with it, then one that
- * contains it. The person's own folders come before every mounted one (`@…`): a folder
+ * contains it. The person's own folders come before every one of a mount (`shared`): a folder
  * someone else named cannot take a topic the person's own notebook answers.
  */
-export function matchFolder(topic: string, folders: string[]): string | null {
+export function matchFolder<T extends Pick<WorkspaceFolder, 'path' | 'shared'>>(
+	topic: string,
+	folders: T[]
+): T | null {
 	const t = fold(topic);
 	if (!t) return null;
 	const named = folders
-		.filter((path) => fold(lastSegment(path)) !== fold(SKILLS_FOLDER))
-		.map((path) => ({ path, name: fold(lastSegment(path)), full: fold(path) }));
+		.filter(({ path }) => fold(folderName(path)) !== fold(SKILLS_FOLDER))
+		.map((folder) => ({
+			folder,
+			path: folder.path,
+			name: fold(folderName(folder.path)),
+			full: fold(folder.path)
+		}));
 	const rank = (f: (typeof named)[number]): number => {
 		if (f.name === t || f.full === t) return 0;
 		if (f.name.startsWith(t)) return 1;
@@ -60,22 +63,22 @@ export function matchFolder(topic: string, folders: string[]): string | null {
 		.filter((f) => f.rank < 9)
 		.sort(
 			(a, b) =>
-				Number(isSharedPath(a.path)) - Number(isSharedPath(b.path)) ||
+				Number(Boolean(a.folder.shared)) - Number(Boolean(b.folder.shared)) ||
 				a.rank - b.rank ||
 				a.path.length - b.path.length ||
 				a.path.localeCompare(b.path)
 		);
-	return best[0]?.path ?? null;
+	return best[0]?.folder ?? null;
 }
 
 /** The index note of a folder: one named like the folder, "00 - Name", index/README/MOC, or tagged moc. */
 export function pickIndexNote<T extends IndexCandidate>(folder: string, notes: T[]): T | undefined {
 	const direct = notes.filter((n) => n.path.slice(0, n.path.lastIndexOf('/')) === folder);
-	const folderName = fold(lastSegment(folder));
+	const ownName = fold(folderName(folder));
 	const score = (n: T): number => {
 		const name = fold(noteNameFromPath(n.path));
-		if (name === folderName) return 0;
-		if (/^0+\s*-\s*/.test(name) && name.replace(/^0+\s*-\s*/, '') === folderName) return 0;
+		if (name === ownName) return 0;
+		if (/^0+\s*-\s*/.test(name) && name.replace(/^0+\s*-\s*/, '') === ownName) return 0;
 		if (/^0+\s*-\s*/.test(name)) return 1;
 		if (INDEX_NAMES.includes(name)) return 2;
 		// The tags and front matter the last write stored: a session start parses no note.
@@ -122,14 +125,25 @@ export interface SessionStart {
 	folders: string[];
 }
 
+/** The folders at the top, and each share in a folder that the scope does not see. */
+function topLevel(folders: WorkspaceFolder[]): string[] {
+	const seen = new Set(folders.map((f) => f.path));
+	return folders
+		.filter(({ path, shared }) => {
+			const parent = parentFolder(path);
+			return parent === '' || (path === shared?.root && !seen.has(parent));
+		})
+		.map((f) => f.path)
+		.filter((path) => path !== SKILLS_FOLDER);
+}
+
 /** Everything an agent needs to start working on a topic, in one call. */
 export async function startSession(scope: Scope, topic: string): Promise<SessionStart> {
 	const [folders, shared] = await Promise.all([listFolders(scope), sharedSkills(scope)]);
 	const skills = await listSkills(scope, shared);
-	const folderPaths = folders.map((f) => f.path);
 	const general = skills.filter((s) => s.kind !== 'folder');
-	const folder = matchFolder(topic, folderPaths);
-	if (!folder) {
+	const matched = matchFolder(topic, folders);
+	if (!matched) {
 		const text = [...topic].slice(0, MAX_SEARCH_CHARS).join('');
 		const hits = text.trim() ? await searchNotes(scope, text, 5).catch(() => []) : [];
 		return {
@@ -141,9 +155,10 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 			recent: [],
 			general,
 			hits,
-			folders: folderPaths.filter((p) => !p.includes('/') && p !== SKILLS_FOLDER)
+			folders: topLevel(folders)
 		};
 	}
+	const folder = matched.path;
 	const notes = await notesWithContent(scope, { folder, limit: 300 });
 	const index = pickIndexNote(folder, notes) ?? null;
 	const found = pickPlaybook(
@@ -165,7 +180,7 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 		folder,
 		index,
 		playbook: named,
-		rules: skillsForFolder(skills, folder),
+		rules: skillsForFolder(skills, folder, matched.shared?.root),
 		recent,
 		general,
 		hits: [],
@@ -222,7 +237,7 @@ export function sessionText(s: SessionStart): string {
 		out.push(
 			s.index
 				? `[path: ${JSON.stringify(s.index.path)}]\n${fence('note content', s.index.content)}`
-				: `This folder has no index note. Consider creating ${JSON.stringify(`${s.folder}/${lastSegment(s.folder)}.md`)} listing its notes.`
+				: `This folder has no index note. Consider creating ${JSON.stringify(`${s.folder}/${folderName(s.folder)}.md`)} listing its notes.`
 		);
 		if (s.recent.length) {
 			out.push(

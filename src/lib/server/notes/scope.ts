@@ -1,3 +1,4 @@
+import { isMountSegment } from '#lib/notes/mount-path.ts';
 import type { Mount } from '#lib/server/sharing/sharing.ts';
 
 /**
@@ -108,6 +109,8 @@ type FixedText<T extends string> = T extends string
  */
 export class NoteError<const T extends string = string> extends Error {
 	readonly #text: string | ErrorText;
+	/** The refused operation was on a folder shared with the caller or in a team space. */
+	inMount = false;
 
 	constructor(
 		readonly code:
@@ -157,9 +160,8 @@ export function normalizeFolderPath(input: string): string {
 		.replace(/^\/+|\/+$/g, '');
 	if (trimmed === '') return '';
 	const segments = trimmed.split('/').map((s) => s.trim());
-	// A leading "@" names a folder shared by someone else (see sharing); own paths never start with it.
 	const invalid = () => new NoteError('invalid_path', (name) => `Invalid path: "${name(input)}"`);
-	if (segments[0].startsWith('@')) throw invalid();
+	if (isMountSegment(segments[0])) throw invalid();
 	for (const s of segments) {
 		// Control characters, and the characters that wikilinks use as syntax.
 		// eslint-disable-next-line no-control-regex

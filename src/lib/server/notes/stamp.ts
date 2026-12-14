@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { and, sql, type SQL } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { mountsForScope, scopeInMount } from '#lib/server/sharing/sharing.ts';
+import { mountPath, mountsForScope, scopeInMount } from '#lib/server/sharing/sharing.ts';
 import { siteScope, type Scope } from './scope';
 import { placeFilters } from './service';
 
@@ -88,7 +88,7 @@ interface PersonalRow extends Record<string, unknown> {
 /**
  * The stamp of the person's notebook view: for the own notebook and for each accepted share and
  * team space, the newest `updated_at` and the counts of live notes and of folders, plus each
- * mount's id, name and access. Two sums make it independent of clocks: the notes' versions
+ * mount's id, path and access. Two sums make it independent of clocks: the notes' versions
  * (every write and move adds one) and a hash of the folders' paths and marks (a rename,
  * a move or a new mark changes it). Hashes of the person's favourite notes they can see, of the
  * notes in their recycle bin and of their pending share invitations, and the start page's
@@ -112,21 +112,22 @@ export async function notebookStamp(userId: string): Promise<string> {
 		db.execute<PersonalRow>(personal(userId))
 	]);
 	const byPart = new Map([...rows].map((r) => [Number(r.part), r]));
-	const text = ['own', ...mounts.map((m) => `${m.kind}:${m.shareId}:${m.mount}:${m.access}`)].map(
-		(label, i) => {
-			const r = byPart.get(i);
-			return [
-				label,
-				r?.notes_newest,
-				r?.notes,
-				r?.versions,
-				r?.folders_newest,
-				r?.folders,
-				r?.shape,
-				r?.favourites
-			].join('|');
-		}
-	);
+	const text = [
+		'own',
+		...mounts.map((m) => `${m.kind}:${m.shareId}:${mountPath(m, m.folderPath)}:${m.access}`)
+	].map((label, i) => {
+		const r = byPart.get(i);
+		return [
+			label,
+			r?.notes_newest,
+			r?.notes,
+			r?.versions,
+			r?.folders_newest,
+			r?.folders,
+			r?.shape,
+			r?.favourites
+		].join('|');
+	});
 	const [own] = [...mine];
 	text.push(
 		[

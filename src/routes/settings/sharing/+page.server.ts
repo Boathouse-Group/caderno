@@ -6,6 +6,7 @@ import {
 	listMounts,
 	listPendingShares,
 	listSharesByOwner,
+	mountPath,
 	revokeShare,
 	ShareError
 } from '#lib/server/sharing/sharing.ts';
@@ -34,7 +35,13 @@ export const load: PageServerLoad = async ({ locals }) => {
 		// The team space has its own page (/settings/team).
 		received: mounts
 			.filter((mt) => mt.kind === 'share')
-			.map(({ shareId, mount, ownerName, access }) => ({ shareId, mount, ownerName, access }))
+			.map((mt) => ({
+				shareId: mt.shareId,
+				mount: mt.mount,
+				path: mountPath(mt, mt.folderPath),
+				ownerName: mt.ownerName,
+				access: mt.access
+			}))
 	};
 };
 

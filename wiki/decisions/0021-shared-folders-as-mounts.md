@@ -6,6 +6,8 @@ status: accepted
 
 # 0021 Shared folders appear as `@<name>` mounts
 
+[Decision 0164](0164-a-shared-folder-has-a-place-in-the-recipients-folders.md) extends it: the recipient can have a share in one of their own folders, and then its path has no `@`.
+
 ## Context
 
 With folder sharing (option A, [decision 0007](0007-folder-sharing-option-a.md)) a recipient works in notes that live in someone else's notebook. Their assistant needs paths it can read, list, search and write with the same tools as for its own notes, and those paths must never collide with the recipient's own folders.

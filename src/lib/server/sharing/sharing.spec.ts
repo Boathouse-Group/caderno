@@ -475,9 +475,25 @@ describe('text other people choose', () => {
 	});
 
 	it('prefers the person’s own folder to a mount for the same topic', () => {
-		const folders = ['@Restaurante', 'Projetos/Restaurante antigo', '@Outro'];
-		expect(matchFolder('restaurante', folders)).toBe('Projetos/Restaurante antigo');
-		expect(matchFolder('outro', folders)).toBe('@Outro');
+		const shared = (root: string) => ({
+			path: root,
+			shared: {
+				ownerName: 'Ana',
+				access: 'read' as const,
+				shareId: root,
+				kind: 'share' as const,
+				root,
+				skillsLocked: true
+			}
+		});
+		const folders = [
+			shared('@Restaurante'),
+			{ path: 'Projetos/Restaurante antigo' },
+			shared('@Outro'),
+			shared('Projetos/Restaurante')
+		];
+		expect(matchFolder('restaurante', folders)?.path).toBe('Projetos/Restaurante antigo');
+		expect(matchFolder('outro', folders)?.path).toBe('@Outro');
 	});
 
 	it('lets only the owner change a shared folder’s playbook, like its skills', async () => {

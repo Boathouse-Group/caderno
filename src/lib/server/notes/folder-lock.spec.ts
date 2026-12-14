@@ -1965,6 +1965,215 @@ describe('a folder made private beside a change that puts a share under it', () 
 	});
 });
 
+/* A share that the person puts in one of their folders takes a path of their notebook, so it
+ * excludes every change that puts something there (decision 0164). */
+describe('a place given to a share beside another change of the person’s folders', () => {
+	let p: Place;
+	let site: Scope;
+	let ana: string;
+	let shareId: string;
+	beforeEach(async () => {
+		p = await ownPlace();
+		site = siteScope(p.personId);
+		ana = await createUser('Rui');
+		await ws.writeNote(siteScope(ana), 'Obra/Plano.md', 'da partilha');
+		const made = await shareAccepted({
+			ownerId: ana,
+			folderId: await folderId(ana, 'Obra'),
+			email: await emailOf(p.personId),
+			access: 'write'
+		});
+		shareId = made.share.id;
+		await ws.createFolder(site, 'Projetos');
+		await ws.writeNote(site, 'Solta.md', 'x');
+		await ws.writeNote(site, 'Outra/Nota.md', 'x');
+	});
+
+	const place = (scope = site, process: Pick<Process, 'ws'> = { ws }, parent = 'Projetos') =>
+		process.ws.placeSharedFolder(scope, '@Obra', parent);
+	const root = async (scope = site) =>
+		(await ws.listFolders(scope)).find((f) => f.shared)?.shared?.root ?? null;
+	const holdShare = () =>
+		hold((tx) => tx.select().from(share).where(eq(share.id, shareId)).for('update'));
+	/** What the person has of their own at the place in `Projetos` or under it. */
+	const inThePlace = async () =>
+		[...(await liveNotes(p)), ...(await folderPaths(p.ownerId))].filter((path) =>
+			/^Projetos\/Obra(\.md|\/|$)/i.test(path)
+		);
+
+	const takes: {
+		name: string;
+		prepare: () => Promise<(process: Pick<Process, 'ws' | 'history' | 'service'>) => unknown>;
+		/** How it ends after the share took the place. */
+		ends: 'exists' | 'ok';
+		/** What the first one of the two waits for. */
+		held?: () => Promise<() => Promise<void>>;
+	}[] = [
+		{
+			name: 'a new note under the place',
+			ends: 'exists',
+			prepare: () => Promise.resolve((o) => o.ws.writeNote(site, 'Projetos/Obra/Nova.md', 'x'))
+		},
+		{
+			name: 'a new note with the name of the share',
+			ends: 'exists',
+			prepare: () => Promise.resolve((o) => o.ws.writeNote(site, 'Projetos/obra.md', 'x'))
+		},
+		{
+			name: 'a note move',
+			ends: 'exists',
+			prepare: () =>
+				Promise.resolve((o) => o.ws.moveNote(site, 'Solta.md', 'Projetos/Obra/Nova.md'))
+		},
+		{
+			name: 'a new folder',
+			ends: 'exists',
+			prepare: () => Promise.resolve((o) => o.ws.createFolder(site, 'Projetos/Obra'))
+		},
+		{
+			name: 'a folder move',
+			ends: 'exists',
+			held: () => holdFolder(p, 'Outra'),
+			prepare: () => Promise.resolve((o) => o.ws.renameFolder(site, 'Outra', 'Projetos/Obra'))
+		},
+		{
+			name: 'a restore',
+			ends: 'ok',
+			prepare: async () => {
+				const id = await deletedNote(p, 'Projetos/Obra/Velha.md');
+				await ws.deleteFolder(site, 'Projetos/Obra');
+				return (o) => o.history.restoreFromTrash(p.personId, id);
+			}
+		},
+		{
+			name: 'the starter notes',
+			ends: 'ok',
+			prepare: () =>
+				Promise.resolve((o) =>
+					o.service.createTemplateNotes(p.personId, [
+						{ path: 'Projetos/Obra/Guia.md', content: 'x' }
+					])
+				)
+		}
+	];
+
+	describe.each(takes)('$name', (take) => {
+		let run: Awaited<ReturnType<typeof take.prepare>>;
+		beforeEach(async () => {
+			run = await take.prepare();
+		});
+
+		it('finds the path taken when the share comes first', async () => {
+			const results = await inOrder<unknown, unknown>(
+				holdShare,
+				() => place(),
+				() => Promise.resolve(run(other))
+			);
+			expect(results.map(ending)).toEqual(['ok', take.ends]);
+			expect(await root()).toBe('Projetos/Obra');
+			expect(await inThePlace()).toEqual([]);
+		});
+
+		it('keeps the share out when it comes first', async () => {
+			const here = { ws, history: await import('./history'), service: await import('./service') };
+			const results = await inOrder<unknown, unknown>(
+				take.held ?? (() => holdPerson(p)),
+				() => Promise.resolve(run(here)),
+				() => place(site, other)
+			);
+			expect(results.map(ending)).toEqual(['ok', 'exists']);
+			expect(await root()).toBe('@Obra');
+			expect(await inThePlace()).not.toEqual([]);
+		});
+	});
+
+	it('goes along with a rename of its folder that comes second', async () => {
+		const results = await inOrder<unknown, unknown>(
+			holdShare,
+			() => place(),
+			() => other.ws.renameFolder(site, 'Projetos', 'Casa')
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await root()).toBe('Casa/Obra');
+	});
+
+	it.each([
+		{ name: 'rename', change: () => ws.renameFolder(site, 'Projetos', 'Casa') },
+		{ name: 'delete', change: () => ws.deleteFolder(site, 'Projetos') }
+	])('finds no folder after a $name of it that came first', async ({ change }) => {
+		const results = await inOrder<unknown, unknown>(
+			() => holdFolder(p, 'Projetos'),
+			change,
+			() => place(site, other)
+		);
+		expect(results.map(ending)).toEqual(['ok', 'not_found']);
+		expect(await root()).toBe('@Obra');
+	});
+
+	it('goes back to the default place with a delete that comes second, and nothing is lost', async () => {
+		const results = await inOrder<unknown, unknown>(
+			holdShare,
+			() => place(),
+			() => other.ws.deleteFolder(site, 'Projetos')
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await root()).toBe('@Obra');
+		expect((await ws.readNote(site, '@Obra/Plano.md')).content).toBe('da partilha');
+	});
+
+	it('keeps its folder from a delete of an empty one that comes second', async () => {
+		const results = await inOrder<unknown, unknown>(
+			holdShare,
+			() => place(),
+			() => other.ws.deleteFolder(site, 'Projetos', { emptyOnly: true })
+		);
+		expect(results[0]).toMatchObject({ ok: true });
+		expect(results[1]).toMatchObject({ ok: false });
+		expect(await root()).toBe('Projetos/Obra');
+	});
+
+	it('ends in one of two places that are given at the same moment', async () => {
+		const results = await inOrder<unknown, unknown>(
+			holdShare,
+			() => place(),
+			() => place(site, other, 'Outra')
+		);
+		expect(results.map(ending)).toEqual(['ok', 'ok']);
+		expect(await root()).toBe('Outra/Obra');
+	});
+
+	it('is read by the rights an assistant has after the wait', async () => {
+		const all = await createApiToken({
+			userId: p.personId,
+			name: 'Script',
+			access: 'write',
+			folderIds: 'all'
+		});
+		const scope = (await scopeForApiToken(all.token))!;
+		const release = await holdFolders(p.ownerId, 'shared');
+		const placed = start(place(scope, other));
+		try {
+			await until(async () => (await waiting()) === 1);
+			await revokeConnection(p.personId, all.connection.id);
+		} finally {
+			await release();
+		}
+		expect((await placed.result).ok).toBe(false);
+		expect(await root()).toBe('@Obra');
+	});
+
+	it('is refused to an assistant when the folder becomes private first', async () => {
+		const id = await folderId(p.ownerId, 'Projetos');
+		const results = await inOrder<unknown, unknown>(
+			() => holdFolder(p, 'Projetos'),
+			() => setFolderFlagsById(p.personId, id, { isPrivate: true }),
+			() => place({ ...site, agent: true }, other)
+		);
+		expect(results.map(ending)).toEqual(['ok', 'not_found']);
+		expect(await root()).toBe('@Obra');
+	});
+});
+
 /* A restore by a team's admin locks the team's row first, and a note change writes an audit row
  * that refers to it last. */
 describe('a team restore and a note change in the space at the same moment', () => {

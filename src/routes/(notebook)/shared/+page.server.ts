@@ -9,8 +9,10 @@ import {
 	leaveShare,
 	listMounts,
 	listPendingShares,
+	mountPath,
 	ShareError
 } from '#lib/server/sharing/sharing.ts';
+import { fixedMountPath } from '#lib/notes/mount-path.ts';
 import { noteNameFromPath } from '#lib/markdown/extract.ts';
 import { sharedSkills, skillMarkdown } from '#lib/server/skills/skills.ts';
 import { acceptSkillsSchema, shareIdSchema } from '#lib/schemas/settings.ts';
@@ -41,6 +43,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 				return {
 					shareId: mt.shareId,
 					mount: mt.mount,
+					path: mountPath(mt, mt.folderPath),
 					ownerName: mt.ownerName,
 					access: mt.access,
 					skills: s
@@ -80,7 +83,9 @@ export const actions: Actions = {
 		)?.folderName;
 		try {
 			const mount = await acceptShare(locals.user.id, form.data.id);
-			return { form, answered: { kind: 'accepted' as const, name: name ?? mount, mount } };
+			// A share starts at the default place.
+			const path = fixedMountPath(mount);
+			return { form, answered: { kind: 'accepted' as const, name: name ?? mount, path } };
 		} catch (err) {
 			if (err instanceof ShareError) error(404, 'not_found');
 			throw err;
@@ -96,7 +101,7 @@ export const actions: Actions = {
 			'';
 		try {
 			await declineShare(locals.user.id, form.data.id);
-			return { form, answered: { kind: 'declined' as const, name, mount: '' } };
+			return { form, answered: { kind: 'declined' as const, name, path: '' } };
 		} catch (err) {
 			if (err instanceof ShareError) error(404, 'not_found');
 			throw err;

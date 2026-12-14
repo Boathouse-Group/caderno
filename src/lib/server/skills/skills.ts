@@ -5,16 +5,16 @@ import {
 	splitFrontmatterBlock,
 	trimNewlinesEnd
 } from '#lib/markdown/extract.ts';
+import { isFixedMountPath, mountAt } from '#lib/notes/mount-path.ts';
 import { skillFolderOf } from '#lib/notes/skills.ts';
-import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
+import { isWithin, NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import { notesWithContent } from '#lib/server/notes/service.ts';
 import {
 	actInMount,
-	mountKey,
+	fixedPath,
 	mountPath,
 	mountsForScope,
 	skillsFingerprint,
-	splitMountPath,
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
 
@@ -304,8 +304,11 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 			sourceName: m.ownerName
 		}));
 		const playbooks = found.playbooks.map((p) => ({ ...p, path: mountPath(m, p.path) }));
+		// The set the person accepts is the same wherever they place the folder.
+		const fixed = <T extends { path: string | null }>(list: T[]) =>
+			list.map((k) => ({ ...k, path: k.path && fixedPath(m, k.path) }));
 		if (skills.length === 0 && playbooks.length === 0) continue;
-		const fingerprint = skillsFingerprint(skills, playbooks);
+		const fingerprint = skillsFingerprint(fixed(found.skills), fixed(found.playbooks));
 		const accepted = m.kind === 'team' || m.skillsAcceptedHash === fingerprint;
 		result.push({ mount: m, skills, playbooks, fingerprint, accepted });
 	}
@@ -322,12 +325,8 @@ export async function playbookAccepted(
 	path: string,
 	shared?: SharedSkills[]
 ): Promise<boolean> {
-	const parts = splitMountPath(path);
-	if (!parts) return true;
-	const mount = (await mountsForScope(scope)).find(
-		(m) => mountKey(m.mount) === mountKey(parts.mount)
-	);
-	if (!mount) return false;
+	const mount = mountAt(await mountsForScope(scope), path)?.mount;
+	if (!mount) return !isFixedMountPath(path);
 	if (mount.kind === 'team') return true;
 	const set = (shared ?? (await sharedSkills(scope))).find(
 		(s) => s.mount.shareId === mount.shareId
@@ -420,11 +419,17 @@ export async function getSkill(scope: Scope, nameOrPath: string): Promise<Skill>
 	return matches[0];
 }
 
-/** Skills that apply inside `folder`: its own and those of every parent folder. */
-export function skillsForFolder(skills: Skill[], folder: string): Skill[] {
+/**
+ * Skills that apply inside `folder`: its own and those of every parent folder. For a folder of a
+ * mount, `root` is the mount's path: the rules of the person's folder that holds it stay out.
+ */
+export function skillsForFolder(skills: Skill[], folder: string, root?: string): Skill[] {
 	return skills.filter(
 		(s) =>
-			s.kind === 'folder' && s.folder && (folder === s.folder || folder.startsWith(`${s.folder}/`))
+			s.kind === 'folder' &&
+			s.folder &&
+			isWithin(folder, s.folder) &&
+			(root === undefined || isWithin(s.folder, root))
 	);
 }
 

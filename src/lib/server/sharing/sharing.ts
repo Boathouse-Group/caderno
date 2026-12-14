@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { and, asc, eq, inArray, isNull, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNull, ne, or, sql, type SQL } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { db } from '#lib/server/db/index.ts';
 import {
 	connection,
@@ -13,6 +14,15 @@ import {
 	teamMember,
 	user
 } from '#lib/server/db/schema.ts';
+import {
+	canBeMounted,
+	fixedMountPath,
+	fixedMountRoot,
+	isFixedMountPath,
+	mountAt,
+	mountKey,
+	shownMountPath
+} from '#lib/notes/mount-path.ts';
 import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
 import { NoteError, isWithin, normalizeFolderPath, type Scope } from '#lib/server/notes/scope.ts';
 import { assertCanShareFolder } from '#lib/server/plans/plans.ts';
@@ -33,10 +43,12 @@ export class ShareError extends Error {
 	}
 }
 
-/** A folder shared with the caller, as it appears in their notebook: `@<mount>/…`. */
+/** A folder shared with the caller, as it appears in their notebook (`mountPath`). */
 export interface Mount {
 	shareId: string;
 	mount: string;
+	/** The path of the person's own folder that holds it, or null at the default place. */
+	place: string | null;
 	ownerId: string;
 	ownerName: string;
 	folderId: string;
@@ -49,8 +61,6 @@ export interface Mount {
 	/** The person's role, in a team space. */
 	teamRole?: TeamRole;
 }
-
-export const MOUNT_PREFIX = '@';
 
 /** How a person is named to others: their name, or the part of their email before the @. */
 export function displayName(name: string | null | undefined, email: string): string {
@@ -205,11 +215,6 @@ async function retryOnMountClash<T>(run: () => Promise<T>): Promise<T> {
 			if (constraint === null || attempt >= 3) throw err;
 		}
 	}
-}
-
-/** How mount names are compared: Unicode NFC, lower case. */
-export function mountKey(name: string): string {
-	return name.normalize('NFC').toLowerCase();
 }
 
 export interface NewShare {
@@ -504,6 +509,53 @@ export async function listSharesByOwner(ownerId: string): Promise<OwnShare[]> {
 	}));
 }
 
+/** The recipient's own folder that holds a share. */
+const parent = alias(folder, 'parent');
+
+/**
+ * Joins `parent` to a share of `granteeId`. No folder of one's own can be at the path of a placed
+ * share. A release before the places can make one, after a rollback: the share then shows at the
+ * default place, so that it does not hide that folder.
+ */
+function heldBy(granteeId: string): SQL {
+	return and(
+		eq(parent.id, share.parentFolderId),
+		eq(parent.ownerId, granteeId),
+		sql`not exists (select 1 from ${folder} as taken where taken.owner_id = ${granteeId}
+			and starts_with(taken.path, ${parent.path} || '/')
+			and lower(substr(taken.path, char_length(${parent.path}) + 2)) = lower(${share.mountName}))`
+	)!;
+}
+
+/** A share in one of the recipient's own folders, also one whose owner made its folder private. */
+export interface PlacedShare {
+	shareId: string;
+	mount: string;
+	place: string;
+	parentFolderId: string;
+	/** The person sees it now. */
+	shown: boolean;
+}
+
+/** The shares placed in the folders of `granteeId`: their paths are taken in that notebook. */
+export async function placedShares(granteeId: string, q: Q = db): Promise<PlacedShare[]> {
+	const rows = await q
+		.select({
+			shareId: share.id,
+			mount: share.mountName,
+			place: parent.path,
+			parentFolderId: parent.id,
+			isPrivate: folder.isPrivate
+		})
+		.from(share)
+		.innerJoin(folder, eq(folder.id, share.folderId))
+		.innerJoin(parent, heldBy(granteeId))
+		.where(and(eq(share.granteeId, granteeId), eq(share.status, 'accepted')));
+	return rows.flatMap(({ mount, isPrivate, ...r }) =>
+		mount ? [{ ...r, mount, shown: !isPrivate }] : []
+	);
+}
+
 /** Every folder shared with the user and accepted by them, whatever the caller's scope. */
 export async function listMounts(granteeId: string, q: Q = db): Promise<Mount[]> {
 	const rows = await q
@@ -512,19 +564,22 @@ export async function listMounts(granteeId: string, q: Q = db): Promise<Mount[]>
 			path: folder.path,
 			ownerName: user.name,
 			ownerEmail: user.email,
-			isPrivate: folder.isPrivate
+			isPrivate: folder.isPrivate,
+			place: parent.path
 		})
 		.from(share)
 		.innerJoin(folder, eq(folder.id, share.folderId))
 		.innerJoin(user, eq(user.id, share.ownerId))
+		.leftJoin(parent, heldBy(granteeId))
 		// Pending and declined shares never reach the notebook, a connection or an assistant.
 		.where(and(eq(share.granteeId, granteeId), eq(share.status, 'accepted')))
 		.orderBy(asc(share.mountName));
 	const shares: Mount[] = rows
 		.filter((r) => !r.isPrivate && r.s.mountName)
-		.map(({ s, path, ownerName, ownerEmail }) => ({
+		.map(({ s, path, ownerName, ownerEmail, place }) => ({
 			shareId: s.id,
 			mount: s.mountName!,
+			place,
 			ownerId: s.ownerId,
 			ownerName: displayName(ownerName, ownerEmail),
 			folderId: s.folderId,
@@ -547,6 +602,7 @@ async function teamMounts(userId: string, q: Q): Promise<Mount[]> {
 	return rows.map(({ t, m, path }) => ({
 		shareId: t.id,
 		mount: m.mountName,
+		place: null,
 		ownerId: t.ownerUserId,
 		ownerName: t.name,
 		folderId: t.folderId,
@@ -558,31 +614,52 @@ async function teamMounts(userId: string, q: Q): Promise<Mount[]> {
 	}));
 }
 
-/** The mounts a scope may use: all of them, or those its connection was given. */
+/**
+ * The mounts a scope may use: all of them, or for a limited connection those it was given and
+ * those placed in a folder it was given. A placed share follows the marks of the folders around
+ * it, as a folder of one's own does: an agent sees none in a private folder, and only reads one in
+ * a protected folder.
+ */
 export async function mountsForScope(scope: Scope, q: Q = db): Promise<Mount[]> {
 	const userId = scope.actorId ?? scope.userId;
 	const hidden = new Set(scope.hiddenFolderIds ?? []);
 	const mounts = (await listMounts(userId, q)).filter((m) => !hidden.has(m.folderId));
-	if (scope.folderPaths === null) return mounts;
+	const marked =
+		scope.agent && mounts.some((m) => m.place !== null) ? await markedFolders(userId, q) : [];
+	const { folderPaths } = scope;
 	const allowed = new Set(scope.sharedFolderIds ?? []);
-	return mounts.filter((m) => allowed.has(m.folderId));
+	return mounts.flatMap((m) => {
+		const { place } = m;
+		const around = marked.filter((f) => place !== null && isWithin(place, f.path));
+		if (around.some((f) => f.isPrivate)) return [];
+		const given =
+			folderPaths === null ||
+			allowed.has(m.folderId) ||
+			(place !== null && folderPaths.some((p) => isWithin(place, p)));
+		if (!given) return [];
+		return [around.some((f) => f.isProtected) ? { ...m, access: 'read' as const } : m];
+	});
 }
 
-/** Splits `@mount/rest` into the mount and the path inside it, or null for an own path. */
-export function splitMountPath(path: string): { mount: string; rest: string } | null {
-	const trimmed = path.trim().replace(/^\/+/, '');
-	if (!trimmed.startsWith(MOUNT_PREFIX)) return null;
-	const slash = trimmed.indexOf('/');
-	const mount = (slash === -1 ? trimmed : trimmed.slice(0, slash))
-		.slice(MOUNT_PREFIX.length)
-		.trim();
-	const rest = slash === -1 ? '' : trimmed.slice(slash + 1);
-	return { mount, rest };
+/** The person's own folders that have a private or protected mark. */
+function markedFolders(userId: string, q: Q) {
+	return q
+		.select({ path: folder.path, isPrivate: folder.isPrivate, isProtected: folder.isProtected })
+		.from(folder)
+		.where(and(eq(folder.ownerId, userId), or(folder.isPrivate, folder.isProtected)));
 }
 
+const insideOf = (m: Mount, ownerPath: string) =>
+	ownerPath === m.folderPath ? '' : ownerPath.slice(m.folderPath.length + 1);
+
+/** A path of the owner's notebook as the person sees it, at the place the mount has now. */
 export function mountPath(m: Mount, ownerPath: string): string {
-	const inside = ownerPath === m.folderPath ? '' : ownerPath.slice(m.folderPath.length + 1);
-	return `${MOUNT_PREFIX}${m.mount}${inside ? `/${inside}` : ''}`;
+	return shownMountPath(m, insideOf(m, ownerPath));
+}
+
+/** The path that names the same note or folder wherever the person places the mount. */
+export function fixedPath(m: Mount, ownerPath: string): string {
+	return fixedMountPath(m.mount, insideOf(m, ownerPath));
 }
 
 /**
@@ -624,19 +701,22 @@ export async function actInMount<T>(
 		return await fn(scopeInMount(caller, m));
 	} catch (err) {
 		if (err instanceof NoteError) {
+			err.inMount = true;
 			err.namePaths((path) => mountPath(m, isWithin(path, m.folderPath) ? path : m.folderPath));
 		}
 		throw err;
 	}
 }
 
-/** What a path in a mount that the caller does not have answers. */
-export function noSharedFolder(mount: string): NoteError {
-	return new NoteError('not_found', () => `No shared folder "@${mount}"`);
+/** What a path in a mount that the caller does not have answers. `root` is the mount's path. */
+export function noSharedFolder(root: string): NoteError {
+	return new NoteError('not_found', () => `No shared folder "${root}"`);
 }
 
 /**
- * Resolves `@mount/rest` for a scope, or throws not_found as if the note did not exist.
+ * The mount that `path` leads to for a scope and the owner's path there, or null for a path of
+ * the person's own notebook. The fixed form of a mount the scope does not have throws not_found,
+ * as if the note did not exist.
  * The owner's path is normalised here, the way the notes service stores it, so that every
  * check on it sees the path that will be written. `mounts` lists the scope's mounts: a page
  * that reads many notes lists them once.
@@ -646,14 +726,40 @@ export async function resolveMount(
 	path: string,
 	mounts: (scope: Scope) => Promise<Mount[]> = mountsForScope
 ): Promise<{ mount: Mount; ownerPath: string } | null> {
-	const parts = splitMountPath(path);
-	if (!parts) return null;
-	const mount = (await mounts(scope)).find((m) => mountKey(m.mount) === mountKey(parts.mount));
-	if (!mount) throw noSharedFolder(parts.mount);
-	const ownerPath = await actInMount(scope, mount, () =>
-		normalizeFolderPath(parts.rest ? `${mount.folderPath}/${parts.rest}` : mount.folderPath)
+	if (!canBeMounted(path)) return null;
+	const found = mountAt(await mounts(scope), path);
+	if (!found) {
+		if (isFixedMountPath(path)) throw noSharedFolder(fixedMountRoot(path));
+		return null;
+	}
+	return { mount: found.mount, ownerPath: await ownerPathIn(scope, found) };
+}
+
+/** The normalised path in the owner's notebook of what `mountAt` found. */
+export function ownerPathIn(
+	scope: Scope,
+	{ mount, inside }: { mount: Mount; inside: string }
+): Promise<string> {
+	return actInMount(scope, mount, () =>
+		normalizeFolderPath(inside ? `${mount.folderPath}/${inside}` : mount.folderPath)
 	);
-	return { mount, ownerPath };
+}
+
+/**
+ * Whether a link target of a note in the person's own notebook names a mount: the fixed form, or
+ * a path in one of `mounts`.
+ */
+export function namesMount(mounts: Mount[], target: string): boolean {
+	return isFixedMountPath(target) || mountAt(mounts, target, { anyCase: true }) !== null;
+}
+
+/**
+ * The placed share that has taken a path of one's own notebook: the path is the share's, is under
+ * it, or is of a note with its name beside it.
+ */
+export function takenByShare(placed: PlacedShare[], path: string): PlacedShare | null {
+	const bare = mountAt(placed, path.replace(/\.md$/i, ''));
+	return (mountAt(placed, path) ?? (bare?.inside === '' ? bare : null))?.mount ?? null;
 }
 
 /**

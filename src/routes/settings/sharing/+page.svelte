@@ -148,7 +148,7 @@
 						<div class="flex min-w-0 flex-col gap-2">
 							<span class="flex items-center gap-2 text-xl font-semibold wrap-anywhere">
 								<FolderOpen aria-hidden="true" class="size-5 shrink-0 text-navy" />
-								@{r.mount}
+								{r.path}
 							</span>
 							<div class="flex flex-wrap gap-2">
 								<Badge tone="outline">{m.shared_by({ owner: r.ownerName })}</Badge>
@@ -165,7 +165,7 @@
 										{...props}
 										type={undefined}
 										href={resolve('/(notebook)/folder/[...path]', {
-											path: `@${encodeNotePath(r.mount)}`
+											path: encodeNotePath(r.path)
 										})}
 									>
 										{m.shared_open()}

@@ -15,6 +15,7 @@ import { slug } from 'github-slugger';
 import type {} from 'remark-highlight-mark';
 import { inlineFootnoteFromMarkdown } from 'mdast-util-inline-footnote';
 import { mathFromMarkdown } from 'mdast-util-math';
+import { isMountSegment } from '../notes/mount-path.ts';
 import { INLINE_TAG } from './link-syntax.ts';
 import { allowHtml } from './html-allowlist.ts';
 import { inlineFootnote } from './inline-footnote.ts';
@@ -141,7 +142,7 @@ export function joinPath(base: string | undefined, rel: string): string | null {
 	for (const segment of rel.split('/')) {
 		if (segment === '' || segment === '.') continue;
 		if (segment === '..') {
-			if (parts.length === 0 || (parts.length === 1 && parts[0].startsWith('@'))) return null;
+			if (parts.length === 0 || (parts.length === 1 && isMountSegment(parts[0]))) return null;
 			parts.pop();
 		} else {
 			parts.push(segment);

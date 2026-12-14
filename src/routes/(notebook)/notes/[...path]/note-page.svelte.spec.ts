@@ -33,6 +33,7 @@ function props(path: string): PageProps {
 			updatedAt: new Date('2026-12-01T10:00:00Z'),
 			isProtected: false,
 			shared: false,
+			mountRoot: null,
 			favourite: false,
 			canChange: false,
 			teamHistoryPath: null,

@@ -10,10 +10,11 @@ import {
 	noteVersion
 } from '#lib/server/db/schema.ts';
 import { folderChangesBy, RECENT_CHANGES, type FolderChange } from './folder-changes';
-import { NoteError, normalizeNotePath, siteScope, type Scope } from './scope';
+import { NoteError, normalizeNotePath, parentFolder, siteScope, type Scope } from './scope';
 import { scopeNow } from './scope-now';
 import { assertCanCreateNote, historySince } from '#lib/server/plans/plans.ts';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
+import { placedShares, takenByShare } from '#lib/server/sharing/sharing.ts';
 import {
 	ensureFolders,
 	noteColumns,
@@ -279,8 +280,10 @@ export async function listTrash(
 
 /**
  * Restores a deleted note, in its turn (`turns.ts`). When its path is taken, it comes back as
- * "<name> (restored).md". With `within`, only a note of that folder. A caller that gives its
- * own `tx` holds the shared lock on the owner's folders there (`inOwnerFolders`) and the turn.
+ * "<name> (restored).md"; when its folder is now the place of a share, it comes back in the
+ * person's own folder that holds the share. With `within`, only a note of that folder. A caller
+ * that gives its own `tx` holds the shared lock on the owner's folders there (`inOwnerFolders`)
+ * and the turn.
  */
 export async function restoreFromTrash(
 	userId: string,
@@ -299,15 +302,20 @@ export async function restoreFromTrash(
 			throw new NoteError('not_found', 'This note is not in the recycle bin');
 		}
 		await assertCanCreateNote(userId, tx);
-		let path = row.path;
+		const placed = await placedShares(userId, tx);
+		let back = row.path;
+		// The note's folder is now the place of a share: it comes back in the folder that holds it.
+		const share = takenByShare(placed, parentFolder(back));
+		if (share) back = `${share.place}/${back.split('/').at(-1)}`;
+		let path = back;
 		for (let n = 1; ; n++) {
 			const [taken] = await tx
 				.select({ id: note.id })
 				.from(note)
 				.where(and(eq(note.ownerId, userId), eq(note.path, path), isNull(note.deletedAt)));
-			if (!taken) break;
+			if (!taken && !takenByShare(placed, path)) break;
 			const suffix = n === 1 ? ' (restored)' : ` (restored ${n})`;
-			path = row.path.replace(/\.md$/i, `${suffix}.md`);
+			path = back.replace(/\.md$/i, `${suffix}.md`);
 		}
 		await ensureFolders(tx, userId, path);
 		// A note that has no plain text or no page metadata comes back pending, so the background

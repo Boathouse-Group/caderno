@@ -465,7 +465,7 @@ export interface ConnectionSummary {
 	access: 'read' | 'write';
 	clientName: string | null;
 	/**
-	 * The chosen folders by the paths the person sees (`@<mount>` for a shared folder or a team
+	 * The chosen folders by the paths the person sees (a shared folder at its place, or a team
 	 * space), with one null last when any of them is no longer theirs to see; null with all folders.
 	 */
 	folders: (string | null)[] | null;

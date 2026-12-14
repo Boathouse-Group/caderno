@@ -3,7 +3,7 @@ import type { NoteAt } from './refresh';
 
 /** The note on screen, told by the notebook view's checks which note is at its path now. */
 export interface OpenNote {
-	/** The path as the person sees it (`@mount/…` inside a share or a team space). */
+	/** The path as the person sees it. */
 	path: string;
 	/** The note at that path now, or null when the person can no longer open one there. */
 	seen(at: NoteAt | null): void;

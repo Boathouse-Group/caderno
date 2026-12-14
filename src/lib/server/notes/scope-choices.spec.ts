@@ -33,13 +33,25 @@ describe('scopeChoices', () => {
 	});
 
 	it('leaves out private folders and sub-folders of shared ones', () => {
-		const shared = { ownerName: 'Ana', access: 'read', shareId: 's', kind: 'share' } as const;
+		const shared = (root: string) =>
+			({
+				ownerName: 'Ana',
+				access: 'read',
+				shareId: root,
+				kind: 'share',
+				root,
+				skillsLocked: false
+			}) as const;
 		const choices = scopeChoices([
 			folder('Diário', { isPrivate: true }),
-			folder('@Ana', { shared: { ...shared, skillsLocked: false } }),
-			folder('@Ana/Dentro', { shared: { ...shared, skillsLocked: false } })
+			folder('@Ana', { shared: shared('@Ana') }),
+			folder('@Ana/Dentro', { shared: shared('@Ana') }),
+			folder('Casa'),
+			folder('Casa/Obra', { shared: shared('Casa/Obra') }),
+			folder('Casa/Obra/Dentro', { shared: shared('Casa/Obra') }),
+			folder('Diário/Obra', { shared: shared('Diário/Obra') })
 		]);
-		expect(choices.map((c) => c.path)).toEqual(['@Ana']);
+		expect(choices.map((c) => c.path)).toEqual(['@Ana', 'Casa', 'Casa/Obra']);
 		expect(choices[0].lastUsed).toBeNull();
 	});
 });

@@ -36,7 +36,7 @@ export const load: PageServerLoad = async ({ params, locals, url, cookies }) => 
 		const shown = await getTeamNoteVersion(me, params.path, requested);
 		return {
 			path,
-			notePath: `@${team.mount}/${path}`,
+			notePath: `${team.path}/${path}`,
 			title: shown.title,
 			versions,
 			current: versions[0]?.version ?? 0,
@@ -77,6 +77,7 @@ export const actions: Actions = {
 			refused(err);
 		}
 		const team = await teamFor(me);
-		redirect(303, noteHref(`@${team?.mount ?? ''}/${params.path}`));
+		if (!team) error(403, 'forbidden');
+		redirect(303, noteHref(`${team.path}/${params.path}`));
 	}
 };

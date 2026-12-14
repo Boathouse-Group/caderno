@@ -13,7 +13,7 @@ Its frame is the same in both states: the star is filled navy when on, an outlin
 	import { noteName } from '#lib/notes/tree.ts';
 
 	interface Props {
-		/** The note's path as the person sees it (`@<mount>/…` in a shared folder). */
+		/** The note's path as the person sees it. */
 		path: string;
 		favourite: boolean;
 		class?: string;

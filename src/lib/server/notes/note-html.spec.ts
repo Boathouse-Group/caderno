@@ -129,9 +129,9 @@ describe('note embeds on the site', () => {
 		expect(most).toBe(EMBED_READS_AT_ONCE);
 		const sql = queries.mock.calls.map((call) => String(call[0]));
 		expect(sql.filter((q) => /"is_private" or "folder"\."is_protected"/.test(q))).toHaveLength(1);
-		// The flags, the host's links, and per embedded note its read and, when it has links,
-		// their resolve.
-		expect(sql).toHaveLength(1 + 1 + 6 + 5);
+		// The flags, the reader's mounts (shares and team spaces), the host's links, and per
+		// embedded note its read and, when it has links, their resolve.
+		expect(sql).toHaveLength(1 + 2 + 1 + 6 + 5);
 	});
 
 	it('start the next read as soon as one of the 4 ends, and keep the order', async () => {

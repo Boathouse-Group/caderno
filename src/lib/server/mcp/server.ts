@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { ORIGIN } from '$app/env/private';
 import { largeNoteKb } from '#lib/notes/limits.ts';
+import type { PlacedMount } from '#lib/notes/mount-path.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
@@ -162,7 +163,7 @@ const READ_ONLY = {
 export function buildMcpServer(
 	scope: Scope,
 	skills: Skill[],
-	shared: { mount: string; access: 'read' | 'write'; kind?: 'share' | 'team' }[] = []
+	shared: (PlacedMount & { access: 'read' | 'write'; kind?: 'share' | 'team' })[] = []
 ): McpServer {
 	const server = new McpServer(
 		{
@@ -181,23 +182,24 @@ export function buildMcpServer(
 
 	// Successful calls of a connection are counted per day for the activity view.
 	const counted = countedConnection(scope);
-	const exec = async (tool: string, fn: () => Promise<ToolResult>): Promise<ToolResult> => {
+	// `created` is the path of a new note in the person's own notebook, once `fn` has made one.
+	const exec = async (
+		tool: string,
+		fn: () => Promise<ToolResult>,
+		created: () => string | null = () => null
+	): Promise<ToolResult> => {
 		const result = await run(tool, fn);
 		if (counted && !result.isError) {
 			const kind = (READ_TOOLS as readonly string[]).includes(tool) ? 'read' : 'write';
 			const person = scope.actorId ?? scope.userId;
-			const structured = result.structuredContent as
-				{ created?: boolean; path?: string } | undefined;
+			const path = created();
 			void Promise.all([
 				recordUsage(counted, kind),
 				markFirstCall(person),
 				kind === 'read' ? markHabitIfLaterRead(person) : null,
-				tool === 'write_note' &&
-				structured?.created &&
-				structured.path &&
-				!notes.isSharedPath(structured.path)
-					? markFirstAgentNote(person, structured.path).then((first) =>
-							first ? sendFlowEmail(person, 'A5', { params: { path: structured.path! } }) : false
+				path !== null
+					? markFirstAgentNote(person, path).then((first) =>
+							first ? sendFlowEmail(person, 'A5', { params: { path } }) : false
 						)
 					: null
 			]).catch((err: unknown) => logger.warn({ err }, 'usage not recorded'));
@@ -482,19 +484,25 @@ export function buildMcpServer(
 				openWorldHint: false
 			}
 		},
-		async ({ path, content, expected_version }) =>
-			exec('write_note', async () => {
-				const { bytes, ...r } = await notes.writeNote(scope, path, content, {
-					expectedVersion: expected_version
-				});
-				// A factual line once the notebook nears its plan limit (own notes only).
-				const usage =
-					r.created && !notes.isSharedPath(r.path) ? await noteUsageLine(scope.userId) : null;
-				const largeNote = await largeNoteLine(scope, bytes);
-				const summary = `${r.created ? 'Created' : 'Updated'} ${r.path} (version ${r.version})`;
-				const lines = [summary, usage, largeNote].filter((line) => line !== null);
-				return text(lines.join('\n'), { ...r, usage, largeNote });
-			})
+		async ({ path, content, expected_version }) => {
+			let created: string | null = null;
+			return exec(
+				'write_note',
+				async () => {
+					const { bytes, ...r } = await notes.writeNote(scope, path, content, {
+						expectedVersion: expected_version
+					});
+					if (r.created && !(await notes.mountOf(scope, r.path))) created = r.path;
+					// A factual line once the notebook nears its plan limit (own notes only).
+					const usage = created === null ? null : await noteUsageLine(scope.userId);
+					const largeNote = await largeNoteLine(scope, bytes);
+					const summary = `${r.created ? 'Created' : 'Updated'} ${r.path} (version ${r.version})`;
+					const lines = [summary, usage, largeNote].filter((line) => line !== null);
+					return text(lines.join('\n'), { ...r, usage, largeNote });
+				},
+				() => created
+			);
+		}
 	);
 
 	server.registerTool(

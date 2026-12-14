@@ -112,7 +112,7 @@
 					{endedText(team.role === 'admin', team.endedBy)}
 				</Alert>
 			{/if}
-			<p class="text-ink-soft">{m.team_space_hint({ mount: `@${team.mount}` })}</p>
+			<p class="text-ink-soft">{m.team_space_hint({ mount: team.path })}</p>
 			<div class="flex flex-wrap gap-3">
 				<Button data-variant="secondary">
 					{#snippet render({ props })}
@@ -120,7 +120,7 @@
 							{...props}
 							type={undefined}
 							href={resolve('/(notebook)/folder/[...path]', {
-								path: encodeNotePath(`@${team.mount}`)
+								path: encodeNotePath(team.path)
 							})}
 						>
 							<FolderOpen aria-hidden="true" class="size-5" />

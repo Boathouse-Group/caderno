@@ -10,7 +10,7 @@ import { logger } from '#lib/server/logger.ts';
 import { LimitError } from '#lib/server/plans/plans.ts';
 import { isInSkillsFolder } from '#lib/server/skills/constants.ts';
 import { NoteError } from './scope';
-import { isSharedPath, type WorkspaceFolder } from './workspace';
+import type { WorkspaceFolder } from './workspace';
 
 /**
  * A link from `resolve()` made absolute against the action's URL. `resolve()` may give a
@@ -85,7 +85,7 @@ export function siteFailure(
 	what: string
 ): ActionFailure<{ error: NoteActionError }> {
 	noticeWhenSuspended(err);
-	const error = actionError(err, isSharedPath(path));
+	const error = actionError(err, err instanceof NoteError && err.inMount);
 	if (error) {
 		const status =
 			error.code === 'not_found'

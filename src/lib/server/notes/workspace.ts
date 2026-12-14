@@ -1,21 +1,21 @@
 /**
- * A person's whole workspace: their own notebook plus the folders shared with them,
- * which appear as `@<mount>/…`. Same API as the notes service; paths of shared notes
+ * A person's whole workspace: their own notebook plus the folders shared with them, at the
+ * place each one has (`mountPath`). Same API as the notes service; paths of shared notes
  * are translated to and from the owner's notebook here, and nowhere else. This module calls the
  * notes service in a mount only through `actInMount`, which does the same for the errors.
  */
+import { canBeMounted, isFixedMountPath, mountAt, mountsWithin } from '#lib/notes/mount-path.ts';
 import {
 	actInMount,
-	MOUNT_PREFIX,
 	mountPath,
-	mountKey,
 	mountsForScope,
+	namesMount,
+	ownerPathIn,
 	resolveMount,
-	splitMountPath,
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
 import type { FolderMoveWarnings } from '#lib/notes/folder-move.ts';
-import { NoteError, isWithin, type Scope } from './scope';
+import { NoteError, isWithin, parentFolder, type Scope } from './scope';
 import * as service from './service';
 
 export type {
@@ -79,6 +79,15 @@ export class PageReads implements service.FlagSource {
 
 	mounts = (scope: Scope): Promise<Mount[]> =>
 		once(this.#mounts, scope, () => mountsForScope(scope));
+}
+
+/** The mount a path leads to for this scope, or null for a path of the person's own notebook. */
+export async function mountOf(
+	scope: Scope,
+	path: string,
+	reads?: PageReads
+): Promise<Mount | null> {
+	return (await resolveMount(scope, path, reads?.mounts))?.mount ?? null;
 }
 
 export async function readNote(
@@ -252,8 +261,31 @@ export async function folderMoveWarnings(
 	from: string,
 	parents: string[]
 ): Promise<Record<string, FolderMoveWarnings>> {
-	if (isSharedPath(from)) return {};
+	if (await mountOf(scope, from)) return {};
 	return service.folderMoveWarnings(scope, from, parents);
+}
+
+/**
+ * Puts the shared folder at `path` in the person's own folder `parent`, or back at the default
+ * place with null (`service.placeShare`). The team space has no other place.
+ */
+export async function placeSharedFolder(
+	scope: Scope,
+	path: string,
+	parent: string | null
+): Promise<service.PlaceResult> {
+	const target = await resolveMount(scope, path);
+	if (!target || target.ownerPath !== target.mount.folderPath || target.mount.kind !== 'share') {
+		throw new NoteError('invalid_request', 'Only a folder shared with the person can be placed');
+	}
+	if (parent !== null && (isFixedMountPath(parent) || (await mountOf(scope, parent)))) {
+		throw new NoteError(
+			'invalid_request',
+			"A shared folder can only go in a folder of the person's own notebook",
+			'across'
+		);
+	}
+	return service.placeShare(scope, target.mount.shareId, parent);
 }
 
 export async function deleteFolder(
@@ -279,9 +311,10 @@ export async function deleteFolder(
 /**
  * Where each wikilink target of the note at `notePath` leads for this reader, as the path the
  * reader opens, or null. A target resolves in the notebook its note belongs to: the reader's
- * own, or for a note under `@mount/` the owner's notebook limited to what the reader can open
- * there, so a bare name never opens a note of another notebook. A target that starts with `@`
- * names one of the reader's mounts. A note the reader cannot open (a private folder for an
+ * own, or for a note of a mount the owner's notebook limited to what the reader can open there,
+ * so a bare name never opens a note of another notebook. The fixed form of a mount's path names
+ * one of the reader's mounts in any note (`mount-path.ts`), and a path to a placed share names it
+ * in the reader's own notes. A note the reader cannot open (a private folder for an
  * agent, outside a connection's folders, outside a share or team space) counts as missing.
  */
 export async function resolveLinks(
@@ -291,32 +324,40 @@ export async function resolveLinks(
 	reads?: PageReads
 ): Promise<Map<string, string | null>> {
 	const resolved = new Map<string, string | null>();
-	const mounted = targets.filter((t) => isSharedPath(t));
-	const plain = targets.filter((t) => !isSharedPath(t));
 	const home = await resolveMount(scope, notePath, reads?.mounts);
+	const mounts = targets.some(canBeMounted) ? await (reads?.mounts ?? mountsForScope)(scope) : [];
+	const mounted = targets.filter((t) => isFixedMountPath(t) || (!home && mountAt(mounts, t)));
+	const plain = targets.filter((t) => !mounted.includes(t));
 	const lookUp = (s: Scope) => service.resolveLinkTargets(s, plain, undefined, reads);
 	const inNotebook = await (home ? actInMount(scope, home.mount, lookUp) : lookUp(scope));
 	for (const [target, path] of inNotebook) {
 		resolved.set(target, path && home ? mountPath(home.mount, path) : path);
 	}
-	for (const target of mounted) resolved.set(target, await mountedLink(scope, target, reads));
+	// A link ignores case, so a path that opens no note of one's own can still name a placed share.
+	const missed = home ? [] : plain.filter((t) => resolved.get(t) === null && canBeMounted(t));
+	for (const target of [...mounted, ...missed]) {
+		resolved.set(target, await mountedLink(scope, mounts, target, reads));
+	}
 	return resolved;
 }
 
-/** An `@mount/path` link target, when the reader can open a note there. */
+/** A link target that names a mount, when the reader can open a note there. */
 async function mountedLink(
 	scope: Scope,
+	mounts: Mount[],
 	target: string,
 	reads?: PageReads
 ): Promise<string | null> {
+	const at = mountAt(mounts, target) ?? mountAt(mounts, target, { anyCase: true });
+	if (!at) return null;
 	try {
-		const t = await resolveMount(scope, target, reads?.mounts);
-		if (!t || t.ownerPath === t.mount.folderPath) return null;
-		const found = await actInMount(scope, t.mount, (inside) =>
-			service.resolveLinkTargets(inside, [t.ownerPath], undefined, reads)
+		const ownerPath = await ownerPathIn(scope, at);
+		if (ownerPath === at.mount.folderPath) return null;
+		const found = await actInMount(scope, at.mount, (inside) =>
+			service.resolveLinkTargets(inside, [ownerPath], undefined, reads)
 		);
-		const path = found.get(t.ownerPath);
-		return path ? mountPath(t.mount, path) : null;
+		const path = found.get(ownerPath);
+		return path ? mountPath(at.mount, path) : null;
 	} catch (err) {
 		if (err instanceof NoteError) return null;
 		throw err;
@@ -340,12 +381,13 @@ export async function movedLinks(
 	notePath: string,
 	resolved: Map<string, string | null>
 ): Promise<MovedLink[]> {
-	const broken = [...resolved]
-		.filter(([target, path]) => path === null && !isSharedPath(target))
-		.map(([target]) => target);
-	if (broken.length === 0) return [];
+	const missing = [...resolved].filter(([, path]) => path === null).map(([target]) => target);
+	if (missing.length === 0) return [];
 	const home = await resolveMount(scope, notePath);
 	if (home && home.mount.kind !== 'team') return [];
+	const mounts = home || !missing.some(canBeMounted) ? [] : await mountsForScope(scope);
+	const broken = missing.filter((target) => !namesMount(mounts, target));
+	if (broken.length === 0) return [];
 	const lookUp = (s: Scope) => service.movedLinkTargets(s, broken);
 	const moved = await (home ? actInMount(scope, home.mount, lookUp) : lookUp(scope));
 	return moved.map((m) => ({
@@ -414,28 +456,35 @@ export async function getNoteMetadata(scope: Scope, path: string): Promise<NoteM
 	return { ...meta, links: splitLinks(meta.links, resolved) };
 }
 
-/** Mounts a listing may cover, and the folder filter translated into each owner's notebook. */
-async function mountsFor(
+/**
+ * What a listing of `folder` covers: the person's own notebook or not, and the mounts, each with
+ * the filter for its owner's notebook. A folder of one's own covers the shares placed in it.
+ */
+async function coveredBy(
 	scope: Scope,
 	folder: string | undefined
-): Promise<{ mount: Mount; folder: string }[]> {
-	const parts = folder ? splitMountPath(folder) : null;
-	if (folder && !parts) return [];
+): Promise<{ own: boolean; mounts: { mount: Mount; folder: string }[] }> {
 	const mounts = await mountsForScope(scope);
-	if (!parts) return mounts.map((m) => ({ mount: m, folder: m.folderPath }));
-	const m = mounts.find((x) => mountKey(x.mount) === mountKey(parts.mount));
-	if (!m) return [];
-	return [{ mount: m, folder: parts.rest ? `${m.folderPath}/${parts.rest}` : m.folderPath }];
+	const whole = (list: Mount[]) => list.map((m) => ({ mount: m, folder: m.folderPath }));
+	if (!folder) return { own: true, mounts: whole(mounts) };
+	const at = mountAt(mounts, folder);
+	if (at) {
+		const { mount, inside } = at;
+		const path = inside ? `${mount.folderPath}/${inside}` : mount.folderPath;
+		return { own: false, mounts: [{ mount, folder: path }] };
+	}
+	if (isFixedMountPath(folder)) return { own: false, mounts: [] };
+	return { own: true, mounts: whole(mountsWithin(mounts, folder)) };
 }
 
 export async function listNotes(
 	scope: Scope,
 	filters: service.ListFilters = {}
 ): Promise<service.NoteSummary[]> {
-	const own =
-		filters.folder && splitMountPath(filters.folder) ? [] : await service.listNotes(scope, filters);
+	const covered = await coveredBy(scope, filters.folder);
+	const own = covered.own ? await service.listNotes(scope, filters) : [];
 	const shared = await Promise.all(
-		(await mountsFor(scope, filters.folder)).map(async ({ mount, folder }) =>
+		covered.mounts.map(async ({ mount, folder }) =>
 			(
 				await actInMount(scope, mount, (inside) =>
 					service.listNotes(inside, { ...filters, folder })
@@ -482,6 +531,8 @@ export interface WorkspaceFolder extends service.FolderSummary {
 		access: 'read' | 'write';
 		shareId: string;
 		kind: 'share' | 'team';
+		/** The path of the shared folder itself, above or at this one, as the person sees it. */
+		root: string;
 		/** The person may not change the skills here (see `scopeInMount`). */
 		skillsLocked: boolean;
 	};
@@ -506,6 +557,7 @@ export async function listFolders(scope: Scope): Promise<WorkspaceFolder[]> {
 						access: m.access,
 						shareId: m.shareId,
 						kind: m.kind,
+						root: mountPath(m, m.folderPath),
 						skillsLocked
 					}
 				}));
@@ -551,12 +603,10 @@ export async function notesWithContent(
 	scope: Scope,
 	filter: { folder?: string; folderNamed?: string; limit?: number } = {}
 ): Promise<service.NoteWithContent[]> {
-	const own =
-		filter.folder && splitMountPath(filter.folder)
-			? []
-			: await service.notesWithContent(scope, filter);
+	const covered = await coveredBy(scope, filter.folder);
+	const own = covered.own ? await service.notesWithContent(scope, filter) : [];
 	const shared = await Promise.all(
-		(await mountsFor(scope, filter.folder)).map(async ({ mount, folder }) =>
+		covered.mounts.map(async ({ mount, folder }) =>
 			(
 				await actInMount(scope, mount, (inside) =>
 					service.notesWithContent(inside, { ...filter, folder })
@@ -571,20 +621,17 @@ export async function notesWithContent(
 
 /** The notes directly inside a folder, own or shared, with paths as the person sees them. */
 export async function notesDirectlyIn(scope: Scope, folder: string): Promise<{ path: string }[]> {
-	if (!splitMountPath(folder)) return service.notesDirectlyIn(scope, folder);
+	const covered = await coveredBy(scope, folder);
+	// A share placed in the folder has its notes a level below.
+	if (covered.own) return service.notesDirectlyIn(scope, folder);
 	const shared = await Promise.all(
-		(await mountsFor(scope, folder)).map(async ({ mount, folder: ownerFolder }) =>
+		covered.mounts.map(async ({ mount, folder: ownerFolder }) =>
 			(
 				await actInMount(scope, mount, (inside) => service.notesDirectlyIn(inside, ownerFolder))
 			).map((n) => ({ ...n, path: mountPath(mount, n.path) }))
 		)
 	);
 	return shared.flat();
-}
-
-/** True for paths inside a folder shared by someone else. */
-export function isSharedPath(path: string): boolean {
-	return path.trim().startsWith(MOUNT_PREFIX);
 }
 
 export async function recentNotes(scope: Scope, limit = 10): Promise<service.NoteSummary[]> {
@@ -641,16 +688,20 @@ export async function notesByIds(
 }
 
 /**
- * Folders a connection or token can be limited to: own folders that are not private,
- * and the root of each folder shared with the person (by its owner's folder id). `recent` are
+ * Folders a connection or token can be limited to: own folders that are not private, and the root
+ * of each folder shared with the person (by its owner's folder id), unless it is placed in a
+ * private folder, where no assistant sees it. `recent` are
  * the notes changed last (`recentNotes`): each choice says when one of its notes last changed.
  */
 export function scopeChoices(
 	folders: WorkspaceFolder[],
 	recent: { path: string; updatedAt: Date }[] = []
 ): { id: string; path: string; notes: number; lastUsed: Date | null }[] {
+	const hidden = new Set(folders.filter((f) => !f.shared && f.isPrivate).map((f) => f.path));
 	return folders
-		.filter((f) => (f.shared ? !f.path.includes('/') : !f.isPrivate))
+		.filter((f) =>
+			f.shared ? f.path === f.shared.root && !hidden.has(parentFolder(f.path)) : !f.isPrivate
+		)
 		.map(({ id, path, notes }) => ({ id, path, notes, lastUsed: lastChange(recent, path) }));
 }
 

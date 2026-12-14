@@ -1,4 +1,5 @@
 import { noteHref } from '#lib/notes/href.ts';
+import { fixedMountPath, mountAt } from '#lib/notes/mount-path.ts';
 import { MAX_EMBED_CHARS, MAX_EMBED_DEPTH } from '#lib/markdown/render.ts';
 import { rendererWords } from '#lib/markdown/words.ts';
 import { targetsAt, type TargetParts } from '#lib/markdown/obsidian.ts';
@@ -48,10 +49,6 @@ async function mapLimited<T, R>(
 	return results;
 }
 
-function targetOf(path: string | null): LinkTarget | null {
-	return path ? { path, href: noteHref(path) } : null;
-}
-
 /** The notes of one level of a page, with the targets their last parse stored, if any. */
 type Level = { path: string; content: string; title?: string; targets: TargetParts | null }[];
 
@@ -92,6 +89,10 @@ async function levelTargets(
  * them, as if they were read one by one.
  * The page reads each notebook's folder flags and the reader's mounts once (`PageReads`).
  *
+ * In the context a note of a mount has the fixed form of its path (`mount-path.ts`), so that its
+ * relative links stay in its mount wherever the reader placed it. The links lead to the paths the
+ * reader sees.
+ *
  * `targets` are resolved too, so the caller gets them in the same map (`resolved`). `page` has
  * the title the note renders with, which leaves out the targets of a leading heading that
  * holds it.
@@ -110,6 +111,13 @@ export async function noteRenderContext(
 	} = {}
 ): Promise<{ resolved: Map<string, string | null>; context: NoteContext }> {
 	const reads = page.reads ?? new PageReads();
+	const mounts = await reads.mounts(scope);
+	const keyOf = (seen: string): string => {
+		const at = mountAt(mounts, seen);
+		return at ? fixedMountPath(at.mount.mount, at.inside) : seen;
+	};
+	const targetOf = (seen: string | null): LinkTarget | null =>
+		seen ? { path: keyOf(seen), href: noteHref(seen) } : null;
 	const notes = new Map<string, ReadNote | null>();
 	let resolved = new Map<string, string | null>();
 	/** Notes read but left out for the text budget: they stay links, and are not read again. */
@@ -126,7 +134,9 @@ export async function noteRenderContext(
 			}
 		);
 
-	let level: Level = [{ path, content, title: page.title, targets: page.targets ?? null }];
+	let level: Level = [
+		{ path: keyOf(path), content, title: page.title, targets: page.targets ?? null }
+	];
 	for (let depth = 0; level.length > 0; depth++) {
 		// The first level is the note alone: a time-out there is the note's own.
 		const refs = await levelTargets(level, budget, depth === 0 ? content : undefined);
@@ -153,6 +163,7 @@ export async function noteRenderContext(
 					refs[i].embeds
 						.map((target) => links[i].get(target))
 						.filter((found): found is string => !!found)
+						.map(keyOf)
 				)
 			)
 		].filter((found) => !notes.has(found) && !overBudget.has(found));
@@ -176,7 +187,7 @@ export async function noteRenderContext(
 		}
 		level = next;
 	}
-	return { resolved, context: { path, notes } };
+	return { resolved, context: { path: keyOf(path), notes } };
 }
 
 /**

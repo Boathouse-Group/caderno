@@ -127,7 +127,7 @@
 		{#if data.enabled && t.state === 'ended' && t.role !== 'admin'}
 			<Alert kind="info" data-testid="plan-team-ended">{endedText(t.endedBy)}</Alert>
 		{/if}
-		<p class="text-ink-soft">{m.team_space_hint({ mount: `@${t.mount}` })}</p>
+		<p class="text-ink-soft">{m.team_space_hint({ mount: t.path })}</p>
 		{#if t.skills.length > 0}
 			<div class="flex flex-col gap-2" data-testid="plan-team-skills">
 				<h4 class="text-xl">{m.team_skills_title()}</h4>
@@ -159,7 +159,7 @@
 						{...props}
 						type={undefined}
 						href={resolve('/(notebook)/folder/[...path]', {
-							path: encodeNotePath(`@${t.mount}`)
+							path: encodeNotePath(t.path)
 						})}
 					>
 						<FolderOpen aria-hidden="true" class="size-5" />

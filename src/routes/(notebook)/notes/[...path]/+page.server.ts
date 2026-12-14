@@ -25,7 +25,7 @@ import {
 	binOf,
 	canChangeNote,
 	deleteNote,
-	isSharedPath,
+	mountOf,
 	moveNote,
 	movedLinks,
 	readNote,
@@ -33,6 +33,7 @@ import {
 	resolveLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
+import { mountPath } from '#lib/server/sharing/sharing.ts';
 import { noteRenderInput } from '#lib/server/notes/note-html.ts';
 import {
 	favouriteSchema,
@@ -69,7 +70,8 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 		throw err;
 	}
 
-	if (!isSharedPath(note.path)) await markActivatedIfAgentNote(locals.user.id, note.path);
+	const mount = await mountOf(scope, note.path);
+	if (!mount) await markActivatedIfAgentNote(locals.user.id, note.path);
 	// What the last parse of this text stored (decision 0146). A pending note, or one stored
 	// before the page metadata, is parsed in a parse worker (decision 0138), without the targets,
 	// which stores a pending note's front matter, tags and links. A note whose parse is cut
@@ -130,14 +132,14 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			version: note.version,
 			updatedAt: note.updatedAt,
 			isProtected: note.isProtected,
-			shared: isSharedPath(note.path),
+			shared: mount !== null,
+			/** The path of the shared folder or team space the note is in. */
+			mountRoot: mount && mountPath(mount, mount.folderPath),
 			favourite: await isFavourite(locals.user.id, note.path),
 			/** The person may edit, rename, move and delete it. */
 			canChange: await canChangeNote(scope, note.path),
 			/** For an admin looking at a team note: where its versions can be restored. */
-			teamHistoryPath: isSharedPath(note.path)
-				? await teamNoteHistoryPath(locals.user.id, note.path)
-				: null,
+			teamHistoryPath: mount ? await teamNoteHistoryPath(locals.user.id, note.path) : null,
 			title,
 			description: meta?.pageMeta.description ?? null,
 			tags: meta?.tags ?? [],
@@ -147,9 +149,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			render,
 			movedLinks: moved,
 			/** A copy of a built-in skill: "Back to the default", and whether the default changed since. */
-			builtInCopy: isSharedPath(note.path)
-				? null
-				: builtInCopyOf(note.path, note.content, frontmatter)
+			builtInCopy: mount ? null : builtInCopyOf(note.path, note.content, frontmatter)
 		},
 		/** The size of the note's text as this browser last left it, so the first HTML has it. */
 		noteSize: noteSize(cookies.get(NOTE_SIZE_COOKIE)),
@@ -230,7 +230,7 @@ export const actions: Actions = {
 		let name: string;
 		try {
 			const note = await readNote(scope, params.path);
-			const frontmatter = isSharedPath(note.path)
+			const frontmatter = (await mountOf(scope, note.path))
 				? null
 				: (
 						await analyzeInWorker(note.content, note.path, {
@@ -293,8 +293,11 @@ export const actions: Actions = {
 				return message<NoteSaveMessage>(form, { kind: 'too_large' }, { status: 413 });
 			}
 			if (err instanceof NoteError && err.code === 'storage_full') {
-				const shared = isSharedPath(params.path);
-				return message<NoteSaveMessage>(form, { kind: 'storage_full', shared }, { status: 403 });
+				return message<NoteSaveMessage>(
+					form,
+					{ kind: 'storage_full', shared: err.inMount },
+					{ status: 403 }
+				);
 			}
 			// Another change of the note held its turn too long: nothing was stored, try again.
 			if (err instanceof NoteError && err.code === 'busy') {

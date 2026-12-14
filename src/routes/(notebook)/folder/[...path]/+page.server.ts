@@ -24,9 +24,9 @@ import {
 	binOf,
 	deleteFolder,
 	folderMoveWarnings,
-	isSharedPath,
 	listFolders,
 	listNotes,
+	mountOf,
 	renameFolder
 } from '#lib/server/notes/workspace.ts';
 import type { NoteActionError } from '#lib/notes/actions.ts';
@@ -71,14 +71,15 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 	const canCreate = targets.includes(path);
 	const skills = skillsRoot ? await skillsFolder(scope) : null;
 	/** The folder can be renamed, moved and deleted: never the root of a share or of a team space. */
-	const canChange = canCreate && !(here?.shared && !path.includes('/'));
+	const canChange = canCreate && path !== here?.shared?.root;
 	// A folder moves inside its own notebook, or inside its mount, and never into itself.
-	const mountRoot = here?.shared ? path.split('/')[0] : null;
+	const mountRoot = here?.shared?.root ?? null;
+	const sharedFolders = new Set(folders.filter((f) => f.shared).map((f) => f.path));
 	const moveParents = canChange
 		? [
 				...(mountRoot ? [] : ['']),
 				...targets.filter(
-					(t) => (mountRoot ? isWithin(t, mountRoot) : !isSharedPath(t)) && !isWithin(t, path)
+					(t) => (mountRoot ? isWithin(t, mountRoot) : !sharedFolders.has(t)) && !isWithin(t, path)
 				)
 			]
 		: [];
@@ -111,7 +112,7 @@ export const load: PageServerLoad = async ({ params, locals, url, depends }) => 
 		},
 		/** A skills folder of one's own notebook: a new skill is created here from its form. */
 		newSkill:
-			isSkillsFolder(path) && !isSharedPath(path) && (skillsRoot || canCreate)
+			isSkillsFolder(path) && !here?.shared && (skillsRoot || canCreate)
 				? {
 						form: await superValidate({ title: '', description: '' }, zod4(folderSkillSchema), {
 							id: NEW_SKILL_FORM,
@@ -157,13 +158,18 @@ export const actions: Actions = {
 	createSkill: async ({ request, params, locals }) => {
 		if (!locals.user) error(401, 'not_signed_in');
 		const path = folderPath(params.path);
-		if (!isSkillsFolder(path) || isSharedPath(path)) error(404, 'not_found');
+		const scope = siteScope(locals.user.id);
+		const inMount = await mountOf(scope, path).catch((err: unknown) => {
+			if (err instanceof NoteError) error(404, 'not_found');
+			throw err;
+		});
+		if (!isSkillsFolder(path) || inMount) error(404, 'not_found');
 		const form = await superValidate(request, zod4(folderSkillSchema), { id: NEW_SKILL_FORM });
 		if (!form.valid) return fail(400, { form });
 		const { title, description } = form.data;
 		const notePath = `${path}/${title}.md`;
 		try {
-			await writeNote(siteScope(locals.user.id), notePath, skillTemplate(title, description), {
+			await writeNote(scope, notePath, skillTemplate(title, description), {
 				expectedVersion: 0
 			});
 		} catch (err) {

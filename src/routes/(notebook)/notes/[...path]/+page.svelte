@@ -84,13 +84,14 @@
 	let gone = $state(false);
 
 	// A note inside a mount only moves inside that mount.
-	const mountRoot = $derived(note.shared ? note.path.split('/')[0] : null);
+	const mountRoot = $derived(note.mountRoot);
 	const bin = $derived(
 		mountRoot ? (data.folders.find((f) => f.path === mountRoot)?.kind ?? 'share') : 'own'
 	);
+	const sharedFolders = $derived(new Set(data.folders.filter((f) => f.kind).map((f) => f.path)));
 	const moveTargets = $derived(
 		data.targets.filter((t) =>
-			mountRoot ? t === mountRoot || t.startsWith(`${mountRoot}/`) : !t.startsWith('@')
+			mountRoot ? t === mountRoot || t.startsWith(`${mountRoot}/`) : !sharedFolders.has(t)
 		)
 	);
 	const moveChoices = $derived(folderItems(moveTargets, !mountRoot));

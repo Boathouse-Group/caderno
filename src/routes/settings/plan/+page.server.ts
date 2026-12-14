@@ -77,7 +77,7 @@ async function teamSection(user: NonNullable<App.Locals['user']>, mine: TeamView
 	return {
 		mine: {
 			name: mine.name,
-			mount: mine.mount,
+			path: mine.path,
 			role: mine.role,
 			state: mine.state,
 			endedBy: mine.endedBy,

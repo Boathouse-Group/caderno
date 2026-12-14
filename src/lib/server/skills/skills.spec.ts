@@ -189,10 +189,12 @@ describe('skills', () => {
 
 describe('start_session', () => {
 	it('matches folders ignoring case and accents, preferring exact names', () => {
-		const folders = ['Projetos', 'Projetos/Restaurante', 'Projetos/Restaurante Novo', 'Saúde'];
-		expect(matchFolder('restaurante', folders)).toBe('Projetos/Restaurante');
-		expect(matchFolder('saude', folders)).toBe('Saúde');
-		expect(matchFolder('rest', folders)).toBe('Projetos/Restaurante');
+		const folders = ['Projetos', 'Projetos/Restaurante', 'Projetos/Restaurante Novo', 'Saúde'].map(
+			(path) => ({ path })
+		);
+		expect(matchFolder('restaurante', folders)?.path).toBe('Projetos/Restaurante');
+		expect(matchFolder('saude', folders)?.path).toBe('Saúde');
+		expect(matchFolder('rest', folders)?.path).toBe('Projetos/Restaurante');
 		expect(matchFolder('xyz', folders)).toBeNull();
 	});
 

@@ -314,7 +314,7 @@ export const actions: Actions = {
 		if (!form.valid) return fail(400, { form });
 		const mine = await teamFor(me.id);
 		if (!mine || mine.role !== 'admin') error(403, 'forbidden');
-		const path = `@${mine.mount}/${SKILLS_FOLDER}/${form.data.title}.md`;
+		const path = `${mine.path}/${SKILLS_FOLDER}/${form.data.title}.md`;
 		try {
 			await writeNote(
 				siteScope(me.id),

@@ -53,7 +53,7 @@
 	{/if}
 	{#if answered?.kind === 'accepted'}
 		<Alert kind="success" data-testid="share-answered">
-			{m.shared_accepted({ name: answered.name, mount: `@${answered.mount}` })}
+			{m.shared_accepted({ name: answered.name, mount: answered.path })}
 		</Alert>
 	{:else if answered?.kind === 'declined'}
 		<Alert kind="success" data-testid="share-answered">
@@ -140,7 +140,7 @@
 						<div class="flex min-w-0 flex-col gap-2">
 							<h2 class="flex items-center gap-2 text-2xl break-words">
 								<FolderOpen aria-hidden="true" class="size-6 text-navy" />
-								@{mt.mount}
+								{mt.path}
 							</h2>
 							<div class="flex flex-wrap gap-2">
 								<Badge tone="outline">{m.shared_by({ owner: mt.ownerName })}</Badge>
@@ -156,7 +156,7 @@
 										{...props}
 										type={undefined}
 										href={resolve('/(notebook)/folder/[...path]', {
-											path: `@${encodeNotePath(mt.mount)}`
+											path: encodeNotePath(mt.path)
 										})}
 									>
 										{m.shared_open()}

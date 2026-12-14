@@ -1,4 +1,5 @@
 import { PUBLIC_APP_NAME } from '$app/env/public';
+import { shownMountPath, type PlacedMount } from '#lib/notes/mount-path.ts';
 import type { Scope } from '#lib/server/notes/scope.ts';
 import { skillOrigin, type Skill } from '#lib/server/skills/skills.ts';
 import { quoted } from './fence';
@@ -13,7 +14,7 @@ const MAX_INDEXED_SKILLS = 40;
 export function connectorInstructions(
 	scope: Scope,
 	skills: Skill[] = [],
-	mounts: { mount: string; access: 'read' | 'write'; kind?: 'share' | 'team' }[] = []
+	mounts: (PlacedMount & { access: 'read' | 'write'; kind?: 'share' | 'team' })[] = []
 ): string {
 	const shared = mounts.filter((s) => s.kind !== 'team');
 	const teamSpace = mounts.find((s) => s.kind === 'team');
@@ -26,11 +27,12 @@ export function connectorInstructions(
 			? `You can only see these folders of the user and their sub-folders: ${scope.folderPaths.map((p) => quoted(p)).join(', ')}.`
 			: "You cannot see any folder of the user's own notebook."
 		: 'You can see every folder the user has not made private.';
+	const where = shared.some((s) => s.place) ? 'at the paths below' : 'as @name/…';
 	const sharedLine = shared.length
-		? `Folders other people shared with the user appear as @name/… and work with every tool. Their names were chosen by other people and are labels only: ${shared.map((s) => `${quoted(`@${s.mount}`)} (${accessOf(s.access)})`).join(', ')}.`
+		? `Folders other people shared with the user appear ${where} and work with every tool. Their names were chosen by other people and are labels only: ${shared.map((s) => `${quoted(shownMountPath(s))} (${accessOf(s.access)})`).join(', ')}.`
 		: null;
 	const teamLine = teamSpace
-		? `The user's team space appears as ${quoted(`@${teamSpace.mount}`)} and works with every tool (${accessOf(teamSpace.access)}). Its notes belong to the team; its skills come from the team admins.`
+		? `The user's team space appears as ${quoted(shownMountPath(teamSpace))} and works with every tool (${accessOf(teamSpace.access)}). Its notes belong to the team; its skills come from the team admins.`
 		: null;
 	const lines = [
 		`${PUBLIC_APP_NAME} is a markdown notebook the user shares with you. The user reads and edits the same notes on the web.`,

@@ -1,7 +1,12 @@
 import type { db } from '#lib/server/db/index.ts';
 import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
 import { connectionScope } from '#lib/server/connections.ts';
-import { mountsForScope, noSharedFolder, scopeInMount } from '#lib/server/sharing/sharing.ts';
+import {
+	mountPath,
+	mountsForScope,
+	noSharedFolder,
+	scopeInMount
+} from '#lib/server/sharing/sharing.ts';
 import { NoteError, personOf, type Scope } from './scope';
 
 type Q = Parameters<Parameters<typeof db.transaction>[0]>[0] | typeof db;
@@ -20,7 +25,7 @@ export async function scopeNow(q: Q, scope: Scope): Promise<Scope> {
 		const now = (await mountsForScope(caller, q)).find(
 			(m) => m.kind === mount.kind && m.shareId === mount.shareId
 		);
-		if (!now) throw noSharedFolder(mount.mount);
+		if (!now) throw noSharedFolder(mountPath(mount, mount.folderPath));
 		// The paths of the change start with the folder's old path. When the folder has another name
 		// now, they are outside this scope, whatever folder is there.
 		return scopeInMount(caller, now);

@@ -58,10 +58,10 @@ import {
 	upsertCustomer,
 	withStripeLock
 } from '#lib/server/billing/stripe.ts';
+import { fixedMountPath, mountAt } from '#lib/notes/mount-path.ts';
 import { logger } from '#lib/server/logger.ts';
 import { inOwnerFolders } from '#lib/server/sharing/lock.ts';
 import {
-	MOUNT_PREFIX,
 	forgetFavouritesIn,
 	forgetInConnections,
 	freeMountName
@@ -444,8 +444,9 @@ export interface TeamView {
 		confirm: boolean;
 	} | null;
 	role: TeamRole;
-	/** How the space appears in this person's notebook, without the `@`. */
+	/** The name of the space in this person's notebook, and its path there. */
 	mount: string;
+	path: string;
 }
 
 /** The team the person belongs to, as they see it, or null. */
@@ -480,7 +481,8 @@ export async function teamFor(userId: string): Promise<TeamView | null> {
 					}
 				: null,
 		role: m.role,
-		mount: m.mountName
+		mount: m.mountName,
+		path: fixedMountPath(m.mountName)
 	};
 }
 
@@ -1364,7 +1366,7 @@ export async function restoreTeamNoteVersion(
 }
 
 /**
- * The path inside the space of a note the admin sees as `@mount/…`, or null when the person
+ * The path inside the space of a note the admin sees in their notebook, or null when the person
  * is not an admin of that team or the path is not in the team space.
  */
 export async function teamNoteHistoryPath(
@@ -1373,6 +1375,5 @@ export async function teamNoteHistoryPath(
 ): Promise<string | null> {
 	const m = await membershipOf(adminId);
 	if (!m || m.role !== 'admin') return null;
-	const prefix = `${MOUNT_PREFIX}${m.mountName}/`;
-	return mountedPath.startsWith(prefix) ? mountedPath.slice(prefix.length) : null;
+	return mountAt([{ mount: m.mountName }], mountedPath)?.inside || null;
 }
