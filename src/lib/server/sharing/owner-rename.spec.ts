@@ -103,7 +103,7 @@ describe('a shared folder that its owner renames', () => {
 		]);
 		expect((await ws.readNote(site, `${root('Quinta')}/Plano.md`)).content).toBe('plano');
 		expect(await notebookStamp(rui)).not.toBe(stamp);
-		expect((await callTool(agent, 'list_folders', {})).text).toContain(root('Quinta'));
+		expect((await callTool(agent, 'list_folders', {})).text).toContain('- @Quinta/ (1)');
 	});
 
 	it.each([null, 'Projetos'])('still opens by the old path (in %s)', async (parent) => {
@@ -121,12 +121,12 @@ describe('a shared folder that its owner renames', () => {
 			]);
 			expect((await ws.listNotes(site, { folder: old })).length, old).toBe(2);
 			const read = await callTool(agent, 'read_note', { path: `${old}/Plano.md` });
-			expect(read.text).toContain(`${current}/Plano.md`);
+			expect(read.text).toContain('[path: "@Quinta/Plano.md"');
 			const list = await callTool(agent, 'list_notes', { folder: old });
-			expect(list.text).toContain(`${current}/Fotos/Sala.md`);
-			expect((await startSession(agent, old)).folder).toBe(current);
+			expect(list.text).toContain(' @Quinta/Fotos/Sala.md');
+			expect((await startSession(agent, old)).folder).toBe('@Quinta');
 			const wrote = await callTool(agent, 'write_note', { path: `${old}/Nova.md`, content: old });
-			expect(wrote.text).toContain(`${current}/Nova.md`);
+			expect(wrote.text).toContain('Created @Quinta/Nova.md');
 			expect(await textAt('Trabalho/Quinta/Nova.md', owner)).toBe(old);
 			await ws.moveNote(site, `${old}/Nova.md`, `${old}/Fotos/Nova.md`);
 			expect(await ws.deleteNote(site, `${old}/Fotos/Nova.md`)).toEqual({
@@ -452,10 +452,10 @@ describe('the acceptance of the skills and the playbook', () => {
 			await rename(name);
 			expect(await active(), name).toBe(true);
 			const session = await callTool(agent, 'start_session', { topic: name });
-			expect(session.text).toContain(`[path: "Projetos/${name}/Playbook.md"]`);
+			expect(session.text).toContain(`[path: "@${name}/Playbook.md"]`);
 		}
 		const skill = await getSkill(agent, 'Projetos/Obra/Skills/regra-da-ana.md');
-		expect(skill.path).toBe('Projetos/Vila/Skills/regra-da-ana.md');
+		expect(skill.path).toBe('@Vila/Skills/regra-da-ana.md');
 		await ws.writeNote(owner, 'Trabalho/Vila/Playbook.md', 'outro');
 		expect(await active()).toBe(false);
 		await acceptShareSkills(rui, shareId, (await set()).fingerprint);

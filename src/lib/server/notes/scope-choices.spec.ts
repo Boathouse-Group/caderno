@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parentFolder } from './scope.ts';
 import { hiddenShareChoices, scopeChoices, type WorkspaceFolder } from './workspace.ts';
 
 const folder = (path: string, extra: Partial<WorkspaceFolder> = {}): WorkspaceFolder => ({
@@ -40,6 +41,7 @@ describe('scopeChoices', () => {
 				shareId: root,
 				kind: 'share',
 				root,
+				place: root.startsWith('@') ? null : parentFolder(root),
 				skillsLocked: false
 			}) as const;
 		const all = [

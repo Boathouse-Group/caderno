@@ -101,16 +101,16 @@ describe('the place of a shared folder', () => {
 	it('is under `@` until the person puts it in a folder, and again when they take it out', async () => {
 		expect(await rootNow()).toBe('@Obra');
 		expect(await place('Projetos')).toEqual({
-			from: '@Obra',
-			to: 'Projetos/Obra',
+			path: 'Projetos/Obra',
+			place: 'Projetos',
 			updatedLinks: []
 		});
 		expect(await rootNow()).toBe('Projetos/Obra');
 		expect(await ws.placeSharedFolder(site, 'Projetos/Obra', 'Projetos/Casa')).toMatchObject({
-			from: 'Projetos/Obra',
-			to: 'Projetos/Casa/Obra'
+			path: 'Projetos/Casa/Obra',
+			place: 'Projetos/Casa'
 		});
-		expect(await place(null)).toMatchObject({ from: 'Projetos/Casa/Obra', to: '@Obra' });
+		expect(await place(null)).toMatchObject({ path: '@Obra', place: null });
 		expect(await rootNow()).toBe('@Obra');
 	});
 
@@ -184,11 +184,14 @@ describe('the place of a shared folder', () => {
 
 	it('can be given to a folder the person only reads', async () => {
 		await db.update(share).set({ access: 'read' }).where(eq(share.id, shareId));
-		expect((await place('Projetos')).to).toBe('Projetos/Obra');
+		expect((await place('Projetos')).path).toBe('Projetos/Obra');
 		await expect(ws.writeNote(site, 'Projetos/Obra/Nova.md', 'x')).rejects.toMatchObject({
 			code: 'read_only'
 		});
-		expect((await place('Projetos/Casa', agent())).to).toBe('Projetos/Casa/Obra');
+		expect(await place('Projetos/Casa', agent())).toMatchObject({
+			path: '@Obra',
+			place: 'Projetos/Casa'
+		});
 	});
 
 	it('is refused outside the folders of the person’s own notebook', async () => {
@@ -246,7 +249,7 @@ describe('the place of a shared folder', () => {
 		await take();
 		await expect(place('Projetos')).rejects.toMatchObject({ code: 'exists' });
 		expect(await rootNow()).toBe('@Obra');
-		expect((await place('Projetos/Casa')).to).toBe('Projetos/Casa/Obra');
+		expect((await place('Projetos/Casa')).path).toBe('Projetos/Casa/Obra');
 	});
 
 	it('goes back with the share itself: a share that ended and comes again has no place', async () => {
@@ -620,25 +623,25 @@ describe('the assistants of the person', () => {
 	const instructions = async (scope: Scope) =>
 		connectorInstructions(scope, await listSkills(scope), await mountsForScope(scope));
 
-	it('get the path of the place in every answer', async () => {
-		expect(await instructions(agent())).toContain('appear as @name/…');
+	it('get the same path at every place, also for a path of the place', async () => {
+		const before = await instructions(agent());
+		expect(before).toContain('appear as @name/…');
+		expect(before).toContain('"@Obra" (read and write)');
 		await place('Projetos');
-		const text = await instructions(agent());
-		expect(text).toContain('"Projetos/Obra" (read and write)');
-		expect(text).not.toContain('@Obra');
+		expect(await instructions(agent())).toBe(before);
 		const read = await callTool(agent(), 'read_note', { path: 'Projetos/Obra/Plano.md' });
-		expect(read.text).toContain('[path: "Projetos/Obra/Plano.md"');
+		expect(read.text).toContain('[path: "@Obra/Plano.md"');
 		const written = await callTool(agent(), 'write_note', {
 			path: 'Projetos/Obra/Do agente.md',
 			content: 'x'
 		});
-		expect(written.text).toBe('Created Projetos/Obra/Do agente.md (version 1)');
+		expect(written.text).toBe('Created @Obra/Do agente.md (version 1)');
 		const listed = await callTool(agent(), 'list_notes', { folder: 'Projetos' });
-		expect(listed.text).toContain('Projetos/Obra/Plano.md');
+		expect(listed.text).toContain('@Obra/Plano.md');
 		const folders = await callTool(agent(), 'list_folders', {});
-		expect(folders.text).toContain('- Projetos/Obra/ (3)');
+		expect(folders.text).toContain('- @Obra/ (3) [in Projetos/]\n- @Obra/Fotos/ (1)\n');
 		const found = await callTool(agent(), 'search_notes', { query: 'medidas' });
-		expect(found.text).toContain('Projetos/Obra/Medidas.md');
+		expect(found.text).toContain('@Obra/Medidas.md');
 	});
 
 	it('do not reach the activation of the person with a note of the share', async () => {
@@ -707,9 +710,9 @@ describe('the assistants of the person', () => {
 		);
 		expect(await ws.canChangeNote(agent(), path)).toBe(false);
 		expect((await callTool(agent(), 'list_folders', {})).text).toContain(
-			'- Projetos/Casa/Obra/ (2) [read-only]'
+			'- @Obra/ (2) [read-only] [in Projetos/Casa/]'
 		);
-		expect(await instructions(agent())).toContain('"Projetos/Casa/Obra" (read only)');
+		expect(await instructions(agent())).toContain('"@Obra" (read only)');
 		await ws.createFolder(site, 'Livre');
 		for (const parent of [null, 'Livre']) {
 			await expect(place(parent, agent())).rejects.toMatchObject({ reason: 'protected' });
@@ -739,7 +742,7 @@ describe('the assistants of the person', () => {
 			sharedFolderIds: [await folderId(ana, 'Trabalho/Obra')]
 		});
 		await expect(place('Projetos', limited)).rejects.toMatchObject({ code: 'not_found' });
-		expect((await place('Projetos/Casa', limited)).to).toBe('Projetos/Casa/Obra');
+		expect((await place('Projetos/Casa', limited)).place).toBe('Projetos/Casa');
 	});
 
 	it('with a limited connection see a share in their folders, or chosen on its own', async () => {
@@ -753,10 +756,16 @@ describe('the assistants of the person', () => {
 		expect(await rootNow(projects)).toBeNull();
 		expect(await rootNow(chosen)).toBe('@Obra');
 		await place('Projetos');
-		expect(await rootNow(projects)).toBe('Projetos/Obra');
+		expect(await rootNow(projects)).toBe('@Obra');
 		expect(await textAt('Projetos/Obra/Medidas.md', projects)).toBe('medidas');
-		expect(await rootNow(chosen)).toBe('Projetos/Obra');
-		expect((await startSession(chosen, 'xyz')).folders).toEqual(['Projetos/Obra']);
+		expect(await rootNow(chosen)).toBe('@Obra');
+		// The one that does not see the folder around the share is not told its name.
+		const listed = async (scope: Scope) => (await callTool(scope, 'list_folders', {})).text;
+		expect(await listed(projects)).toContain('- @Obra/ (2) [in Projetos/]');
+		expect(await listed(chosen)).toContain('- @Obra/ (2)\n');
+		expect(await listed(chosen)).not.toContain('Projetos');
+		expect((await startSession(chosen, 'xyz')).folders).toEqual(['@Obra']);
+		expect((await startSession(projects, 'xyz')).folders).toEqual(['Projetos']);
 		expect(await rootNow(other)).toBeNull();
 		await expect(textAt('Projetos/Obra/Medidas.md', other)).rejects.toMatchObject({
 			code: 'not_found'
@@ -795,8 +804,8 @@ describe('the trust in the text of a placed share', () => {
 			expect(await names(), String(parent)).toContain('regra-da-ana');
 		}
 		const skill = await getSkill(agent(), 'Projetos/Obra/Skills/regra-da-ana.md');
-		expect(skill).toMatchObject({ source: 'share', folder: 'Projetos/Obra', sourceName: 'Ana' });
-		expect(await session('Obra')).toContain('[path: "Projetos/Obra/Playbook.md"]');
+		expect(skill).toMatchObject({ source: 'share', folder: '@Obra', sourceName: 'Ana' });
+		expect(await session('Obra')).toContain('[path: "@Obra/Playbook.md"]');
 		await ws.writeNote(siteScope(ana), 'Trabalho/Obra/Playbook.md', 'outro');
 		expect(await names()).not.toContain('regra-da-ana');
 		expect(await session('Obra')).not.toContain('## Playbook');
@@ -830,34 +839,34 @@ describe('the trust in the text of a placed share', () => {
 		await place('Projetos/Casa');
 		await ws.placeSharedFolder(site, '@Jardim', 'Projetos');
 		const both = [
-			{ path: 'Projetos/Casa/Obra', access: 'write' },
-			{ path: 'Projetos/Jardim', access: 'read' }
+			{ path: '@Jardim', access: 'read' },
+			{ path: '@Obra', access: 'write' }
 		];
 		expect((await list('Projetos')).sort((a, b) => a.path.localeCompare(b.path))).toEqual(both);
-		expect(await list('Casa')).toEqual([both[0]]);
+		expect(await list('Casa')).toEqual([both[1]]);
 		// The folder itself and what is below it are no folders in it.
 		expect(await list('Projetos/Casa/Obra')).toEqual([]);
 		expect(await session('Casa')).toMatch(
-			/## Folders other people shared, placed in this folder\nThe rules of this folder do not apply in them: each one has its own\. Before you work in one, call start_session with its path\.\n<<<begin folder list \w+>>>\n- Projetos\/Casa\/Obra\/\n<<<end folder list \w+>>>/
+			/## Folders other people shared, placed in this folder\nThe rules of this folder do not apply in them: each one has its own\. Before you work in one, call start_session with its path\.\n<<<begin folder list \w+>>>\n- @Obra\/\n<<<end folder list \w+>>>/
 		);
-		expect(await session('Projetos')).toContain('- Projetos/Jardim/ [read-only]');
+		expect(await session('Projetos')).toContain('- @Jardim/ [read-only]');
 		const inside = await session('Projetos/Casa/Obra');
-		expect(inside).toContain('# Session: "Projetos/Casa/Obra/"');
+		expect(inside).toContain('# Session: "@Obra/"');
 		expect(inside).not.toContain('regra do Rui');
 
 		await ws.createFolder(site, 'Projetos/Fechada');
 		await ws.placeSharedFolder(site, 'Projetos/Jardim', 'Projetos/Fechada');
 		await mark('Projetos/Fechada', { isPrivate: true });
-		expect(await list('Projetos')).toEqual([both[0]]);
+		expect(await list('Projetos')).toEqual([both[1]]);
 		expect(await session('Projetos')).not.toContain('Jardim');
-		expect(await list('Casa', agent({ folderPaths: ['Projetos/Casa'] }))).toEqual([both[0]]);
+		expect(await list('Casa', agent({ folderPaths: ['Projetos/Casa'] }))).toEqual([both[1]]);
 	});
 
 	it('starts a session in a share by its path, beside a folder whose path holds that one', async () => {
 		await ws.createFolder(site, 'Arquivo/Projetos/Obra');
 		await place('Projetos');
 		for (const topic of ['Projetos/Obra', '@Obra']) {
-			expect((await startSession(agent(), topic)).folder, topic).toBe('Projetos/Obra');
+			expect((await startSession(agent(), topic)).folder, topic).toBe('@Obra');
 		}
 		expect((await startSession(agent(), 'Obra')).folder).toBe('Arquivo/Projetos/Obra');
 	});

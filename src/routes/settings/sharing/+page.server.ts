@@ -6,10 +6,10 @@ import {
 	listMounts,
 	listPendingShares,
 	listSharesByOwner,
-	mountPath,
 	revokeShare,
 	ShareError
 } from '#lib/server/sharing/sharing.ts';
+import { siteMountPath } from '#lib/notes/mount-path.ts';
 import { shareIdSchema } from '#lib/schemas/settings.ts';
 import type { Actions, PageServerLoad } from './$types';
 
@@ -38,7 +38,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 			.map((mt) => ({
 				shareId: mt.shareId,
 				mount: mt.mount,
-				path: mountPath(mt, mt.folderPath),
+				path: siteMountPath(mt),
 				ownerName: mt.ownerName,
 				access: mt.access
 			}))

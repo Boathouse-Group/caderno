@@ -483,14 +483,14 @@ describe('text other people choose', () => {
 				shareId: root,
 				kind: 'share' as const,
 				root,
+				place: null,
 				skillsLocked: true
 			}
 		});
 		const folders = [
 			shared('@Restaurante'),
 			{ path: 'Projetos/Restaurante antigo' },
-			shared('@Outro'),
-			shared('Projetos/Restaurante')
+			shared('@Outro')
 		];
 		expect(matchFolder('restaurante', folders)?.path).toBe('Projetos/Restaurante antigo');
 		expect(matchFolder('outro', folders)?.path).toBe('@Outro');

@@ -15,6 +15,7 @@ import {
 	fingerprintPath,
 	mountPath,
 	mountsForScope,
+	namedPath,
 	skillsFingerprint,
 	type Mount
 } from '#lib/server/sharing/sharing.ts';
@@ -299,12 +300,12 @@ export async function sharedSkills(scope: Scope): Promise<SharedSkills[]> {
 		const skills = found.skills.map((k) => ({
 			...k,
 			kind: 'folder' as const,
-			folder: mountPath(m, k.folder ?? m.folderPath),
-			path: k.path ? mountPath(m, k.path) : null,
+			folder: mountPath(scope, m, k.folder ?? m.folderPath),
+			path: k.path ? mountPath(scope, m, k.path) : null,
 			source: m.kind,
 			sourceName: m.ownerName
 		}));
-		const playbooks = found.playbooks.map((p) => ({ ...p, path: mountPath(m, p.path) }));
+		const playbooks = found.playbooks.map((p) => ({ ...p, path: mountPath(scope, m, p.path) }));
 		// The set the person accepts is the same wherever they place the folder, and under a new name.
 		const fixed = <T extends { path: string | null }>(list: T[]) =>
 			list.map((k) => ({ ...k, path: k.path && fingerprintPath(m, k.path) }));
@@ -402,7 +403,10 @@ export async function getSkill(scope: Scope, nameOrPath: string): Promise<Skill>
 	if (byPath) return byPath;
 	const slug = skillSlug(wanted);
 	const matches = skills.filter((s) => s.name === slug);
-	if (matches.length === 0) throw new NoteError('not_found', () => `No skill named "${wanted}"`);
+	if (matches.length === 0) {
+		const named = await namedPath(scope, wanted);
+		throw new NoteError('not_found', () => `No skill named "${named}"`);
+	}
 	// The person's general skills (Skills/) override a built-in one with the same name;
 	// folder skills, shared ones included, never shadow a built-in skill.
 	const ambiguous = (list: Skill[]) =>
@@ -422,17 +426,11 @@ export async function getSkill(scope: Scope, nameOrPath: string): Promise<Skill>
 }
 
 /**
- * Skills that apply inside `folder`: its own and those of every parent folder. For a folder of a
- * mount, `root` is the mount's path: the rules of the person's folder that holds it stay out.
+ * Skills that apply inside `folder`: its own and those of every parent folder. An assistant has no
+ * path of a mount below a folder of the person's own, so the rules of one stay out of the other.
  */
-export function skillsForFolder(skills: Skill[], folder: string, root?: string): Skill[] {
-	return skills.filter(
-		(s) =>
-			s.kind === 'folder' &&
-			s.folder &&
-			isWithin(folder, s.folder) &&
-			(root === undefined || isWithin(s.folder, root))
-	);
+export function skillsForFolder(skills: Skill[], folder: string): Skill[] {
+	return skills.filter((s) => s.kind === 'folder' && s.folder && isWithin(folder, s.folder));
 }
 
 /**

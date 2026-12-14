@@ -131,22 +131,18 @@ export interface SessionStart {
 
 /** The folders at the top, and each share in a folder that the scope does not see. */
 function topLevel(folders: WorkspaceFolder[]): string[] {
-	const seen = new Set(folders.map((f) => f.path));
 	return folders
-		.filter(({ path, shared }) => {
-			const parent = parentFolder(path);
-			return parent === '' || (path === shared?.root && !seen.has(parent));
-		})
+		.filter(({ path, shared }) => parentFolder(path) === '' && !shared?.place)
 		.map((f) => f.path)
 		.filter((path) => path !== SKILLS_FOLDER);
 }
 
-/** Everything an agent needs to start working on a topic, in one call. */
+/** Everything an agent needs to start working on a topic, in one call. `scope` is an assistant's. */
 export async function startSession(scope: Scope, topic: string): Promise<SessionStart> {
 	const [folders, shared] = await Promise.all([listFolders(scope), sharedSkills(scope)]);
 	const skills = await listSkills(scope, shared);
 	const general = skills.filter((s) => s.kind !== 'folder');
-	// The path of a shared folder names only that one, also by an earlier name or in the fixed form.
+	// The path of a shared folder names only that one, also by an earlier name or at its place.
 	const path = await currentPath(scope, topic);
 	const matched = folders.find((f) => f.shared && f.path === path) ?? matchFolder(path, folders);
 	if (!matched) {
@@ -190,11 +186,11 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 		folder,
 		index: index && (await readNote(scope, index.path)),
 		playbook: named,
-		rules: skillsForFolder(skills, folder, matched.shared?.root),
+		rules: skillsForFolder(skills, folder),
 		recent,
-		shared: folders.flatMap((f) =>
-			f.shared && f.shared.root === f.path && f.path !== folder && isWithin(f.path, folder)
-				? [{ path: f.path, access: f.shared.access }]
+		shared: folders.flatMap(({ path, shared }) =>
+			shared?.place && shared.root === path && isWithin(shared.place, folder)
+				? [{ path, access: shared.access }]
 				: []
 		),
 		general,

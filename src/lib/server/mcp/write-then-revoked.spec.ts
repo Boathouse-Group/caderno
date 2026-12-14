@@ -52,7 +52,7 @@ describe('a share that its owner ends just after write_note stored a note in it'
 			afterWrite.run = () => revokeShare(ana, shareId);
 			const r = await callTool(agent, 'write_note', { path: `${at}/Nova.md`, content: 'olá' });
 			expect(r).toMatchObject({ isError: false });
-			expect(r.text).toContain(`Created ${at}/Nova.md (version 1)`);
+			expect(r.text).toContain('Created @Obra/Nova.md (version 1)');
 			expect((await readNote(siteScope(ana), 'Obra/Nova.md')).content).toBe('olá');
 			// The note is not one of the person's own, so it is not their first one by an assistant.
 			expect(markFirstAgentNote).not.toHaveBeenCalled();

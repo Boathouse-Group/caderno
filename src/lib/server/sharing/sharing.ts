@@ -23,7 +23,7 @@ import {
 	isFreeOldPath,
 	mountAt,
 	mountKey,
-	shownMountPath,
+	siteMountPath,
 	type OldName
 } from '#lib/notes/mount-path.ts';
 import { assertNotSuspended } from '#lib/server/admin/suspension.ts';
@@ -433,7 +433,7 @@ export async function nameOfShare(
 			? []
 			: [...(await namesIn(tx, granteeId, holder, shareId)), mountKey(SKILLS_FOLDER)]
 	);
-	const path = shownMountPath({ mount: name, place: holder });
+	const path = siteMountPath({ mount: name, place: holder });
 	return { name, fits: holder === null || charLength(path) <= MAX_PATH_LENGTH };
 }
 
@@ -489,7 +489,7 @@ export async function acceptShare(
 				renamePending: false
 			})
 			.where(eq(share.id, shareId));
-		return { mount, path: shownMountPath({ mount, place }) };
+		return { mount, path: siteMountPath({ mount, place }) };
 	};
 	// An invitation gets no place, so one that has none needs no lock.
 	return retryOnMountClash(() =>
@@ -647,7 +647,7 @@ async function placesOf<T extends HeldName>(
 ): Promise<(Omit<T, 'former'> & { former: (FormerName & { taken: boolean })[] })[]> {
 	const placed = shares.flatMap(({ mount, place, former }) =>
 		mount && place !== null
-			? [mount, ...former.map((f) => f.name)].map((name) => shownMountPath({ mount: name, place }))
+			? [mount, ...former.map((f) => f.name)].map((name) => siteMountPath({ mount: name, place }))
 			: []
 	);
 	const own = new Map<string, string[]>();
@@ -668,7 +668,7 @@ async function placesOf<T extends HeldName>(
 	}
 	return shares.map((s) => {
 		const at = (name: string, place: string) =>
-			own.get(shownMountPath({ mount: name, place })) ?? [];
+			own.get(siteMountPath({ mount: name, place })) ?? [];
 		const hides =
 			s.mount && s.place !== null && at(s.mount, s.place).some((p) => p.startsWith(`${s.place}/`));
 		const place = hides ? null : s.place;
@@ -695,7 +695,7 @@ function oldNames(
 	taken: string[] = []
 ): Map<string, OldName[]> {
 	const keyOf = (name: string, place: string | null) =>
-		shownMountPath({ mount: mountKey(name), place });
+		siteMountPath({ mount: mountKey(name), place });
 	const used = new Set(taken.map((name) => keyOf(name, null)));
 	for (const { mount, place } of shares) {
 		used.add(keyOf(mount, null));
@@ -756,7 +756,7 @@ export async function placedShares(granteeId: string, q: Q = db): Promise<Placed
 export function placedOldPaths({ old }: Pick<Mount, 'old'>): string[] {
 	return old
 		.filter((o) => o.place !== null)
-		.map((o) => shownMountPath({ mount: o.name, place: o.place }));
+		.map((o) => siteMountPath({ mount: o.name, place: o.place }));
 }
 
 /**
@@ -912,9 +912,13 @@ function markedFolders(userId: string, q: Q) {
 const insideOf = (m: Mount, ownerPath: string) =>
 	ownerPath === m.folderPath ? '' : ownerPath.slice(m.folderPath.length + 1);
 
-/** A path of the owner's notebook as the person sees it, at the place the mount has now. */
-export function mountPath(m: Mount, ownerPath: string): string {
-	return shownMountPath(m, insideOf(m, ownerPath));
+/** A path of a mount, `inside` it, as the caller of `scope` reads it: an assistant, or the site. */
+const pathFor = (scope: Pick<Scope, 'agent'>, m: Mount, inside: string): string =>
+	scope.agent ? fixedMountPath(m.mount, inside) : siteMountPath(m, inside);
+
+/** A path of the owner's notebook as the caller reads it. `caller` is the scope outside the mount. */
+export function mountPath(caller: Pick<Scope, 'agent'>, m: Mount, ownerPath: string): string {
+	return pathFor(caller, m, insideOf(m, ownerPath));
 }
 
 /**
@@ -965,7 +969,9 @@ export async function actInMount<T>(
 	} catch (err) {
 		if (err instanceof NoteError) {
 			err.inMount = true;
-			err.namePaths((path) => mountPath(m, isWithin(path, m.folderPath) ? path : m.folderPath));
+			err.namePaths((path) =>
+				mountPath(caller, m, isWithin(path, m.folderPath) ? path : m.folderPath)
+			);
 		}
 		throw err;
 	}
@@ -1000,12 +1006,21 @@ export async function resolveMount(
 }
 
 /**
- * The path that `path` has now for a scope, when it leads to a mount in the fixed form or by an
- * earlier name, the mount itself included; any other path as it is.
+ * The path that the caller reads for `path`, when it leads to a mount in any form or by an earlier
+ * name, the mount itself included; any other path as it is.
  */
 export async function currentPath(scope: Scope, path: string): Promise<string> {
 	const at = canBeMounted(path) ? mountAt(await mountsForScope(scope), path) : null;
-	return at ? shownMountPath(at.mount, at.inside) : path;
+	return at ? pathFor(scope, at.mount, at.inside) : path;
+}
+
+/**
+ * What a refusal calls `path`, as the caller wrote it: in a mount, the path that the caller reads.
+ * It names a mount only for a path that `resolveMount` leads there.
+ */
+export async function namedPath(scope: Scope, path: string): Promise<string> {
+	const at = canBeMounted(path) ? mountAt(await mountsForScope(scope), path) : null;
+	return at && !isFreeOldPath(at, path) ? pathFor(scope, at.mount, at.inside) : path;
 }
 
 /** The normalised path in the owner's notebook of what `mountAt` found. */

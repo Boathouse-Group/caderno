@@ -151,7 +151,7 @@ describe('the folder that holds a share', () => {
 			const r = await callTool(limited, 'delete_folder', { path: 'Projetos/Casa', recursive });
 			expect(r).toEqual({
 				isError: true,
-				text: 'forbidden: "Projetos/Casa" holds "Projetos/Casa/Obra", a folder other people shared with the user. This connection sees that folder only there, so it cannot delete the folder around it. Nothing was changed. The user can do it on the site.'
+				text: 'forbidden: "Projetos/Casa" holds "@Obra", a folder other people shared with the user. This connection sees that folder only there, so it cannot delete the folder around it. Nothing was changed. The user can do it on the site.'
 			});
 		}
 		expect(await roots()).toEqual(['Projetos/Casa/Obra']);
@@ -207,7 +207,7 @@ describe('a change to a share that an assistant cannot make', () => {
 			const r = await callTool(agent(), name, args);
 			expect(r.isError, name).toBe(true);
 			expect(r.text, name).toMatch(
-				/^read_only: "Projetos\/Obra\/(Plano|Nova)\.md" is in a protected folder: agents can read it but not change it/
+				/^read_only: "@Obra\/(Plano|Nova)\.md" is in a protected folder: agents can read it but not change it/
 			);
 		}
 		expect(await textAt('Projetos/Obra/Plano.md')).toBe('x');
@@ -229,17 +229,15 @@ describe('write_note at the path of a placed share', () => {
 			callTool(agent(), 'write_note', { path, content: 'de um assistente' });
 		expect(await write('Projetos/Obra')).toEqual({
 			isError: true,
-			text: expect.stringMatching(/^not_found: Note not found: "Projetos\/Obra"/) as string
+			text: 'not_found: Note not found: "@Obra"'
 		});
 		expect(await write('Projetos/Obra.md')).toEqual({
 			isError: true,
-			text: expect.stringMatching(
-				/^exists: A folder shared with this notebook is already at "Projetos\/Obra\.md"/
-			) as string
+			text: 'exists: The shared folder "@Obra" already has this place'
 		});
 		const inside = await write('Projetos/Obra/Nova.md');
 		expect(inside).toMatchObject({ isError: false });
-		expect(inside.text).toContain('Projetos/Obra/Nova.md');
+		expect(inside.text).toContain('@Obra/Nova.md');
 		expect(await textAt('Obra/Nova.md', siteScope(ana))).toBe('de um assistente');
 		const own = await db
 			.select({ path: note.path })

@@ -4,7 +4,7 @@ import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import { folderSharedWith } from '../../../../tests/helpers/sharing';
 import { createUser } from '../../../../tests/helpers/users';
 import { db } from '#lib/server/db/index.ts';
-import { folder, share } from '#lib/server/db/schema.ts';
+import { folder, folderChange, share } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import { setFolderFlagsById } from '#lib/server/notes/service.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
@@ -81,18 +81,18 @@ beforeEach(async () => {
 });
 
 describe('move_folder on a folder other people shared', () => {
-	it('puts it in a folder and back, with the new path and the notes it changed', async () => {
+	it('puts it in a folder and back, with the path it keeps and the notes it changed', async () => {
 		await ws.writeNote(site, 'Outra.md', '[[Plano]] [[@Obra/Plano]]');
 		expect((await move('@Obra', 'Projetos')).text).toBe(
-			`Moved @Obra to Projetos/Obra. ${FOLDER_LINKS_LEFT}`
+			`@Obra is in the folder Projetos now. Its path is still @Obra. ${FOLDER_LINKS_LEFT}`
 		);
 		await ws.writeNote(site, 'Nota.md', '[[Projetos/Obra/Plano]]');
-		const text = `Moved Projetos/Obra to Projetos/Casa/Obra. Links updated in: Nota.md. ${FOLDER_LINKS_LEFT}`;
-		expect(await move('Projetos/Obra', 'Projetos/Casa')).toEqual({
+		const text = `@Obra is in the folder Projetos/Casa now. Its path is still @Obra. Links updated in: Nota.md. ${FOLDER_LINKS_LEFT}`;
+		expect(await move('@Obra', 'Projetos/Casa')).toEqual({
 			text,
 			structured: {
-				from: 'Projetos/Obra',
-				to: 'Projetos/Casa/Obra',
+				path: '@Obra',
+				place: 'Projetos/Casa',
 				updatedLinks: ['Nota.md'],
 				text
 			},
@@ -100,23 +100,37 @@ describe('move_folder on a folder other people shared', () => {
 		});
 		expect((await ws.readNote(site, 'Nota.md')).content).toBe('[[@Obra/Plano]]');
 		expect((await move('Projetos/Casa/Obra', '')).text).toBe(
-			`Moved Projetos/Casa/Obra to @Obra. ${FOLDER_LINKS_LEFT}`
+			`@Obra is at the top of the notebook now. Its path is still @Obra. ${FOLDER_LINKS_LEFT}`
 		);
+	});
+
+	it('records the move with the paths that the person reads on the site', async () => {
+		await move('@Obra', 'Projetos');
+		await move('@Obra', '');
+		const changes = await db
+			.select({ from: folderChange.previousPath, to: folderChange.path })
+			.from(folderChange)
+			.where(and(eq(folderChange.ownerId, rui), eq(folderChange.kind, 'moved')))
+			.orderBy(folderChange.createdAt);
+		expect(changes).toEqual([
+			{ from: '@Obra', to: 'Projetos/Obra' },
+			{ from: 'Projetos/Obra', to: '@Obra' }
+		]);
 	});
 
 	it.each(['', ' ', '/', ' / '])('takes %j for the top of the notebook', async (top) => {
 		await move('@Obra', 'Projetos');
-		expect((await move('@Obra', top)).structured).toMatchObject({ to: '@Obra' });
+		expect((await move('@Obra', top)).structured).toMatchObject({ path: '@Obra', place: null });
 	});
 
 	it('takes the path by an earlier name, and answers with the present one', async () => {
 		await move('@Obra', 'Projetos');
 		await ws.renameFolder(siteScope(ana), 'Trabalho/Obra', 'Trabalho/Quinta');
 		expect((await move('Projetos/Obra', 'Projetos/Casa')).structured).toMatchObject({
-			from: 'Projetos/Quinta',
-			to: 'Projetos/Casa/Quinta'
+			path: '@Quinta',
+			place: 'Projetos/Casa'
 		});
-		expect((await move('@Obra', '')).structured).toMatchObject({ to: '@Quinta' });
+		expect((await move('@Obra', '')).structured).toMatchObject({ path: '@Quinta', place: null });
 	});
 
 	it('names no note that the assistant cannot change', async () => {
@@ -124,7 +138,7 @@ describe('move_folder on a folder other people shared', () => {
 		await ws.writeNote(site, 'Diário/Hoje.md', '[[Projetos/Obra/Plano]]');
 		await mark('Diário', { isPrivate: true });
 		expect((await move('Projetos/Obra', 'Projetos/Casa')).text).toBe(
-			`Moved Projetos/Obra to Projetos/Casa/Obra. ${FOLDER_LINKS_LEFT}`
+			`@Obra is in the folder Projetos/Casa now. Its path is still @Obra. ${FOLDER_LINKS_LEFT}`
 		);
 	});
 

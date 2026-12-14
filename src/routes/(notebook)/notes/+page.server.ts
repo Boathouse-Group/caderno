@@ -6,14 +6,20 @@ import { getMilestones } from '#lib/server/onboarding/milestones.ts';
 import { applyTemplate, TEMPLATES, type TemplateName } from '#lib/server/onboarding/templates.ts';
 import { superValidate } from 'sveltekit-superforms/server';
 import { zod4 } from 'sveltekit-superforms/adapters';
-import { NoteError, siteScope } from '#lib/server/notes/scope.ts';
+import { NoteError, siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import { listFavourites, setFavourite } from '#lib/server/notes/favourites.ts';
 import { requestStamp } from '#lib/server/notes/stamp.ts';
 import { absolute, childPath, invalidName, siteFailure } from '#lib/server/notes/site.ts';
-import { createFolder, listNotes, recentNotes, writeNote } from '#lib/server/notes/workspace.ts';
+import {
+	createFolder,
+	listFolders,
+	listNotes,
+	recentNotes,
+	writeNote
+} from '#lib/server/notes/workspace.ts';
 import { setTreeOrder } from '#lib/server/notes/order.ts';
 import { createItemSchema, favouriteSchema, treeOrderSchema } from '#lib/schemas/notes.ts';
-import { listPendingShares } from '#lib/server/sharing/sharing.ts';
+import { currentPath, listPendingShares } from '#lib/server/sharing/sharing.ts';
 import { folderHref, noteHref } from '#lib/notes/href.ts';
 import { NOTEBOOK_DEPENDENCY } from '#lib/notes/refresh.ts';
 import { appPaths } from '#lib/paths.ts';
@@ -57,16 +63,29 @@ export const load: PageServerLoad = async ({ locals, depends }) => {
 	};
 };
 
+/**
+ * Refuses a folder that is gone since the page listed it. A shared folder has the path of its
+ * place there, so without this an old page makes a folder of the person's own with its name.
+ */
+async function assertFolderThere(scope: Scope, folder: string): Promise<void> {
+	if (!folder) return;
+	const path = await currentPath(scope, folder);
+	if ((await listFolders(scope)).some((f) => f.path === path)) return;
+	throw new NoteError('not_found', (name) => `Folder not found: "${name(folder)}"`);
+}
+
 export const actions: Actions = {
 	createNote: async ({ request, locals, url }) => {
 		if (!locals.user) error(401, 'not_signed_in');
 		const form = await superValidate(request, zod4(createItemSchema));
 		if (!form.valid) return invalidName();
 		let path = form.data.folder;
+		const scope = siteScope(locals.user.id);
 		try {
 			path = childPath(form.data.folder, form.data.name);
+			await assertFolderThere(scope, form.data.folder);
 			// Version 0: only a note that does not exist yet.
-			const created = await writeNote(siteScope(locals.user.id), path, '', { expectedVersion: 0 });
+			const created = await writeNote(scope, path, '', { expectedVersion: 0 });
 			path = created.path;
 		} catch (err) {
 			return siteFailure(err, path, 'creating a note');
@@ -79,9 +98,11 @@ export const actions: Actions = {
 		const form = await superValidate(request, zod4(createItemSchema));
 		if (!form.valid) return invalidName();
 		let path = form.data.folder;
+		const scope = siteScope(locals.user.id);
 		try {
 			path = childPath(form.data.folder, form.data.name);
-			path = (await createFolder(siteScope(locals.user.id), path)).path;
+			await assertFolderThere(scope, form.data.folder);
+			path = (await createFolder(scope, path)).path;
 		} catch (err) {
 			return siteFailure(err, path, 'creating a folder');
 		}

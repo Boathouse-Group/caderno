@@ -9,9 +9,9 @@ import {
 	leaveShare,
 	listMounts,
 	listPendingShares,
-	mountPath,
 	ShareError
 } from '#lib/server/sharing/sharing.ts';
+import { siteMountPath } from '#lib/notes/mount-path.ts';
 import { noteNameFromPath } from '#lib/markdown/extract.ts';
 import { sharedSkills, skillMarkdown } from '#lib/server/skills/skills.ts';
 import { acceptSkillsSchema, shareIdSchema } from '#lib/schemas/settings.ts';
@@ -42,7 +42,7 @@ export const load: PageServerLoad = async ({ locals }) => {
 				return {
 					shareId: mt.shareId,
 					mount: mt.mount,
-					path: mountPath(mt, mt.folderPath),
+					path: siteMountPath(mt),
 					ownerName: mt.ownerName,
 					access: mt.access,
 					skills: s

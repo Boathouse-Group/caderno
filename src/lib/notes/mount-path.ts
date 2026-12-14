@@ -6,9 +6,10 @@
  * - Placed in one of the person's own folders: `Projects/Name/…`. Only the place in the share
  *   record tells it from a path of one's own, so reading one needs the person's mounts.
  *
- * `@Name/…` names the mount wherever it is placed (`fixedMountPath`): the links in the text of
- * shared notes, which a place never changes, keep opening. Both forms also take a name the mount
- * had before (`OldName`).
+ * Two functions write a path, one for each reader. Links and assistants always get `@Name/…`
+ * (`fixedMountPath`), which names the mount wherever it is placed. The person gets the path at its
+ * place on the site (`siteMountPath`). `mountPath` in the sharing module chooses by the scope.
+ * Every reader can use both forms, also with a name the mount had before (`OldName`).
  */
 
 const PREFIX = '@';
@@ -62,13 +63,16 @@ export function canBeMounted(path: string): boolean {
 
 const below = (root: string, inside: string) => (inside ? `${root}/${inside}` : root);
 
-/** The path that always names a mount, wherever it is placed. */
+/** The path of a mount, or of `inside` it, for links and assistants: the same at every place. */
 export function fixedMountPath(mount: string, inside = ''): string {
 	return below(`${PREFIX}${mount}`, inside);
 }
 
-/** The path of a mount, or of `inside` it, as the person sees it. */
-export function shownMountPath(m: PlacedMount, inside = ''): string {
+/**
+ * The path of a mount, or of `inside` it, at its place: what the site shows the person. Nothing of
+ * their own can have this path.
+ */
+export function siteMountPath(m: PlacedMount, inside = ''): string {
 	return m.place ? below(`${m.place}/${m.mount}`, inside) : fixedMountPath(m.mount, inside);
 }
 

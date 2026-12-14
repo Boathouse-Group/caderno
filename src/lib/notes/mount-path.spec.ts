@@ -9,7 +9,7 @@ import {
 	mountAt,
 	mountsWithin,
 	readablePath,
-	shownMountPath
+	siteMountPath
 } from './mount-path';
 
 const team = { mount: 'Equipa', place: null };
@@ -18,10 +18,10 @@ const mounts = [team, obra];
 
 describe('the path of a mount', () => {
 	it('is under `@` at the default place, and under the folder that holds it once placed', () => {
-		expect(shownMountPath(team)).toBe('@Equipa');
-		expect(shownMountPath(team, 'Atas/Maio.md')).toBe('@Equipa/Atas/Maio.md');
-		expect(shownMountPath(obra)).toBe('Projetos/Casa/Obra');
-		expect(shownMountPath(obra, 'Plano.md')).toBe('Projetos/Casa/Obra/Plano.md');
+		expect(siteMountPath(team)).toBe('@Equipa');
+		expect(siteMountPath(team, 'Atas/Maio.md')).toBe('@Equipa/Atas/Maio.md');
+		expect(siteMountPath(obra)).toBe('Projetos/Casa/Obra');
+		expect(siteMountPath(obra, 'Plano.md')).toBe('Projetos/Casa/Obra/Plano.md');
 		expect(fixedMountPath(obra.mount, 'Plano.md')).toBe('@Obra/Plano.md');
 	});
 

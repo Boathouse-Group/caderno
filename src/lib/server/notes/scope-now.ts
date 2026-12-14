@@ -25,7 +25,7 @@ export async function scopeNow(q: Q, scope: Scope): Promise<Scope> {
 		const now = (await mountsForScope(caller, q)).find(
 			(m) => m.kind === mount.kind && m.shareId === mount.shareId
 		);
-		if (!now) throw noSharedFolder(mountPath(mount, mount.folderPath));
+		if (!now) throw noSharedFolder(mountPath(caller, mount, mount.folderPath));
 		// The paths of the change start with the folder's old path. When the folder has another name
 		// now, they are outside this scope, whatever folder is there.
 		return scopeInMount(caller, now);

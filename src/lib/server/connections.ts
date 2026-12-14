@@ -12,10 +12,11 @@ import {
 	team,
 	teamMember
 } from '#lib/server/db/schema.ts';
+import { siteMountPath } from '#lib/notes/mount-path.ts';
 import type { SharedKind } from '#lib/notes/shared-folder.ts';
 import type { Scope } from '#lib/server/notes/scope.ts';
 import { assertCanAddAssistant } from '#lib/server/plans/plans.ts';
-import { listMounts, mountPath } from '#lib/server/sharing/sharing.ts';
+import { listMounts } from '#lib/server/sharing/sharing.ts';
 
 export type Connection = typeof connection.$inferSelect;
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -517,7 +518,7 @@ export async function listConnections(userId: string): Promise<ConnectionSummary
 	const shownAs = (f: (typeof folderRows)[number]): ChosenFolder | null => {
 		if (f.ownerId === userId) return { path: f.path, kind: null };
 		const mount = mounts.find((m) => m.folderId === f.id);
-		return mount ? { path: mountPath(mount, mount.folderPath), kind: mount.kind } : null;
+		return mount ? { path: siteMountPath(mount), kind: mount.kind } : null;
 	};
 	const chosenBy = (connectionId: string): (ChosenFolder | null)[] => {
 		const chosen = folderRows.filter((f) => f.connectionId === connectionId).map(shownAs);

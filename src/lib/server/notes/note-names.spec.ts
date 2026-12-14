@@ -359,6 +359,7 @@ describe('every operation on the site, for every accepted name', () => {
 
 	it('creates, opens, lists and searches', async () => {
 		const site = siteScope(me);
+		await ws.createFolder(site, 'Box');
 		for (const name of [...KEPT, ...KEPT_UNLINKABLE]) {
 			const location = await createOnSite(name, 'Box');
 			const path = `Box/${name}.md`;

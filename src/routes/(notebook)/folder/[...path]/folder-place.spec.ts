@@ -13,8 +13,10 @@ import { note, share, user } from '#lib/server/db/schema.ts';
 import { siteScope, type Scope } from '#lib/server/notes/scope.ts';
 import * as service from '#lib/server/notes/service.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
+import { revokeShare } from '#lib/server/sharing/sharing.ts';
 import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
 import { load as layoutLoad } from '../../+layout.server';
+import { actions as notesPage } from '../../notes/+page.server';
 import { actions, load } from './+page.server';
 import Page from './+page.svelte';
 import type { LayoutData } from '../../$types';
@@ -329,6 +331,49 @@ describe('the dialog of a folder shared with the person', () => {
 			data: { error: { code: 'not_found' } }
 		});
 	});
+});
+
+describe('a new note or folder in the place of a share', () => {
+	const create = (action: 'createNote' | 'createFolder', folder: string) =>
+		Promise.resolve(
+			notesPage[action]({
+				...event(''),
+				request: new Request(`http://localhost/notes?/${action}`, {
+					method: 'POST',
+					headers: { 'content-type': 'application/x-www-form-urlencoded' },
+					body: new URLSearchParams({ folder, name: 'Nova' })
+				})
+			} as never)
+		).catch((e: Answer) => e) as Promise<Answer>;
+	const own = async () => (await ws.listFolders(site)).filter((f) => !f.shared).map((f) => f.path);
+
+	it('goes in the share while it is there, also by its path at the top', async () => {
+		await move('@Obra', { parent: 'Projetos' });
+		expect((await create('createNote', 'Projetos/Obra')).status).toBe(303);
+		expect((await create('createFolder', '@Obra')).status).toBe(303);
+		expect((await ws.readNote(siteScope(ana), 'Obra/Nova.md')).content).toBe('');
+		expect((await ws.listFolders(siteScope(ana))).map((f) => f.path)).toContain('Obra/Nova');
+	});
+
+	it.each(['createNote', 'createFolder'] as const)(
+		'makes nothing of the own for a page that is older than the end of the share (%s)',
+		async (action) => {
+			await move('@Obra', { parent: 'Projetos' });
+			const before = await own();
+			const [made] = await db.select().from(share).where(eq(share.granteeId, rui));
+			await revokeShare(ana, made.id);
+			for (const folder of ['Projetos/Obra', '@Obra']) {
+				expect(await create(action, folder), folder).toMatchObject({
+					status: 404,
+					data: { error: { code: 'not_found' } }
+				});
+			}
+			expect(await own()).toEqual(before);
+			expect(await ws.listNotes(site)).toEqual([]);
+			expect((await create(action, 'Projetos')).status).toBe(303);
+			expect((await create(action, '')).status).toBe(303);
+		}
+	);
 });
 
 describe('the warnings about what assistants see and do', () => {

@@ -7,7 +7,8 @@
 import { createHash } from 'node:crypto';
 import { and, sql, type SQL } from 'drizzle-orm';
 import { db } from '#lib/server/db/index.ts';
-import { mountPath, mountsForScope, scopeInMount } from '#lib/server/sharing/sharing.ts';
+import { siteMountPath } from '#lib/notes/mount-path.ts';
+import { mountsForScope, scopeInMount } from '#lib/server/sharing/sharing.ts';
 import { siteScope, type Scope } from './scope';
 import { placeFilters } from './service';
 
@@ -114,7 +115,7 @@ export async function notebookStamp(userId: string): Promise<string> {
 	const byPart = new Map([...rows].map((r) => [Number(r.part), r]));
 	const text = [
 		'own',
-		...mounts.map((m) => `${m.kind}:${m.shareId}:${mountPath(m, m.folderPath)}:${m.access}`)
+		...mounts.map((m) => `${m.kind}:${m.shareId}:${siteMountPath(m)}:${m.access}`)
 	].map((label, i) => {
 		const r = byPart.get(i);
 		return [

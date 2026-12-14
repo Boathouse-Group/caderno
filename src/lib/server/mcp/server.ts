@@ -3,11 +3,11 @@ import { z } from 'zod';
 import { PUBLIC_APP_NAME } from '$app/env/public';
 import { ORIGIN } from '$app/env/private';
 import { largeNoteKb } from '#lib/notes/limits.ts';
-import type { PlacedMount } from '#lib/notes/mount-path.ts';
 import { m } from '#lib/paraglide/messages.js';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError, type Scope } from '#lib/server/notes/scope.ts';
 import * as notes from '#lib/server/notes/workspace.ts';
+import { namedPath } from '#lib/server/sharing/sharing.ts';
 import { MAX_SEARCH_CHARS } from '#lib/server/notes/service.ts';
 import { countedConnection, recordUsage } from '#lib/server/notes/history.ts';
 import { noteUsageLine } from '#lib/server/plans/plans.ts';
@@ -20,7 +20,7 @@ import {
 import { sessionText, startSession } from '#lib/server/notes/session.ts';
 import { getSkill, skillOrigin, type Skill } from '#lib/server/skills/skills.ts';
 import { fence } from './fence';
-import { connectorInstructions } from './instructions';
+import { connectorInstructions, type ListedMount } from './instructions';
 import { attachSkillsExtension, INTERNAL_ERROR } from './skills-extension';
 
 type ToolResult = {
@@ -126,12 +126,12 @@ export const FOLDER_KEPT =
 	'This connection cannot delete this folder. Nothing was changed. The answer is the same for every folder that is protected or shared, or that holds something protected, private or shared. In a folder others shared with the user or in the team space, it is also the answer for a folder with skills or a playbook the user may not change.';
 
 /**
- * A refusal of `delete_folder` in the caller's own terms: the path as they wrote it, the same
- * answer for a mount they do not have, and no note inside the folder named.
+ * A refusal of `delete_folder` in the caller's own terms: the path as they wrote it (`namedPath`),
+ * the same answer for a mount they do not have, and no note inside the folder named.
  */
-function folderRefusal(err: unknown, path: string): unknown {
+async function folderRefusal(err: unknown, scope: Scope, path: string): Promise<unknown> {
 	if (!(err instanceof NoteError)) return err;
-	const named = JSON.stringify(path);
+	const named = JSON.stringify(await namedPath(scope, path));
 	if (err.code === 'not_found') return new NoteError(err.code, () => `Folder not found: ${named}`);
 	if (err.code === 'invalid_path') {
 		return new NoteError(err.code, () => `Invalid folder path: ${named}`);
@@ -178,7 +178,7 @@ const READ_ONLY = {
 export function buildMcpServer(
 	scope: Scope,
 	skills: Skill[],
-	shared: (PlacedMount & { access: 'read' | 'write'; kind?: 'share' | 'team' })[] = []
+	shared: ListedMount[] = []
 ): McpServer {
 	const server = new McpServer(
 		{
@@ -394,16 +394,18 @@ export function buildMcpServer(
 		'list_folders',
 		{
 			title: 'List folders',
-			description: 'List the folders this connection can see, with note counts.',
+			description:
+				"List the folders this connection can see, with note counts. A folder that other people shared with the user always has the path @name. When it is inside one of the user's own folders, '[in folder/]' after the path says which one.",
 			inputSchema: z.object({}),
 			annotations: READ_ONLY
 		},
 		async () =>
 			exec('list_folders', async () => {
 				const rows = await notes.listFolders(scope);
-				const lines = rows.map(
-					(f) => `- ${f.path}/ (${f.notes})${f.isProtected ? ' [read-only]' : ''}`
-				);
+				const lines = rows.map(({ path, notes, isProtected, shared }) => {
+					const place = shared?.root === path && shared.place ? ` [in ${shared.place}/]` : '';
+					return `- ${path}/ (${notes})${isProtected ? ' [read-only]' : ''}${place}`;
+				});
 				return text(lines.length ? fence('folder list', lines.join('\n')) : '(no folders)', {
 					folders: rows
 				});
@@ -609,14 +611,12 @@ export function buildMcpServer(
 		{
 			title: 'Move a shared folder',
 			description:
-				"Put a folder that other people shared with the user in one of the user's own folders, or back at the top of the notebook. Only the place in the user's notebook changes: the people who share the folder see no difference, and its notes stay as they are. Wikilinks to the shared folder by path are updated in the user's notes that this connection can change. It does not move the user's own folders, the team space, or a folder inside a shared folder.",
+				"Put a folder that other people shared with the user in one of the user's own folders, or back at the top of the notebook. Only the place in the user's notebook changes: the path stays @name, the people who share the folder see no difference, and its notes stay as they are. Wikilinks that name the shared folder by the place it leaves are updated in the user's notes that this connection can change. It does not move the user's own folders, the team space, or a folder inside a shared folder.",
 			inputSchema: z.object({
 				folder: z
 					.string()
 					.min(1)
-					.describe(
-						"Path of the shared folder, as list_folders gives it, e.g. '@Garden' or 'projects/Garden'"
-					),
+					.describe("Path of the shared folder, as list_folders gives it, e.g. '@Garden'"),
 				into: z
 					.string()
 					.describe(
@@ -638,7 +638,11 @@ export function buildMcpServer(
 				const links = r.updatedLinks.length
 					? ` Links updated in: ${r.updatedLinks.join(', ')}.`
 					: '';
-				return text(`Moved ${r.from} to ${r.to}.${links} ${FOLDER_LINKS_LEFT}`, { ...r });
+				const where = r.place === null ? 'at the top of the notebook' : `in the folder ${r.place}`;
+				return text(
+					`${r.path} is ${where} now. Its path is still ${r.path}.${links} ${FOLDER_LINKS_LEFT}`,
+					{ ...r }
+				);
 			})
 	);
 
@@ -671,8 +675,8 @@ export function buildMcpServer(
 			exec('delete_folder', async () => {
 				const r = await notes
 					.deleteFolder(scope, path, { emptyOnly: !recursive })
-					.catch((err: unknown) => {
-						throw folderRefusal(err, path);
+					.catch(async (err: unknown) => {
+						throw await folderRefusal(err, scope, path);
 					});
 				const total = r.deleted.length;
 				const listed = r.deleted.slice(0, MAX_LISTED_NOTES);

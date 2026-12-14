@@ -94,7 +94,7 @@ Tell the people concerned: after they accept the invitation on the older release
 
 These limits have no step. They cover the shares that people placed in any folder, and the shares whose owner renamed the folder.
 
-- **A write to the place of a share goes to another folder.** For 1.9.0, `Projects/Garden/…` is a path of the person's own. An assistant that remembers it from before the rollback makes a new folder `Projects/Garden` in the person's notebook, and its note does not reach the shared folder. The people that the person shares `Projects` with can read that note. The share itself is at `@Garden/…`.
+- **A write to the place of a share goes to another folder.** For 1.9.0, `Projects/Garden/…` is a path of the person's own. Assistants have the path `@Garden/…` on both releases, and it goes on working. But an assistant that the person gives the path `Projects/Garden/…`, or that finds it in an old note, makes a new folder `Projects/Garden` in the person's notebook, and its note does not reach the shared folder. The people that the person shares `Projects` with can read that note.
 - **Links to the place, and links with an old name, do not open.** A link that someone wrote as `Projects/Garden/Plan` opens nothing, and neither does `@Atlas/Map` after the owner gave `Atlas` another name. The notes open by `@<name>/…` with the present name, and the links that the app writes have that form.
 - **The accepted skills and playbooks of a renamed share are off** until the person accepts them again. An acceptance given on 1.9.0 for such a share must be given once more after the next upgrade.
 - **A connection limited to some folders** does not see a share that it saw only because the share was in one of them.

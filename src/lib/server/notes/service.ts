@@ -34,7 +34,7 @@ import {
 	fixedMountPath,
 	mountKey,
 	mountsWithin,
-	shownMountPath
+	siteMountPath
 } from '#lib/notes/mount-path.ts';
 import { isSkillsFolder } from '#lib/notes/skills.ts';
 import {
@@ -708,11 +708,12 @@ async function assertNotPlaced(
 	path: string,
 	kind: 'note' | 'folder'
 ): Promise<void> {
-	if (!takenByShare(await placedShares(scope.userId, tx), path)) return;
+	const taken = takenByShare(await placedShares(scope.userId, tx), path);
+	if (!taken) return;
 	if (scope.through) throw kind === 'note' ? notFound(path) : folderNotFound(path);
 	throw new NoteError(
 		'exists',
-		(name) => `A folder shared with this notebook is already at "${name(path)}"`
+		() => `The shared folder "${fixedMountPath(taken.mount)}" already has this place`
 	);
 }
 
@@ -1901,7 +1902,7 @@ interface RootMove {
 
 /** The paths of a placed share in the folder that holds it, by its name and by each earlier one. */
 const placePaths = (s: Pick<PlacedShare, 'mount' | 'place' | 'oldPaths'>): string[] => [
-	shownMountPath(s),
+	siteMountPath(s),
 	...s.oldPaths
 ];
 
@@ -2256,7 +2257,7 @@ async function assertFitsPathCap(
 		...folders.map((f) => charLength(f.path)),
 		...notes.map((n) => charLength(n.path) - 3),
 		// The shared folder itself, as `placeShare` counts it: what is in it is its owner's.
-		...placed.map((s) => charLength(shownMountPath(s))),
+		...placed.map((s) => charLength(siteMountPath(s))),
 		(binned?.longest ?? 0) - 3
 	);
 	if (charLength(to) - charLength(from) + longest > MAX_PATH_LENGTH) {
@@ -2457,7 +2458,7 @@ export interface FolderDeleteResult {
 	path: string;
 	/** The paths of the notes that went to the recycle bin. */
 	deleted: string[];
-	/** The paths now of the shares placed in the folder that the caller sees, at the default place. */
+	/** The paths of the shares placed in the folder that the caller sees: they are at the default place. */
 	returned: string[];
 }
 
@@ -2513,7 +2514,7 @@ export async function deleteFolder(
 			throw new NoteError(
 				'forbidden',
 				(name) =>
-					`"${name(path)}" holds "${mountPath(only, only.folderPath)}", a folder other people shared with the user. This connection sees that folder only there, so it cannot delete the folder around it. Nothing was changed. The user can do it on the site.`
+					`"${name(path)}" holds "${mountPath(scope, only, only.folderPath)}", a folder other people shared with the user. This connection sees that folder only there, so it cannot delete the folder around it. Nothing was changed. The user can do it on the site.`
 			);
 		}
 		const subfolders = folders.length - 1;
@@ -2561,9 +2562,10 @@ function notAmongSkills(): NoteError {
 }
 
 export interface PlaceResult {
-	/** The path of the shared folder before and after, as the person sees it. */
-	from: string;
-	to: string;
+	/** The path of the shared folder now, as the caller reads it. */
+	path: string;
+	/** The person's own folder that holds it now, or null at the default place. */
+	place: string | null;
 	/** Notes of the person whose links by the place it left were rewritten. */
 	updatedLinks: string[];
 }
@@ -2624,8 +2626,8 @@ export async function placeShare(
 		for (const at of [m.place, parent]) {
 			assertWritable(scope, flags, at === null ? '_.md' : folderProbe(at));
 		}
-		const from = mountPath(m, m.folderPath);
-		const to = shownMountPath({ mount: m.mount, place: parent });
+		const placed = { ...m, place: parent };
+		const to = siteMountPath(placed);
 		if (parent === m.place) {
 			throw new NoteError('invalid_request', 'The shared folder is already in that place');
 		}
@@ -2651,8 +2653,13 @@ export async function placeShare(
 		}
 		await tx.update(share).set({ parentFolderId }).where(eq(share.id, shareId));
 		const updatedLinks = await followRoots(tx, scope, flags, turn, movedRoots(left(m)));
-		await recordFolderChange(tx, scope, 'moved', to, from);
-		return { from, to, updatedLinks: updatedLinks.sort() };
+		// The person reads the record on the site, also of what an assistant did.
+		await recordFolderChange(tx, scope, 'moved', to, siteMountPath(m));
+		return {
+			path: mountPath(scope, placed, m.folderPath),
+			place: parent,
+			updatedLinks: updatedLinks.sort()
+		};
 	});
 }
 

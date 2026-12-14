@@ -34,7 +34,7 @@ import {
 	resolveLinks,
 	writeNote
 } from '#lib/server/notes/workspace.ts';
-import { mountPath } from '#lib/server/sharing/sharing.ts';
+import { siteMountPath } from '#lib/notes/mount-path.ts';
 import { noteRenderInput } from '#lib/server/notes/note-html.ts';
 import {
 	favouriteSchema,
@@ -139,7 +139,7 @@ export const load: PageServerLoad = async ({ params, locals, cookies, depends })
 			isProtected: note.isProtected,
 			shared: mount !== null,
 			/** The path of the shared folder or team space the note is in. */
-			mountRoot: mount && mountPath(mount, mount.folderPath),
+			mountRoot: mount && siteMountPath(mount),
 			favourite: await isFavouriteId(locals.user.id, note.id),
 			/** The person may edit, rename, move and delete it. */
 			canChange: await canChangeNote(scope, note.path, reads),

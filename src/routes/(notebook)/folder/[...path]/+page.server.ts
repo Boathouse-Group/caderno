@@ -153,7 +153,7 @@ async function placeShare(
 		const failure = siteFailure(err, folder.path, 'placing a shared folder');
 		return fail(failure.status, { ...failure.data, move } satisfies MoveFailure);
 	}
-	openMoved(placed, 0, url);
+	openMoved({ from: folder.path, to: placed.path, updatedLinks: placed.updatedLinks }, 0, url);
 }
 
 /** A folder of the workspace: its sub-folders and its notes, newest first. */

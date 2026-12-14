@@ -13,7 +13,12 @@ import * as service from '#lib/server/notes/service.ts';
 import * as workspace from '#lib/server/notes/workspace.ts';
 import { workerPool } from '#lib/server/render/note-render.ts';
 import { RenderBusy } from '#lib/server/render/pool.ts';
-import { acceptShareSkills, actInMount, mountsForScope } from '#lib/server/sharing/sharing.ts';
+import {
+	acceptShareSkills,
+	actInMount,
+	mountsForScope,
+	revokeShare
+} from '#lib/server/sharing/sharing.ts';
 import { listSkills, sharedSkills } from '#lib/server/skills/skills.ts';
 import { acceptInvitation, createTeam, inviteMember } from '#lib/server/teams/teams.ts';
 import { buildMcpServer, FOLDER_KEPT, READ_TOOLS, WRITE_TOOLS } from './server';
@@ -236,6 +241,90 @@ async function answers(call: Call, at: string): Promise<[Tool, object, string][]
 	return got;
 }
 
+/**
+ * Calls of every tool for the notes of `fill` under `at`, which ends in the name of `MOUNT`. The
+ * person has a folder `Minha`. A new tool must join this list, so its answers are checked too.
+ */
+function everyCall(at: string): Record<Tool, object[]> {
+	const paths = [
+		'',
+		'/',
+		'/Nada',
+		'/../x',
+		'/a//b',
+		'/a|b',
+		'/.x',
+		`/a${String.fromCodePoint(0x202e)}b`,
+		`/${'y'.repeat(600)}`,
+		'/ Casa \\Leis',
+		'/Casa',
+		'/Casa/Cor',
+		'/Fechada',
+		'/Fechada/Regra',
+		'/Privada',
+		'/Privada/Cofre',
+		'/Skills',
+		'/Skills/tom',
+		'/Playbook',
+		'/Outra',
+		'/Plano'
+	].map((p) => `${at}${p}`);
+	const each = (args: (path: string) => object[]) => paths.flatMap(args);
+	const content = 'x';
+	return {
+		start_session: [
+			{ topic: 'Obra' },
+			{ topic: 'Casa' },
+			{ topic: 'carvalho' },
+			{ topic: '@' },
+			{ topic: at }
+		],
+		list_skills: [{}],
+		get_skill: [{ name: 'tom' }, { name: 'nada' }, ...each((name) => [{ name }])],
+		list_folders: [{}],
+		list_tags: [{}],
+		search_notes: [{ query: 'carvalho' }, { query: 'Plano' }, { query: ' ' }, { query: '"' }],
+		list_notes: [{}, { name: 'a' }, ...each((path) => [{ folder: path }])],
+		read_note: each((path) => [
+			{ path },
+			{ path, outline: true },
+			{ path, section: 'Notas' },
+			{ path, section: 'Nada' }
+		]),
+		get_note_metadata: each((path) => [{ path }]),
+		write_note: each((path) => [
+			{ path, content, expected_version: 7 },
+			{ path: `${path}/Nova`, content }
+		]),
+		edit_note: each((path) => [
+			{ path, content, expected_version: 7 },
+			{ path, content, section: 'Notas' },
+			{ path, content, operation: 'replace', old_text: 'nada' },
+			{ path, content }
+		]),
+		move_note: [
+			...each((path) => [
+				{ from: path, to: path },
+				{ from: path, to: `${at}/Outra` },
+				{ from: path, to: 'Fora' },
+				{ from: `${at}/Plano`, to: path }
+			]),
+			{ from: `${at}/Plano`, to: `${at}/Casa/Plano` }
+		],
+		delete_note: each((path) => [{ path }]),
+		move_folder: [
+			...each((path) => [
+				{ folder: path, into: 'Nada' },
+				{ folder: at, into: path }
+			]),
+			{ folder: at, into: 'Minha' },
+			{ folder: MOUNT, into: 'Minha' },
+			{ folder: `Minha/${MOUNT.slice(1)}`, into: '' }
+		],
+		delete_folder: each((path) => [{ path }, { path, recursive: true }])
+	};
+}
+
 /** The text of the error a call of the site ends with. */
 function text(change: Promise<unknown>): Promise<string> {
 	return change.then(
@@ -376,78 +465,7 @@ describe.each([
 	});
 
 	it('in every answer of every tool, the instructions and the skills', async () => {
-		const paths = [
-			'',
-			'/',
-			'/Nada',
-			'/../x',
-			'/a//b',
-			'/a|b',
-			'/.x',
-			`/a${String.fromCodePoint(0x202e)}b`,
-			`/${'y'.repeat(600)}`,
-			'/ Casa \\Leis',
-			'/Casa',
-			'/Casa/Cor',
-			'/Fechada',
-			'/Fechada/Regra',
-			'/Privada',
-			'/Privada/Cofre',
-			'/Skills',
-			'/Skills/tom',
-			'/Playbook',
-			'/Outra',
-			'/Plano'
-		].map((p) => `${MOUNT}${p}`);
-		const each = (args: (path: string) => object[]) => paths.flatMap(args);
-		const content = 'x';
-		// A new tool must join this list, so its answers are checked too.
-		const calls: Record<Tool, object[]> = {
-			start_session: [{ topic: 'Obra' }, { topic: 'Casa' }, { topic: 'carvalho' }, { topic: '@' }],
-			list_skills: [{}],
-			get_skill: [{ name: 'tom' }, { name: 'nada' }, ...each((name) => [{ name }])],
-			list_folders: [{}],
-			list_tags: [{}],
-			search_notes: [{ query: 'carvalho' }, { query: 'Plano' }, { query: ' ' }, { query: '"' }],
-			list_notes: [{}, { name: 'a' }, ...each((path) => [{ folder: path }])],
-			read_note: each((path) => [
-				{ path },
-				{ path, outline: true },
-				{ path, section: 'Notas' },
-				{ path, section: 'Nada' }
-			]),
-			get_note_metadata: each((path) => [{ path }]),
-			write_note: each((path) => [
-				{ path, content, expected_version: 7 },
-				{ path: `${path}/Nova`, content }
-			]),
-			edit_note: each((path) => [
-				{ path, content, expected_version: 7 },
-				{ path, content, section: 'Notas' },
-				{ path, content, operation: 'replace', old_text: 'nada' },
-				{ path, content }
-			]),
-			move_note: [
-				...each((path) => [
-					{ from: path, to: path },
-					{ from: path, to: `${MOUNT}/Outra` },
-					{ from: path, to: 'Fora' },
-					{ from: `${MOUNT}/Plano`, to: path }
-				]),
-				{ from: `${MOUNT}/Plano`, to: `${MOUNT}/Casa/Plano` }
-			],
-			delete_note: each((path) => [{ path }]),
-			move_folder: [
-				{ folder: MOUNT, into: 'Minha' },
-				{ folder: MOUNT, into: 'Minha' },
-				{ folder: `Minha/${MOUNT.slice(1)}`, into: '' },
-				...each((path) => [
-					{ folder: path, into: 'Nada' },
-					{ folder: MOUNT, into: path }
-				])
-			],
-			delete_folder: each((path) => [{ path }, { path, recursive: true }])
-		};
+		const calls = everyCall(MOUNT);
 		expect(Object.keys(calls).sort()).toEqual([...READ_TOOLS, ...WRITE_TOOLS].sort());
 
 		await workspace.createFolder(siteScope(caller.userId), 'Minha');
@@ -521,6 +539,153 @@ describe.each([
 		expect(await text(renameFolder(caller, `${MOUNT}/Vazia`, `${MOUNT}/Casa`))).toBe(
 			`A folder already exists at "${MOUNT}/Casa"`
 		);
+	});
+});
+
+describe('the connector in a shared folder that is in one of the person’s own folders', () => {
+	/** The place of the share. No answer may give it as a path, and `list_folders` names the folder. */
+	const PLACE = 'Arca/Baú';
+	const PLACED = `${PLACE}/${MOUNT.slice(1)}`;
+	const PLACED_PATH = /Baú\/+Obra/i;
+	let ownerId: string;
+	let caller: Scope;
+	let site: Scope;
+
+	beforeEach(async () => {
+		({ ownerId, caller } = await aShare('write'));
+		site = siteScope(caller.userId);
+		await workspace.createFolder(site, PLACE);
+		await workspace.createFolder(site, 'Minha');
+		await workspace.placeSharedFolder(site, MOUNT, PLACE);
+	});
+
+	it.each([MOUNT, PLACED])(
+		'gives no path of the place, for the path %s',
+		async (at) => {
+			await workspace.writeNote(site, 'Minha/Índice.md', `[[${PLACED}/Plano]] [[${MOUNT}/Outra]]`);
+			await withClient(caller, async (call, client) => {
+				expect(client.getInstructions()).toContain(`"${MOUNT}" (read and write)`);
+				expect(client.getInstructions()).not.toMatch(PLACED_PATH);
+				const { skills } = await client.request(
+					{ method: 'skills/list', params: {} },
+					z.object({ skills: z.array(z.looseObject({ uri: z.string() })) })
+				);
+				expect(JSON.stringify(skills)).not.toMatch(PLACED_PATH);
+				for (const { uri } of skills) {
+					expect(JSON.stringify(await client.readResource({ uri }))).not.toMatch(PLACED_PATH);
+				}
+				const links = await call('get_note_metadata', { path: 'Minha/Índice' });
+				expect(links.all).toContain(`${MOUNT}/Plano.md`);
+				expect(links.all).toContain(`${MOUNT}/Outra.md`);
+				expect(links.all).not.toMatch(PLACED_PATH);
+
+				const calls = everyCall(at);
+				const wrong: string[] = [];
+				const answered = new Set<Tool>();
+				for (const tool of [...READ_TOOLS, ...WRITE_TOOLS]) {
+					// The calls of `move_folder` end at the top of the notebook.
+					if (tool === 'delete_folder') await workspace.placeSharedFolder(site, MOUNT, PLACE);
+					for (const args of calls[tool]) {
+						const r = await call(tool, args);
+						if (PLACED_PATH.test(r.all)) wrong.push(`${tool} ${JSON.stringify(args)}: ${r.text}`);
+						if (OWNER_WORDS.test(r.all)) wrong.push(`${tool} ${JSON.stringify(args)}: ${r.text}`);
+						if (!r.isError) answered.add(tool);
+					}
+				}
+				expect(wrong).toEqual([]);
+				expect([...answered].sort()).toEqual(Object.keys(calls).sort());
+			});
+		},
+		60_000
+	);
+
+	it('answers the two paths with the same words', async () => {
+		await withClient(caller, async (call) => {
+			const named = refusals(MOUNT).map(([, , said]) => said);
+			expect((await answers(call, PLACED)).map(([, , said]) => said)).toEqual(named);
+		});
+	});
+
+	it('says where the folder is as data, beside its path', async () => {
+		await withClient(caller, async (call) => {
+			const listed = await call('list_folders', {});
+			expect(listed.text).toMatch(
+				/^<<<begin folder list (\w+)>>>\n[^]*\n<<<end folder list \1>>>$/
+			);
+			expect(listed.text).toContain(`\n- ${MOUNT}/ (3) [in ${PLACE}/]\n- ${MOUNT}/Casa/ (2)\n`);
+			const { structuredContent } = JSON.parse(listed.all) as {
+				structuredContent: { folders: workspace.WorkspaceFolder[] };
+			};
+			const root = structuredContent.folders.find((f) => f.path === MOUNT);
+			expect(root?.shared).toMatchObject({ root: MOUNT, place: PLACE });
+			const session = await call('start_session', { topic: 'Arca' });
+			expect(session.text).toContain(`- ${MOUNT}/\n`);
+			expect((await call('list_notes', { folder: 'Arca' })).text).toContain(`${MOUNT}/Plano.md`);
+		});
+	});
+
+	it('returns a shared folder by its path when the folder around it is deleted', async () => {
+		await withClient(caller, async (call) => {
+			const r = await call('delete_folder', { path: 'Arca', recursive: true });
+			expect(r.isError).toBe(false);
+			expect(r.text).toContain(`\n- ${MOUNT}\n`);
+			expect(r.all).not.toMatch(PLACED_PATH);
+		});
+	});
+
+	/** The paths that the lists gave the assistant, as it uses them later. */
+	const known = async (call: Call, name: string) => {
+		const { text } = await call('list_notes', {});
+		const path = text.match(new RegExp(`- \\S+ (.*/${name}\\.md)`))?.[1];
+		expect(path).toBeDefined();
+		return path!;
+	};
+	const ownPaths = async () =>
+		(await db.select({ path: note.path }).from(note).where(eq(note.ownerId, caller.userId))).map(
+			(n) => n.path
+		);
+
+	it('makes no own note for a path it gave, after the folder moved', async () => {
+		await withClient(caller, async (call) => {
+			const path = await known(call, 'Plano');
+			await workspace.placeSharedFolder(site, MOUNT, 'Minha');
+			const r = await call('write_note', { path, content: 'dois' });
+			expect(r.text).toBe(`Updated ${MOUNT}/Plano.md (version 2)`);
+			const { content } = await service.readNote(siteScope(ownerId), `${ROOT}/Plano.md`);
+			expect(content).toBe('dois');
+			expect(await ownPaths()).toEqual([]);
+		});
+	});
+
+	it.each(['every folder', 'the folder around it'])(
+		'makes no own note for a path it gave to a connection with %s, after the share ended',
+		async (sees) => {
+			const scope = sees === 'every folder' ? caller : { ...caller, folderPaths: ['Arca'] };
+			await withClient(scope, async (call) => {
+				const path = await known(call, 'Plano');
+				const [made] = await db.select().from(share).where(eq(share.granteeId, caller.userId));
+				await revokeShare(ownerId, made.id);
+				for (const tool of ['write_note', 'edit_note']) {
+					const r = await call(tool, { path, content: 'dois' });
+					expect(r.text, tool).toBe(`not_found: No shared folder "${MOUNT}"`);
+				}
+				expect(await ownPaths()).toEqual([]);
+			});
+		}
+	);
+
+	it('gives a path that opens as a link in a note of the share', async () => {
+		await withClient(caller, async (call) => {
+			const target = (await known(call, 'Outra')).replace(/\.md$/, '');
+			await call('write_note', { path: `${MOUNT}/Casa/Nova`, content: `[[${target}]]` });
+		});
+		for (const place of [PLACE, 'Minha', null]) {
+			await workspace.placeSharedFolder(site, MOUNT, place).catch(() => undefined);
+			const root = (await workspace.listFolders(site)).find((f) => f.shared)!.path;
+			const { links } = await workspace.getNoteMetadata(site, `${root}/Casa/Nova.md`);
+			expect(links.resolved, root).toHaveLength(1);
+			expect(links.unresolved, root).toEqual([]);
+		}
 	});
 });
 
