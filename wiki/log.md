@@ -2985,3 +2985,9 @@ Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipie
 The product owner approved the nine texts that changed after the first approval of the same day: one in the move dialog and eight in the connector. All the texts of [#98](https://github.com/Boathouse-Group/caderno/issues/98) are approved now. A text that changes later needs a new approval.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).
+
+## [2026-12-14] fix | An old name of a shared folder is taken for the others
+
+Another person could share a folder with the name that a shared folder had before. The paths with that name then went to the folder of the other person, for the links of the recipient and for the writes of an assistant. An old name is now taken for every other share and for a team space while it opens its share.
+
+Pages: [decision 0165](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), [folder sharing](features/folder-sharing.md), [teams](features/teams.md).

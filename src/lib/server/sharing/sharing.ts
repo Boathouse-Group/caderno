@@ -119,7 +119,9 @@ export function isSafeMountName(name: string): boolean {
 
 /**
  * A mount name that is free among the person's mounts (shares and team space): the folder
- * name, then "(owner)", then a number, each in the safe form of `safeMountName`.
+ * name, then "(owner)", then a number, each in the safe form of `safeMountName`. An earlier name
+ * that still opens another share is not free: the links and the assistant of the person would go
+ * from one owner's folder to another's. A share can have its own earlier name again.
  */
 export async function freeMountName(
 	granteeId: string,
@@ -136,12 +138,18 @@ export async function freeMountName(
 ): Promise<string> {
 	// Compared as mountKey: two names that differ only in case or Unicode form are the same mount.
 	const [shares, teams] = await Promise.all([
+		// One query: a rename makes the name it replaces an earlier one, and it is taken as either.
 		q
-			.select({ m: share.mountName })
+			.select({
+				id: share.id,
+				m: share.mountName,
+				status: share.status,
+				old: shareFormerName.name,
+				replacedAt: shareFormerName.replacedAt
+			})
 			.from(share)
-			.where(
-				and(eq(share.granteeId, granteeId), exceptShareId ? ne(share.id, exceptShareId) : undefined)
-			),
+			.leftJoin(shareFormerName, eq(shareFormerName.shareId, share.id))
+			.where(eq(share.granteeId, granteeId)),
 		q
 			.select({ m: teamMember.mountName })
 			.from(teamMember)
@@ -152,7 +160,19 @@ export async function freeMountName(
 				)
 			)
 	]);
-	const taken = new Set([...shares, ...teams].map((r) => mountKey(r.m ?? '')));
+	const others = shares.filter((r) => r.id !== exceptShareId);
+	const taken = new Set([...others, ...teams].map((r) => mountKey(r.m ?? '')));
+	// Of two shares that had a name, it is the one's that had it last, as in `oldNames`.
+	const lastHad = (name: string) =>
+		Math.max(
+			...shares
+				.filter((r) => r.id === exceptShareId && r.old !== null && mountKey(r.old) === name)
+				.map((r) => r.replacedAt!.getTime())
+		);
+	for (const { old, replacedAt, status } of others) {
+		if (old === null || status !== 'accepted') continue;
+		if (replacedAt!.getTime() >= lastHad(mountKey(old))) taken.add(mountKey(old));
+	}
 	for (const name of alsoTaken) taken.add(name);
 	const owner = safeMountName(ownerName, SUFFIX_OWNER_MAX);
 	// The folder part gives up its end so that the whole name, suffix included, stays short.
@@ -761,7 +781,8 @@ export function placedOldPaths({ old }: Pick<Mount, 'old'>): string[] {
 
 /**
  * The names the folder `place` of a notebook holds, as `mountKey` gives them: its folders, its live
- * notes with and without `.md`, and the shares placed in it, except one.
+ * notes with and without `.md`, and the shares placed in it, except one, by their present name and by
+ * each earlier one that leads to them there.
  */
 export async function namesIn(
 	q: Q,
@@ -782,13 +803,16 @@ export async function namesIn(
 	const placed = (await placedShares(ownerId, q)).filter(
 		(s) => s.shareId !== exceptShareId && s.place === place
 	);
+	const nameAt = (path: string) => path.slice(place.length + 1);
 	const names = [...folders, ...notes]
-		.map((r) => r.path.slice(place.length + 1))
+		.map((r) => nameAt(r.path))
 		.filter((name) => !name.includes('/'));
 	return new Set(
-		[...names, ...names.map((n) => n.replace(/\.md$/i, '')), ...placed.map((s) => s.mount)].map(
-			mountKey
-		)
+		[
+			...names,
+			...names.map((n) => n.replace(/\.md$/i, '')),
+			...placed.flatMap((s) => [s.mount, ...s.oldPaths.map(nameAt)])
+		].map(mountKey)
 	);
 }
 

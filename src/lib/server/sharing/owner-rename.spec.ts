@@ -15,7 +15,13 @@ import { startSession } from '#lib/server/notes/session.ts';
 import { notebookStamp } from '#lib/server/notes/stamp.ts';
 import * as ws from '#lib/server/notes/workspace.ts';
 import { getSkill, listSkills, sharedSkills } from '#lib/server/skills/skills.ts';
-import { createTeam, teamFor } from '#lib/server/teams/teams.ts';
+import {
+	acceptInvitation,
+	createTeam,
+	inviteMember,
+	renameTeam,
+	teamFor
+} from '#lib/server/teams/teams.ts';
 import { load } from '../../../routes/(notebook)/folder/[...path]/+page.server';
 import { inOwnerFolders } from './lock';
 import { FORMER_NAMES_MAX, followRenames } from './owner-rename';
@@ -336,17 +342,137 @@ describe('what the recipient has now comes before an old name', () => {
 			'Projetos/Quinta/Plano.md'
 		]);
 	});
+});
 
-	it('another share, also one an assistant does not see', async () => {
+describe('an old name is taken for the other shares and the team space', () => {
+	let bia: string;
+	let hers: Scope;
+	beforeEach(async () => {
+		bia = await createUser('Bia');
+		hers = siteScope(bia);
+		await ws.writeNote(hers, 'Obra/Plano.md', 'da Bia');
+	});
+	/** The link and the assistant of Rui still reach the folder of Ana. */
+	const stillOpens = async (path: string) => {
+		await ws.writeNote(site, 'Nota.md', `[[${path}/Plano]]`);
+		const { links } = await ws.getNoteMetadata(agent, 'Nota.md');
+		expect(links.resolved).toEqual(['@Quinta/Plano.md']);
+		await callTool(agent, 'write_note', { path: `${path}/Nova.md`, content: path });
+		expect(await textAt('Trabalho/Quinta/Nova.md', owner)).toBe(path);
+		await expect(ws.readNote(hers, 'Obra/Nova.md')).rejects.toMatchObject({ code: 'not_found' });
+	};
+
+	it.each(['Obra', 'OBRA'])('when another person shares a folder “%s”', async (name) => {
+		await rename('Quinta');
+		if (name !== 'Obra') await ws.renameFolder(hers, 'Obra', name);
+		const other = await shareAlso(name, bia);
+		expect(await rootOf(other)).toBe(`@${name} (Bia)`);
+		await stillOpens('@Obra');
+		expect(await textAt(`@${name} (Bia)/Plano.md`)).toBe('da Bia');
+	});
+
+	it('when another person gives a shared folder the name', async () => {
+		await place('Projetos');
+		await rename('Quinta');
+		await ws.renameFolder(hers, 'Obra', 'Vila');
+		const other = await shareAlso('Vila', bia);
+		await place('Projetos', '@Vila');
+		await ws.renameFolder(hers, 'Vila', 'Obra');
+		expect(await rootOf(other)).toBe('Projetos/Obra (Bia)');
+		await stillOpens('@Obra');
+		expect(await textAt('Projetos/Obra/Plano.md')).toBe('plano');
+	});
+
+	it('when the same person shares another folder with the name', async () => {
 		await rename('Quinta');
 		await ws.writeNote(owner, 'Obra/Plano.md', 'da outra');
-		const other = await shareAlso('Obra');
+		expect(await rootOf(await shareAlso('Obra'))).toBe('@Obra (Ana)');
+		await stillOpens('@Obra');
+	});
+
+	it('when the person makes a team, joins one or is in one that gets the name', async () => {
+		await rename('Quinta');
+		await createTeam({ creatorId: rui, name: 'Obra', trial: true });
+		expect((await teamFor(rui))!.mount).toBe('Obra (Obra)');
+		await stillOpens('@Obra');
+		await renameTeam(rui, 'Equipa');
+		await renameTeam(rui, 'Obra');
+		expect((await teamFor(rui))!.mount).toBe('Obra (Obra)');
+
+		// Someone with no share of the name has the team's own one.
+		const eva = await createUser('Eva');
+		await createTeam({ creatorId: eva, name: 'Obra', trial: true });
+		expect((await teamFor(eva))!.mount).toBe('Obra');
+		const gil = await createUser('Gil');
+		const gils = await shareAlso('Trabalho/Quinta', ana, await emailOf(gil));
+		await rename('Obra');
+		await rename('Monte');
+		const { invitation } = await inviteMember(eva, await emailOf(gil));
+		await acceptInvitation(gil, invitation.id);
+		expect((await teamFor(gil))!.mount).toBe('Obra (Obra)');
+		expect((await ws.readNote(siteScope(gil), '@Obra/Plano.md')).content).toBe('plano');
+		expect((await row(gils)).mountName).toBe('Monte');
+	});
+
+	it('while the share itself can have it again', async () => {
+		await rename('Quinta');
+		await rename('obra');
+		expect(await rootOf()).toBe('@obra');
+		await rename('Quinta');
+		expect(await rootOf()).toBe('@Quinta');
+	});
+
+	it('only while it opens the share: a name past the limit is free', async () => {
+		await rename('Quinta');
+		await db
+			.update(shareFormerName)
+			.set({ replacedAt: new Date(0) })
+			.where(eq(shareFormerName.shareId, shareId));
+		await db.insert(shareFormerName).values(
+			Array.from({ length: FORMER_NAMES_MAX }, (_, n) => ({
+				shareId,
+				name: `N${n}`,
+				replacedAt: new Date(1000 + n)
+			}))
+		);
+		await rename('Vila');
+		await expect(ws.readNote(site, '@Obra/Plano.md')).rejects.toMatchObject({ code: 'not_found' });
+		expect(await rootOf(await shareAlso('Obra', bia))).toBe('@Obra');
+	});
+
+	it('only of accepted shares: one that waits for an answer opens nothing', async () => {
+		await rename('Quinta');
+		await db.update(share).set({ status: 'pending' }).where(eq(share.id, shareId));
+		const other = await shareAlso('Obra', bia);
 		expect(await rootOf(other)).toBe('@Obra');
-		expect(await textAt('@Obra/Plano.md')).toBe('da outra');
-		// The old name in the folder is still the first share's, until the second one is there.
+		// The name is the other share's when the first one is there again.
+		await acceptShare(rui, shareId);
+		expect(await textAt('@Obra/Plano.md')).toBe('da Bia');
+		await ws.renameFolder(hers, 'Obra', 'Vila');
+		expect(await textAt('@Obra/Plano.md')).toBe('da Bia');
+		// Of the two that had it, it is the one that had it last that can have it again.
+		await rename('Obra');
+		expect(await rootOf()).toBe('@Obra (Ana)');
+		await ws.renameFolder(hers, 'Vila', 'Obra');
+		expect(await rootOf(other)).toBe('@Obra');
+	});
+});
+
+describe('a share that has the old name of another one since before the name was taken', () => {
+	let other: string;
+	beforeEach(async () => {
+		await place('Projetos');
+		const bia = await createUser('Bia');
+		await ws.writeNote(siteScope(bia), 'Obra/Plano.md', 'da Bia');
+		other = await shareAlso('Obra', bia);
+		await rename('Quinta');
+		await db.update(share).set({ mountName: 'Obra' }).where(eq(share.id, other));
+	});
+
+	it('keeps it, also one an assistant does not see', async () => {
+		expect(await textAt('@Obra/Plano.md')).toBe('da Bia');
+		// In the folder of the first share, the old name still leads to that one.
 		expect(await textAt('Projetos/Obra/Plano.md')).toBe('plano');
-		await place('Projetos', '@Obra');
-		expect(await textAt('Projetos/Obra/Plano.md')).toBe('da outra');
 		await ws.createFolder(site, 'Secreta');
 		await place('Secreta', '@Obra');
 		await setFolderFlagsById(rui, await folderId(rui, 'Secreta'), { isPrivate: true });
@@ -357,13 +483,23 @@ describe('what the recipient has now comes before an old name', () => {
 		expect(unknown.text).toBe('not_found: No shared folder "@Nada"');
 	});
 
-	it('and of two shares that had the name, the one that had it last', async () => {
-		await rename('Quinta');
-		await ws.writeNote(owner, 'Obra/Plano.md', 'da outra');
-		const other = await shareAlso('Obra');
-		await ws.renameFolder(owner, 'Obra', 'Vila');
+	it('cannot go in the folder where the old name leads to the other one', async () => {
+		await expect(place('Projetos', '@Obra')).rejects.toMatchObject({ code: 'exists' });
+		expect(await rootOf(other)).toBe('@Obra');
+		expect(await textAt('Projetos/Obra/Plano.md')).toBe('plano');
+		await place('Projetos/Casa', '@Obra');
+		expect(await rootOf(other)).toBe('Projetos/Casa/Obra');
+	});
+
+	it('and of two that had it, the one that had it last keeps it', async () => {
+		const [{ path, ownerId }] = await db
+			.select({ path: folder.path, ownerId: folder.ownerId })
+			.from(share)
+			.innerJoin(folder, eq(folder.id, share.folderId))
+			.where(eq(share.id, other));
+		await ws.renameFolder(siteScope(ownerId), path, 'Vila');
 		expect(await rootOf(other)).toBe('@Vila');
-		expect(await textAt('@Obra/Plano.md')).toBe('da outra');
+		expect(await textAt('@Obra/Plano.md')).toBe('da Bia');
 		await leaveShare(rui, other);
 		expect(await textAt('@Obra/Plano.md')).toBe('plano');
 	});
