@@ -12,7 +12,8 @@ import { db } from '#lib/server/db/index.ts';
 import { folder, share, shareFormerName } from '#lib/server/db/schema.ts';
 import { logger } from '#lib/server/logger.ts';
 import { NoteError } from '#lib/server/notes/scope.ts';
-import { inOwnerFolders } from './lock.ts';
+import { TURN_BUSY_MESSAGE } from '#lib/server/notes/turns.ts';
+import { inOwnerFolders, isLockTimeout, limitWaits } from './lock.ts';
 import { nameOfShare, retryOnMountClash } from './sharing.ts';
 
 type Tx = Parameters<Parameters<typeof db.transaction>[0]>[0];
@@ -23,7 +24,7 @@ export const FORMER_NAMES_MAX = 50;
 /** How long a rename waits in all for the folders of the recipients. The tick takes up the rest. */
 const FOLLOW_BUDGET_MS = 5000;
 
-/** How long it waits for the folders of one recipient, so that a busy one leaves time for the rest. */
+/** How long it waits for the folders of one recipient, and then for the rows of its shares, so that a busy one leaves time for the rest. */
 const RECIPIENT_WAIT_MS = 500;
 
 /** Marks the shares of a folder that got a new name, also those that wait for an answer. */
@@ -65,7 +66,21 @@ export async function followRenames(
 			if (granteeId === null || busy.has(granteeId)) continue;
 			try {
 				await retryOnMountClash(() =>
-					inOwnerFolders(granteeId, 'exclusive', (tx) => takeName(tx, granteeId, id), wait)
+					inOwnerFolders(
+						granteeId,
+						'exclusive',
+						async (tx) => {
+							// The waits for the rows end with the wait for the folders, which stay held meanwhile.
+							await limitWaits(tx, Math.min(deadline - Date.now(), RECIPIENT_WAIT_MS));
+							try {
+								await takeName(tx, granteeId, id);
+							} catch (err) {
+								if (isLockTimeout(err)) throw new NoteError('busy', TURN_BUSY_MESSAGE);
+								throw err;
+							}
+						},
+						wait
+					)
 				);
 				done++;
 			} catch (err) {

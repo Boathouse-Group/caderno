@@ -387,7 +387,7 @@ export const actions: Actions = {
 	 * Renames the folder or moves it into another folder. A move that changes who sees the
 	 * folder goes through only once the person confirmed the warnings for that place: the
 	 * form posts the warnings it showed, and a mismatch shows them again. A folder shared with
-	 * the person only changes its place: any name in the form is ignored.
+	 * the person only changes its place: its form has no name, and a form with one is not for it.
 	 */
 	rename: async ({ request, params, locals, url }) => {
 		if (!locals.user) error(401, 'not_signed_in');
@@ -396,12 +396,13 @@ export const actions: Actions = {
 		const path = folderPath(params.path);
 		const folders = await listFolders(scope);
 		const here = folders.find((f) => f.path === path) ?? (await nowAt(scope, folders, path));
-		if (here && isShareRoot(here)) return placeShare(scope, folders, here, posted, url);
+		const shared = !!here && isShareRoot(here);
+		if (here && shared && !posted.has('name')) return placeShare(scope, folders, here, posted, url);
 		const form = await superValidate(posted, zod4(moveFolderSchema));
 		const move = { name: form.data.name, parent: form.data.parent };
-		// No folder is here any more, or the form is the one of a shared folder, with no name in it,
-		// and that folder is somewhere else now.
-		if (!here || !posted.has('name')) {
+		// No folder is here any more, or the form is not the one of the folder that is here: a form
+		// with no name is the one of a shared folder, and one with a name is the one of an own folder.
+		if (!here || shared || !posted.has('name')) {
 			return fail(404, { error: { code: 'not_found' }, move } satisfies MoveFailure);
 		}
 		if (!form.valid) return fail(400, { error: { code: 'name' }, move } satisfies MoveFailure);

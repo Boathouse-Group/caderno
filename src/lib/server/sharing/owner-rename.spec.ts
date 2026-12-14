@@ -601,6 +601,36 @@ describe('a share that does not have the name of its folder yet', () => {
 		expect((await row(many[0].shareId)).renamePending).toBe(true);
 	}, 15_000);
 
+	it('limits the wait for the row of a share too, and leaves the folders of the person free', async () => {
+		const many = await Promise.all(
+			['Praia', 'Monte', 'Rio'].map((name) => folderSharedWith(rui, name))
+		);
+		const ids = [shareId, ...many.map((m) => m.shareId)];
+		await db.update(share).set({ renamePending: true }).where(inArray(share.id, ids));
+		await renameOnly('Quinta');
+		const release = await hold((tx) =>
+			tx.select().from(share).where(eq(share.id, shareId)).for('update')
+		);
+		const call = start(followRenames(undefined, 5000));
+		let ended: boolean;
+		try {
+			await new Promise((resolve) => setTimeout(resolve, 2500));
+			ended = call.done;
+			// Nothing of the person's folders is held while the row waits.
+			const free = start(inOwnerFolders(rui, 'shared', () => Promise.resolve(1), 500));
+			expect(await free.result).toMatchObject({ ok: true });
+		} finally {
+			await release();
+		}
+		expect(ended).toBe(true);
+		expect(await call.result).toMatchObject({ ok: true });
+		// The held share keeps its mark and its name, and the next call takes it up.
+		expect(await row()).toMatchObject({ mountName: 'Obra', renamePending: true });
+		await followRenames();
+		expect(await row()).toMatchObject({ mountName: 'Quinta', renamePending: false });
+		for (const id of ids) expect((await row(id)).renamePending).toBe(false);
+	}, 15_000);
+
 	it('keeps its name when the owner renamed the folder before there were marks', async () => {
 		await renameOnly('Antiga');
 		await followRenames();

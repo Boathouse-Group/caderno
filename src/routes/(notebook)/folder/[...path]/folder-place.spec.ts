@@ -220,10 +220,24 @@ describe('the dialog of a folder shared with the person', () => {
 		expect((await ws.listFolders(siteScope(ana))).map((f) => f.path)).toContain('Obra');
 	});
 
-	it('never takes a name for it', async () => {
-		await move('@Obra', { name: 'Outro nome', parent: 'Projetos' });
-		expect(await rootNow()).toBe('Projetos/Obra');
+	it('changes nothing for a form that has a name', async () => {
+		expect(await move('@Obra', { name: 'Outro nome', parent: 'Projetos' })).toMatchObject({
+			status: 404,
+			data: { error: { code: 'not_found' } }
+		});
+		expect(await rootNow()).toBe('@Obra');
 		expect((await ws.listFolders(siteScope(ana))).map((f) => f.path)).not.toContain('Outro nome');
+	});
+
+	it('leaves the share where it is for the form of an own folder that was there before', async () => {
+		await ws.createFolder(site, 'Projetos/Obra');
+		await ws.renameFolder(site, 'Projetos/Obra', 'Projetos/Outra');
+		await ws.placeSharedFolder(site, '@Obra', 'Projetos');
+		expect(await move('Projetos/Obra', { name: 'Nova', parent: '', confirm: '' })).toMatchObject({
+			status: 404,
+			data: { error: { code: 'not_found' } }
+		});
+		expect(await rootNow()).toBe('Projetos/Obra');
 	});
 
 	it('works from a page that has the address of before', async () => {

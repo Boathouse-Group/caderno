@@ -73,20 +73,27 @@ async function takePlace(key: number, mode: Mode, waitMs: number): Promise<() =>
 	return leave;
 }
 
+/** Limits every wait for a lock in the rest of this transaction, or until the limit is set again. */
+export async function limitWaits(tx: Tx, ms: number): Promise<void> {
+	const limit = String(Math.max(1, Math.ceil(ms)));
+	await tx.execute(sql`select set_config('lock_timeout', ${limit}, true)`);
+}
+
+/** Whether a statement ended because it waited too long for a lock (55P03, lock_not_available). */
+export function isLockTimeout(err: unknown): boolean {
+	return (err as { cause?: { code?: string } }).cause?.code === '55P03';
+}
+
 /**
  * Takes the exclusive lock, waiting for it at most `left` of the `waitMs` in all. Only this
  * statement has the limit: the row locks after it wait as those of any other change do.
  */
 async function lockExclusive(tx: Tx, key: number, left: number, waitMs: number): Promise<void> {
-	const limit = String(Math.max(1, Math.ceil(left)));
-	await tx.execute(sql`select set_config('lock_timeout', ${limit}, true)`);
+	await limitWaits(tx, left);
 	try {
 		await tx.execute(sql`select pg_advisory_xact_lock(${OWNER_FOLDERS_LOCK_ID}::int, ${key}::int)`);
 	} catch (err) {
-		// 55P03 is lock_not_available.
-		if ((err as { cause?: { code?: string } }).cause?.code === '55P03') {
-			throw busy('exclusive', waitMs);
-		}
+		if (isLockTimeout(err)) throw busy('exclusive', waitMs);
 		throw err;
 	}
 	await tx.execute(sql`set local lock_timeout to default`);
