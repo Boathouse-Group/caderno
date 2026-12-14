@@ -68,7 +68,8 @@ async function folderId(ownerId: string, path: string): Promise<string> {
 const mark = async (path: string, flags: { isPrivate?: boolean; isProtected?: boolean }) =>
 	setFolderFlagsById(rui, await folderId(rui, path), flags);
 
-const place = (parent: string | null, scope = site) => ws.placeSharedFolder(scope, '@Obra', parent);
+const place = (parent: string | null, scope = site, path = '@Obra') =>
+	ws.placeSharedFolder(scope, path, parent);
 
 const rootNow = async (scope = site) =>
 	(await ws.listFolders(scope)).find((f) => f.shared?.kind === 'share')?.shared?.root ?? null;
@@ -905,6 +906,36 @@ describe('the assistants of the person', () => {
 		// A change of the place still knows where the share was.
 		await ws.placeSharedFolder(limited, '@Quinta', null);
 		expect(await rootNow()).toBe('@Quinta');
+	});
+
+	it.each([
+		['at the top', ''],
+		['in a folder they see', 'Receitas']
+	])('learn it from no link when they put the share %s', async (_, into) => {
+		await place('Projetos/Casa');
+		await ws.renameFolder(siteScope(ana), 'Trabalho/Obra', 'Trabalho/Quinta');
+		await ws.createFolder(site, 'Receitas');
+		const sharedFolderIds = [await folderId(ana, 'Trabalho/Quinta')];
+		const limited = agent({ folderPaths: ['Receitas'], sharedFolderIds });
+		const guesses =
+			'[[Projetos/Casa/Quinta/Plano]] [[projetos/casa/quinta/Plano]] [[Projetos/Casa/Obra/Plano]] [[Nada/Quinta/Plano]]';
+		const path = 'Receitas/Palpites.md';
+		await callTool(limited, 'write_note', { path, content: guesses });
+		const moved = await callTool(limited, 'move_folder', { folder: '@Quinta', into });
+		expect(moved.isError).toBe(false);
+		expect(moved.text).not.toContain('Links updated');
+		expect((await callTool(limited, 'read_note', { path })).text).toContain(guesses);
+		expect((await ws.readNote(site, path)).version).toBe(1);
+		expect(await rootNow()).toBe(into ? 'Receitas/Quinta' : '@Quinta');
+
+		// One that sees the folder has its links written again.
+		await place('Projetos/Casa', site, '@Quinta');
+		const seeing = agent({ folderPaths: ['Receitas', 'Projetos'], sharedFolderIds });
+		const again = await callTool(seeing, 'move_folder', { folder: '@Quinta', into });
+		expect(again.text).toContain(`Links updated in: ${path}.`);
+		expect(await textAt(path)).toBe(
+			'[[@Quinta/Plano]] [[@Quinta/Plano]] [[@Quinta/Plano]] [[Nada/Quinta/Plano]]'
+		);
 	});
 });
 

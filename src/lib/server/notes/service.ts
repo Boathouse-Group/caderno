@@ -1962,10 +1962,18 @@ function targetLeaving(
 }
 
 /**
- * Writes the links by the place that the shares `leaving` lose (`targetLeaving`), in the notes of
+ * The shares whose place the caller sees. A connection that does not see the folder around a share
+ * could write links with guesses of that place: the one that changes would tell it the path.
+ */
+const atSeenPlaces = (scope: Scope, flags: FolderFlags, placed: PlacedShare[]): PlacedShare[] =>
+	placed.filter((s) => canSeePath(scope, flags, folderProbe(s.place)));
+
+/**
+ * Writes the links by the place that the shares `lost` lose (`targetLeaving`), in the notes of
  * the notebook the caller can change, before the notes of that notebook move or go. `placed` are all
- * the shares that had a place. The notes of the shares themselves stay as they are. The turn holds
- * the notes `linksUnder` finds. Returns the paths of the notes it changed.
+ * the shares that had a place. A place that the caller does not see changes no link (`atSeenPlaces`).
+ * The notes of the shares themselves stay as they are. The turn holds the notes `linksUnder` finds.
+ * Returns the paths of the notes it changed.
  *
  * Of the person's own notes only those the caller sees keep a link. An assistant would otherwise
  * find out from a link that stays that a note it may not see is there.
@@ -1975,9 +1983,10 @@ async function followLeaving(
 	scope: Scope,
 	flags: FolderFlags,
 	turn: NoteTurn,
-	leaving: PlacedShare[],
+	lost: PlacedShare[],
 	placed: PlacedShare[]
 ): Promise<string[]> {
+	const leaving = atSeenPlaces(scope, flags, lost);
 	if (leaving.length === 0) return [];
 	const linking = await tx
 		.select(noteColumns)
@@ -2015,14 +2024,16 @@ async function followLeaving(
 }
 
 /** The keys of the turn of `followLeaving`: the notes the caller sees with a link by those places. */
-async function keysLinkingTo(before: Scope, leaving: PlacedShare[]): Promise<string[]> {
-	if (leaving.length === 0) return [];
+async function keysLinkingTo(before: Scope, lost: PlacedShare[]): Promise<string[]> {
+	if (lost.length === 0) return [];
 	const scope = await scopeNow(db, before);
-	const under = linksUnder(leaving.flatMap(placePaths));
+	const flags = await folderFlags(scope.userId);
+	const leaving = atSeenPlaces(scope, flags, lost);
+	if (leaving.length === 0) return [];
 	const rows = await db
 		.select({ id: note.id })
 		.from(note)
-		.where(and(visibleWhere(scope, await folderFlags(scope.userId)), under));
+		.where(and(visibleWhere(scope, flags), linksUnder(leaving.flatMap(placePaths))));
 	return rows.map((r) => noteKey(r.id));
 }
 

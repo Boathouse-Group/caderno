@@ -128,6 +128,23 @@ function openMoved(
 	redirect(303, `${absolute(folderHref(done.to), url)}?${query}`);
 }
 
+/**
+ * What a move does with the parent it was posted with. Its warnings are for the top or a folder of
+ * the person's own (`ask`). The page has none for a folder in a share, and none for one that is
+ * gone, so a question about these would come again at each save: the first goes on to the service,
+ * which has its reason for a refusal.
+ */
+async function parentNow(
+	scope: Scope,
+	folders: WorkspaceFolder[],
+	parent: string
+): Promise<'ask' | 'go_on' | 'gone'> {
+	if (parent === '') return 'ask';
+	const now = folders.find((f) => f.path === parent) ?? (await nowAt(scope, folders, parent));
+	if (!now) return 'gone';
+	return now.shared ? 'go_on' : 'ask';
+}
+
 /** Puts a folder shared with the person in the place they chose, '' for the top. */
 async function placeShare(
 	scope: Scope,
@@ -142,10 +159,16 @@ async function placeShare(
 	if (!form.valid) {
 		return fail(400, { error: { code: 'not_found' }, move } satisfies MoveFailure);
 	}
-	const limited = await limitedConnections(scope.userId);
-	const confirm = moveWarningKey(placeWarnings(folders, folder, [parent], limited)[parent]);
-	if (confirm !== '' && confirm !== form.data.confirm) {
-		return fail(409, { confirm, move } satisfies MoveFailure);
+	const into = await parentNow(scope, folders, parent);
+	if (into === 'gone') {
+		return fail(404, { error: { code: 'not_found' }, move } satisfies MoveFailure);
+	}
+	if (into === 'ask') {
+		const limited = await limitedConnections(scope.userId);
+		const confirm = moveWarningKey(placeWarnings(folders, folder, [parent], limited)[parent]);
+		if (confirm !== '' && confirm !== form.data.confirm) {
+			return fail(409, { confirm, move } satisfies MoveFailure);
+		}
 	}
 	let placed;
 	try {
@@ -448,10 +471,16 @@ export const actions: Actions = {
 		try {
 			const to = childPath(form.data.parent, form.data.name);
 			if (parentFolder(path) !== form.data.parent) {
-				const warnings = await folderMoveWarnings(scope, path, [form.data.parent]);
-				const confirm = moveWarningKey(warnings[form.data.parent]);
-				if (confirm !== '' && confirm !== form.data.confirm) {
-					return fail(409, { confirm, move } satisfies MoveFailure);
+				const into = await parentNow(scope, folders, form.data.parent);
+				if (into === 'gone') {
+					return fail(404, { error: { code: 'not_found' }, move } satisfies MoveFailure);
+				}
+				if (into === 'ask') {
+					const warnings = await folderMoveWarnings(scope, path, [form.data.parent]);
+					const confirm = moveWarningKey(warnings[form.data.parent]);
+					if (confirm !== '' && confirm !== form.data.confirm) {
+						return fail(409, { confirm, move } satisfies MoveFailure);
+					}
 				}
 			}
 			renamed = await renameFolder(scope, path, to, { expectedId: form.data.folderId });

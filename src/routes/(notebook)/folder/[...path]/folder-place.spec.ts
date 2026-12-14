@@ -320,6 +320,61 @@ describe('the dialog of a folder shared with the person', () => {
 		expect((await ws.listFolders(site)).map((f) => f.path)).toContain('@Obra');
 	});
 
+	it.each([
+		['the shared folder', 'Diário/Obra', {}],
+		['an own folder', 'Diário/Minha', { name: 'Minha' }]
+	])('says that the chosen folder is gone before it asks about %s', async (_, path, name) => {
+		await ws.createFolder(site, 'Vida');
+		await ws.createFolder(site, 'Diário/Minha');
+		await ws.placeSharedFolder(site, '@Obra', 'Diário');
+		// The move out of the private folder has a warning, so a post without it asks.
+		expect((await move(path, { ...name, parent: 'Vida' })).status).toBe(409);
+		await ws.renameFolder(site, 'Vida', 'Vida nova');
+		expect((await open(path)).moveConfirm['Vida']).toBeUndefined();
+		for (const parent of ['Vida', '@Nada', '@Nada/Vida']) {
+			expect(await move(path, { ...name, parent })).toMatchObject({
+				status: 404,
+				data: { error: { code: 'not_found' }, move: { parent } }
+			});
+		}
+		// Another person's folder has the path of the chosen one now.
+		await folderSharedWith(rui, 'Vida');
+		await ws.createFolder(site, 'Projetos/Vida');
+		await ws.renameFolder(site, 'Projetos/Vida', 'Projetos/Outra');
+		await ws.placeSharedFolder(site, '@Vida', 'Projetos');
+		for (const parent of ['Projetos/Vida', '@Vida']) {
+			expect(await move(path, { ...name, parent })).toMatchObject({
+				status: 400,
+				data: { error: { code: 'across' } }
+			});
+		}
+		expect((await ws.listFolders(site)).map((f) => f.path)).toContain(path);
+		const parent = 'Vida nova';
+		const confirm = (await open(path)).moveConfirm[parent];
+		expect((await move(path, { ...name, parent, confirm })).status).toBe(303);
+	});
+
+	it('takes every form of a folder in a share for the move of another one there', async () => {
+		await ws.placeSharedFolder(site, '@Obra', 'Projetos');
+		const hers = siteScope(ana);
+		for (const path of ['Obra/A', 'Obra/B']) await ws.createFolder(hers, path);
+		// The page loaded before the owner gave the folder another name.
+		await ws.renameFolder(hers, 'Obra', 'Reforma');
+		for (const [root, parent] of [
+			['Projetos/Obra', 'Projetos/Obra/B'],
+			['Projetos/Reforma/B', 'Projetos/Reforma'],
+			['@Reforma', '@Reforma/B'],
+			['@Reforma/B', '@Reforma'],
+			['@Obra', '@Obra/B']
+		]) {
+			expect(await move(`${root}/A`, { name: 'A', parent }), parent).toMatchObject({ status: 303 });
+		}
+		expect((await ws.listFolders(hers)).map((f) => f.path)).toContain('Reforma/B/A');
+		expect(
+			await move('Projetos/Reforma/B/A', { name: 'A', parent: 'Projetos/Reforma/Nada' })
+		).toMatchObject({ status: 404, data: { error: { code: 'not_found' } } });
+	});
+
 	it('says why in the page for a browser without scripts', async () => {
 		await ws.createFolder(site, 'Projetos/Obra');
 		const { data: form } = await move('@Obra', { parent: 'Projetos' });

@@ -3021,3 +3021,9 @@ Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipie
 The form of a move or a delete posted its warnings as text, with a limit of 1000 characters. With the names of many connections in them the move was refused each time. The form now posts a hash of them, which the server makes.
 
 Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md).
+
+## [2026-12-14] fix | No link tells a connection where a share was, and a move to a folder that is gone says so
+
+A connection that has a share and does not see the folder around it could write links with guesses of the path and give the share another place: only the right guess changed. That move now rewrites no link. In the dialog that moves a folder, a chosen folder that is gone since the page loaded could get a question that the page did not show, again at each save. The answer is now that the folder is gone.
+
+Pages: [decision 0164](decisions/0164-a-shared-folder-has-a-place-in-the-recipients-folders.md), [folder sharing](features/folder-sharing.md).
