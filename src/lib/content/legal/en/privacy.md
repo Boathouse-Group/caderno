@@ -10,7 +10,7 @@ Boathouse Mast, Unipessoal Lda ("Boathouse Group"), a company with its registere
 
 - **Account:** your email and, if you give it, your name.
 - **Passkeys:** the public key of each passkey you add and the name you give it. The private key stays on your device.
-- **Your notes:** the text of your notes, folders, versions, the recycle bin, the notes you mark as favourites and the order you choose for the notes list.
+- **Your notes:** the text of your notes, folders, versions, the recycle bin, the notes you mark as favourites, the order you choose for the notes list and the place you give to a folder other people shared with you.
 - **Connections:** the assistants and tokens you connected, with the name you gave them, the scope you chose and when they were used. For tokens we keep only a fingerprint, never the token.
 - **Invitations:** the email of the people you share a folder with or invite to a team, so we can send them the invitation.
 - **Activity:** daily counts of reads and writes per connection, the changes you make to each connection's access, and the folders created, renamed, moved or deleted in your notebook, with who did it, for 30 days, to show you what each assistant did and what changed in your folders.

@@ -35,6 +35,7 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
   - The team space has no "Move", and neither has a share when there is no folder it can go in: the person has none, or the share is named "Skills".
   - The dialog says what changes for the person's assistants before it moves the folder into or out of a private or a protected folder. It says nothing of a protected folder when the share is read-only or its owner protects it, because assistants could not change it before either.
   - A name that is taken in that folder, a place the share is already in, a `Skills` folder and a path that is too long each have their own message in the dialog.
+  - The connector guide (`src/lib/content/docs/`) tells the person how to move one, and the privacy policy names the place among what we keep.
   - The page opens at the new address, and the tree and the list of the folder show the share there without a reload.
   - The dialog that deletes a folder names the shares in it, at any depth, and says they go back to the top of the notebook. The page tells this only to the person who placed them: the people that the folder is shared with get nothing of it.
 - **When the owner renames the shared folder**, each recipient sees the new name and path ([decision 0165](../decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), proved by `src/lib/server/sharing/owner-rename.spec.ts`):

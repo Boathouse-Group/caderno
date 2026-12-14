@@ -2913,3 +2913,9 @@ Pages: [decision 0167](decisions/0167-how-a-shared-folder-looks-and-is-placed-on
 The second piece of the site for [#98](https://github.com/Boathouse-Group/caderno/issues/98). The page of a folder other people shared has "Move", with the dialog that moves the person's own folders and no name in it. The dialog offers the top of the notebook and the person's own folders, and says first what changes for assistants at a private or a protected folder. The dialog that deletes a folder names the shared folders in it, which go back to the top. A refusal to put a share in a `Skills` folder has its own reason, `among_skills`.
 
 Pages: [folder sharing](features/folder-sharing.md), [notes and folders](features/notes-and-folders.md), [private folders and protected notes](features/private-folders-and-protected-notes.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md), [index](index.md).
+
+## [2026-12-14] feature | The privacy policy and the connector guide name the place of a shared folder
+
+The last piece of the site for [#98](https://github.com/Boathouse-Group/caderno/issues/98). "Your notes" in the privacy policy covers the place a person gives to a folder other people shared with them. The connector guide says where a shared folder starts, how to move it on the site and what assistants do with it in a private or a protected folder. Both are in the two languages, and the date of the policy stays as it is.
+
+Pages: [folder sharing](features/folder-sharing.md).

@@ -311,7 +311,7 @@ test('a share with an account waits for a yes before it reaches the notebook and
 		await expect(row.getByTestId('received-state')).toHaveText('Accepted');
 		// A received folder is never shared on: its page has no Share.
 		await row.getByRole('link', { name: 'Open' }).click();
-		await expect(friendPage).toHaveURL(/\/folder\/@Viagem$/);
+		await expect(friendPage).toHaveURL(/\/folder\/(@|%40)Viagem$/);
 		await expect(friendPage.getByTestId('folder-share')).toHaveCount(0);
 		await expect(friendPage.getByTestId('folder-private')).toHaveCount(0);
 		await friendPage.goto('/settings/sharing', { waitUntil: 'networkidle' });

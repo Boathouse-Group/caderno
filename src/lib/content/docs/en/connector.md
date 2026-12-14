@@ -12,6 +12,8 @@ The connector lets an AI assistant (Claude, ChatGPT, Cursor, Claude Code, Gemini
 
 Private folders are never visible to any assistant. Protected notes and folders can be read but never changed. You can see what each connection did, and revoke it, in Settings.
 
+A folder other people share with you starts at the top of your notebook, and its icon shows that it is shared. To put it in one of your folders, open it on the site and choose "Move". In a private folder no assistant sees it. In a protected folder assistants can only read it.
+
 Tools without OAuth (scripts, automations) can use an API token from Settings, sent as `Authorization: Bearer <token>`.
 
 Assistants that ask for a client ID and a client secret (such as Gemini Enterprise) use an OAuth client you create in Settings, under Assistants and tokens. The secret is shown only once. Every sign-in through that client still goes through the connect page, where you choose what the assistant can see and do.

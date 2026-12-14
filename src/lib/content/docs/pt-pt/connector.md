@@ -12,6 +12,8 @@ O conector deixa um assistente de IA (Claude, ChatGPT, Cursor, Claude Code, Gemi
 
 As pastas privadas nunca ficam visíveis para nenhum assistente. As notas e pastas protegidas podem ser lidas, nunca mudadas. Nas Definições vês o que cada ligação fez, e podes revogá-la.
 
+Uma pasta que outras pessoas partilham contigo começa no topo do teu caderno, e o ícone dela mostra que é partilhada. Para a pores numa das tuas pastas, abre-a no site e escolhe "Mover". Numa pasta privada nenhum assistente a vê. Numa pasta protegida os assistentes só a podem ler.
+
 Ferramentas sem OAuth (scripts, automações) podem usar um token de API das Definições, enviado como `Authorization: Bearer <token>`.
 
 Assistentes que pedem um client ID e um client secret (como o Gemini Enterprise) usam um cliente OAuth que crias nas Definições, em Assistentes e tokens. O secret só aparece uma vez. Cada entrada por esse cliente passa na mesma pela página de ligação, onde escolhes o que o assistente pode ver e fazer.
