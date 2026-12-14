@@ -7,6 +7,7 @@ How any install goes back to the previous release after an upgrade, in a known n
 - **Read the release's notes.** Each release says whether the previous release can run on its schema (see "Releases and their schemas" below, and the release steps in [self-hosting](../features/self-hosting.md)). When it can, a rollback is a deploy of the previous image. When it cannot, or the notes say nothing, the way back is a restore of the dump made before the upgrade ([restore](restore.md)), which loses every write made since.
 - **Which image.** The previous release's tag, `X.Y.Z`, never a moving tag: `CADERNO_VERSION` in Compose, `image.tag` in the Helm chart. The hosted service deploys the `sha-<commit>` image it ran before.
 - **What happens to the migrations already applied.** They stay. Migrations only go forward, and nothing undoes them. The previous release starts, reads the last migration applied, finds it newer than every migration it knows, applies nothing and runs on the newer schema ([decision 0111](../decisions/0111-migrations-run-with-a-lock-timeout.md)). That is why each release keeps its migrations compatible with the previous one ([decision 0152](../decisions/0152-the-app-runs-more-than-one-process.md)).
+- **A rollback to 1.9.0 or older, from a later release, has one more required step.** Without it, assistants can read and change shared folders that people keep in their private and protected folders. See "Required before 1.9.0 or older" below, and do it at the step that names it.
 - **Back up first.** A backup of the current state (both volumes in Compose) lets you go forward again with nothing lost ([self-hosting](../features/self-hosting.md#backups)).
 
 ## Compose
@@ -22,6 +23,8 @@ Run next to `compose.yaml`. With the https profile, add `--profile https` to the
    docker compose up -d --wait
    ```
 
+   To 1.9.0 or older, from a later release: run `docker compose pull app`, then do "Required before 1.9.0 or older" below, and only then `docker compose up -d --wait`.
+
 4. Check after the start (below).
 
 An install that builds its image from source (`compose.build.yaml`) checks out the previous release's tag (`git checkout vX.Y.Z`) and runs `docker compose up -d --build --wait` instead of step 3.
@@ -31,7 +34,7 @@ An install that builds its image from source (`compose.build.yaml`) checks out t
 For a release `notes`, in the namespace of your current `kubectl` context ([Kubernetes](kubernetes.md)):
 
 1. Back up both volumes ([Kubernetes](kubernetes.md#backups)).
-2. Deploy the previous image, with the chart's other values as they are:
+2. To 1.9.0 or older, from a later release: first do "Required before 1.9.0 or older" below. Then deploy the previous image, with the chart's other values as they are:
 
    ```sh
    helm upgrade notes deploy/helm/notebook --reuse-values --set image.tag=1.4.0
@@ -58,6 +61,49 @@ kubectl rollout status deployment/notes-notebook
 ```
 
 After `helm rollback` to a revision without an `image.tag`, a plain `helm upgrade notes deploy/helm/notebook` is enough.
+
+## Required before 1.9.0 or older
+
+From a release after 1.9.0 (its database has migration `0034`), a person can put a folder that other people shared in one of their own folders. When that folder is private, assistants do not see the share. When it is protected, they only read it. 1.9.0 and older do not know these places: there, assistants would find and read the first, and write in the second when the share gives write access.
+
+This step turns each of those shares back into an invitation ([decision 0168](../decisions/0168-a-rollback-turns-hidden-shares-into-invitations.md)). No notes change. The person sees the invitation under "Shared with me", and nobody, assistants included, opens the folder from their notebook until they accept it again.
+
+Do it while no process of the app runs, or a person can place one more share after it. With Compose:
+
+```sh
+docker compose stop app
+docker compose exec -T db psql -U notebook -d notebook -c "update share s set status = 'pending', responded_at = null, mount_name = null, skills_accepted_hash = null, skills_mount_name = null, rename_pending = false from folder p where p.id = s.parent_folder_id and s.status = 'accepted' and exists (select 1 from folder f where f.owner_id = p.owner_id and (f.is_private or f.is_protected) and (f.path = p.path or starts_with(p.path, f.path || '/')))"
+```
+
+With Helm:
+
+```sh
+kubectl scale deployment/notes-notebook --replicas=0
+kubectl wait --for=delete pod -l app.kubernetes.io/instance=notes,app.kubernetes.io/component=app --timeout=120s
+kubectl exec statefulset/notes-notebook-postgresql -- psql -U notebook -d notebook -c "update share s set status = 'pending', responded_at = null, mount_name = null, skills_accepted_hash = null, skills_mount_name = null, rename_pending = false from folder p where p.id = s.parent_folder_id and s.status = 'accepted' and exists (select 1 from folder f where f.owner_id = p.owner_id and (f.is_private or f.is_protected) and (f.path = p.path or starts_with(p.path, f.path || '/')))"
+```
+
+- It prints `UPDATE` and the number of shares. Run it a second time: it must print `UPDATE 0`.
+- When it says that the column `parent_folder_id` does not exist, the database does not have migration `0034`, and the step is not needed.
+- On any other error, do not start the older release.
+- With Helm, after the rollback, run `kubectl scale deployment/notes-notebook --replicas=1` before `kubectl rollout status`: a deployment with no pods also counts as rolled out.
+
+Tell the people concerned: after they accept the invitation on the older release, their assistants see the folder and can write in it when the share allows it. After the next upgrade, an accepted share is in the same private or protected folder again. Its skills and playbooks wait for a new yes.
+
+### What else changes on 1.9.0 or older
+
+These limits have no step. They cover the shares that people placed in any folder, and the shares whose owner renamed the folder.
+
+- **A write to the place of a share goes to another folder.** For 1.9.0, `Projects/Garden/…` is a path of the person's own. An assistant that remembers it from before the rollback makes a new folder `Projects/Garden` in the person's notebook, and its note does not reach the shared folder. The people that the person shares `Projects` with can read that note. The share itself is at `@Garden/…`.
+- **Links to the place, and links with an old name, do not open.** A link that a placement changed to `Projects/Garden/Plan` opens nothing, and neither does `@Atlas/Map` after the owner gave `Atlas` another name. The notes open by `@<name>/…` with the present name.
+- **The accepted skills and playbooks of a renamed share are off** until the person accepts them again. An acceptance given on 1.9.0 for such a share must be given once more after the next upgrade.
+- **A connection limited to some folders** does not see a share that it saw only because the share was in one of them.
+
+After the next upgrade, places, names and links work again, with these exceptions:
+
+- A folder that the person or an assistant made at the path of a placed share stays. The share then shows at `@<name>`, until the person renames or deletes that folder.
+- When the person renamed, on the older release, a folder that holds a share, links to the share by the old path stay broken. The person must correct them.
+- When an owner renamed a shared folder on the older release, the recipient keeps the name from before until the owner renames it again.
 
 ## Checks after the start
 
@@ -105,6 +151,16 @@ Whether the previous release runs on each release's schema, as each release's no
 Earlier releases did not record it. After a rollback to 1.8.2, the sidebar is by name with the folders first, and the order and the position of the folders a person saved stay in `notebook_preference` and come back with the next upgrade ([decision 0163](../decisions/0163-the-order-of-the-sidebar-is-saved-on-the-account.md)). After a rollback to 1.7.1, the rows of `folder_change` stay unread and are not deleted until the next upgrade, and folder changes made meanwhile are not recorded ([decision 0157](../decisions/0157-folder-changes-are-recorded.md)). The audit log of a team keeps the folder events, and the page of 1.7.1 has no words for them: it shows the raw kind, for example `folder_deleted`. After a rollback from 1.6.0 to 1.5.0, the rows the newer processes left in `app_process` stay unread, and the next upgrade's first start deletes them, since none is fresh. A rollback to a release older than migration `0016` needs the manual check in [hosted service](hosted-service.md).
 
 ## Practised
+
+### 1.9.0 on the schema of the release after it
+
+Once, on 2026-12-14, on throwaway databases on the maintainers' development server, from source and without Compose or Helm. The database had migrations `0034` and `0035`.
+
+- 1.9.0 applied nothing, its log had `database migrations applied` and no error line, and `/healthz` answered 200. Sign-in, the pages of the notebook, the tools of the connector and the email tick worked, and no data was lost.
+- The server tests of 1.9.0 ran on the new schema: 1984 passed, none failed, and 3 timing tests were skipped.
+- The limits in "Required before 1.9.0 or older" come from this test. The required command then ran on a database with one share in a private folder, one in a protected folder and one in a plain folder. Before it, the connector of 1.9.0 found, read and wrote all three. After it, only the one in the plain folder. The command printed 2 and then 0, and an invitation accepted on 1.9.0 kept its place.
+
+Not covered: the published images, the `docker compose` and `kubectl` commands of the required step (the statement ran through the app's database driver, with the text that the shell gives to `psql`), and the two releases at the same time.
 
 ### With Compose
 

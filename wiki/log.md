@@ -2919,3 +2919,9 @@ Pages: [folder sharing](features/folder-sharing.md), [notes and folders](feature
 The last piece of the site for [#98](https://github.com/Boathouse-Group/caderno/issues/98). "Your notes" in the privacy policy covers the place a person gives to a folder other people shared with them. The connector guide says where a shared folder starts, how to move it on the site and what assistants do with it in a private or a protected folder. Both are in the two languages, and the date of the policy stays as it is.
 
 Pages: [folder sharing](features/folder-sharing.md).
+
+## [2026-12-14] decision | A rollback turns hidden shares into invitations
+
+1.9.0 was tested on the schema with migrations `0034` and `0035`. It starts, runs and passes its own server tests, but its assistants can open the shares that people placed in private and protected folders. The product manager decided on a required step before a rollback: a command that turns those shares back into invitations. A test reads the command from the page and proves it, and the command ran against the code of 1.9.0. The page also states the limits that have no step: writes to the old place, links, skills of renamed shares and connections limited to some folders.
+
+Pages: [decision 0168](decisions/0168-a-rollback-turns-hidden-shares-into-invitations.md), [rollback](operations/rollback.md), [hosted service](operations/hosted-service.md), [index](index.md).

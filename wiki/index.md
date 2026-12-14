@@ -206,6 +206,7 @@ The catalogue of every page in the wiki. Caderno is a markdown notebook shared b
 - [0165 A share follows the name its owner gives the folder](decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md): each recipient gets the new name, the old path goes on opening and their notes do not change; what the person has now comes before an old name; accepted skills stay; two transactions with a mark between them, so no two people's locks are held at once.
 - [0166 The connector places shared folders](decisions/0166-the-connector-places-shared-folders.md): `move_folder` puts a folder other people shared in one of the person's own folders or back at the top; every other folder is refused with the reason, and what the connection cannot see answers as missing.
 - [0167 How a shared folder looks and is placed on the site](decisions/0167-how-a-shared-folder-looks-and-is-placed-on-the-site.md): the present dialog of the folder page places it, in place of the drag and drop and the "Move to" menu of #98; a person never reads the "@"; an icon with three joined nodes marks a shared folder and the team space, and a list with text only names the owner.
+- [0168 A rollback turns hidden shares into invitations](decisions/0168-a-rollback-turns-hidden-shares-into-invitations.md): 1.9.0 and older do not know the place of a share, so a required command before such a rollback turns the shares in private and protected folders back into invitations; the place stays for the next upgrade.
 
 ## Operations
 
