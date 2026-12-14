@@ -1997,7 +1997,7 @@
 	"shared_move_body": "Muda só o sítio dela no teu caderno. Os links para ela nas tuas notas mudam também.",
 	"shared_move_enters_private": "Esta pasta vai para uma pasta privada: os teus assistentes deixam de a ver.",
 	"shared_move_enters_protected": "Esta pasta vai para uma pasta protegida: os teus assistentes só a podem ler.",
-	"shared_move_leaves_protected": "Esta pasta sai de uma pasta protegida: os teus assistentes passam a poder mudá-la.",
+	"shared_move_leaves_protected": "Esta pasta sai de uma pasta protegida: os teus assistentes passam a poder alterá-la.",
 	"shared_move_exists": "Essa pasta já tem algo com este nome. Escolhe outra pasta.",
 	"shared_move_same": "Esta pasta já está nesse sítio.",
 	"shared_move_across": "Uma pasta que partilharam contigo só pode ir para uma pasta tua.",
