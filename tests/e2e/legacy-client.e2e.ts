@@ -21,7 +21,7 @@ test('a 2025-era MCP client (SDK v1) uses the connector', async ({ page, baseURL
 	expect(client.getInstructions()).toContain('start_session');
 
 	const { tools } = await client.listTools();
-	expect(tools.length).toBe(14);
+	expect(tools.length).toBe(15);
 	for (const tool of tools) {
 		expect(tool.title, tool.name).toBeTruthy();
 		expect(typeof tool.annotations?.readOnlyHint, tool.name).toBe('boolean');
