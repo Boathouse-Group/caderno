@@ -28,6 +28,7 @@ Built 2026-11-26, proved by `tests/e2e/sharing.e2e.ts` and `src/lib/server/shari
   - Links by full path in the recipient's own notes follow. Bare names and the shared notes do not change.
   - In a private folder it is hidden from every assistant. In a protected folder assistants only read it, and cannot take it out. A connection limited to some folders sees it when it is in one of them.
   - Its skills and playbooks need the same acceptance at every place, and a placement keeps the one given.
+  - `start_session` on the folder that holds it names it. The rules of that folder do not apply in it, and its own rules do.
 - **When the owner renames the shared folder**, each recipient sees the new name and path ([decision 0165](../decisions/0165-a-share-follows-the-name-its-owner-gives-the-folder.md), proved by `src/lib/server/sharing/owner-rename.spec.ts`):
   - The name follows the rules of acceptance. In a folder of the recipient's it must be free there too, else it has the owner after it.
   - Paths with an old name go on opening, in both forms, for pages, links and every tool, and the answers give the new path. A share, a folder or a note the recipient has now comes before an old name. Old names end with the share.

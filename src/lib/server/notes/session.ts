@@ -13,7 +13,7 @@ import {
 } from '#lib/server/skills/skills.ts';
 import { currentPath } from '#lib/server/sharing/sharing.ts';
 import { fence } from '#lib/server/mcp/fence.ts';
-import { parentFolder, type Scope } from './scope';
+import { isWithin, parentFolder, type Scope } from './scope';
 import { MAX_SEARCH_CHARS } from './service';
 import {
 	listFolders,
@@ -120,6 +120,8 @@ export interface SessionStart {
 	playbook: string | null;
 	rules: Skill[];
 	recent: { path: string; updatedAt: Date }[];
+	/** The folders other people shared that are in this folder, at any depth. Their rules are their own. */
+	shared: { path: string; access: 'read' | 'write' }[];
 	general: Skill[];
 	/** When no folder matched. */
 	hits: SearchHit[];
@@ -143,8 +145,9 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 	const [folders, shared] = await Promise.all([listFolders(scope), sharedSkills(scope)]);
 	const skills = await listSkills(scope, shared);
 	const general = skills.filter((s) => s.kind !== 'folder');
-	// A path of a shared folder by an earlier name, or in the form it has at every place.
-	const matched = matchFolder(await currentPath(scope, topic), folders);
+	// The path of a shared folder names only that one, also by an earlier name or in the fixed form.
+	const path = await currentPath(scope, topic);
+	const matched = folders.find((f) => f.shared && f.path === path) ?? matchFolder(path, folders);
 	if (!matched) {
 		const text = [...topic].slice(0, MAX_SEARCH_CHARS).join('');
 		const hits = text.trim() ? await searchNotes(scope, text, 5).catch(() => []) : [];
@@ -155,6 +158,7 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 			playbook: null,
 			rules: [],
 			recent: [],
+			shared: [],
 			general,
 			hits,
 			folders: topLevel(folders)
@@ -184,6 +188,11 @@ export async function startSession(scope: Scope, topic: string): Promise<Session
 		playbook: named,
 		rules: skillsForFolder(skills, folder, matched.shared?.root),
 		recent,
+		shared: folders.flatMap((f) =>
+			f.shared && f.shared.root === f.path && f.path !== folder && isWithin(f.path, folder)
+				? [{ path: f.path, access: f.shared.access }]
+				: []
+		),
 		general,
 		hits: [],
 		folders: []
@@ -248,6 +257,17 @@ export function sessionText(s: SessionStart): string {
 				fence(
 					'note list',
 					s.recent.map((n) => `- ${n.updatedAt.toISOString().slice(0, 10)} ${n.path}`).join('\n')
+				)
+			);
+		}
+		if (s.shared.length) {
+			out.push(
+				'',
+				'## Folders other people shared, placed in this folder',
+				'The rules of this folder do not apply in them: each one has its own. Before you work in one, call start_session with its path.',
+				fence(
+					'folder list',
+					s.shared.map((f) => `- ${f.path}/${f.access === 'read' ? ' [read-only]' : ''}`).join('\n')
 				)
 			);
 		}

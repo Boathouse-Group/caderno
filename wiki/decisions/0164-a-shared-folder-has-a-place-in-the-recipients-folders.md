@@ -43,7 +43,7 @@ Many parts of the app read the `@` at the start of a path to know that a note wa
 
 **Links by full path** in the person's own notes follow a placement, a rename and a delete. Bare names stay as they are, and so do the shared notes. An assistant rewrites only the notes that it can change. The others go on working when they use `@<name>/…`.
 
-**Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the same `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it.
+**Trust does not follow the path.** The skills and the playbook of a share need the acceptance they needed before, and a placement does not take it away: the fingerprint uses the same `@` path at every place. In `start_session` the person's own folders still come first. The rules of a folder of the person's do not apply in a share inside it, and the rules of the share do not apply outside it. `start_session` on a folder names the shares in it, as data, and says that each one has its own rules.
 
 **Accepted by the product owner on 2026-12-14.** These six rules came from the build, and the product owner accepted each one as it is:
 

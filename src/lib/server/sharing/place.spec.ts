@@ -736,6 +736,49 @@ describe('the trust in the text of a placed share', () => {
 		expect((await startSession(agent(), 'Obra')).folder).toBe('Arquivo/Obra antiga');
 	});
 
+	it('names the shares in the folder of a session, as data and with whose rules they follow', async () => {
+		await ws.writeNote(site, 'Projetos/Skills/regra-do-rui.md', 'regra do Rui');
+		await ws.writeNote(siteScope(ana), 'Jardim/Rosas.md', 'x');
+		await shareAlso('Jardim', 'read');
+		const list = async (topic: string, scope = agent()) =>
+			(await startSession(scope, topic)).shared;
+		expect(await list('Projetos')).toEqual([]);
+		expect(await session('Projetos')).not.toContain('other people shared');
+		await place('Projetos/Casa');
+		await ws.placeSharedFolder(site, '@Jardim', 'Projetos');
+		const both = [
+			{ path: 'Projetos/Casa/Obra', access: 'write' },
+			{ path: 'Projetos/Jardim', access: 'read' }
+		];
+		expect((await list('Projetos')).sort((a, b) => a.path.localeCompare(b.path))).toEqual(both);
+		expect(await list('Casa')).toEqual([both[0]]);
+		// The folder itself and what is below it are no folders in it.
+		expect(await list('Projetos/Casa/Obra')).toEqual([]);
+		expect(await session('Casa')).toMatch(
+			/## Folders other people shared, placed in this folder\nThe rules of this folder do not apply in them: each one has its own\. Before you work in one, call start_session with its path\.\n<<<begin folder list \w+>>>\n- Projetos\/Casa\/Obra\/\n<<<end folder list \w+>>>/
+		);
+		expect(await session('Projetos')).toContain('- Projetos/Jardim/ [read-only]');
+		const inside = await session('Projetos/Casa/Obra');
+		expect(inside).toContain('# Session: "Projetos/Casa/Obra/"');
+		expect(inside).not.toContain('regra do Rui');
+
+		await ws.createFolder(site, 'Projetos/Fechada');
+		await ws.placeSharedFolder(site, 'Projetos/Jardim', 'Projetos/Fechada');
+		await mark('Projetos/Fechada', { isPrivate: true });
+		expect(await list('Projetos')).toEqual([both[0]]);
+		expect(await session('Projetos')).not.toContain('Jardim');
+		expect(await list('Casa', agent({ folderPaths: ['Projetos/Casa'] }))).toEqual([both[0]]);
+	});
+
+	it('starts a session in a share by its path, beside a folder whose path holds that one', async () => {
+		await ws.createFolder(site, 'Arquivo/Projetos/Obra');
+		await place('Projetos');
+		for (const topic of ['Projetos/Obra', '@Obra']) {
+			expect((await startSession(agent(), topic)).folder, topic).toBe('Projetos/Obra');
+		}
+		expect((await startSession(agent(), 'Obra')).folder).toBe('Arquivo/Projetos/Obra');
+	});
+
 	it('leaves the rules of the share to its owner', async () => {
 		await place('Projetos');
 		for (const path of ['Projetos/Obra/Skills/nova.md', 'Projetos/Obra/Playbook.md']) {

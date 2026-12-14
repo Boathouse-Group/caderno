@@ -212,7 +212,7 @@ export function buildMcpServer(
 		{
 			title: 'Start a session on a topic',
 			description:
-				'Call this first when a conversation is about a project or topic. Returns, in one call, the folder that matches the topic, its index note, its playbook when it has one, the rules (skills) for that folder, its recently changed notes and the index of general skills.',
+				'Call this first when a conversation is about a project or topic. Returns, in one call, the folder that matches the topic, its index note, its playbook when it has one, the rules (skills) for that folder, its recently changed notes, the folders other people shared that are in it and the index of general skills.',
 			inputSchema: z.object({
 				topic: z
 					.string()
@@ -229,7 +229,8 @@ export function buildMcpServer(
 					index: s.index?.path ?? null,
 					playbook: s.playbook,
 					rules: s.rules.map((r) => r.path),
-					recent: s.recent.map((n) => n.path)
+					recent: s.recent.map((n) => n.path),
+					shared: s.shared.map((f) => f.path)
 				});
 			})
 	);
