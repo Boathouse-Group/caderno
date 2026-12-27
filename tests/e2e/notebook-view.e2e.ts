@@ -319,10 +319,11 @@ const READING = [
 	'  D --> E[Começar as obras]',
 	'```',
 	'',
-	// Eight columns of words that cannot wrap: wider than the note column at every width.
+	// Eight columns of words that cannot wrap: wider than the note column at every width. The last
+	// one links to another site: its words for screen readers must not widen the page.
 	`| ${Array.from({ length: 8 }, (_, i) => `Coluna${i + 1}`).join(' | ')} |`,
 	`| ${Array.from({ length: 8 }, () => '---').join(' | ')} |`,
-	`| ${Array.from({ length: 8 }, (_, i) => `ReferenciaMuitoCompridaSemEspacos${i + 1}`).join(' | ')} |`,
+	`| ${Array.from({ length: 7 }, (_, i) => `ReferenciaMuitoCompridaSemEspacos${i + 1}`).join(' | ')} | [ReferenciaMuitoCompridaSemEspacos8](https://shop.example.test) |`,
 	''
 ].join('\n');
 

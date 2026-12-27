@@ -136,6 +136,7 @@ Whether the previous release runs on each release's schema, as each release's no
 
 | Release | Previous release | Runs on the new schema                                        | Migrations of the release                                                            |
 | ------- | ---------------- | ------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| 1.10.1  | 1.10.0           | Yes                                                           | None                                                                                 |
 | 1.10.0  | 1.9.0            | Yes, after the [required step](#required-before-190-or-older) | `0034`, a nullable column; `0035`, a table and two columns. 1.9.0 reads none of them |
 | 1.9.0   | 1.8.2            | Yes                                                           | `0032`, a table that 1.8.2 does not read; `0033`, a column of that table             |
 | 1.8.2   | 1.8.1            | Yes                                                           | None                                                                                 |

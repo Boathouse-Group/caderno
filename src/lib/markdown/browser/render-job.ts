@@ -92,10 +92,12 @@ export async function renderJob(
 			loading(false);
 		}
 	};
+	// The worker has the page's origin; the server's tests, which call this in Node, have none.
+	const origin = globalThis.location?.origin;
 	await ensure({ languages, math });
 	takeMisses();
 	for (let run = 1; ; run++) {
-		const html = renderNote(content, { ...contextOptions(context), ...words });
+		const html = renderNote(content, { ...contextOptions(context), ...words, origin });
 		const missed = takeMisses();
 		if (!missed || !(await ensure(missed))) return { html, ...(title !== undefined && { title }) };
 		if (run >= MAX_RUNS) throw new RenderIncomplete('a part kept missing');

@@ -27,6 +27,10 @@ vi.mock('yaml', async (importOriginal) => {
 const words = rendererWords();
 const options = { resolveLink: () => null, imageLabel: 'External image not shown', words };
 
+/** A note's link to another site, as the reader shows it (decision 0169). */
+const siteLink = (href: string, html: string) =>
+	`<a href="${href}" target="_blank" rel="noopener">${html}<span class="sr-only"> ${words.newTab}</span></a>`;
+
 describe('images in notes', () => {
 	it('become a placeholder with their alt text, never an image that loads', () => {
 		const html = renderNote(
@@ -69,11 +73,6 @@ describe('images in notes', () => {
 		}
 	});
 
-	it('keep markdown links from opening new tabs or dropping the referrer on their own', () => {
-		const html = renderNote('[site](https://example.com)', options);
-		expect(html).toBe('<p><a href="https://example.com">site</a></p>');
-	});
-
 	it('stay as images where asked (emails the company writes)', () => {
 		const html = renderNote('![Logo](https://example.com/logo.png)', {
 			resolveLink: () => null,
@@ -81,6 +80,80 @@ describe('images in notes', () => {
 			words
 		});
 		expect(html).toContain('<img src="https://example.com/logo.png" alt="Logo">');
+	});
+});
+
+describe('links in notes (decision 0169)', () => {
+	const NEW_TAB =
+		' target="_blank" rel="noopener">site<span class="sr-only"> (opens in a new tab)</span></a>';
+	const en = { ...options, words: rendererWords('en'), origin: 'https://notes.example' };
+
+	it('open a new tab when they lead to another site, and say so', () => {
+		for (const [markdown, href] of [
+			['[site](https://example.com)', 'https://example.com'],
+			['[site](http://notes.example)', 'http://notes.example'],
+			['[site](//example.com/a)', '//example.com/a'],
+			['[site][x]\n\n[x]: https://example.com/b', 'https://example.com/b']
+		]) {
+			expect(renderNote(markdown, en), markdown).toBe(`<p><a href="${href}"${NEW_TAB}</p>`);
+		}
+		expect(renderNote('See https://example.com/c.', en)).toContain(
+			'<a href="https://example.com/c" target="_blank" rel="noopener">'
+		);
+		expect(renderNote('[site](https://example.com)', { ...en, origin: undefined })).toContain(
+			NEW_TAB
+		);
+	});
+
+	it('say it in the language of the reader', () => {
+		const pt = { ...en, words: rendererWords('pt-pt') };
+		expect(renderNote('[site](https://example.com)', pt)).toContain(
+			`<span class="sr-only"> ${pt.words.newTab}</span>`
+		);
+	});
+
+	it('stay in the tab when they lead to a note, a part of the page or this site', () => {
+		const html = renderNote(
+			'[[Plan]] [plan](Plan.md) [part](#part) [own](https://notes.example/notes/Plan) [mail](mailto:a@example.com)\n\n## Part\n\nText[^1].\n\n[^1]: A footnote.',
+			{ ...en, path: 'Here.md', resolveLink: () => '/notes/Plan' }
+		);
+		expect(html.match(/<a /g)).toHaveLength(7);
+		expect(html).not.toContain('target=');
+		expect(html).not.toContain('new tab');
+	});
+
+	it('open a new tab from an embedded note too, once per link', () => {
+		const html = renderNote('![[Box]]\n\n![Plan](https://example.com/a.png)', {
+			...en,
+			embed: () => ({
+				path: 'Box.md',
+				href: '/notes/Box',
+				content: '[site](https://example.com)',
+				resolveLink: () => null
+			})
+		});
+		expect(html).toContain(`<a href="https://example.com"${NEW_TAB}`);
+		// The link to the blocked image has its own words and attributes.
+		expect(html.match(/opens in a new tab/g)).toHaveLength(2);
+	});
+
+	it('say it inside the link when it holds a blocked image, which has a link of its own', () => {
+		const html = renderNote('[![Plan](https://example.com/a.png)](https://example.com)', en);
+		const own = html.indexOf('(opens in a new tab)');
+		expect(own).toBeGreaterThan(html.indexOf('<a href="https://example.com" target="_blank"'));
+		expect(own).toBeLessThan(html.indexOf('class="image-link"'));
+		expect(html.match(/opens in a new tab/g)).toHaveLength(2);
+	});
+
+	it('keep the address and the words of the heading they are in', () => {
+		expect(renderNote('## See [site](https://example.com)', en)).toContain(
+			'id="user-content-h-see-site"'
+		);
+	});
+
+	it('stay as written in a document (legal pages, emails)', () => {
+		const html = renderNote('[site](https://example.com)', { ...en, flavour: 'document' });
+		expect(html).toBe('<p><a href="https://example.com">site</a></p>');
 	});
 });
 
@@ -451,7 +524,7 @@ describe("Obsidian's syntax in notes (#61)", () => {
 		expect(html).toContain('<a href="/notes/Projects/Plan#user-content-h-goals">top</a>');
 		expect(asked).toContain('Work/Notes/Projects/Plan.md');
 		expect(html).toContain('<span class="wikilink-missing" title="">missing</span>');
-		expect(html).toContain('<a href="https://example.com">site</a>');
+		expect(html).toContain(siteLink('https://example.com', 'site'));
 		expect(html).toContain('<a href="mailto:a@example.com">mail</a>');
 	});
 
@@ -465,7 +538,7 @@ describe("Obsidian's syntax in notes (#61)", () => {
 		expect(html).toContain('(<span class="note-tag">#paren</span>)');
 		expect(html).toContain('not a#b');
 		expect(html).toContain('<code>#code</code>');
-		expect(html).toContain('<a href="https://x.example">#link</a>');
+		expect(html).toContain(siteLink('https://x.example', '#link'));
 	});
 
 	it('keeps the tag chip class away from the tokens Prism writes for HTML tags', () => {
@@ -949,7 +1022,7 @@ describe('time: no input makes a render slow', () => {
 		expect(lines.match(/<br>/g)?.length).toBeGreaterThan(100_000);
 		expect(targetsFast(fill('a\n'), 15_000).links).toEqual([]);
 		expect(renderNote('a\nb\r\nc [x\ny](https://e.example)', options)).toBe(
-			'<p>a<br>\nb<br>\nc <a href="https://e.example">x<br>\ny</a></p>'
+			`<p>a<br>\nb<br>\nc ${siteLink('https://e.example', 'x<br>\ny')}</p>`
 		);
 	}, 30_000);
 
@@ -1063,8 +1136,8 @@ describe('embedded notes stay apart from their host', () => {
 				Emb: 'Embedded [b][x]\n\n[x]: https://evil.example\n\n[onlyembed]: https://other.example'
 			})
 		);
-		expect(html).toContain('Host <a href="https://host.example">a</a>');
-		expect(html).toContain('Embedded <a href="https://evil.example">b</a>');
+		expect(html).toContain(`Host ${siteLink('https://host.example', 'a')}`);
+		expect(html).toContain(`Embedded ${siteLink('https://evil.example', 'b')}`);
 		expect(html).toContain('[c][onlyembed]');
 		expect(html).not.toContain('href="https://other.example"');
 	});

@@ -3044,3 +3044,17 @@ Migration `0034` adds a nullable column to `share`, with a foreign key to `folde
 `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.10.0` on this commit makes CI publish the image `1.10.0`. 1.9.0 runs on its schema, but a rollback to it has a required step: without it, assistants can read and change shared folders that people keep in their private and protected folders ([rollback](operations/rollback.md#required-before-190-or-older)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-27] feature | Links to other sites open a new tab
+
+A link to another site in a note took the place of the notebook. It now opens a new tab, with `rel="noopener"`, and screen readers hear "(opens in a new tab)", which text copied from the note leaves out. Links between notes, footnotes and whole addresses of the same instance stay in the tab. The renderer sets the attributes after the sanitiser (`rehypeExternalLinks`). Legal pages, docs and emails do not change.
+
+Pages: [decision 0169](decisions/0169-links-to-other-sites-open-a-new-tab.md), [notes and folders](features/notes-and-folders.md), [visuals](features/visuals.md).
+
+## [2026-12-27] setup | Release 1.10.1
+
+The patch release 1.10.1 holds one change of the reader: a link to another site in a note opens a new tab ([decision 0169](decisions/0169-links-to-other-sites-open-a-new-tab.md)).
+
+It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.10.1` on this commit makes CI publish the image `1.10.1`. 1.10.0 runs on its schema ([rollback](operations/rollback.md)).
+
+Pages: [rollback](operations/rollback.md).

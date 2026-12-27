@@ -5,10 +5,10 @@ import { connectWithToken } from './helpers/mcp-client';
 
 /**
  * The note page (decision 0049): a blocked external image gets a link that opens it in a new
- * tab; the note's actions are icon buttons in one row at every width, each named by a tooltip;
- * the notes panel holds the search, "New note" and "New folder", the tree, "Shared with me" and
- * the recycle bin, and never sits above the note on a phone. Screenshots at 390 and 1440 px go
- * to the test output.
+ * tab, and so does a link to another site (decision 0169); the note's actions are icon buttons
+ * in one row at every width, each named by a tooltip; the notes panel holds the search, "New
+ * note" and "New folder", the tree, "Shared with me" and the recycle bin, and never sits above
+ * the note on a phone. Screenshots at 390 and 1440 px go to the test output.
  */
 
 const NOTE = '/notes/Casa/Obras.md';
@@ -19,7 +19,9 @@ const content = [
 	'',
 	'E um esboço local: ![Esboço](esboco.png)',
 	'',
-	'Orçamento fechado em março.'
+	'Orçamento fechado em março, com a [loja](https://shop.example.test/tintas).',
+	'',
+	'A mesma nota, [pelo endereço completo](ORIGIN/notes/Casa/Obras.md).'
 ].join('\n');
 
 /** Every action of a note the person owns, in order, with its accessible name. */
@@ -72,7 +74,13 @@ test('a blocked image, its link, and the note layout at 390 and 1440 px', async 
 	test.setTimeout(180_000);
 	await signIn(page, `e2e-note-layout-${Date.now()}@example.test`);
 	const client = await connectWithToken(new URL('/mcp', baseURL), await createTokenInUi(page, 'S'));
-	await client.callTool({ name: 'write_note', arguments: { path: 'Casa/Obras.md', content } });
+	await client.callTool({
+		name: 'write_note',
+		arguments: {
+			path: 'Casa/Obras.md',
+			content: content.replace('ORIGIN', new URL(baseURL!).origin)
+		}
+	});
 	await client.close();
 
 	await test.step('the image never loads; a discreet link opens it in a new tab', async () => {
@@ -112,6 +120,31 @@ test('a blocked image, its link, and the note layout at 390 and 1440 px', async 
 		expect(referer).toBeUndefined();
 		expect(await popup.evaluate(() => window.opener === null)).toBe(true);
 		await popup.close();
+	});
+
+	await test.step('a link to another site opens a new tab, and the note stays', async () => {
+		const note = page.getByTestId('note-content');
+		const link = note.getByRole('link', { name: 'loja (opens in a new tab)', exact: true });
+		await page
+			.context()
+			.route('https://shop.example.test/**', (route) =>
+				route.fulfill({ status: 200, contentType: 'text/plain', body: 'shop' })
+			);
+		const [popup] = await Promise.all([page.context().waitForEvent('page'), link.click()]);
+		await popup.waitForLoadState();
+		expect(popup.url()).toBe('https://shop.example.test/tintas');
+		expect(await popup.evaluate(() => window.opener === null)).toBe(true);
+		await popup.close();
+		expect(new URL(page.url()).pathname).toBe(NOTE);
+		// Text copied from the note leaves out the words for screen readers.
+		const copied = await link.evaluate((el) => {
+			getSelection()!.selectAllChildren(el.parentElement!);
+			return getSelection()!.toString();
+		});
+		expect(copied).toContain('com a loja.');
+		// A link to this site opens here, whole address or not.
+		const own = note.getByRole('link', { name: 'pelo endereço completo', exact: true });
+		await expect(own).not.toHaveAttribute('target');
 	});
 
 	await test.step('at 1440 px: icon actions with tooltips, Edit first and primary', async () => {

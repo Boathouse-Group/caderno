@@ -158,8 +158,13 @@ export interface RenderOptions {
 	imageLabel?: string;
 	/** The words of the link that opens a blocked image, given its host. */
 	imageLinkLabel?: (host: string) => string;
-	/** Read out after that link's words: it opens a new tab. */
+	/** Read out after the words of a link that opens a new tab. */
 	newTabLabel?: string;
+	/**
+	 * The origin of the page that shows the note: an absolute link to it stays in the tab, as a
+	 * link between notes does. Without it, every link with a host of its own opens a new tab.
+	 */
+	origin?: string;
 }
 
 type AttributeRule = NonNullable<SanitizeSchema['attributes']>[string][number];
@@ -177,7 +182,8 @@ const schema: SanitizeSchema = {
 	...defaultSchema,
 	attributes: {
 		...defaultSchema.attributes,
-		// Only the link to a blocked image opens a new tab; markdown cannot set these attributes.
+		// For the link to a blocked image; markdown cannot set these attributes. A note's links to
+		// other sites get theirs after the sanitiser (`rehypeExternalLinks`).
 		a: [
 			...withClasses('a', 'wikilink', 'image-link'),
 			['target', '_blank'],
@@ -513,6 +519,50 @@ const rehypeFragmentLinks: Plugin<[{ footnotesOnly?: boolean }?], HastRoot> =
 			}
 		});
 	};
+
+/** Stands for the page's own origin when the caller names none: no real link has it. */
+const NO_ORIGIN = 'http://caderno.invalid';
+
+/** Whether `href` leads to another site: an http(s) address whose origin is not the page's. */
+function leavesTheSite(href: string, origin: string): boolean {
+	let url: URL;
+	try {
+		url = new URL(href, origin);
+	} catch {
+		return false;
+	}
+	return (url.protocol === 'http:' || url.protocol === 'https:') && url.origin !== origin;
+}
+
+/** Whether `node` is a link or holds one, as an image inside a link does (its "Open image"). */
+function holdsLink(node: ElementContent): boolean {
+	return node.type === 'element' && (node.tagName === 'a' || node.children.some(holdsLink));
+}
+
+/**
+ * A note's links to other sites open a new tab, so the notebook stays where it was (decision
+ * 0169), and say so to screen readers. Links between notes, to a part of the page and to other
+ * apps (`mailto:`) stay as they are. Runs after the sanitiser, on its output.
+ */
+const rehypeExternalLinks: Plugin<[RenderOptions], HastRoot> = (options) => (tree) => {
+	const origin = options.origin ?? NO_ORIGIN;
+	const label = ` ${options.newTabLabel ?? options.words.newTab}`;
+	visit(tree, 'element', (node) => {
+		const { href, target } = node.properties;
+		if (node.tagName !== 'a' || typeof href !== 'string' || target) return;
+		if (!leavesTheSite(href, origin)) return;
+		node.properties.target = '_blank';
+		node.properties.rel = ['noopener'];
+		// The browser ends a link where another one starts, so the words go before that.
+		const inner = node.children.findIndex(holdsLink);
+		node.children.splice(inner < 0 ? node.children.length : inner, 0, {
+			type: 'element',
+			tagName: 'span',
+			properties: { className: ['sr-only'] },
+			children: [{ type: 'text', value: label }]
+		});
+	});
+};
 
 /**
  * The words of the footnotes: the heading over them, read by screen readers only, and the
@@ -853,6 +903,7 @@ export function renderNote(content: string, options: RenderOptions): string {
 			.use(rehypeMath)
 			.use(rehypeSanitize, noteSchema)
 			.use(rehypeFragmentLinks)
+			.use(rehypeExternalLinks, options)
 			.use(rehypePrism)
 			.use(rehypeTaskLabels)
 			.use(rehypeTableScroll)

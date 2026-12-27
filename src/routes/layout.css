@@ -108,9 +108,11 @@
 	 * A table fills the column, like the text. One wider than the column scrolls sideways inside
 	 * its box, the `.table-scroll` the renderer puts around every table, which the reader makes
 	 * reachable by keyboard and labels with a line below it. The box takes the table's margins,
-	 * since margins do not reach out of a scroll box.
+	 * since margins do not reach out of a scroll box. It is positioned to hold the words for
+	 * screen readers of the links inside (`.sr-only`), which would widen the page otherwise.
 	 */
 	& :where(.table-scroll) {
+		position: relative;
 		max-width: 100%;
 		margin-block: 1.75em;
 		overflow-x: auto;
@@ -208,6 +210,12 @@
 		border-radius: var(--radius-tag);
 		color: var(--color-ink-soft);
 		font-style: normal;
+	}
+
+	/* "(opens in a new tab)" is for screen readers: text copied from a note leaves it out. */
+	& :where(a > .sr-only) {
+		-webkit-user-select: none;
+		user-select: none;
 	}
 
 	/* The link that opens a blocked image in a new tab: small, beside the placeholder. */
