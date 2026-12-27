@@ -15,6 +15,7 @@ The notes an assistant writes are long, and the only way through one was to scro
 **A round button in the bottom corner of the note opens a list of its headings.** Choosing a heading goes to it and closes the list.
 
 - **The button stays in view while the note scrolls.** It is `position: sticky` at the end of the note's box, so it is one design for every width, takes no room beside the text and never covers the footer. A place in the row of actions would scroll away with the title, and that row is full on a phone.
+- **It is smaller on a phone**, 40 px instead of 48, so it covers less of the text. The area that answers to a touch stays above 44 px.
 - **The list marks the heading in view** when it opens and indents each heading by the headings that hold it. A level the note skips or never uses takes no room.
 - **While reading, the headings come from the page**, so the list says what the note shows. The title the page leaves out of the text, the headings of an embedded note and the hidden heading of the footnotes are not in it. Each one is a link to the heading's own address.
 - **While editing, they come from the markdown being written**, a moment after the typing stops. Choosing one puts the cursor on that line. On a touch screen the text does not take the focus, so the on-screen keyboard stays closed.

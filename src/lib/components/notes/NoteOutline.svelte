@@ -131,7 +131,7 @@ leaves. A note with fewer than two headings has no button, and neither has a pag
 							data-variant="secondary"
 							data-size="icon"
 							data-testid="note-outline"
-							class="size-12 cursor-pointer rounded-full text-navy shadow-card data-open:bg-wash"
+							class="relative size-10 min-h-10 cursor-pointer rounded-full text-navy shadow-card data-open:bg-wash max-sm:after:absolute max-sm:after:-inset-1 sm:size-12"
 							{@attach holdForTooltip(() => {
 								tip = true;
 							})}

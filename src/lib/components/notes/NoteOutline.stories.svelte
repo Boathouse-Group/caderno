@@ -82,7 +82,7 @@
 	play={async () => {
 		const box = (await button()).getBoundingClientRect();
 		await expect(box.bottom).toBeLessThanOrEqual(window.innerHeight);
-		await expect(box.width).toBeGreaterThanOrEqual(44);
+		await expect(box.width).toBeGreaterThanOrEqual(40);
 		await expect(screen.queryByRole('dialog')).toBeNull();
 	}}
 />
