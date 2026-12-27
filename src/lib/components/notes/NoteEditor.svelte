@@ -15,12 +15,15 @@
 		/** Accessible name of the editing area. */
 		label: string;
 		class?: ClassValue;
+		/** The CodeMirror view while it is mounted, for the note's outline. */
+		view?: EditorView;
 	}
 
-	let { value = $bindable(), label, class: className }: Props = $props();
+	let { value = $bindable(), label, class: className, view: shown = $bindable() }: Props = $props();
 
 	const adviceHref = `${resolve('/(notebook)/skills/[name]', { name: SPLIT_ADVICE.skill })}#${SPLIT_ADVICE.heading}`;
 
+	// The editor's own, apart from the prop: without `bind:`, new props would empty that one.
 	let view = $state<EditorView>();
 	/** The size of a large note in KB, for the notice; null when the note is not large. */
 	let largeKb = $state<number | null>(null);
@@ -96,7 +99,7 @@
 					]
 				})
 			});
-			view = created;
+			view = shown = created;
 			created.focus();
 			measure();
 		})();
@@ -105,7 +108,7 @@
 			cancelled = true;
 			clearTimeout(measuring);
 			created?.destroy();
-			view = undefined;
+			view = shown = undefined;
 		};
 	}
 

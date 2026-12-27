@@ -211,7 +211,7 @@
  */
 @layer components {
 	/*
-	 * Buttons: Button, tooltip and menu triggers, and the triggers and answers of dialogs.
+	 * Buttons: Button, tooltip, menu and popover triggers, and the triggers and answers of dialogs.
 	 * `data-variant` picks the look, `data-size` the size (`sm`, or `icon` for a square with only
 	 * an icon).
 	 */
@@ -219,6 +219,7 @@
 		[data-slot='button'],
 		[data-slot='tooltip-trigger'],
 		[data-slot='menu-trigger'],
+		[data-slot='popover-trigger'],
 		[data-slot='dialog-trigger'],
 		[data-slot='dialog-close'],
 		[data-slot='alert-dialog-trigger'],
@@ -609,6 +610,27 @@
 		@media (width >= 40rem) {
 			font-size: var(--text-button);
 			line-height: var(--text-button--line-height);
+		}
+	}
+
+	/* The headings of a note, opened from its outline button: the same card, wider and taller. */
+	[data-slot='popover-content'] {
+		box-sizing: border-box;
+		width: min(22rem, calc(100vw - 2rem));
+		max-height: min(var(--available-height), 32rem);
+		margin: 0;
+		overflow: hidden;
+		border: var(--outline-width) solid var(--color-line);
+		border-radius: var(--radius-card);
+		background-color: var(--color-surface);
+		color: var(--color-ink);
+		box-shadow: var(--shadow-card);
+		outline: none;
+
+		/* A popover that is not open keeps the browser's `display: none`. */
+		&:not([popover]:not(:popover-open)) {
+			display: flex;
+			flex-direction: column;
 		}
 	}
 

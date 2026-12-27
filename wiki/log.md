@@ -3058,3 +3058,9 @@ The patch release 1.10.1 holds one change of the reader: a link to another site 
 It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.10.1` on this commit makes CI publish the image `1.10.1`. 1.10.0 runs on its schema ([rollback](operations/rollback.md)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-27] feature | The outline of a note
+
+A long note had no way through it but the scroll. A round button in the bottom corner of the note now opens the list of its headings, while reading and while editing. It stays in view while the note scrolls, marks the heading in view and is not there for a note with fewer than two headings.
+
+Pages: [decision 0171](decisions/0171-the-outline-of-a-note-opens-from-a-button.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture](architecture/overview.md).

@@ -104,6 +104,11 @@ Proved by `src/lib/server/notes/stamp.spec.ts`, `src/routes/(notebook)/notebook-
 - **The reader chooses the size of a note's text** ([decision 0126](../decisions/0126-the-reader-chooses-the-size-of-a-notes-text.md), issue [#46](https://github.com/Boathouse-Group/caderno/issues/46)): four sizes, 13, 15, 17 and 19 px, with 15 px the default; the headings scale with the text. The size applies wherever note content is read: the note page, a built-in skill's page ([skills](skills.md)) and the versions of the history ([versions and activity](versions-and-activity.md)); the title, the editor and every other page keep their size. The note's toolbar has a "Text size" group after the actions, with "Smaller text", "Bigger text" and "Default text size" (icon buttons with tooltips, 44 px targets, on a second line on a phone), and so does a built-in skill's page; the history pages have no buttons. A button that has nothing left to do is `aria-disabled` but keeps the focus, and a hidden status says the new size to screen readers ("Text at 113%").
 - **Kept per browser**, in the `note-size` cookie that the loads of those pages read, so the first HTML already has the size; it is not an account setting. Without scripts the buttons post to `/note-size`, which takes one step, sets the cookie and goes back to the page. Proved by `src/lib/notes/note-size.spec.ts` and the text size test in `tests/e2e/notebook-view.e2e.ts`.
 
+### Outline
+
+- **A round button in the bottom corner of the note, "Índice" ("Contents"), opens the list of its headings** ([decision 0171](../decisions/0171-the-outline-of-a-note-opens-from-a-button.md)). It stays in view while the note scrolls. A choice goes to the heading and closes the list, and the list marks the heading in view when it opens. It works while reading and while editing, where a choice puts the cursor on that line. A note with fewer than two headings has no button.
+- Proved by `src/lib/notes/outline.spec.ts`, the stories of `NoteOutline.svelte` and `tests/e2e/note-outline.e2e.ts`.
+
 ### Loading state
 
 The rules come from issue [#110](https://github.com/Boathouse-Group/caderno/issues/110), which moves the render into the browser. The loading state shows while a note is on its way from the server and while the browser renders it ([decision 0150](../decisions/0150-the-note-page-renders-in-the-browser.md)).

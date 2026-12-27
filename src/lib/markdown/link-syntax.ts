@@ -1,6 +1,7 @@
 /**
- * The link and tag syntax the renderer and the note analysis share. It sits apart from
- * `extract.ts`, so the browser's renderer core loads without the analysis and its YAML reader.
+ * The link, tag and front matter syntax the renderer, the note analysis and the outline of a note
+ * being edited share. It sits apart from `extract.ts`, so the browser loads it without the analysis
+ * and its YAML reader.
  */
 
 /**
@@ -9,3 +10,5 @@
  */
 export const WIKILINK = /\[\[([^[\]|#\n]+)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
 export const INLINE_TAG = /(?:^|[\s(])#([\p{L}_][\p{L}\p{N}_\-/]*)/gu;
+/** The front matter block at the start of a note, fences included; the YAML is its first group. */
+export const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;

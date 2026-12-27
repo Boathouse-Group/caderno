@@ -8,11 +8,9 @@ import { parse as parseYaml } from 'yaml';
 import type { Root } from 'mdast';
 import { remarkLinearInline } from './linear-inline.ts';
 
-import { INLINE_TAG, WIKILINK } from './link-syntax.ts';
+import { FRONTMATTER, INLINE_TAG, WIKILINK } from './link-syntax.ts';
 
 export { INLINE_TAG, WIKILINK };
-
-const FRONTMATTER = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/;
 
 export interface Heading {
 	depth: number;

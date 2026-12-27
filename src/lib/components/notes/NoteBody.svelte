@@ -47,10 +47,21 @@
 		 */
 		titleOf?: string;
 		ontitle?: (title: string) => void;
+		/** Each time HTML is in place on the page: the first render, a new text, the plain text. */
+		onplaced?: () => void;
 		'data-testid'?: string;
 	}
 
-	let { content, render, limits = {}, quiet = false, titleOf, ontitle, ...rest }: Props = $props();
+	let {
+		content,
+		render,
+		limits = {},
+		quiet = false,
+		titleOf,
+		ontitle,
+		onplaced,
+		...rest
+	}: Props = $props();
 
 	const arrival = useNoteArrival();
 	/** This note's turn in `arrival`. */
@@ -104,7 +115,10 @@
 		html = next;
 		stale = false;
 		if (title !== undefined) untrack(() => ontitle)?.(title);
-		void tick().then(() => arrival?.placed(self));
+		void tick().then(() => {
+			arrival?.placed(self);
+			onplaced?.();
+		});
 	}
 
 	/** A render that did not end with HTML: one report per page view, never the path or text. */

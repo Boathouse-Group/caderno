@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount, untrack, type Component } from 'svelte';
+	import type { EditorView } from '@codemirror/view';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { superForm } from 'sveltekit-superforms';
 	import type { Infer } from 'sveltekit-superforms';
@@ -63,6 +64,7 @@
 	import type { noteEditSchema, NoteSaveMessage } from '#lib/schemas/notes.ts';
 	import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
 	import NoteBody from '#lib/components/notes/NoteBody.svelte';
+	import NoteOutline from '#lib/components/notes/NoteOutline.svelte';
 	import NoteSizeButtons from '#lib/components/notes/NoteSizeButtons.svelte';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import Badge from '#lib/components/ui/Badge.svelte';
@@ -85,6 +87,10 @@
 		data.folders.some((f) => f.path === folderOf(note.path) && f.isProtected)
 	);
 	let editing = $state(false);
+	/** What the outline reads: the note as the reader shows it, and the editor while it is open. */
+	let reader = $state<HTMLElement>();
+	let placed = $state(0);
+	let editorView = $state.raw<EditorView>();
 	/**
 	 * The notebook view's checks found the note gone from here: moved or deleted elsewhere. A save
 	 * that finds it gone (`$message`) shows the same notice.
@@ -544,7 +550,11 @@
 				<Alert kind="error">{m.notes_save_error()}</Alert>
 			{/if}
 
-			<NoteEditor label={m.notes_editor_label()} bind:value={$form.content} />
+			<NoteEditor
+				label={m.notes_editor_label()}
+				bind:value={$form.content}
+				bind:view={editorView}
+			/>
 
 			<div class="flex flex-wrap gap-4">
 				<Button data-variant="primary" type="submit" disabled={$submitting}>
@@ -592,14 +602,20 @@
 	{/if}
 	<!-- Mounted while editing too, so Save and Cancel find the note's HTML in place: a saved text
 	     renders again behind it, as on a refresh. -->
-	<div hidden={editing}>
+	<div hidden={editing} bind:this={reader}>
 		<NoteBody
 			content={note.content}
 			render={note.render}
 			quiet={editing}
+			onplaced={() => placed++}
 			data-testid="note-content"
 		/>
 	</div>
+	<NoteOutline
+		{reader}
+		{placed}
+		editor={editing ? { view: editorView, text: $form.content } : null}
+	/>
 </article>
 
 {#if note.canChange}
