@@ -345,6 +345,9 @@ function blocksIn(state: EditorState, from: number, to: number, titled: boolean)
 	return blocks;
 }
 
+/** The size of a line with nothing in it. Firefox gives one more than its `line-height` alone. */
+const blank = (height: string) => ({ 'line-height': height, height });
+
 const em = (value: number) => `${Number(value.toFixed(4))}em`;
 function length({ space, afterTitle }: Block): string {
 	if (afterTitle) return space ? `calc(2rem + ${em(space)})` : '2rem';
@@ -567,8 +570,7 @@ class Painter {
 		const { node, kind, from, to, space, afterTitle, first } = block;
 		const state = this.#state;
 		const gap = first && frontIsClosed(state, this.#options) ? null : block.gap;
-		if (gap)
-			this.#line(gap.from, 'cm-gap', { 'line-height': first ? em(1.25) : length(block) || '0' });
+		if (gap) this.#line(gap.from, 'cm-gap', blank(first ? em(1.25) : length(block) || '0'));
 		else if (length(block) && !BOXES.has(kind)) {
 			const top = afterTitle ? length(block) : em(space / (HEADING_SIZE[kind] ?? 1));
 			this.#line(from, '', { 'padding-top': top });
@@ -700,7 +702,7 @@ class Painter {
 		for (let height = space; above > 0; above--, height = 0) {
 			const { from, text } = this.#doc.line(above);
 			if (!isBlank(text)) break;
-			this.#line(from, 'cm-gap', { 'line-height': height ? em(height) : '0' });
+			this.#line(from, 'cm-gap', blank(height ? em(height) : '0'));
 		}
 		if (above === line.number - 1) this.#line(line.from, '', { 'padding-top': em(space) });
 	}
@@ -739,7 +741,7 @@ class Painter {
 			const end = at + (/^\s*>\s?/.exec(text)?.[0].length ?? 0);
 			this.#line(at, className);
 			if (!lineTouched(this.#state, at)) this.#hide(at, end);
-			if (isBlank(text)) this.#line(at, '', { 'line-height': '1.25em' });
+			if (isBlank(text)) this.#line(at, '', blank('1.25em'));
 		});
 		const list = node.getChild('BulletList') ?? node.getChild('OrderedList');
 		for (let inner = list; inner; inner = inner.nextSibling) {

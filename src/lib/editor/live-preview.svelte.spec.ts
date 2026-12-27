@@ -371,6 +371,29 @@ describe('a note in the editor', () => {
 		);
 	});
 
+	it('a line never breaks between a word with marks and its comma', async () => {
+		const words = ['`um`', '==dois==', '**três**', '*quatro*', '[[Plano|cinco]]', '~~seis~~'];
+		words.push('[sete](https://example.org)', '<b>oito</b>', 'e &amp;', 'nota[^1]');
+		const editor = await open(`Antes\n\n${words.join(', ')}, fim`);
+		const line = editor.find('.cm-line:last-child') as HTMLElement;
+		expect(line.textContent).toMatch(/, fim$/);
+		for (let width = 120; width < 420; width += 3) {
+			line.style.width = `${width}px`;
+			const lefts: string[] = [];
+			const walker = document.createTreeWalker(line, NodeFilter.SHOW_TEXT);
+			while (walker.nextNode()) {
+				if (!walker.currentNode.nodeValue?.startsWith(',')) continue;
+				const range = document.createRange();
+				range.setStart(walker.currentNode, 0);
+				range.setEnd(walker.currentNode, 1);
+				if (range.getBoundingClientRect().left < line.getBoundingClientRect().left + 1) {
+					lefts.push(walker.currentNode.nodeValue);
+				}
+			}
+			expect(lefts, `${width} px`).toEqual([]);
+		}
+	});
+
 	it('words in a tag that opened far above keep its look', async () => {
 		const editor = await open(`Antes\n\n<mark>um\n${'linha\n'.repeat(400)}fim</mark>`);
 		editor.scrollTo(1500);

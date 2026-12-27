@@ -32,6 +32,17 @@
 	padding: 0;
 }
 
+/* CodeMirror puts an image without width beside what is hidden or replaced, and a line can break at
+   an image: the comma after a bold word would go to the next line alone. Out of the flow it cannot. */
+.cm-editor .cm-widgetBuffer {
+	position: absolute;
+}
+
+/* After the marker of an item with no words yet it is where the cursor stands. */
+.cm-editor .cm-marker + .cm-widgetBuffer {
+	position: static;
+}
+
 .cm-editor .cm-cursor,
 .cm-editor .cm-dropCursor {
 	border-left: 2px solid var(--color-navy);
