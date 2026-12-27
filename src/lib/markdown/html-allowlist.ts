@@ -28,6 +28,9 @@ const ALLOWED: Record<string, readonly string[]> = {
 /** Tags that are blocks: only where blocks may stand (the note, a quote, a list item). */
 const BLOCK_TAGS = new Set(['details', 'summary']);
 
+/** The tags that may stand in a line of text. */
+export const INLINE_TAGS = new Set(Object.keys(ALLOWED).filter((tag) => !BLOCK_TAGS.has(tag)));
+
 /**
  * A start or end tag as CommonMark writes them, tried at a `<` (sticky). Attribute names are
  * CommonMark's, so a `<` ends them: in a block of HTML, `<a <a <a …` fails at the second `<`

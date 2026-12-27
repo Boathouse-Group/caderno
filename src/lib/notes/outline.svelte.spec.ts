@@ -33,6 +33,11 @@ const HEADINGS: [string, string][] = [
 	['CO<sup>2</sup> and H<sub>2</sub>O', 'CO2 and H2O'],
 	['A note[^1], one here^[like this] and one lost[^2]', 'A note, one here and one lost[^2]'],
 	['==Marked **twice**== and a == b', 'Marked twice and a == b'],
+	['==[Doc](https://example.com/?id=1)== and ==x=y==', 'Doc and x=y'],
+	['A note in a quote[^q]', 'A note in a quote'],
+	['Dates: [[#Dates]]', 'Dates: Dates'],
+	['Salt &amp; pepper &#169; 1 &lt; 2', 'Salt & pepper © 1 < 2'],
+	['Map<String> and a<br>b, <u>c</u> and <sup>d', 'Map<String> and a b, c and <sup>d'],
 	['[[Budget 2027|The budget]], [[Plan#Dates]] and [[Home]]', 'The budget, Plan › Dates and Home'],
 	['Code `[[a]] $b$ ==c== %%d%%`', 'Code [[a]] $b$ ==c== %%d%%'],
 	['Two \\* stars and \\$5', 'Two * stars and $5'],
@@ -40,7 +45,7 @@ const HEADINGS: [string, string][] = [
 	['snake_case and 2 * 3 = 6', 'snake_case and 2 * 3 = 6'],
 	['With an id ^block-1', 'With an id ^block-1']
 ];
-const DEFINITIONS = '[site]: https://example.com\n\n[^1]: The note.\n';
+const DEFINITIONS = '[site]: https://example.com\n\n[^1]: The note.\n\n> [^q]: Quoted.\n';
 
 describe('the outline while reading and while editing', () => {
 	it.each(HEADINGS)('has the same words for %s', async (markdown, words) => {

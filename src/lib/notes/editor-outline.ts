@@ -4,7 +4,8 @@
  */
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
 import type { EditorView } from '@codemirror/view';
-import { FRONTMATTER, WIKILINK } from '#lib/markdown/link-syntax.ts';
+import { INLINE_TAGS } from '#lib/markdown/html-allowlist.ts';
+import { FRONTMATTER } from '#lib/markdown/link-syntax.ts';
 import { HEADING_TOP_REM, reachedPx, rem, type TextHeading } from './outline.ts';
 
 const HEADING = /^(?:ATX|Setext)Heading([1-6])$/;
@@ -34,18 +35,19 @@ const parserWith = (extensions: Syntax) =>
 		.language.parser;
 
 /**
- * The parser without what goes inside a line: it finds the headings of a note of any size in
+ * The parser without what goes inside a line: it finds the headings of a long note in some
  * milliseconds, while a paragraph of thousands of links takes the whole one seconds.
  */
 const blocks = parserWith({ remove: INLINE });
 
 /** What Obsidian adds inside a heading, by the reader's rules (`obsidian.ts`, `math-text.ts`). */
 const OBSIDIAN = {
-	NoteLink: new RegExp(`^${WIKILINK.source}`),
+	// `[[#Dates]]`, a heading of the note itself, is a link here too.
+	NoteLink: /^\[\[(?=[^\]])([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/,
 	Footnote: /^(?:\[\^[^\]\s]+\]|\^\[[^[\]]+\])/,
 	// `$5 to $10` is text: a `$` closes math only after a character and never before a digit.
 	Math: /^(?:\$\$(?!\$)[^$]+\$\$(?!\$)|\$(?![\s$])(?:\\.|[^\\$])*?(?:\\.|[^\\$\s])\$(?![\d$]))/,
-	Highlight: /^==(?=\S)[^=]+==/
+	Highlight: /^==(?=[^\s=])(?:[^=]|=(?!=))*?(?<=\S)==/
 };
 
 /** The parser of one heading's own text. */
@@ -78,10 +80,32 @@ interface Cut {
 }
 
 /** Parts of a heading's markdown that the reader does not show. */
-const HIDDEN = new Set(['EmphasisMark', 'CodeMark', 'StrikethroughMark', 'HTMLTag', 'Comment']);
+const HIDDEN = new Set(['EmphasisMark', 'CodeMark', 'StrikethroughMark', 'Comment']);
 
 /** In front of a heading's own markdown, so that a `- ` or a `#` at its start stays text. */
 const LEAD = 'x ';
+
+/** The entities that turn up in a heading; any other stays as it is written. */
+const ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', nbsp: ' ' };
+
+function entity(text: string): string {
+	const name = text.slice(1, -1);
+	if (!name.startsWith('#')) return ENTITIES[name] ?? text;
+	const code = /^#x/i.test(name) ? parseInt(name.slice(2), 16) : Number(name.slice(1));
+	return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : text;
+}
+
+/**
+ * What the reader shows for a tag: nothing for one it keeps, and the tag itself for any other.
+ * `lower` is the heading in lower case, where a tag it keeps has its other half.
+ */
+function tagWords(tag: string, lower: string): string {
+	const [, end, written] = /^<(\/?)([A-Za-z][\w-]*)/.exec(tag) ?? [];
+	const name = written?.toLowerCase();
+	if (name === 'br') return ' ';
+	const other = lower.includes(end ? `<${name}` : `</${name}`);
+	return name && INLINE_TAGS.has(name) && other ? '' : tag;
+}
 
 /** The label of a link or a footnote, as its definition and its uses are compared. */
 const labelKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
@@ -92,6 +116,7 @@ const labelKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCas
  */
 function headingWords(markdown: string, defined: Set<string>): string {
 	const source = LEAD + markdown.trim().slice(0, MAX_HEADING_CHARS);
+	const lower = source.toLowerCase();
 	const cuts: Cut[] = [];
 	const cut = (from: number, to: number, words = '') => cuts.push({ from, to, words });
 	inline.parse(source).iterate({
@@ -100,6 +125,8 @@ function headingWords(markdown: string, defined: Set<string>): string {
 			if (HIDDEN.has(name)) cut(from, to);
 			// `\*` is a star: only the backslash goes.
 			else if (name === 'Escape') cut(from, from + 1);
+			else if (name === 'Entity') cut(from, to, entity(text));
+			else if (name === 'HTMLTag') cut(from, to, tagWords(text, lower));
 			else if (name === 'Math') {
 				const marks = text.startsWith('$$') ? 2 : 1;
 				cut(from, to, text.slice(marks, -marks).trim());
@@ -137,8 +164,9 @@ function headingWords(markdown: string, defined: Set<string>): string {
 	return (text + source.slice(at)).replace(/\s+/g, ' ').trim();
 }
 
-/** Code spans of one line: a `%%` inside one is text. */
-const CODE_SPAN = /(?<!`)(`+)(?!`)[^\n]{0,500}?(?<!`)\1(?!`)/g;
+/** Code and math inside a paragraph, up to a blank line, and `$$` math: a `%%` in them is text. */
+const LITERAL =
+	/(?<!`)(`+)(?!`)(?:(?!\n[ \t]*\n)[^]){0,1000}?(?<!`)\1(?!`)|\$\$(?!\$)[^$]{1,1000}\$\$|(?<![\\$])\$(?![\s$])(?:(?!\n[ \t]*\n)[^$]){0,1000}?(?<!\s)\$(?![\d$])/g;
 
 /**
  * The text without its `%%…%%` comments, which may run over many blocks, and where each piece
@@ -153,7 +181,7 @@ function withoutComments(body: string): { text: string; pieces: { at: number; fr
 			if (name === 'FencedCode' || name === 'CodeBlock') code.push([from, to]);
 		}
 	});
-	for (const span of body.matchAll(CODE_SPAN)) code.push([span.index, span.index + span[0].length]);
+	for (const span of body.matchAll(LITERAL)) code.push([span.index, span.index + span[0].length]);
 	code.sort((a, b) => a[0] - b[0]);
 	const marks: number[] = [];
 	let next = 0;
@@ -216,7 +244,8 @@ export function textHeadings(content: string): TextHeading[] {
 			return false;
 		}
 	});
-	for (const [, label] of body.matchAll(/^ {0,3}\[(\^[^\]\s]+)\]:/gm)) defined.add(labelKey(label));
+	for (const [, label] of body.matchAll(/^[ \t>*+\-\d.)]{0,40}\[(\^[^\]\s]+)\]:/gm))
+		defined.add(labelKey(label));
 	return found
 		.map(({ depth, own, line }) => ({ depth, text: headingWords(own, defined), line }))
 		.filter(({ text }) => text !== '');

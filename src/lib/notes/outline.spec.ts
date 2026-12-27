@@ -66,6 +66,16 @@ describe('the headings of the text being edited', () => {
 		]);
 	});
 
+	it.each([
+		'Code `a\n%% b` here.',
+		'Math $a %% b$ here.',
+		'$$\na %% b\n$$',
+		'```\n%%\n```',
+		'A price of $5 and `%%`.'
+	])('takes the comment mark in %j as text', (text) => {
+		expect(words(`${text}\n\n## One\n\n## Two`)).toEqual(['One', 'Two']);
+	});
+
 	it('leaves out a heading without words', () => {
 		expect(textHeadings('#\n\n## \n\n## One')).toEqual([{ depth: 2, text: 'One', line: 5 }]);
 	});
