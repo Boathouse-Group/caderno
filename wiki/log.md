@@ -3072,3 +3072,9 @@ The minor release 1.11.0 holds one feature: a round button in the corner of a no
 It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.11.0` on this commit makes CI publish the image `1.11.0`. 1.10.1 runs on its schema ([rollback](operations/rollback.md)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-27] feature | Editing a note looks like reading it
+
+The editor showed raw markdown in a monospace, away from the page the person was reading. It now draws the note's markdown as the reader does, with every word in the same place, and the part the cursor is in shows its markdown, like Obsidian's live preview. Tables, diagrams, formulas and embedded notes come from the reader's renderer. The text stays the note's own markdown, and what nobody touches does not change. There is no bar of formatting buttons.
+
+Pages: [decision 0170](decisions/0170-the-editor-shows-a-note-as-it-is-read.md), [notes and folders](features/notes-and-folders.md), [design system](features/design-system.md), [architecture overview](architecture/overview.md), [testing](operations/testing.md).

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import { onMount, untrack, type Component } from 'svelte';
-	import type { EditorView } from '@codemirror/view';
 	import { Tooltip, TooltipContent, TooltipTrigger } from '@ui-sdk/svelte/tooltip';
 	import { superForm } from 'sveltekit-superforms';
 	import type { Infer } from 'sveltekit-superforms';
@@ -62,6 +61,9 @@
 	import type { NoteActionError } from '#lib/notes/actions.ts';
 	import { formatDateTime } from '#lib/format.ts';
 	import type { noteEditSchema, NoteSaveMessage } from '#lib/schemas/notes.ts';
+	import type { EditorView } from '@codemirror/view';
+	import { hasFrontMatter } from '#lib/editor/front-matter.ts';
+	import { leftOutTitle, startsWithTitle } from '#lib/editor/lead-title.ts';
 	import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
 	import NoteBody from '#lib/components/notes/NoteBody.svelte';
 	import NoteOutline from '#lib/components/notes/NoteOutline.svelte';
@@ -90,7 +92,6 @@
 	/** What the outline reads: the note as the reader shows it, and the editor while it is open. */
 	let reader = $state<HTMLElement>();
 	let placed = $state(0);
-	let editorView = $state.raw<EditorView>();
 	/**
 	 * The notebook view's checks found the note gone from here: moved or deleted elsewhere. A save
 	 * that finds it gone (`$message`) shows the same notice.
@@ -259,8 +260,46 @@
 		}
 	);
 
+	/** The editor, once it has loaded; until then the note stays as it is read. */
+	let editor = $state.raw<EditorView>();
+	const ready = $derived(editing && editor !== undefined);
+	const opening = $derived(editing && !ready);
+	/** The editor did not load, so the note went back to being read. */
+	let editorFailed = $state(false);
+	/** The title is the text's first heading, so while editing it is there and not over it too. */
+	let titleInText = $state(false);
+	let propertiesOpen = $state(false);
+	/** The browser leaves the scroll alone while the editor and the note take each other's place. */
+	let steady = $state(false);
+	$effect(() => {
+		if (editing) {
+			steady = true;
+			return;
+		}
+		const done = setTimeout(() => (steady = false), 500);
+		return () => clearTimeout(done);
+	});
+	const titleMoved = $derived(ready && titleInText);
+	const hasProperties = $derived(hasFrontMatter($form.content));
+
+	/** The cursor in the front matter, which the editor keeps out of sight until then. */
+	function openProperties() {
+		editor?.dispatch({ selection: { anchor: 4 }, scrollIntoView: true });
+		editor?.focus();
+	}
+
+	/** Whether the title over the note is its text's first heading, which the reader then drops. */
+	function titleComesFrom(markdown: string): boolean {
+		const shown = reader?.querySelector('[data-testid="note-content"]');
+		return note.render && placed > 0 && shown && !shown.querySelector('.note-render-fallback')
+			? leftOutTitle(markdown, shown)
+			: startsWithTitle(markdown, note.title);
+	}
+
 	function startEditing() {
 		reset({ data: data.edit.form.data });
+		titleInText = titleComesFrom(data.edit.form.data.content);
+		editorFailed = false;
 		editing = true;
 	}
 
@@ -269,9 +308,17 @@
 		editing = false;
 	}
 
+	function editorDidNotLoad() {
+		stopEditing();
+		editorFailed = true;
+	}
+
 	async function reloadNote() {
 		await invalidateAll();
 		reset({ data: data.edit.form.data });
+		// The reader has not drawn the new text yet, so its first line says it.
+		titleInText = startsWithTitle($form.content, note.title);
+		editor?.focus();
 	}
 
 	/**
@@ -335,41 +382,11 @@
 	</form>
 {/snippet}
 
-<svelte:head>
-	<title>{note.title} · {PUBLIC_APP_NAME}</title>
-</svelte:head>
-
-<article class="flex flex-col gap-8" data-note-size={size}>
-	<header class="flex flex-col gap-5">
-		{#if folders.length > 0}
-			<nav aria-label={m.notes_breadcrumb()}>
-				<ol class="flex flex-wrap items-center gap-1 text-base text-ink-muted">
-					{#each folders as folder, i (i)}
-						<li class="flex items-center gap-1">
-							{#if i > 0}<ChevronRight aria-hidden="true" class="size-4 shrink-0" />{/if}
-							<a
-								href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(folder) })}
-								class="inline-flex min-h-11 items-center gap-1.5 rounded-control px-1.5 wrap-anywhere hover:bg-wash hover:text-ink"
-							>
-								{#if mountKind && folder === mountRoot}
-									<SharedFolderIcon kind={mountKind} class="size-4 shrink-0 text-navy" />
-								{/if}
-								{folderName(folder)}
-							</a>
-						</li>
-					{/each}
-				</ol>
-			</nav>
-		{/if}
-
-		<!-- The actions always sit on their own line under the title, whatever its length. -->
+<!-- What stands between the title and the text. While the title is edited in the text, the editor
+     has it there. -->
+{#snippet about()}
+	<div class="flex flex-col gap-5" class:pt-4={titleMoved}>
 		<div class="flex flex-col items-start gap-4">
-			<h1
-				data-testid="note-title"
-				class="max-w-full font-note-title text-4xl wrap-anywhere sm:text-5xl"
-			>
-				{note.title}
-			</h1>
 			{#if note.description}
 				<!-- From 1024 px as wide as the note's text, so both end at the same edge. -->
 				<p
@@ -379,8 +396,12 @@
 					{note.description}
 				</p>
 			{/if}
-			{#if !editing}
-				<div class="flex flex-wrap items-center gap-3 print:hidden" data-testid="note-toolbar">
+			<div class="relative w-full print:hidden">
+				<!-- Out of reach while editing, with its place kept so that the text stays where it was. -->
+				<div
+					class={['flex flex-wrap items-center gap-3', ready && 'invisible']}
+					data-testid="note-toolbar"
+				>
 					{#if note.shared}
 						<Badge tone="sun">{m.notes_shared_note()}</Badge>
 					{:else if protectedByFolder}
@@ -426,13 +447,18 @@
 												type={action.form ? 'submit' : 'button'}
 												form={action.form}
 												aria-pressed={action.pressed}
+												aria-busy={(action.id === 'edit' && opening) || undefined}
 												{@attach holdForName(action.id)}
 											>
-												<action.icon
-													aria-hidden="true"
-													class={action.variant === 'primary' ? '' : (action.tone ?? 'text-navy')}
-													fill={action.filled && action.pressed ? 'currentColor' : 'none'}
-												/>
+												{#if action.id === 'edit' && opening}
+													<Spinner size="sm" />
+												{:else}
+													<action.icon
+														aria-hidden="true"
+														class={action.variant === 'primary' ? '' : (action.tone ?? 'text-navy')}
+														fill={action.filled && action.pressed ? 'currentColor' : 'none'}
+													/>
+												{/if}
 											</button>
 										{/if}
 									{/snippet}
@@ -449,18 +475,19 @@
 						{/each}
 					</div>
 					<NoteSizeButtons bind:size />
-					<form id="note-favourite-form" method="POST" action="?/favourite" use:kitEnhance hidden>
-						<input type="hidden" name="value" value={note.favourite ? 'false' : 'true'} />
-					</form>
-					{#if !note.shared && !protectedByFolder}
-						<form id="note-protect-form" method="POST" action="?/protect" use:kitEnhance hidden>
-							<input type="hidden" name="value" value={note.isProtected ? 'false' : 'true'} />
-						</form>
-					{/if}
 				</div>
-			{/if}
+				{#if ready && hasProperties}
+					<Button
+						data-variant="ghost"
+						class="absolute top-0 -left-4.5"
+						onclick={openProperties}
+						data-testid="edit-properties"
+					>
+						{m.notes_properties_edit()}
+					</Button>
+				{/if}
+			</div>
 		</div>
-
 		<p class="flex flex-wrap gap-x-4 gap-y-1 text-base text-ink-muted">
 			<span>{m.notes_updated({ date: formatDateTime(note.updatedAt) })}</span>
 			<span aria-hidden="true">·</span>
@@ -481,6 +508,7 @@
 		{#if note.properties.length > 0}
 			<!-- From 1024 px as wide as the note's text, so both end at the same edge. -->
 			<details
+				bind:open={propertiesOpen}
 				class="max-w-[68ch] rounded-control border border-line bg-surface px-5 py-3 lg:max-w-none"
 				data-testid="note-properties"
 			>
@@ -492,6 +520,58 @@
 					{/each}
 				</dl>
 			</details>
+		{/if}
+	</div>
+{/snippet}
+
+<!-- In one of the two places at a time: the header has it until the editor is ready. -->
+{#snippet aboutInText()}
+	{#if ready}{@render about()}{/if}
+{/snippet}
+
+<svelte:head>
+	<title>{note.title} · {PUBLIC_APP_NAME}</title>
+</svelte:head>
+
+<article
+	class={['flex flex-col', titleMoved ? 'gap-5' : 'gap-8', steady && '[overflow-anchor:none]']}
+	data-note-size={size}
+>
+	<!-- A note outside any folder leaves nothing to see here once its title is in the text. -->
+	<header class={['flex flex-col gap-5', titleMoved && folders.length === 0 && '-mb-5']}>
+		{#if folders.length > 0}
+			<nav aria-label={m.notes_breadcrumb()}>
+				<ol class="flex flex-wrap items-center gap-1 text-base text-ink-muted">
+					{#each folders as folder, i (i)}
+						<li class="flex items-center gap-1">
+							{#if i > 0}<ChevronRight aria-hidden="true" class="size-4 shrink-0" />{/if}
+							<a
+								href={resolve('/(notebook)/folder/[...path]', { path: encodeNotePath(folder) })}
+								class="inline-flex min-h-11 items-center gap-1.5 rounded-control px-1.5 wrap-anywhere hover:bg-wash hover:text-ink"
+							>
+								{#if mountKind && folder === mountRoot}
+									<SharedFolderIcon kind={mountKind} class="size-4 shrink-0 text-navy" />
+								{/if}
+								{folderName(folder)}
+							</a>
+						</li>
+					{/each}
+				</ol>
+			</nav>
+		{/if}
+
+		{#if titleMoved}
+			<h1 data-testid="note-title" class="sr-only">{note.title}</h1>
+		{:else}
+			<div class="flex flex-col gap-4">
+				<h1
+					data-testid="note-title"
+					class="max-w-full font-note-title text-4xl wrap-anywhere sm:text-5xl"
+				>
+					{note.title}
+				</h1>
+				{@render about()}
+			</div>
 		{/if}
 	</header>
 
@@ -519,11 +599,12 @@
 	{/if}
 
 	{#if editing}
-		<form method="POST" action="?/save" use:enhance class="flex flex-col gap-5">
+		<!-- Until it has loaded, out of sight and of reach. -->
+		<div
+			class={ready ? 'flex flex-col gap-5' : 'absolute h-0 w-full overflow-hidden'}
+			inert={!ready}
+		>
 			<h2 class="sr-only">{m.notes_editing_title()}</h2>
-			<input type="hidden" name="version" value={$form.version} />
-			<input type="hidden" name="noteId" value={$form.noteId} />
-			<input type="hidden" name="content" value={$form.content} />
 
 			{#if $message?.kind === 'conflict'}
 				<Alert kind="error" title={m.notes_conflict_title()}>
@@ -550,13 +631,25 @@
 				<Alert kind="error">{m.notes_save_error()}</Alert>
 			{/if}
 
-			<NoteEditor
-				label={m.notes_editor_label()}
-				bind:value={$form.content}
-				bind:view={editorView}
-			/>
+			<!-- The editor takes what goes under the title when it opens. -->
+			{#key titleInText}
+				<NoteEditor
+					label={m.notes_editor_label()}
+					context={note.render?.context}
+					underTitle={titleInText ? aboutInText : undefined}
+					propertiesOutside
+					bind:view={editor}
+					onfail={editorDidNotLoad}
+					bind:value={$form.content}
+				/>
+			{/key}
 
-			<div class="flex flex-wrap gap-4">
+			<!-- The editor stays out of the form: the page's own forms and buttons are in it, under the
+			     title. -->
+			<form method="POST" action="?/save" use:enhance class="flex flex-wrap gap-4">
+				<input type="hidden" name="version" value={$form.version} />
+				<input type="hidden" name="noteId" value={$form.noteId} />
+				<input type="hidden" name="content" value={$form.content} />
 				<Button data-variant="primary" type="submit" disabled={$submitting}>
 					{#if $submitting}<Spinner
 							size="sm"
@@ -564,10 +657,19 @@
 						/>{m.common_saving()}{:else}{m.common_save()}{/if}
 				</Button>
 				<Button data-variant="secondary" onclick={stopEditing}>{m.common_cancel()}</Button>
-			</div>
-		</form>
+			</form>
+		</div>
 	{:else}
-		{#if $message?.kind === 'saved'}
+		{#if editorFailed}
+			<Alert kind="error" class="max-w-[68ch]" data-testid="editor-failed">
+				{m.notes_action_error()}
+				{#snippet actions()}
+					<Button data-variant="secondary" onclick={() => location.reload()}>
+						{m.common_reload()}
+					</Button>
+				{/snippet}
+			</Alert>
+		{:else if $message?.kind === 'saved'}
 			<Alert kind="success" class="max-w-[68ch]">{m.notes_saved()}</Alert>
 		{:else if movedLinks !== null}
 			<Alert kind="success" class="max-w-[68ch]" data-testid="note-moved">
@@ -602,7 +704,7 @@
 	{/if}
 	<!-- Mounted while editing too, so Save and Cancel find the note's HTML in place: a saved text
 	     renders again behind it, as on a refresh. -->
-	<div hidden={editing} bind:this={reader}>
+	<div hidden={ready} bind:this={reader}>
 		<NoteBody
 			content={note.content}
 			render={note.render}
@@ -611,12 +713,18 @@
 			data-testid="note-content"
 		/>
 	</div>
-	<NoteOutline
-		{reader}
-		{placed}
-		editor={editing ? { view: editorView, text: $form.content } : null}
-	/>
+	<NoteOutline {reader} {placed} editor={ready ? { view: editor, text: $form.content } : null} />
 </article>
+
+<!-- Sent by buttons of the note's actions, which the page draws in one of two places. -->
+<form id="note-favourite-form" method="POST" action="?/favourite" use:kitEnhance hidden>
+	<input type="hidden" name="value" value={note.favourite ? 'false' : 'true'} />
+</form>
+{#if !note.shared && !protectedByFolder}
+	<form id="note-protect-form" method="POST" action="?/protect" use:kitEnhance hidden>
+		<input type="hidden" name="value" value={note.isProtected ? 'false' : 'true'} />
+	</form>
+{/if}
 
 {#if note.canChange}
 	<Dialog bind:open={renaming}>

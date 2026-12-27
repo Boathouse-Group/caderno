@@ -1,0 +1,324 @@
+/*
+ * The live preview (decision 0170). The text has the reader's styles (`prose-note`); here is
+ * what makes CodeMirror's lines stand where the reader's blocks stand. Loaded with the editor.
+ * The sizes come from the typography plugin's, in `em` of the note's text.
+ */
+.cm-editor.cm-focused {
+	outline: none;
+}
+
+.cm-editor .cm-scroller {
+	overflow: visible;
+	font-family: inherit;
+	line-height: inherit;
+}
+
+.cm-editor .cm-content.prose-note {
+	/* A flex item: it takes the column and wraps in it. */
+	width: 100%;
+	padding: 0 0 4rem;
+	font-family: var(--font-note);
+	caret-color: var(--color-navy);
+	overflow-wrap: anywhere;
+	word-break: normal;
+}
+
+/* The space at the end of a line hangs out of it, as in the reader, so both break at the same word. */
+.cm-editor .cm-content.cm-lineWrapping {
+	white-space: pre-wrap;
+}
+
+.cm-editor .cm-line {
+	padding: 0;
+}
+
+.cm-editor .cm-cursor,
+.cm-editor .cm-dropCursor {
+	border-left: 2px solid var(--color-navy);
+}
+
+.cm-editor .cm-content ::selection {
+	background-color: var(--color-sky);
+}
+
+/* Marks and other text the reader does not show, on the part the cursor is in. */
+.cm-editor .cm-dim {
+	color: var(--color-ink-muted);
+}
+
+.cm-editor a {
+	cursor: text;
+}
+
+.cm-editor .cm-heading {
+	color: var(--color-ink);
+	font-weight: 600;
+}
+
+.cm-editor .cm-h1 {
+	font-size: 2.25em;
+	font-weight: 700;
+	line-height: 1.1111;
+}
+
+.cm-editor .cm-h2 {
+	font-size: 1.5em;
+	font-weight: 700;
+	line-height: 1.3333;
+}
+
+.cm-editor .cm-h3 {
+	font-size: 1.25em;
+	line-height: 1.6;
+}
+
+.cm-editor .cm-h4 {
+	line-height: 1.5;
+}
+
+/* The title over a note (`note-title` in the note's page). */
+.cm-editor .cm-note-title {
+	font-family: var(--font-note-title);
+	font-size: var(--text-4xl);
+	font-variation-settings: 'opsz' 72;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+	line-height: var(--text-4xl--line-height);
+
+	@media (width >= 40rem) {
+		font-size: var(--text-5xl);
+		line-height: var(--text-5xl--line-height);
+	}
+}
+
+/* Where a list has its bullet, number or box, with the marks in the same place. */
+.cm-editor .cm-marker {
+	display: inline-block;
+	box-sizing: border-box;
+	min-width: 2em;
+	padding-inline-end: 0.4em;
+	text-align: end;
+	text-indent: 0;
+	white-space: pre;
+}
+
+.cm-editor .cm-bullet > span {
+	display: list-item;
+	margin-inline-start: 1.625em;
+	list-style: disc outside;
+	text-align: start;
+}
+
+.cm-editor .cm-bullet > span::marker {
+	color: var(--color-ink-muted);
+	font-size: 1.15em;
+}
+
+.cm-editor .cm-bullet {
+	padding: 0;
+}
+
+.cm-editor .cm-number {
+	color: var(--color-ink-soft);
+}
+
+.cm-editor .cm-marker:has(> .cm-task) {
+	margin-inline-end: 0.27em;
+	padding-inline-end: 0.5em;
+}
+
+.cm-editor .cm-marker > .cm-task {
+	width: 1em;
+	height: 1em;
+	margin: 0;
+	vertical-align: -0.125em;
+	border: 1px solid var(--color-ink-muted);
+	border-radius: var(--radius-check);
+	cursor: pointer;
+}
+
+.cm-editor .cm-marker > .cm-task:checked {
+	border-color: var(--color-navy);
+}
+
+/* A finger's width around the box, up to the lines beside it. */
+@media (pointer: coarse) {
+	.cm-editor .cm-task-place {
+		position: relative;
+		cursor: pointer;
+	}
+
+	.cm-editor .cm-task-place::after {
+		position: absolute;
+		inset-block: -0.4em;
+		inset-inline-end: 0;
+		width: 2.75rem;
+		content: '';
+	}
+}
+
+.cm-editor .cm-quote {
+	padding-inline-start: 1em;
+	border-inline-start: 0.25rem solid var(--color-sky);
+}
+
+.cm-editor .cm-callout {
+	padding-inline: 1em;
+	border-inline: 4px solid var(--callout-color);
+	border-inline-end: 1px solid color-mix(in oklab, var(--callout-color) 30%, transparent);
+	background-color: color-mix(in oklab, var(--callout-color) 7%, transparent);
+}
+
+.cm-editor .cm-callout-first {
+	padding-top: 0.75em;
+	border-top: 1px solid color-mix(in oklab, var(--callout-color) 30%, transparent);
+	border-start-start-radius: var(--radius-control);
+	border-start-end-radius: var(--radius-control);
+	font-weight: 600;
+}
+
+.cm-editor .cm-callout-last {
+	padding-bottom: 2em;
+	border-bottom: 1px solid color-mix(in oklab, var(--callout-color) 30%, transparent);
+	border-end-start-radius: var(--radius-control);
+	border-end-end-radius: var(--radius-control);
+}
+
+.cm-editor .cm-callout-first.cm-callout-last {
+	padding-bottom: 0.75em;
+}
+
+.cm-editor .cm-callout-icon::before {
+	content: '';
+	display: inline-block;
+	width: 1.1em;
+	height: 1.1em;
+	margin-inline-end: 0.5em;
+	vertical-align: -0.2em;
+	background-color: var(--callout-color);
+	mask: var(--callout-icon) center / contain no-repeat;
+}
+
+.cm-editor :is(.cm-code, .cm-yaml, .cm-source) {
+	font-family: var(--font-mono);
+	font-size: 0.875em;
+	line-height: 1.7143;
+}
+
+.cm-editor :is(.cm-code, .cm-yaml) {
+	padding-inline: 1.1429em;
+	border-inline: 1px solid var(--color-line);
+	background-color: var(--color-wash);
+}
+
+.cm-editor .cm-code-first {
+	padding-top: 0.8571em;
+	border-top: 1px solid var(--color-line);
+	border-start-start-radius: 0.375rem;
+	border-start-end-radius: 0.375rem;
+}
+
+.cm-editor .cm-code-last {
+	padding-bottom: 0.8571em;
+	border-bottom: 1px solid var(--color-line);
+	border-end-start-radius: 0.375rem;
+	border-end-end-radius: 0.375rem;
+}
+
+.cm-editor .cm-fence {
+	color: var(--color-ink-muted);
+}
+
+.cm-editor .cm-rule {
+	height: 1px;
+	overflow: hidden;
+	background-color: var(--color-line);
+	line-height: 1px;
+}
+
+.cm-editor .cm-footnotes {
+	padding-top: 2.25em;
+	border-top: 1px solid var(--color-line);
+}
+
+.cm-editor .cm-footnote {
+	color: var(--color-navy);
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+}
+
+.cm-editor .cm-properties > button {
+	display: inline-flex;
+	align-items: center;
+	padding-block: 0.25rem;
+	color: var(--color-ink-muted);
+	font-size: 0.875rem;
+	font-weight: 600;
+	text-decoration: underline;
+	text-decoration-thickness: 1px;
+	text-underline-offset: 3px;
+	cursor: pointer;
+}
+
+.cm-editor .cm-properties > button:focus-visible {
+	outline: var(--focus-ring);
+	outline-offset: 2px;
+}
+
+/* A block the reader draws: the space around it is the lines' beside it. */
+.cm-editor .cm-drawn {
+	display: flow-root;
+	white-space: normal;
+	cursor: text;
+}
+
+.cm-editor .cm-drawn > :first-child {
+	margin-top: 0;
+}
+
+.cm-editor .cm-drawn > :last-child {
+	margin-bottom: 0;
+}
+
+/* Neither does a margin that reaches out of a list's or a quote's first or last words. */
+.cm-editor .cm-drawn > :is(ul, ol):first-child > li:first-child,
+.cm-editor .cm-drawn > blockquote:first-child > :first-child,
+.cm-editor .cm-drawn > blockquote:first-child > blockquote:first-child > :first-child,
+.cm-editor .cm-drawn > :is(ul, ol):first-child > li:first-child > p:first-child {
+	margin-top: 0;
+}
+
+.cm-editor .cm-drawn > :is(ul, ol):last-child > li:last-child,
+.cm-editor .cm-drawn > blockquote:last-child > :last-child,
+.cm-editor .cm-drawn > blockquote:last-child > blockquote:last-child > :last-child,
+.cm-editor .cm-drawn > :is(ul, ol):last-child > li:last-child > :last-child {
+	margin-bottom: 0;
+}
+
+/* Under a line that says a block scrolls the reader has less space than under the block. */
+.cm-editor .cm-drawn > :is(.diagram-hint, .table-hint):last-child:not([hidden]) {
+	margin-bottom: -0.588em;
+}
+
+.cm-editor .cm-drawn-inline {
+	cursor: text;
+}
+
+@media (pointer: coarse) {
+	.cm-editor .cm-properties > button {
+		min-height: 2.75rem;
+	}
+}
+
+/* CodeMirror's own empty images beside a widget, which are not the note's images. */
+.cm-editor img.cm-widgetBuffer {
+	display: inline;
+	margin: 0;
+}
+
+/* A whole letter high, they would make a tight line higher. */
+.cm-editor :is(.cm-heading, .cm-gap, .cm-quote, .cm-callout) img.cm-widgetBuffer {
+	height: 0.5em;
+	vertical-align: baseline;
+}

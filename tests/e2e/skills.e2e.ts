@@ -180,7 +180,8 @@ test('a person edits a built-in skill as their own copy and goes back to the def
 		// The editor draws only the lines near the screen, so these come from the top of the text:
 		// the shipped title and the default-version line the copy will carry (decision 0124).
 		const shipped = async () => {
-			await expect(editor).toContainText('# Note conventions');
+			await expect(editor).toContainText('Note conventions');
+			await editor.getByRole('button', { name: 'Properties' }).click();
 			await expect(editor).toContainText('default-version:');
 		};
 

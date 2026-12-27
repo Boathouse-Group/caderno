@@ -289,7 +289,7 @@
 <div
 	class={[
 		// 18 px under the header's logo line.
-		'mx-auto grid w-full max-w-7xl flex-1 gap-8 px-4 pt-4.5 pb-8 sm:px-8 lg:gap-12 lg:pb-12',
+		'mx-auto grid w-full max-w-7xl flex-1 gap-8 px-4 pt-4.5 pb-8 max-lg:content-start sm:px-8 lg:gap-12 lg:pb-12',
 		// While the sidebar moves, the note column and the panel overhang the page's sides.
 		'lg:overflow-x-clip',
 		// Collapsed, the first column is the width of its button (40 px from 640 px), and the note

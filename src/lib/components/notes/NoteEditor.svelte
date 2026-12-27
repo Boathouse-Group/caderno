@@ -1,11 +1,19 @@
+<!--
+@component
+Edits a note's markdown in CodeMirror, as the reader shows it: a part shows its markdown while
+the cursor is in it (`src/lib/editor/live-preview.ts`, decision 0170). It loads when someone edits.
+-->
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack, type Snippet } from 'svelte';
 	import type { EditorView } from '@codemirror/view';
 	import type { ClassValue } from 'svelte/elements';
 	import { resolve } from '$app/paths';
+	import { Button } from '@ui-sdk/svelte/button';
 	import Alert from '#lib/components/ui/Alert.svelte';
 	import { announce } from '#lib/components/ui/live.svelte.ts';
 	import Spinner from '#lib/components/ui/Spinner.svelte';
+	import type { NoteContext } from '#lib/markdown/render-data.ts';
+	import { rendererWords } from '#lib/markdown/words.ts';
 	import { largeNoteKb, noteBytes } from '#lib/notes/limits.ts';
 	import { SPLIT_ADVICE } from '#lib/notes/skills.ts';
 	import { m } from '#lib/paraglide/messages.js';
@@ -14,20 +22,47 @@
 		value: string;
 		/** Accessible name of the editing area. */
 		label: string;
-		class?: ClassValue;
-		/** The CodeMirror view while it is mounted, for the note's outline. */
+		/** Where the note's links and embeds go; absent for a text without a note around it. */
+		context?: NoteContext;
+		/**
+		 * For a text that starts with the title of its page: what the page shows between that title
+		 * and the text. The heading looks like the title then, with this under it.
+		 */
+		underTitle?: Snippet;
+		/** Something on the page opens the front matter, so the text has no line that does. */
+		propertiesOutside?: boolean;
+		/** The CodeMirror view while it is mounted, for what stands beside the editor. */
 		view?: EditorView;
+		/** The editor did not load. Without it, the editor says so in its own place. */
+		onfail?: () => void;
+		class?: ClassValue;
 	}
 
-	let { value = $bindable(), label, class: className, view: shown = $bindable() }: Props = $props();
+	let {
+		value = $bindable(),
+		label,
+		context,
+		underTitle,
+		propertiesOutside = false,
+		view: shown = $bindable(),
+		onfail,
+		class: className
+	}: Props = $props();
 
 	const adviceHref = `${resolve('/(notebook)/skills/[name]', { name: SPLIT_ADVICE.skill })}#${SPLIT_ADVICE.heading}`;
 
-	// The editor's own, apart from the prop: without `bind:`, new props would empty that one.
-	let view = $state<EditorView>();
+	/** The editor's own, since a parent that does not bind `view` writes over the prop. */
+	let view = $state.raw<EditorView>();
+	/** Where the cursor goes in a text put in place; loaded with the editor. */
+	let firstPlace: (markdown: string) => number = () => 0;
+	let under = $state<HTMLDivElement>();
+	let failed = $state(false);
 	/** The size of a large note in KB, for the notice; null when the note is not large. */
 	let largeKb = $state<number | null>(null);
 	let measuring: ReturnType<typeof setTimeout> | undefined;
+
+	/** As CodeMirror has them. A text with others keeps them until someone writes in it. */
+	const oneKindOfLineEnd = (text: string) => text.replace(/\r\n?/g, '\n');
 
 	function measure() {
 		measuring = undefined;
@@ -46,66 +81,81 @@
 	function editor(parent: HTMLDivElement) {
 		let cancelled = false;
 		let created: EditorView | undefined;
+		const drawing = new AbortController();
 
 		void (async () => {
-			const [{ EditorView, keymap }, { EditorState }, commands, md, language] = await Promise.all([
+			const [{ EditorView, keymap }, { EditorState }, commands, md, preview] = await Promise.all([
 				import('@codemirror/view'),
 				import('@codemirror/state'),
 				import('@codemirror/commands'),
 				import('@codemirror/lang-markdown'),
-				import('@codemirror/language')
+				import('#lib/editor/preview.ts')
 			]);
 			if (cancelled) return;
+			({ firstPlace } = preview);
 
-			const theme = EditorView.theme({
-				'&': {
-					// Close to the reader's 19 to 20 px; monospace letters are wider at the same size.
-					fontSize: '1.1875rem',
-					color: 'var(--color-ink)',
-					backgroundColor: 'var(--color-surface)'
-				},
-				'&.cm-focused': { outline: 'none' },
-				'.cm-scroller': { fontFamily: 'var(--font-mono)', lineHeight: '1.75' },
-				'.cm-content': { padding: '1.25rem 0', caretColor: 'var(--color-navy)' },
-				'.cm-line': { padding: '0 1.25rem' },
-				'.cm-cursor, .cm-dropCursor': {
-					borderLeftColor: 'var(--color-navy)',
-					borderLeftWidth: '2px'
-				},
-				'&.cm-focused .cm-selectionBackground, .cm-selectionBackground, ::selection': {
-					backgroundColor: 'var(--color-sky)'
-				},
-				'.cm-activeLine': { backgroundColor: 'var(--color-wash)' }
-			});
-
+			const words = rendererWords();
+			const links = context?.path === undefined ? null : context.notes.get(context.path)?.links;
+			const doc = oneKindOfLineEnd(untrack(() => value));
 			created = new EditorView({
 				parent,
 				state: EditorState.create({
-					doc: untrack(() => value),
+					doc,
+					// Past the front matter, so it opens as the reader shows it.
+					selection: { anchor: firstPlace(doc) },
 					extensions: [
 						commands.history(),
-						keymap.of([...commands.defaultKeymap, ...commands.historyKeymap]),
-						language.indentOnInput(),
-						language.syntaxHighlighting(language.defaultHighlightStyle, { fallback: true }),
-						md.markdown(),
+						keymap.of([
+							...preview.formatKeys,
+							...commands.defaultKeymap,
+							...commands.historyKeymap
+						]),
+						md.markdown({ base: md.markdownLanguage, extensions: [preview.obsidianSyntax] }),
+						preview.livePreview({
+							draw: preview.drawer({
+								context,
+								words: { words, missingLabel: m.notes_missing_link() },
+								diagramError: m.notes_diagram_error(),
+								signal: drawing.signal
+							}),
+							words: {
+								properties: propertiesOutside ? undefined : m.notes_properties(),
+								task: m.editor_task()
+							},
+							linkOf: (target) => {
+								const found = links?.get(target);
+								return found === undefined ? undefined : (found?.href ?? null);
+							},
+							underTitle: under
+						}),
 						EditorView.lineWrapping,
-						EditorView.contentAttributes.of({ 'aria-label': label, 'aria-multiline': 'true' }),
+						EditorView.contentAttributes.of({
+							'aria-label': label,
+							'aria-multiline': 'true',
+							class: 'prose-note prose'
+						}),
 						EditorView.updateListener.of((update) => {
 							if (!update.docChanged) return;
 							value = update.state.doc.toString();
 							measureSoon();
-						}),
-						theme
+						})
 					]
 				})
 			});
 			view = shown = created;
-			created.focus();
 			measure();
-		})();
+			// A page may keep the editor out of reach until it has its view.
+			await tick();
+			if (!cancelled) created.focus();
+		})().catch(() => {
+			if (cancelled) return;
+			failed = true;
+			onfail?.();
+		});
 
 		return () => {
 			cancelled = true;
+			drawing.abort();
 			clearTimeout(measuring);
 			created?.destroy();
 			view = shown = undefined;
@@ -114,22 +164,41 @@
 
 	// Keep the editor in step when the value is replaced from outside.
 	$effect(() => {
-		const next = value;
+		const next = oneKindOfLineEnd(value);
 		if (view && view.state.doc.toString() !== next) {
-			view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: next } });
+			view.dispatch({
+				changes: { from: 0, to: view.state.doc.length, insert: next },
+				selection: { anchor: firstPlace(next) }
+			});
 		}
 	});
 </script>
 
-<div
-	class={[
-		'relative min-h-80 overflow-hidden rounded-card border border-ink-muted bg-surface',
-		'focus-within:[outline:var(--focus-ring)] focus-within:[outline-offset:var(--focus-offset)]',
-		className
-	]}
->
+<div class={['relative min-h-80', className]}>
+	{#if underTitle}
+		<!-- The editor takes it from here and puts it under the title. -->
+		<div hidden>
+			<!-- It takes the focus of a click on it, or keys would go to an editor without a cursor. -->
+			<div
+				bind:this={under}
+				tabindex="-1"
+				class="not-prose text-[1.125rem] leading-[1.65] whitespace-normal outline-none"
+			>
+				{@render underTitle()}
+			</div>
+		</div>
+	{/if}
 	<div {@attach editor}></div>
-	{#if !view}
+	{#if failed && !onfail}
+		<Alert kind="error">
+			{m.notes_action_error()}
+			{#snippet actions()}
+				<Button data-variant="secondary" onclick={() => location.reload()}>
+					{m.common_reload()}
+				</Button>
+			{/snippet}
+		</Alert>
+	{:else if !view}
 		<div class="absolute inset-0 grid place-items-center">
 			<Spinner />
 		</div>

@@ -306,9 +306,12 @@
 	 * the title and the text stay ink. The box tints with transparency, so a dark theme only
 	 * has to change the colours.
 	 */
-	& :where(.callout) {
+	& :where(.callout, .cm-callout) {
 		--callout-color: #0b63c5;
 		--callout-icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z'/%3E%3Cpath d='m15 5 4 4'/%3E%3C/svg%3E");
+	}
+
+	& :where(.callout) {
 		margin-block: 1.25em;
 		padding: 0.75em 1em;
 		border: 1px solid color-mix(in oklab, var(--callout-color) 30%, transparent);
@@ -493,48 +496,48 @@
 	 * Code highlighting (Prism's token classes), on the code block's wash: every colour keeps
 	 * 4.5:1 against it.
 	 */
-	& :where(pre .token:is(.comment, .prolog, .doctype, .cdata)) {
+	& :where(:is(pre, .cm-code) .token:is(.comment, .prolog, .doctype, .cdata)) {
 		color: var(--color-ink-muted);
 		font-style: italic;
 	}
 
-	& :where(pre .token:is(.punctuation, .operator)) {
+	& :where(:is(pre, .cm-code) .token:is(.punctuation, .operator)) {
 		color: var(--color-ink-soft);
 	}
 
-	& :where(pre .token:is(.keyword, .atrule, .important)) {
+	& :where(:is(pre, .cm-code) .token:is(.keyword, .atrule, .important)) {
 		color: #cf222e;
 	}
 
-	& :where(pre .token:is(.string, .char, .attr-value, .regex, .url)) {
+	& :where(:is(pre, .cm-code) .token:is(.string, .char, .attr-value, .regex, .url)) {
 		color: #0a3069;
 	}
 
-	& :where(pre .token:is(.number, .boolean, .constant, .symbol, .property)) {
+	& :where(:is(pre, .cm-code) .token:is(.number, .boolean, .constant, .symbol, .property)) {
 		color: #0550ae;
 	}
 
-	& :where(pre .token:is(.function, .class-name)) {
+	& :where(:is(pre, .cm-code) .token:is(.function, .class-name)) {
 		color: #8250df;
 	}
 
-	& :where(pre .token:is(.builtin, .selector, .attr-name, .variable)) {
+	& :where(:is(pre, .cm-code) .token:is(.builtin, .selector, .attr-name, .variable)) {
 		color: #953800;
 	}
 
-	& :where(pre .token:is(.tag, .inserted)) {
+	& :where(:is(pre, .cm-code) .token:is(.tag, .inserted)) {
 		color: #116329;
 	}
 
-	& :where(pre .token.deleted) {
+	& :where(:is(pre, .cm-code) .token.deleted) {
 		color: #82071e;
 	}
 
-	& :where(pre .token:is(.bold, .important)) {
+	& :where(:is(pre, .cm-code) .token:is(.bold, .important)) {
 		font-weight: 700;
 	}
 
-	& :where(pre .token.italic) {
+	& :where(:is(pre, .cm-code) .token.italic) {
 		font-style: italic;
 	}
 }

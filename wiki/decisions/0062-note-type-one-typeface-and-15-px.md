@@ -6,6 +6,8 @@ status: accepted
 
 # 0062 Note type: one typeface inside a note, at 15 px
 
+Partly superseded on 2026-12-27 by [decision 0170](0170-the-editor-shows-a-note-as-it-is-read.md): the editor has the type of the note it edits, and no 19 px monospace.
+
 ## Context
 
 A note's text was DM Sans and its headings, like every heading of the site, were Fraunces 600 ([decision 0060](0060-marinho-e-celeste-form-c-and-the-passagem-logo.md), kept by [decision 0061](0061-celeste-marinho-e-sol-form-c.md)). Inside a note the two typefaces compete: the notes the assistant writes are long and full of headings, and a serif heading every few lines breaks the reading. The PM asked for a single typeface inside the note. The product owner was away, so the PM also set an assumption still to be confirmed by the owner: the note's title becomes DM Sans too.

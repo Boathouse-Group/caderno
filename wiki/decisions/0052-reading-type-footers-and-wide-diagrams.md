@@ -10,6 +10,8 @@ Partly superseded on 2026-11-26 by [decision 0060](0060-marinho-e-celeste-form-c
 
 Partly superseded on 2026-11-27 by [decision 0062](0062-note-type-one-typeface-and-15-px.md): notes are 15 px at every width with a line height of 1.6, in one typeface. The 19 and 20 px sizes below stay for the legal and docs pages, and the editor, the template preview, the column, the footers and the diagrams stand.
 
+Partly superseded on 2026-12-27 by [decision 0170](0170-the-editor-shows-a-note-as-it-is-read.md): the editor has the type of the note it edits, and no 19 px monospace.
+
 ## Context
 
 The PM's visual review of the fifth milestone found that Direction A was well applied but that notes read small for the audience, list bullets were almost invisible, task items showed a bullet and a checkbox together, the full marketing footer sat under every page of the app, and a Mermaid diagram on a phone shrank until its text could not be read. The cause of the first two was in the code: the typography plugin's `prose` class came after our `prose-note` utility in the stylesheet, so its 16 px size and grey bullets won over ours.

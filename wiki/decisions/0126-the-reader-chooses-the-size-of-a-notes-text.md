@@ -6,6 +6,8 @@ status: accepted
 
 # 0126 The reader chooses the size of a note's text
 
+Partly superseded on 2026-12-27 by [decision 0170](0170-the-editor-shows-a-note-as-it-is-read.md): the editor of a note follows the size too.
+
 ## Context
 
 Notes are 15 px at every width, with a line height of 1.6 and headings in `em` ([decision 0062](0062-note-type-one-typeface-and-15-px.md)). The only way to read a note larger or smaller was the browser's zoom, which changes the whole page. Issue [#46](https://github.com/Boathouse-Group/caderno/issues/46) asked for a way to change the text of a note while reading it, and left open where the control sits, its steps, where the choice is kept, whether the editor follows and how it meets the accessibility baseline ([decision 0038](0038-accessibility-and-plain-language-baseline.md)). The owner answered all of them.

@@ -37,11 +37,11 @@ export const ID_PREFIX = 'user-content-';
  * holds `[`, as in Obsidian, so a `[[` left open stops at the next one instead of running to
  * the end of the line from each of them.
  */
-const WIKILINK = /(!?)\[\[([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
+export const NOTE_LINK = /(!?)\[\[([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
 const EMBED = /!\[\[([^[\]|#\n]*)(?:#([^[\]|\n]*))?(?:\|([^[\]\n]*))?\]\]/g;
 /** A file other than a note (`image.png`): its embed is out of scope and stays as it was. */
 const FILE = /\.(?!md$)[A-Za-z0-9]{1,5}$/i;
-const CALLOUT = /^\[!([\w-]+)\]([+-]?)[ \t]*/;
+export const CALLOUT = /^\[!([\w-]+)\]([+-]?)[ \t]*/;
 const BLOCK_ID = /(?:^|\s)\^([A-Za-z0-9-]+)[ \t]*$/;
 const OTHER_TASK = /^\[([^\s[\]])\](?:[ \t]+|$)/;
 
@@ -77,6 +77,12 @@ const CALLOUT_TYPES: Record<string, string> = {
 };
 
 export const CALLOUT_KINDS = [...new Set(Object.values(CALLOUT_TYPES))];
+
+/** The kind a callout's type shows as: its own, the one it is an alias of, or a note. */
+export function calloutKind(type: string): string {
+	const name = type.toLowerCase();
+	return Object.hasOwn(CALLOUT_TYPES, name) ? CALLOUT_TYPES[name] : 'note';
+}
 
 /** The note an embed names, as the reader may see it. */
 export interface Embedded {
@@ -234,7 +240,7 @@ export function remarkObsidianComments(this: Processor) {
 
 /* Callouts ---------------------------------------------------------------------------------- */
 
-function titleCase(value: string): string {
+export function titleCase(value: string): string {
 	return value.charAt(0).toUpperCase() + value.slice(1).toLowerCase();
 }
 
@@ -273,7 +279,7 @@ function callouts(tree: Root): void {
 		const lastTitle = title.at(-1);
 		if (lastTitle?.type === 'text') lastTitle.value = lastTitle.value.trimEnd();
 
-		const kind = CALLOUT_TYPES[match[1].toLowerCase()] ?? 'note';
+		const kind = calloutKind(match[1]);
 		const fold = match[2];
 		const body: RootContent[] = [
 			...(hasWords(rest) ? [{ type: 'paragraph' as const, children: rest }] : []),
@@ -557,7 +563,7 @@ function splitTexts(
 function linksAndTags(tree: Root, options: ObsidianOptions): void {
 	splitTexts(tree, (value) => {
 		const found: { start: number; end: number; nodes: PhrasingContent[] }[] = [];
-		for (const match of value.matchAll(WIKILINK)) {
+		for (const match of value.matchAll(NOTE_LINK)) {
 			const nodes = wikilinkNodes(match, options);
 			if (nodes) found.push({ start: match.index, end: match.index + match[0].length, nodes });
 		}
@@ -918,7 +924,7 @@ export function linkTargetParts(tree: Root): TargetParts {
 		if ((node.type === 'link' && !missingLinks.has(node)) || node.type === 'linkReference') return;
 		for (const child of node.children as Nodes[]) {
 			if (child.type !== 'text') continue;
-			for (const match of child.value.matchAll(WIKILINK)) {
+			for (const match of child.value.matchAll(NOTE_LINK)) {
 				const target = match[2].trim();
 				if (target) wikilinks.add(target);
 			}

@@ -323,6 +323,9 @@ importers:
       '@inlang/paraglide-js':
         specifier: ^3.2.2
         version: 3.2.2(eslint@10.15.0(jiti@2.7.0))(typescript@6.0.3)(vite@8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@lezer/markdown':
+        specifier: ^1.8.1
+        version: 1.8.1
       '@modelcontextprotocol/client':
         specifier: ^2.4.0
         version: 2.4.0
