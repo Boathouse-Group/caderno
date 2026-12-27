@@ -3,44 +3,72 @@
  * of going to one. It loads with CodeMirror, so only when someone edits.
  */
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown';
-import { EditorView } from '@codemirror/view';
+import type { EditorView } from '@codemirror/view';
 import { FRONTMATTER, WIKILINK } from '#lib/markdown/link-syntax.ts';
-import { REACHED_PX, type TextHeading } from './outline.ts';
+import { HEADING_TOP_REM, reachedPx, rem, type TextHeading } from './outline.ts';
 
 const HEADING = /^(?:ATX|Setext)Heading([1-6])$/;
+
+/** The syntax inside a line, which a parser that only looks for blocks does without. */
+const INLINE = [
+	'Escape',
+	'Entity',
+	'InlineCode',
+	'HTMLTag',
+	'Emphasis',
+	'Strikethrough',
+	'HardBreak',
+	'Link',
+	'Image',
+	'Autolink',
+	'Subscript',
+	'Superscript',
+	'Emoji',
+	'LinkEnd'
+];
+
+type Syntax = NonNullable<Parameters<typeof markdown>[0]>['extensions'];
+
+const parserWith = (extensions: Syntax) =>
+	markdown({ base: markdownLanguage, addKeymap: false, completeHTMLTags: false, extensions })
+		.language.parser;
 
 /**
  * The parser without what goes inside a line: it finds the headings of a note of any size in
  * milliseconds, while a paragraph of thousands of links takes the whole one seconds.
  */
-const blocks = markdown({
-	base: markdownLanguage,
-	addKeymap: false,
-	completeHTMLTags: false,
-	extensions: {
-		remove: [
-			'Escape',
-			'Entity',
-			'InlineCode',
-			'HTMLTag',
-			'Emphasis',
-			'Strikethrough',
-			'HardBreak',
-			'Link',
-			'Image',
-			'Autolink',
-			'Subscript',
-			'Superscript',
-			'Emoji',
-			'LinkEnd'
-		]
-	}
-}).language.parser;
+const blocks = parserWith({ remove: INLINE });
+
+/** What Obsidian adds inside a heading, by the reader's rules (`obsidian.ts`, `math-text.ts`). */
+const OBSIDIAN = {
+	NoteLink: new RegExp(`^${WIKILINK.source}`),
+	Footnote: /^(?:\[\^[^\]\s]+\]|\^\[[^[\]]+\])/,
+	// `$5 to $10` is text: a `$` closes math only after a character and never before a digit.
+	Math: /^(?:\$\$(?!\$)[^$]+\$\$(?!\$)|\$(?![\s$])(?:\\.|[^\\$])*?(?:\\.|[^\\$\s])\$(?![\d$]))/,
+	Highlight: /^==(?=\S)[^=]+==/
+};
+
+/** The parser of one heading's own text. */
+const inline = parserWith({
+	defineNodes: Object.keys(OBSIDIAN),
+	remove: ['Subscript', 'Superscript', 'Emoji'],
+	parseInline: Object.entries(OBSIDIAN).map(([name, syntax]) => ({
+		name,
+		before: 'Escape',
+		parse(cx, _next, pos) {
+			const found = syntax.exec(cx.slice(pos, cx.end));
+			if (!found) return -1;
+			const to = pos + found[0].length;
+			// The words of a highlight have syntax of their own, and the others none.
+			const inside =
+				name === 'Highlight' ? cx.parser.parseInline(cx.slice(pos + 2, to - 2), pos + 2) : [];
+			return cx.addElement(cx.elt(name, pos, to, inside));
+		}
+	}))
+});
 
 /** The most characters of one heading that are read. */
 const MAX_HEADING_CHARS = 1000;
-
-const FOOTNOTE = /\[\^[^\]\s]+\]/g;
 
 /** A part of a heading's markdown and the words the reader shows in its place. */
 interface Cut {
@@ -49,81 +77,131 @@ interface Cut {
 	words: string;
 }
 
-/** Parts of a heading's markdown that the reader does not show as text. */
-const HIDDEN = new Set([
-	'EmphasisMark',
-	'CodeMark',
-	'StrikethroughMark',
-	'LinkMark',
-	'LinkLabel',
-	'LinkTitle',
-	'URL',
-	'HTMLTag',
-	'Comment'
-]);
-
-/** The syntax of Obsidian that the markdown parser reads as text, as the reader shows it. */
-function plain(text: string): string {
-	return text
-		.replace(/%%.*?%%/g, '')
-		.replace(/==(?=\S)([^=]+)==/g, '$1')
-		.replace(/\$(?=\S)([^$]+)\$/g, '$1')
-		.replace(/\s\^[\w-]+\s*$/, '')
-		.replace(/\s+/g, ' ')
-		.trim();
-}
+/** Parts of a heading's markdown that the reader does not show. */
+const HIDDEN = new Set(['EmphasisMark', 'CodeMark', 'StrikethroughMark', 'HTMLTag', 'Comment']);
 
 /** In front of a heading's own markdown, so that a `- ` or a `#` at its start stays text. */
 const LEAD = 'x ';
 
-/** The words the reader shows for a heading's own markdown (without its `##`). */
-function headingWords(markdown: string): string {
+/** The label of a link or a footnote, as its definition and its uses are compared. */
+const labelKey = (label: string) => label.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/**
+ * The words the reader shows for a heading's own markdown (without its `##`). `defined` holds the
+ * labels the note gives an address or a footnote: `[Draft]` without one is text.
+ */
+function headingWords(markdown: string, defined: Set<string>): string {
 	const source = LEAD + markdown.trim().slice(0, MAX_HEADING_CHARS);
-	// What the parser would read as other links: wikilinks, and footnote marks, which go.
-	const whole: Cut[] = [
-		...[...source.matchAll(WIKILINK)].map((link) => ({
-			from: link.index,
-			to: link.index + link[0].length,
-			words: link[3]?.trim() || [link[1], link[2]].flatMap((part) => part?.trim() || []).join(' › ')
-		})),
-		...[...source.matchAll(FOOTNOTE)].map((mark) => ({
-			from: mark.index,
-			to: mark.index + mark[0].length,
-			words: ''
-		}))
-	];
-	const cuts = [...whole];
-	markdownLanguage.parser.parse(source).iterate({
-		enter({ name, from, to }) {
-			if (whole.some((cut) => from >= cut.from && from < cut.to)) return;
-			if (HIDDEN.has(name)) cuts.push({ from, to, words: '' });
+	const cuts: Cut[] = [];
+	const cut = (from: number, to: number, words = '') => cuts.push({ from, to, words });
+	inline.parse(source).iterate({
+		enter({ name, from, to, node }) {
+			const text = source.slice(from, to);
+			if (HIDDEN.has(name)) cut(from, to);
 			// `\*` is a star: only the backslash goes.
-			if (name === 'Escape') cuts.push({ from, to: from + 1, words: '' });
+			else if (name === 'Escape') cut(from, from + 1);
+			else if (name === 'Math') {
+				const marks = text.startsWith('$$') ? 2 : 1;
+				cut(from, to, text.slice(marks, -marks).trim());
+			} else if (name === 'Highlight') {
+				cut(from, from + 2);
+				cut(to - 2, to);
+			} else if (name === 'NoteLink') {
+				const [, note, heading, alias] = OBSIDIAN.NoteLink.exec(text) ?? [];
+				const parts = [note, heading].flatMap((part) => part?.trim() || []);
+				cut(from, to, alias?.trim() || parts.join(' › '));
+			} else if (name === 'Footnote') {
+				if (text.startsWith('^') || defined.has(labelKey(text.slice(1, -1)))) cut(from, to);
+			} else if (name === 'Autolink') {
+				cut(from, from + 1);
+				cut(to - 1, to);
+			} else if (name === 'Link' || name === 'Image') {
+				const [open, close, address] = node.getChildren('LinkMark');
+				if (!open || !close) return;
+				const own = source.slice(open.to, close.from);
+				const label = node.getChild('LinkLabel');
+				const named = label && source.slice(label.from + 1, label.to - 1).trim();
+				if (!address && !defined.has(labelKey(named || own))) return;
+				cut(open.from, open.to);
+				cut(close.from, to);
+			}
 		}
 	});
 	let text = '';
 	let at = LEAD.length;
-	for (const cut of cuts.sort((a, b) => a.from - b.from)) {
-		if (cut.from < at) continue;
-		text += source.slice(at, cut.from) + cut.words;
-		at = cut.to;
+	for (const { from, to, words } of cuts.sort((a, b) => a.from - b.from)) {
+		if (from < at) continue;
+		text += source.slice(at, from) + words;
+		at = to;
 	}
-	return plain(text + source.slice(at));
+	return (text + source.slice(at)).replace(/\s+/g, ' ').trim();
+}
+
+/** Code spans of one line: a `%%` inside one is text. */
+const CODE_SPAN = /(?<!`)(`+)(?!`)[^\n]{0,500}?(?<!`)\1(?!`)/g;
+
+/**
+ * The text without its `%%…%%` comments, which may run over many blocks, and where each piece
+ * that is left was, as the reader hides them (`withoutComments` in `obsidian.ts`).
+ */
+function withoutComments(body: string): { text: string; pieces: { at: number; from: number }[] } {
+	const whole = { text: body, pieces: [{ at: 0, from: 0 }] };
+	if (!body.includes('%%')) return whole;
+	const code: [number, number][] = [];
+	blocks.parse(body).iterate({
+		enter({ name, from, to }) {
+			if (name === 'FencedCode' || name === 'CodeBlock') code.push([from, to]);
+		}
+	});
+	for (const span of body.matchAll(CODE_SPAN)) code.push([span.index, span.index + span[0].length]);
+	code.sort((a, b) => a[0] - b[0]);
+	const marks: number[] = [];
+	let next = 0;
+	for (let at = body.indexOf('%%'); at !== -1; at = body.indexOf('%%', at)) {
+		while (next < code.length && code[next][1] <= at) next++;
+		if (next < code.length && code[next][0] <= at) {
+			at = code[next][1];
+			continue;
+		}
+		marks.push(at);
+		at += 2;
+	}
+	let text = '';
+	let from = 0;
+	const pieces: { at: number; from: number }[] = [];
+	for (let i = 0; i <= marks.length; i += 2) {
+		pieces.push({ at: text.length, from });
+		text += body.slice(from, marks[i]);
+		// A comment left open hides the rest of the note.
+		if (i + 1 >= marks.length) break;
+		from = marks[i + 1] + 2;
+	}
+	return { text, pieces };
 }
 
 /** The headings of a note's markdown, with the words the reader shows for each. */
 export function textHeadings(content: string): TextHeading[] {
 	const block = FRONTMATTER.exec(content)?.[0] ?? '';
-	const body = content.slice(block.length);
-	const headings: TextHeading[] = [];
+	const source = content.slice(block.length);
+	const { text: body, pieces } = withoutComments(source);
+	const found: { depth: number; own: string; line: number }[] = [];
+	const defined = new Set<string>();
 	let line = block.split('\n').length;
 	let counted = 0;
+	let piece = 0;
 
 	blocks.parse(body).iterate({
 		enter(node) {
+			if (node.name === 'LinkReference') {
+				const label = node.node.getChild('LinkLabel');
+				if (label) defined.add(labelKey(body.slice(label.from + 1, label.to - 1)));
+				return;
+			}
 			const depth = HEADING.exec(node.name)?.[1];
 			if (!depth) return;
-			for (; counted < node.from; counted++) if (body[counted] === '\n') line++;
+			while (piece + 1 < pieces.length && pieces[piece + 1].at <= node.from) piece++;
+			const from = pieces[piece].from + node.from - pieces[piece].at;
+			for (; counted < from; counted++) if (source[counted] === '\n') line++;
 			// Its own marks go: the `##`, the line under it, and the `>` of a quote it runs over.
 			let own = '';
 			let at = node.from;
@@ -134,24 +212,23 @@ export function textHeadings(content: string): TextHeading[] {
 			own += body.slice(at, node.to);
 			// What is left of the line under it, such as the `>` in front.
 			if (node.name.startsWith('Setext')) own = own.replace(/\n[^\n]*$/, '');
-			const text = headingWords(own);
-			if (text) headings.push({ depth: Number(depth), text, line });
+			found.push({ depth: Number(depth), own, line });
 			return false;
 		}
 	});
-	return headings;
+	for (const [, label] of body.matchAll(/^ {0,3}\[(\^[^\]\s]+)\]:/gm)) defined.add(labelKey(label));
+	return found
+		.map(({ depth, own, line }) => ({ depth, text: headingWords(own, defined), line }))
+		.filter(({ text }) => text !== '');
 }
 
 /** The index of the last heading at or above the first line in view, or -1 above the first one. */
 export function reachedLine(view: EditorView, headings: TextHeading[]): number {
-	const height = REACHED_PX - view.documentTop;
+	const height = reachedPx() - view.documentTop;
 	if (height < 0) return -1;
 	const line = view.state.doc.lineAt(view.lineBlockAtHeight(height).from).number;
 	return headings.findLastIndex((heading) => heading.line <= line);
 }
-
-/** How far below the top of the window a line goes: as far as a heading a link leads to. */
-const LINE_TOP_PX = 96;
 
 /** The most times the scroll is corrected, once a frame. */
 const MAX_CORRECTIONS = 10;
@@ -171,10 +248,11 @@ export function goToLine(view: EditorView, line: number): void {
 	view.dispatch({ selection: { anchor: from } });
 	if (!matchMedia('(pointer: coarse)').matches) view.contentDOM.focus({ preventScroll: true });
 
+	const place = HEADING_TOP_REM * rem();
 	let left = MAX_CORRECTIONS;
 	const scroll = () => {
 		if (!view.dom.isConnected) return;
-		const away = view.documentTop + view.lineBlockAt(from).top - LINE_TOP_PX;
+		const away = view.documentTop + view.lineBlockAt(from).top - place;
 		const before = window.scrollY;
 		if (Math.abs(away) >= 1) window.scrollBy({ top: away, behavior: 'instant' });
 		// Two frames without a change: the lines around it are drawn. The page's end stops it too.

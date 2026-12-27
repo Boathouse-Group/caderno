@@ -60,6 +60,11 @@ leaves. A note with fewer than two headings has no button, and neither has a pag
 		inReader = reader ? readerHeadings(reader) : [];
 	});
 
+	// The list goes away with its button, and does not open by itself when they are back.
+	$effect(() => {
+		if (headings.length < MIN_OUTLINE_HEADINGS) open = false;
+	});
+
 	// Read again a moment after the typing stops: a long note takes some milliseconds to parse.
 	let read = false;
 	$effect(() => {
@@ -99,9 +104,13 @@ leaves. A note with fewer than two headings has no button, and neither has a pag
 	}
 
 	function toHeading({ id }: ReaderHeading) {
-		chosen = document.getElementById(id);
-		// Reachable by script only, so the next Tab goes on from the heading.
-		if (chosen) chosen.tabIndex = -1;
+		const heading = document.getElementById(id);
+		// It takes the focus this once, so the next Tab goes on from it.
+		if (heading) {
+			heading.tabIndex = -1;
+			heading.addEventListener('blur', () => heading.removeAttribute('tabindex'), { once: true });
+		}
+		chosen = heading;
 		open = false;
 	}
 

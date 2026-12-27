@@ -20,16 +20,25 @@ export interface TextHeading extends OutlineHeading {
 /** A note with fewer headings has no outline: there is nowhere to go. */
 export const MIN_OUTLINE_HEADINGS = 2;
 
-/**
- * How far below the top of the window a heading counts as reached: a link to a heading leaves it
- * 6rem below the top (`scroll-margin-top` in theme.css), and rounding may add a little.
- */
-export const REACHED_PX = 112;
+/** Where a link leaves a heading below the top of the window: `scroll-margin-top` in theme.css. */
+export const HEADING_TOP_REM = 6;
 
-/** The words of a heading on the page, without its footnote marks and the hidden half of a formula. */
+/** 1rem in px: the reader may have a larger text in the browser's settings. */
+export const rem = () => parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+/** How far below the top of the window a heading counts as reached, with room for rounding. */
+export const reachedPx = () => (HEADING_TOP_REM + 1) * rem();
+
+/** The words of a heading on the page, without its footnote marks; a formula is its source. */
 function headingText(heading: Element): string {
 	const copy = heading.cloneNode(true) as Element;
-	for (const hidden of copy.querySelectorAll('.katex-mathml, .sr-only, sup')) hidden.remove();
+	for (const hidden of copy.querySelectorAll('.sr-only, sup:has([data-footnote-ref])')) {
+		hidden.remove();
+	}
+	// The page draws a formula from MathML, whose own text would read `1/2` as `12`.
+	for (const formula of copy.querySelectorAll('.katex')) {
+		formula.replaceWith(formula.querySelector('annotation')?.textContent ?? '');
+	}
 	return (copy.textContent ?? '').replace(/\s+/g, ' ').trim();
 }
 
@@ -46,9 +55,10 @@ export function readerHeadings(reader: Element): ReaderHeading[] {
 
 /** The index of the last heading the reader has reached, or -1 above the first one. */
 export function reachedHeading(headings: ReaderHeading[]): number {
+	const reached = reachedPx();
 	return headings.findLastIndex(({ id }) => {
 		const top = document.getElementById(id)?.getBoundingClientRect().top;
-		return top !== undefined && top <= REACHED_PX;
+		return top !== undefined && top <= reached;
 	});
 }
 

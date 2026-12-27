@@ -107,7 +107,7 @@ Proved by `src/lib/server/notes/stamp.spec.ts`, `src/routes/(notebook)/notebook-
 ### Outline
 
 - **A round button in the bottom corner of the note, "Índice" ("Contents"), opens the list of its headings** ([decision 0171](../decisions/0171-the-outline-of-a-note-opens-from-a-button.md)). It stays in view while the note scrolls. A choice goes to the heading and closes the list, and the list marks the heading in view when it opens. It works while reading and while editing, where a choice puts the cursor on that line. A note with fewer than two headings has no button.
-- Proved by `src/lib/notes/outline.spec.ts`, the stories of `NoteOutline.svelte` and `tests/e2e/note-outline.e2e.ts`.
+- Proved by `src/lib/notes/outline.spec.ts`, `src/lib/notes/outline.svelte.spec.ts`, the stories of `NoteOutline.svelte` and `tests/e2e/note-outline.e2e.ts`.
 
 ### Loading state
 

@@ -115,9 +115,13 @@
 		html = next;
 		stale = false;
 		if (title !== undefined) untrack(() => ontitle)?.(title);
-		void tick().then(() => {
+		void tick().then(async () => {
+			// What the page adds for this HTML can make it taller, so it goes in before the scroll.
+			if (onplaced) {
+				onplaced();
+				await tick();
+			}
 			arrival?.placed(self);
-			onplaced?.();
 		});
 	}
 

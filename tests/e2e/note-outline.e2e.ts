@@ -50,6 +50,24 @@ test('the outline of a note, while reading and while editing', async ({
 		await expect(page).toHaveURL(/#user-content-h-budget$/);
 		await expect.poll(() => topOf(page, '#user-content-h-budget')).toBeLessThan(100);
 		await expect(page.locator('#user-content-h-budget')).toBeInViewport();
+		// The heading takes the focus this once: later links to it scroll as any other.
+		await expect(page.locator('#user-content-h-budget')).toBeFocused();
+		await page.getByTestId('note-outline').focus();
+		await expect(page.locator('#user-content-h-budget')).not.toHaveAttribute('tabindex');
+	});
+
+	await test.step('a reload at the end of the note stays there', async () => {
+		await page.goto(NOTE, { waitUntil: 'networkidle' });
+		await expect(page.getByTestId('note-outline')).toBeVisible();
+		const toEnd = () =>
+			page.evaluate(() => {
+				scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' });
+				return scrollY;
+			});
+		const end = await toEnd();
+		await page.reload({ waitUntil: 'networkidle' });
+		await expect(page.getByTestId('note-outline')).toBeVisible();
+		await expect.poll(() => page.evaluate(() => scrollY)).toBeGreaterThan(end - 2);
 	});
 
 	await test.step('the editor has its own', async () => {
@@ -76,7 +94,9 @@ test('the outline of a note, while reading and while editing', async ({
 		});
 		const phone = await context.newPage();
 		await phone.goto(new URL(NOTE, baseURL).href, { waitUntil: 'networkidle' });
-		await phone.getByTestId('note-outline').tap();
+		// A touch just outside its edge counts: the button is smaller than a finger needs.
+		const edge = (await phone.getByTestId('note-outline').boundingBox())!;
+		await phone.touchscreen.tap(edge.x - 2, edge.y + edge.height / 2);
 		await expect(outline(phone)).toBeVisible();
 		const { width } = phone.viewportSize()!;
 		const list = (await outline(phone).boundingBox())!;

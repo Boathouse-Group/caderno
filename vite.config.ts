@@ -253,6 +253,7 @@ export default defineConfig({
 			'@ui-sdk/svelte/field',
 			'@ui-sdk/svelte/input',
 			'@ui-sdk/svelte/menu',
+			'@ui-sdk/svelte/popover',
 			'@ui-sdk/svelte/select',
 			'@ui-sdk/svelte/textarea',
 			'@ui-sdk/svelte/tooltip'

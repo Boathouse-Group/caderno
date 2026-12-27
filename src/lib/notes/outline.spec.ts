@@ -40,7 +40,8 @@ describe('the headings of the text being edited', () => {
 					'## With an id ^block-1',
 					'## snake_case and 2 * 3',
 					'## - 1. # Not a list',
-					'> Two\n> lines\n> ---'
+					'> Two\n> lines\n> ---',
+					'[^1]: Later.'
 				].join('\n\n')
 			)
 		).toEqual([
@@ -48,10 +49,20 @@ describe('the headings of the text being edited', () => {
 			'See the budget and Plan › Dates and Home',
 			'A link here',
 			'Two * stars, marked, E=mc^2 and a note',
-			'With an id',
+			'With an id ^block-1',
 			'snake_case and 2 * 3',
 			'- 1. # Not a list',
 			'Two lines'
+		]);
+	});
+
+	it('leaves out what a comment hides, and keeps the line numbers', () => {
+		const note =
+			'%%\n# Hidden\n%%\n\n## A %%not this%% title\n\n`%%`\n\n## Real\n\n```\n%%\n```\n\n## Last\n\n%%\n\n## Open';
+		expect(textHeadings(note)).toEqual([
+			{ depth: 2, text: 'A title', line: 5 },
+			{ depth: 2, text: 'Real', line: 9 },
+			{ depth: 2, text: 'Last', line: 15 }
 		]);
 	});
 
@@ -79,6 +90,10 @@ describe('the headings of the text being edited', () => {
 		expect(textHeadings('## Title [[a|b]]\n\n'.repeat(14_000))).toHaveLength(14_000);
 		expect(textHeadings(`# ${links}`)).toHaveLength(1);
 		expect(textHeadings(`# One\n\n${links}`)).toHaveLength(1);
+		expect(textHeadings(`# One\n\n${'%%a%% `b` '.repeat(20_000)}`)).toHaveLength(1);
+		expect(textHeadings(`# One\n\n${'`'.repeat(100_000)} %%`)).toHaveLength(1);
+		expect(textHeadings(`# One\n\n%% ${'` '.repeat(100_000)}`)).toHaveLength(1);
+		expect(textHeadings('## $[=^\n\n'.repeat(14_000))).toHaveLength(14_000);
 		expect(performance.now() - started).toBeLessThan(3000);
 	});
 });

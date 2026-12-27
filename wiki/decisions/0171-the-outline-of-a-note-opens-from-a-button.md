@@ -23,10 +23,10 @@ The notes an assistant writes are long, and the only way through one was to scro
 
 ## Consequences
 
-- The button covers the end of a line of text in the corner on a narrow screen.
+- The button covers the end of a line of text in the corner when the text fills the note's column, as it does on a phone.
 - `NoteEditor` gives its CodeMirror view to the page (`bind:view`), and `NoteBody` says when HTML is in place (`onplaced`).
-- The outline finds headings with a parser of its own configuration, without inline syntax, so a paragraph of thousands of links does not hold the page.
-- Proved by `src/lib/notes/outline.spec.ts`, the stories of `NoteOutline` and `tests/e2e/note-outline.e2e.ts`.
+- The outline finds headings with a parser of its own configuration, without inline syntax, so a paragraph of thousands of links does not hold the page. It then reads the words of each heading by the reader's rules, so the list has the same words in both.
+- Proved by `src/lib/notes/outline.spec.ts`, `src/lib/notes/outline.svelte.spec.ts` (the same words while reading and while editing), the stories of `NoteOutline` and `tests/e2e/note-outline.e2e.ts`.
 
 ## Alternatives considered
 

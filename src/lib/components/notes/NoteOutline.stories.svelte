@@ -135,6 +135,12 @@
 			await openList();
 			await expect(labels('button')).toContain('Novo');
 		});
+		// The list goes with its button, and stays closed when the headings are back.
+		text = '## Novo\n';
+		await waitFor(() => expect(screen.queryByTestId('note-outline')).toBeNull());
+		text = NOTE;
+		await button();
+		await expect(screen.queryByRole('dialog')).toBeNull();
 	}}
 />
 <!-- One heading leads nowhere, so there is no button. -->
