@@ -3086,3 +3086,7 @@ The minor release 1.12.0 holds one feature: editing a note looks like reading it
 It has no migration. `compose.yaml` (the default of `CADERNO_VERSION`), `.env.example`, the README and the Helm chart (`appVersion` and the chart `version`) name it, and the tag `v1.12.0` on this commit makes CI publish the image `1.12.0`. 1.11.0 runs on its schema ([rollback](operations/rollback.md)).
 
 Pages: [rollback](operations/rollback.md).
+
+## [2026-12-31] fix | Security advisories of the development tools
+
+`pnpm audit` named one critical and six high advisories, all in two transitive packages that development, CI and the image's build stage install and the published image does not hold. The lockfile moves `cross-spawn` from 7.0.6 to 7.1.2 (under ESLint and the MCP client and SDK of the tests) and `ws` from 8.23.0 to 8.23.4 (under Vitest's browser mode). Both versions are inside the ranges their parents ask for, so `package.json` and `pnpm-workspace.yaml` need no override. The audit still names ten moderate and six low advisories in other packages, which this change leaves as they are. No page changes.
