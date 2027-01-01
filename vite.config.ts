@@ -5,7 +5,7 @@ import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-node';
 import { sveltekit } from '@sveltejs/kit/vite';
 import { sentrySvelteKit } from '@sentry/sveltekit/vite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { loadEnv, type Plugin } from 'vite';
 import { uploadBuiltSourceMaps } from './scripts/sentry-upload.ts';
@@ -132,6 +132,27 @@ function uploadClientMaps(): Plugin {
 				org: process.env.SENTRY_ORG,
 				project: process.env.SENTRY_PROJECT,
 				url: process.env.SENTRY_URL
+			});
+		}
+	};
+}
+
+/**
+ * Keeps the app out of the component tests. A component that calls one of our endpoints reaches
+ * Vitest's own dev server, where SvelteKit would start the whole app, with its email scheduler
+ * and the background job that follows each tick, on the database the server tests use. Here, before
+ * SvelteKit's handler, every request gets 503 but one for a file, found as that handler finds it.
+ */
+function noAppInComponentTests(): Plugin {
+	return {
+		name: 'no-app-in-component-tests',
+		enforce: 'pre',
+		configureServer: (server) => () => {
+			server.middlewares.use((req, res, next) => {
+				const { pathname } = new URL(req.url ?? '/', 'http://localhost');
+				const file = path.join(server.config.root, decodeURI(pathname));
+				if (statSync(file, { throwIfNoEntry: false })?.isFile()) return next();
+				res.writeHead(503).end('The app does not run in the component tests.');
 			});
 		}
 	};
@@ -268,6 +289,7 @@ export default defineConfig({
 		projects: [
 			{
 				extends: './vite.config.ts',
+				plugins: [noAppInComponentTests()],
 				test: {
 					name: 'client',
 					browser: {

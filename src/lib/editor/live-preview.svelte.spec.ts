@@ -1,12 +1,28 @@
 import { EditorView } from '@codemirror/view';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
 import { render } from 'vitest-browser-svelte';
 import '../../routes/layout.css';
 import NoteEditor from '#lib/components/notes/NoteEditor.svelte';
+import { renderInBrowser } from '#lib/markdown/browser/render-in-browser.ts';
+import { NO_CONTEXT } from '#lib/markdown/render-data.ts';
+import { rendererWords } from '#lib/markdown/words.ts';
 
-/** The first draw loads the renderer. */
+/** A draw starts the render worker again when the last editor closed in the middle of one. */
 const SLOW = { timeout: 5_000 };
+
+/**
+ * The first render with math and code makes Vite prepare those parts, and it lists Prism's
+ * languages in a process of its own: seconds on a busy machine, so no test waits for it.
+ */
+beforeAll(async () => {
+	const { status } = await renderInBrowser({
+		content: '$x$\n\n```js\nlet a;\n```',
+		context: NO_CONTEXT,
+		words: { words: rendererWords(), missingLabel: '' }
+	});
+	expect(status).toBe('rendered');
+}, 60_000);
 
 /** Opens a text in the editor of a note and waits for what the reader draws. */
 async function open(value: string) {
