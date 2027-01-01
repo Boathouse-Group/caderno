@@ -3097,11 +3097,13 @@ Pages: [rollback](operations/rollback.md).
 
 KaTeX goes from 0.16.47 to 0.18.10, the version Mermaid already brought, and is the only one of them that runs in the app: on the server and in the browser renderer. The published image also holds `glob`, `minimatch` and `@isaacs/nonrecursive-glob-match`, which the server never loads, and none of the others. A comparison drew 7,332 formulas with both versions, each inline and on its own line: none that was drawn before fails, and some that showed an error are drawn, such as `\mapsfrom`. One drawing changes: an `align`, `alignat` or `gather` that ends in `\\` now has an empty last row, as in LaTeX. The built CSS is the same file by file. No page changes.
 
-## [2027-01-01] fix | Two unstable tests
+## [2027-01-01] fix | Unstable unit tests
 
-Two unit tests failed now and then in CI, on pull requests that had nothing to do with them ([#175](https://github.com/Boathouse-Group/caderno/issues/175)).
+Some unit tests failed now and then on a busy machine, CI's among them, for pull requests that had nothing to do with them ([#175](https://github.com/Boathouse-Group/caderno/issues/175)).
 
 - "Pending metadata" in `service.spec.ts`: a component test that called `/notes-stamp` made Vitest's server start the whole app, on the test database. Its email scheduler ran once a minute, and the background job that follows each tick parsed the notes the test was counting. That server now answers 503 to anything but a file, so the app does not start.
 - "Shows the fences of a code block" in `live-preview.svelte.spec.ts`: the first code block of a run makes Vite list Prism's languages in a process of its own, which takes about 2 s on a free machine and over 6 s on a busy one. The test gave it 5 s. The file now renders math and code once before its tests.
+- "Stays quick" in the same file, two tests: each gave a limit to some keys together, and with thousands of tags the first key alone always takes about a third of it. A pause of the machine used up the rest. Each test now compares the median key with the same limit per key, and no key may take 5 s.
+- "The words of an image over two lines" in the same file: the image was drawn between the moment the test found a word and its click, which landed on another line. Opening a text in these tests now waits until it is read and drawn. Another test checks that code is readable before it is drawn, which the old order of these tests covered.
 
 Pages: [testing](operations/testing.md).

@@ -51,3 +51,24 @@ describe('what cannot be drawn', () => {
 		expect(view?.contentDOM.innerText).toContain('| a |');
 	});
 });
+
+it('code is readable while it is drawn', async () => {
+	vi.mocked(renderInBrowser)
+		.mockReset()
+		.mockReturnValue(new Promise(() => {}));
+	let view: EditorView | undefined;
+	await render(NoteEditor, {
+		value: 'Antes\n\n```js\nlet a = 1;\n```',
+		label: 'Note text',
+		get view() {
+			return view;
+		},
+		set view(next) {
+			view = next;
+		}
+	});
+	await expect
+		.poll(() => view?.contentDOM.querySelector('.cm-drawn')?.textContent)
+		.toBe('let a = 1;');
+	expect(renderInBrowser).toHaveBeenCalled();
+});

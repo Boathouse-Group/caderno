@@ -1,3 +1,4 @@
+import { syntaxTreeAvailable } from '@codemirror/language';
 import { EditorView } from '@codemirror/view';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { page, userEvent } from 'vitest/browser';
@@ -8,21 +9,27 @@ import { renderInBrowser } from '#lib/markdown/browser/render-in-browser.ts';
 import { NO_CONTEXT } from '#lib/markdown/render-data.ts';
 import { rendererWords } from '#lib/markdown/words.ts';
 
-/** A draw starts the render worker again when the last editor closed in the middle of one. */
+/** Room for a draw on a busy machine. */
 const SLOW = { timeout: 5_000 };
 
 /**
  * The first render with math and code makes Vite prepare those parts, and it lists Prism's
  * languages in a process of its own: seconds on a busy machine, so no test waits for it.
  */
-beforeAll(async () => {
+beforeAll(() => renderAfterDraws('$x$\n\n```js\nlet a;\n```'), 60_000);
+
+/**
+ * Renders a text after every draw asked for before it: the renderer takes one at a time. A
+ * Mermaid diagram is drawn later still.
+ */
+async function renderAfterDraws(content: string) {
 	const { status } = await renderInBrowser({
-		content: '$x$\n\n```js\nlet a;\n```',
+		content,
 		context: NO_CONTEXT,
 		words: { words: rendererWords(), missingLabel: '' }
 	});
 	expect(status).toBe('rendered');
-}, 60_000);
+}
 
 /** Opens a text in the editor of a note and waits for what the reader draws. */
 async function open(value: string) {
@@ -47,6 +54,11 @@ async function open(value: string) {
 		if (!props.view) throw new Error('The editor is not open.');
 		return props.view;
 	};
+	// What is read or drawn later moves the lines, and a click would land on another one.
+	scrollTo(0, 0);
+	await expect.poll(() => syntaxTreeAvailable(view().state, view().viewport.to), SLOW).toBe(true);
+	await renderAfterDraws('');
+	await new Promise(requestAnimationFrame);
 	return {
 		/** The text the person sees: no hidden mark is in it. */
 		seen: () =>
@@ -83,6 +95,18 @@ async function open(value: string) {
 		press: async (keys: string) => {
 			view().focus();
 			await userEvent.keyboard(keys);
+		},
+		/** The median time of a key, which a pause of the machine does not move, and the longest. */
+		keyTimes: async () => {
+			view().focus();
+			const times: number[] = [];
+			for (const key of 'abcdefghi') {
+				const start = performance.now();
+				await userEvent.keyboard(key);
+				times.push(performance.now() - start);
+			}
+			times.sort((a, b) => a - b);
+			return { median: times[4], longest: times[8] };
 		},
 		cursorAt: (pos: number) => view().dispatch({ selection: { anchor: pos } }),
 		/** Another text, and `typed` written at `at`, as someone writes. */
@@ -425,9 +449,10 @@ describe('a note in the editor', () => {
 	it('stays quick with thousands of tags in a paragraph', async () => {
 		const editor = await open(`Antes\n\n${'<kbd>Ctrl</kbd> <b> '.repeat(2_000)}`);
 		editor.cursorAt(5);
-		const start = performance.now();
-		await editor.press('abcde');
-		expect(performance.now() - start).toBeLessThan(2_500);
+		// About 60 ms on a free machine, and 700 ms for the first key.
+		const { median, longest } = await editor.keyTimes();
+		expect(median).toBeLessThan(500);
+		expect(longest).toBeLessThan(5_000);
 	});
 
 	it('stays quick to type in with a note of 250 KB', async () => {
@@ -435,10 +460,9 @@ describe('a note in the editor', () => {
 			'## Parte\n\nUm **forte** e [[Plano]].\n\n- Um\n  - Dois\n- [ ] Três\n\n| a | b |\n| --- | --- |\n| 1 | 2 |\n\n';
 		const editor = await open(part.repeat(Math.floor(250_000 / part.length)));
 		editor.cursorAt(part.length * 20 + 12);
-		const start = performance.now();
-		await userEvent.keyboard('abcdefghij');
-		const spent = performance.now() - start;
-		// About 25 ms a key on a developer's machine; the rest is room for a slow one.
-		expect(spent).toBeLessThan(1_000);
+		// About 25 ms on a free machine.
+		const { median, longest } = await editor.keyTimes();
+		expect(median).toBeLessThan(100);
+		expect(longest).toBeLessThan(5_000);
 	});
 });
