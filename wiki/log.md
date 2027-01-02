@@ -3107,3 +3107,11 @@ Some unit tests failed now and then on a busy machine, CI's among them, for pull
 - "The words of an image over two lines" in the same file: the image was drawn between the moment the test found a word and its click, which landed on another line. Opening a text in these tests now waits until it is read and drawn. Another test checks that code is readable before it is drawn, which the old order of these tests covered.
 
 Pages: [testing](operations/testing.md).
+
+## [2027-01-02] fix | The cursor stays on the heading chosen while editing
+
+Choosing a heading in the outline while editing could send the cursor back, a moment later, to the line it was on before, the first one in a note just opened. The next words went there ([#177](https://github.com/Boathouse-Group/caderno/issues/177)). `goToLine` gave the focus with the element's own `focus()`, and CodeMirror then took the browser's cursor, still in its old place, as a move by the person. It now uses the editor's `focus()`, which puts the browser's cursor in its place at once.
+
+This was the cause of the unstable story "While editing" of `NoteOutline.svelte`. The story also opens the list once, and no longer inside a retry whose second click closed it.
+
+Pages: [notes and folders](features/notes-and-folders.md).

@@ -275,7 +275,9 @@ export function goToLine(view: EditorView, line: number): void {
 	const { doc } = view.state;
 	const { from } = doc.line(Math.min(line, doc.lines));
 	view.dispatch({ selection: { anchor: from } });
-	if (!matchMedia('(pointer: coarse)').matches) view.contentDOM.focus({ preventScroll: true });
+	// The editor's own focus: after the element's, the browser's cursor, still in its old place,
+	// could win.
+	if (!matchMedia('(pointer: coarse)').matches) view.focus();
 
 	const place = HEADING_TOP_REM * rem();
 	let left = MAX_CORRECTIONS;

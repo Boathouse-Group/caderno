@@ -131,10 +131,8 @@
 		await waitFor(() => expect(Math.abs(top(line) - 96)).toBeLessThan(12));
 		// The cursor is on the heading, and one written now joins the list.
 		await userEvent.keyboard('## Novo{Enter}{Enter}');
-		await waitFor(async () => {
-			await openList();
-			await expect(labels('button')).toContain('Novo');
-		});
+		await openList();
+		await waitFor(() => expect(labels('button')).toContain('Novo'));
 		// The list goes with its button, and stays closed when the headings are back.
 		text = '## Novo\n';
 		await waitFor(() => expect(screen.queryByTestId('note-outline')).toBeNull());
